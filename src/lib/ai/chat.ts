@@ -1501,7 +1501,7 @@ export async function streamAgenticAnswer(
           const local: ToolContext = { ...toolContext, sources: [], documentEvidence: [], readPageTexts: [] };
           const args = { document_id: citation.documentId, question: prefetchQuery ?? query };
           try {
-            // The feedback table is authoritative. Never use a rejected citation
+            // Check event ratings in addition to the message. Never use a rejected citation
             // or an unavailable rating lookup to bypass a new search.
             const [output, feedback] = await withTimeout(Promise.all([
               executeTool("read_document", args, local),
@@ -1511,7 +1511,7 @@ export async function streamAgenticAnswer(
             ]), 2000, "follow-up read");
             send({ type: "tool", tool: "read_document", state: "done" });
             if (local.documentEvidence?.length && !feedback.error && feedback.data?.length === 0) {
-              const comparison = continuation === "compare" && compareScannedDate(local.documentEvidence);
+              const comparison = continuation === "compare" && compareScannedDate(local.documentEvidence, query);
               if (comparison) {
                 toolContext.responseState = comparison.state;
                 toolContext.documentAnswer = comparison;

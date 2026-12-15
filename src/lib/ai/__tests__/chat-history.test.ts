@@ -196,6 +196,7 @@ describe("chat history persistence", () => {
 
     const result = await loadConversationMessages(client, "conv-1", 2);
 
+    expect(builder.select).toHaveBeenCalledWith("*");
     expect(order).toHaveBeenCalledWith("created_at", { ascending: false });
     expect(result.map((row) => row.id)).toEqual(["old", "new"]);
   });

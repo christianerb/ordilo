@@ -715,7 +715,7 @@ describe("follow-ups to the last cited document", () => {
   );
 
   it("confirms agreement only when a matching summary is present", async () => {
-    const ctx = context([], true, { ...scan, summary: "Rückgabe am 12.10.2025" });
+    const ctx = context([], true, { ...scan, text: "Stempel: 12. Okt. 2025", summary: "Rückgabe am 12.10.2025" });
     ctx.previousCitation = { documentId: id, messageId: "last" };
     const result = await events(ctx, question);
     expect(result.find(event => event.type === "text").content).toMatch(/^Ja,.*12.10.2025/);
@@ -736,6 +736,16 @@ describe("follow-ups to the last cited document", () => {
     expect(JSON.stringify(result)).not.toContain("Ja, im erkannten Text");
   });
 
+  it.each(["Ausgestellt am 12.10.2025. Stempel unleserlich.", "Ausgestellt am 12.10.2025."])(
+    "does not confirm stamp dates from unrelated fields in %s", async text => {
+      const ctx = context([], true, { ...scan, text, summary: "Ausgestellt am 12.10.2025." });
+      ctx.previousCitation = { documentId: id, messageId: "last" };
+      create.mockImplementation(async () => finalAnswer("Kein Nachweis."));
+      await events(ctx, question);
+      expect(create).toHaveBeenCalled();
+    },
+  );
+
   it("does not confirm agreement when the summary is missing", async () => {
     const ctx = context([], true, { ...scan, summary: "" });
     ctx.previousCitation = { documentId: id, messageId: "last" };
@@ -745,15 +755,16 @@ describe("follow-ups to the last cited document", () => {
     expect(JSON.stringify(result)).not.toContain("Ja, im erkannten Text");
   });
 
-  it.each(["negative", "unavailable"])("does a fresh search when feedback is %s", async status => {
+  it.each(["negative", "unavailable", "message-only"])("does a fresh search when feedback is %s", async status => {
     const ctx = context([], true, scan);
     const from = ctx.client.from.bind(ctx.client);
     const history = [
-      { id: "last", family_id: ctx.familyId, role: "assistant", content: "Rückgabe", response_state: "conflict",
+      { id: "last", family_id: ctx.familyId, role: "assistant", content: "Rückgabe",
+        feedback: status === "message-only" ? "negative" : null, response_state: "conflict",
         sources: [{ document_id: id, title: scan.title, cited: true, quote: scan.text, excerpt: scan.text }] },
       { id: "first", family_id: ctx.familyId, role: "user", content: "Wann müssen wir die Schulbücher zurückgeben?" },
     ];
-    const feedback = status === "negative" ? { data: [{ rating: "negative" }] } : { data: null, error: new Error() };
+    const feedback = status === "message-only" ? { data: [] } : status === "negative" ? { data: [{ rating: "negative" }] } : { data: null, error: new Error() };
     const eq = vi.fn().mockReturnThis();
     Object.assign(ctx.client, { from: (table: string) => {
       if (table !== "chat_messages" && table !== "chat_feedback_events") return from(table as "documents");
@@ -765,9 +776,13 @@ describe("follow-ups to the last cited document", () => {
     create.mockImplementation(async () => finalAnswer("Kein Nachweis."));
     const stream = await streamAgenticAnswer(question, rowsToHistory(rows), ctx);
     await new Response(stream).text();
-    expect(eq).toHaveBeenCalledWith("message_id", "last");
-    expect(eq).toHaveBeenCalledWith("family_id", ctx.familyId);
-    expect(eq).toHaveBeenCalledWith("rating", "negative");
+    if (status === "message-only") {
+      expect(ctx.previousCitation).toBeUndefined();
+    } else {
+      expect(eq).toHaveBeenCalledWith("message_id", "last");
+      expect(eq).toHaveBeenCalledWith("family_id", ctx.familyId);
+      expect(eq).toHaveBeenCalledWith("rating", "negative");
+    }
     expect(hybridSearch).toHaveBeenCalled();
     expect(create).toHaveBeenCalled();
   });

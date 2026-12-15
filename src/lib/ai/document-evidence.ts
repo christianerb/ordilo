@@ -239,7 +239,7 @@ function dateWarning({ scanned, summary }: NonNullable<DocumentEvidence["dateDis
 
 /** The summary is only a warning. Cite the literal scanned date, never
  * manufacture a second quote or display one year as the winning answer. */
-export function compareScannedDate(pages: DocumentEvidence[]): VerifiedDocumentAnswer | null {
+export function compareScannedDate(pages: DocumentEvidence[], question: string): VerifiedDocumentAnswer | null {
   if (pages.length !== 1) return null;
   const page = pages[0];
   const dates = page.dateDiscrepancy;
@@ -248,8 +248,18 @@ export function compareScannedDate(pages: DocumentEvidence[]): VerifiedDocumentA
   const quote = page.text.match(/\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}\.\s*(?:\d{1,2}\.|\p{L}{3,9}\.?\s)\s*\d{4})\b/gu)
     ?.find(value => normalizeFactText(value) === scanned);
   if (!quote) return null;
+  let text = dates ? dateWarning(dates) : `Ja, im erkannten Text und in der Zusammenfassung steht jeweils der ${scanned}.`;
+  if (/\bstempel\b/iu.test(question)) {
+    const label = page.text.slice(0, page.text.indexOf(quote));
+    if (!/(?:^|\n)\s*stempel(?:datum)?\s*:?\s*$/iu.test(label)) {
+      // A return slip may contain only a return date. Report the two
+      // readings as such, never infer which marks were stamped.
+      if (!dates || !/(?:^|\n)\s*rückgabe\s*:?\s*$/iu.test(label)) return null;
+      text = `Ob das Datum vom Stempel stammt, ist unklar. Zur Rückgabe steht im erkannten Text ${scanned}, in der Zusammenfassung ${dates.summary}. Bitte prüfe das Original.`;
+    }
+  }
   return {
-    text: dates ? dateWarning(dates) : `Ja, im erkannten Text und in der Zusammenfassung steht jeweils der ${scanned}.`,
+    text,
     state: dates ? "conflict" : "answered",
     preserveWording: true,
     sources: [{
