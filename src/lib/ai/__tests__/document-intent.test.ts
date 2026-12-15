@@ -86,3 +86,24 @@ describe('topic document list requests', () => {
     expect(documentTopicListRequest(question)).toBe(false);
   });
 });
+
+describe("document context", () => {
+  it("keeps a change of person across short follow-ups", () => {
+    const history = ["Wann läuft Hannahs Ticket ab?", "Und von Emma?", "Und wo?"]
+      .map(content => ({ role: "user", content }));
+    expect(documentPrefetchQuery("Wie teuer?", history)).toContain("Und von Emma?");
+  });
+
+  it.each(["Welche Rechnungen sind noch offen?", "Welche Verträge sind schon abgelaufen?",
+    "Welche Dokumente haben wir noch nicht unterschrieben?", "Welche Rechnungen haben wir bezahlt?"])(
+    "requires content evidence for %s", question => {
+      expect(documentTopicListRequest(question)).toBe(false);
+    },
+  );
+
+  it.each(["Wie wird die nächste Woche?", "Wer hat die WM gewonnen?", "Wie ist das Wetter in Berlin?"])(
+    "does not inherit a document from an article in %s", question => {
+      expect(documentPrefetchQuery(question, [{ role: "user", content: "Wann läuft das Ticket ab?" }])).toBeNull();
+    },
+  );
+});

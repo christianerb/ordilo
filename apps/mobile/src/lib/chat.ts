@@ -3,6 +3,7 @@ import { apiJson, getApiUrl } from "./api";
 import {
   CHAT_ACTION_TARGET_LABELS,
   CHAT_TOOL_STEP_LABELS,
+  documentProgressLabel,
   buildAssistantHistoryContext,
   formatChatActionDate,
   getChatActionContent,
@@ -116,6 +117,8 @@ export type ToolCallState = "start" | "done" | "error";
 export interface ToolCallProgress {
   toolName: string;
   state: ToolCallState;
+  documentTitle?: string;
+  documentCount?: number;
 }
 
 export type ChatStreamEvent =
@@ -125,6 +128,7 @@ export type ChatStreamEvent =
       toolName: string;
       state: ToolCallState;
       documentTitle?: string;
+      documentCount?: number;
     }
   | { type: "text"; content: string }
   | { type: "replace"; content: string }
@@ -231,6 +235,8 @@ export function getChatThinkingLabel(
     .find((call) => call.state === "start");
   const latest = active ?? toolCalls[toolCalls.length - 1];
 
+  const detail = latest && documentProgressLabel(latest);
+  if (detail) return `${detail} …`;
   if (active) return `${getToolStepLabel(active.toolName)} …`;
   if (latest?.state === "error") return "Da ist was schiefgegangen.";
   if (latest?.state === "done") return "Ordilo formuliert die Antwort …";
@@ -303,9 +309,9 @@ export function applyChatEvent(
         (call) => call.toolName === event.toolName && call.state === "start",
       );
       if (event.state === "start") {
-        toolCalls.push({ toolName: event.toolName, state: "start" });
+        toolCalls.push({ toolName: event.toolName, state: "start", documentTitle: event.documentTitle });
       } else if (openIndex >= 0) {
-        toolCalls[openIndex] = { toolName: event.toolName, state: event.state };
+        toolCalls[openIndex] = { toolName: event.toolName, state: event.state, documentCount: event.documentCount };
       } else {
         toolCalls.push({ toolName: event.toolName, state: event.state });
       }

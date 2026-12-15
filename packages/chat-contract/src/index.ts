@@ -207,14 +207,30 @@ export const CHAT_FEEDBACK_REASON_OPTIONS: ReadonlyArray<{
 
 export type ChatToolCallState = "start" | "done" | "error";
 
+export function documentProgressLabel(step: {
+  toolName: string;
+  state: ChatToolCallState;
+  documentTitle?: string;
+  documentCount?: number;
+}): string | null {
+  if (step.toolName === "read_document" && step.state === "start" && step.documentTitle) {
+    return `Liest „${step.documentTitle}“`;
+  }
+  if (step.toolName === "search_documents" && step.state === "done" && step.documentCount) {
+    return step.documentCount === 1 ? "Prüft eine Unterlage" : `Prüft ${step.documentCount} Unterlagen`;
+  }
+  return null;
+}
+
 export type ChatWireEvent =
   | { type: "conversation"; conversationId: string }
   | {
       type: "tool";
       toolName: string;
       state: ChatToolCallState;
-      /** Voice turns only: the family document a read_document call opens. */
+      /** The family document a read_document call opens. */
       documentTitle?: string;
+      documentCount?: number;
     }
   | { type: "text"; content: string }
   | { type: "replace"; content: string }
@@ -334,6 +350,9 @@ export function parseChatWireEvent(raw: unknown): ChatWireEvent | null {
             type: "tool",
             toolName: raw.tool,
             state: raw.state,
+            ...(typeof raw.document_count === "number" && Number.isSafeInteger(raw.document_count) && raw.document_count > 0
+              ? { documentCount: raw.document_count }
+              : {}),
             ...(typeof raw.title === "string" && raw.title.trim()
               ? { documentTitle: raw.title.trim() }
               : {}),

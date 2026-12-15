@@ -685,15 +685,16 @@ describe("buildAgenticSystemPrompt", () => {
     expect(prompt).toContain("Familientagebuch, kein Aktenschrank");
     // The source is named inside the sentence; the citations are listed below.
     expect(prompt).toContain('Schreibe niemals "Quelle: …"');
-    expect(prompt).toContain("zwei bis vier Saetze");
+    expect(prompt).toContain("zwei bis vier Sätze");
     // Warmth must never smuggle in an unproven fact.
-    expect(prompt).toContain("bringt NIE einen neuen Fakt");
+    expect(prompt).toContain("Keine unbelegte Entwarnung");
     // A worked pair beats an adjective: both the wrong and the right shape.
     expect(prompt).toContain("Falsch (Datenfeld)");
     expect(prompt).toContain("Richtig (Ordilo)");
     // The sample answer is copied verbatim, so it must not teach the prompt's
     // own ASCII transliteration back to the family.
-    expect(prompt).toContain("läuft noch bis zum");
+    expect(prompt).toContain("Für einen einzelnen Fakt genügt ein vollständiger Satz");
+    expect(prompt).not.toContain("müsst ihr euch darum also nicht kümmern");
     expect(prompt).not.toMatch(/Richtig \(Ordilo\).*(laeuft|gueltig|muesst)/);
   });
 
@@ -1794,7 +1795,7 @@ describe("streamAgenticAnswer — text buffering and hedging guardrail", () => {
     expect(toolNames).toContain("read_document");
   });
 
-  it("names the opened family document on voice read steps only", async () => {
+  it("names the opened family document on voice and text read steps", async () => {
     const documentId = "11111111-2222-4333-8444-555555555555";
     const readCall = () =>
       fakeOpenAIStream([
@@ -1845,6 +1846,7 @@ describe("streamAgenticAnswer — text buffering and hedging guardrail", () => {
       type: "tool",
       tool: "read_document",
       state: "start",
+      title: "Kita-Brief",
     });
   });
 

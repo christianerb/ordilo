@@ -57,14 +57,16 @@ for (const item of cases) {
 const conversations = new Map<string, string>();
 /** Sentences already used in a conversation, for the cross-turn repetition check. */
 const sentencesByConversation = new Map<string, string[]>();
-const results: Array<{ id: string; passed: boolean; failures: string[]; firstAnswerMs: number | null; totalMs: number; answer?: string; conversationId?: string; quotes?: string[] }> = [];
+const results: Array<{ id: string; passed: boolean; failures: string[]; firstAnswerMs: number | null; firstProgressMs: number | null; readyMs: number | null; totalMs: number; answer?: string; conversationId?: string; quotes?: string[] }> = [];
 const normal = (value: string) => value.toLocaleLowerCase("de-DE").replace(/\s+/g, " ").trim();
 for (const test of cases) {
   const start = performance.now();
+  let progress: number | null = null; let ready: number | null = null;
   let first: number | null = null; let answer = ""; let state = "answered"; let done = false; let saved = false;
   let sources: ChatSource[] = []; let buffer = ""; const failures: string[] = [];
   let cardType: string | null = null; let cardJson = ""; const confirmationTools: string[] = [];
   try {
+    if (test.followUpTo && !conversations.has(test.followUpTo)) throw new Error("Missing parent conversation");
     const response = await fetch(new URL("/api/chat", base), {
       method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(55_000),
@@ -77,6 +79,9 @@ for (const test of cases) {
       if (!line.trim()) return;
       const event = parseChatWireEvent(JSON.parse(line));
       if (!event) return;
+      if (event.type === "tool" && event.state === "start") progress ??= Math.round(performance.now() - start);
+      if (event.type === "answer_ready") ready ??= Math.round(performance.now() - start);
+      if (event.type === "card" || event.type === "confirmation") first ??= performance.now() - start;
       if (event.type === "conversation") conversations.set(test.id, event.conversationId);
       if (event.type === "text" || event.type === "replace") {
         answer = event.type === "replace" ? event.content : answer + event.content;
@@ -171,13 +176,19 @@ for (const test of cases) {
   const totalMs = Math.round(performance.now() - start);
   if (test.maxTotalMs !== undefined && totalMs > test.maxTotalMs) failures.push(`slow:total:${totalMs}>${test.maxTotalMs}`);
   if (test.maxFirstAnswerMs !== undefined && first !== null && first > test.maxFirstAnswerMs) failures.push(`slow:first-answer:${Math.round(first)}>${test.maxFirstAnswerMs}`);
-  results.push({ id: test.id, passed: failures.length === 0, failures, firstAnswerMs: first === null ? null : Math.round(first), totalMs, conversationId: conversations.get(test.id), ...(process.env.ORDILO_EVAL_SYNTHETIC === "1" ? { answer, quotes: sources.map(source => source.quote ?? source.excerpt) } : {}) });
+  results.push({ id: test.id, passed: failures.length === 0, failures, firstProgressMs: progress, readyMs: ready, firstAnswerMs: first === null ? null : Math.round(first), totalMs, conversationId: conversations.get(test.id), ...(process.env.ORDILO_EVAL_SYNTHETIC === "1" ? { answer, quotes: sources.map(source => source.quote ?? source.excerpt) } : {}) });
   console.error(`${test.id}: ${failures.length ? failures.join(",") : "pass"} (${totalMs} ms)`);
 }
 const durations = results.map((item) => item.totalMs).sort((a, b) => a - b);
 const firstAnswers = results.map((item) => item.firstAnswerMs).filter((value): value is number => value !== null).sort((a, b) => a - b);
 const percentile = (values: number[], p: number) => values.length ? values[Math.ceil(values.length * p) - 1] : null;
+const progressTimes = results.flatMap(item => item.firstProgressMs === null ? [] : [item.firstProgressMs]).sort((a, b) => a - b);
+const readyTimes = results.flatMap(item => item.readyMs === null ? [] : [item.readyMs]).sort((a, b) => a - b);
 const report = JSON.stringify({
+  firstProgressP50Ms: percentile(progressTimes, 0.5),
+  firstProgressP95Ms: percentile(progressTimes, 0.95),
+  readyP50Ms: percentile(readyTimes, 0.5),
+  readyP95Ms: percentile(readyTimes, 0.95),
   passed: results.every((item) => item.passed),
   failed: results.filter((item) => !item.passed).map((item) => `${item.id}: ${item.failures.join(",")}`),
   cases: results,

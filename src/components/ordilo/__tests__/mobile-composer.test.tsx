@@ -44,10 +44,11 @@ describe("MobileComposer", () => {
     render(<MobileComposer onSearch={onSearch} onOpenActions={vi.fn()} isLoading />);
 
     const input = screen.getByRole("textbox") as HTMLTextAreaElement;
-    expect(input.disabled).toBe(true);
+    expect(input.disabled).toBe(false);
     fireEvent.change(input, { target: { value: "Und die Frist?" } });
     fireEvent.click(screen.getByRole("button", { name: /senden/i }));
     expect(onSearch).not.toHaveBeenCalled();
+    expect(input.value).toBe("Und die Frist?");
 
     expect(
       (screen.getByRole("button", { name: /senden/i }) as HTMLButtonElement)

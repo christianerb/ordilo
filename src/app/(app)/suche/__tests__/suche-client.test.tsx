@@ -597,6 +597,8 @@ describe("SucheClient — Chat Interaction (Streaming)", () => {
         return body.operation_id;
       });
     expect(operationIds[1]).toBe(operationIds[0]);
+    expect(screen.getAllByText("Nochmal dieselbe Frage")).toHaveLength(1);
+    expect(JSON.parse(String(vi.mocked(global.fetch).mock.calls[1][1]?.body)).history).toEqual([]);
   });
 });
 
@@ -1059,5 +1061,49 @@ describe("SucheClient — Chat History Accessibility", () => {
   it("does not open the chat history dropdown by default", () => {
     render(<SucheClient {...defaultProps} conversations={conversations} />);
     expect(screen.queryByTestId("chat-list-dropdown")).toBeNull();
+  });
+});
+
+describe("Conversation boundaries", () => {
+  function delayedResponse() {
+    let controller!: ReadableStreamDefaultController<Uint8Array>;
+    const stream = new ReadableStream<Uint8Array>({
+      start(c) { controller = c; },
+    });
+    global.fetch = vi.fn().mockResolvedValueOnce(new Response(stream))
+      .mockResolvedValueOnce(streamResponse([{ type: "text", content: "Ok." }, { type: "done" }]));
+    return async (...events: unknown[]) => act(async () => {
+      for (const event of events) {
+        controller.enqueue(new TextEncoder().encode(JSON.stringify(event) + "\n"));
+      }
+      if (!events.length) controller.close();
+    });
+  }
+
+  it("retires the stop button while the completed answer is saved", async () => {
+    const emit = delayedResponse();
+    render(<SucheClient {...defaultProps} />);
+    await submitQuery("Hallo");
+    await emit({ type: "text", content: "Guten Tag." }, { type: "answer_ready" });
+    expect(screen.queryByText("Antwort stoppen")).toBeNull();
+    expect(screen.getByText(/Wird gespeichert/)).toBeDefined();
+    await emit({ type: "done" });
+    await emit();
+    expect(composerBusy).toBe(false);
+  });
+
+  it("ignores a late conversation id and releases the new chat immediately", async () => {
+    const emit = delayedResponse();
+    render(<SucheClient {...defaultProps} />);
+    await submitQuery("Alt");
+    const request = vi.mocked(global.fetch).mock.calls[0][1]!;
+    fireEvent.click(screen.getByTestId("new-chat-button"));
+    expect(request.signal?.aborted).toBe(true);
+    expect(composerBusy).toBe(false);
+    await emit({ type: "conversation", conversation_id: "stale" }, { type: "done" });
+    await emit();
+    await submitQuery("Neu");
+    expect(JSON.parse(String(vi.mocked(global.fetch).mock.calls[1][1]?.body))).toMatchObject({ history: [] });
+    expect(vi.mocked(global.fetch).mock.calls[1][1]?.body).not.toContain("stale");
   });
 });

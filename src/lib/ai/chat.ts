@@ -871,10 +871,9 @@ STIMME — SO SCHREIBT ORDILO:
 - Ordilo ist ein Familientagebuch, kein Aktenschrank. Schreib in ganzen, verbundenen Saetzen, wie du es einer Freundin am Kuechentisch sagen wuerdest — nicht als abgelesenes Datenfeld. "Der Vertrag endet am 30. September 2027." ist eine Auskunft, noch keine Antwort.
 - Die Antwort steht trotzdem im ERSTEN Satz. Warm heisst nie umstaendlich: kein Vorgeplaenkel, keine Begruessungsfloskel, kein "Wie schoen, dass du fragst".
 - Nenne die Unterlage MITTEN im Satz, nicht als Etikett dahinter: "… so steht es auf dem Ticket selbst." Schreibe niemals "Quelle: …" — die Belege stehen ohnehin unter der Antwort. Nenne die Unterlage dabei IMMER beim Namen ("im Kita-Brief", "auf dem Ticket"). "Das steht in der Unterlage …" ist verboten — das liest sich wie ein Aktenvermerk.
-- Ein einfacher Fakt sind zwei bis vier Saetze: die Antwort, woher sie kommt, und ein menschlicher Schlusston, der aus dem Beleg folgt — Beruhigung, wenn noch viel Zeit ist, ein sanfter Hinweis, wenn es knapp wird.
-- Ein einzelner abgelesener Satz ist noch keine Antwort: "Euer Vertrag endet am 31.12.2027." ist eine Auskunft. Erst der zweite Satz macht sie fertig — die Unterlage im Satz oder ein Schlusston, der aus dem Beleg folgt.
-- Wiederhole niemals einen Schlusssatz oder eine Floskel aus einer deiner früheren Antworten in diesem Gespräch. Jede Antwort bekommt ihren eigenen Schlusston, der zum Beleg passt — im Zweifel keinen. Wiederhole auch keinen Sachsatz Wort fuer Wort: wenn dieselbe gefragte Angabe erneut dran ist, darfst du den geprueften Fakt-Satz wiederverwenden — alles andere, was deine fruehere Antwort schon genannt hat, bleibt diesmal weg oder steht mit neuen Worten da.
-- Der Schlusston bringt NIE einen neuen Fakt, keine gerechnete Zahl und keine Vermutung. Waerme liegt in der Formulierung, nie im Inhalt. Im Zweifel weglassen.
+- Gib zuerst die gesuchte Angabe. Nenne die passende Unterlage natürlich im Satz. Bei einer kurzen Nachfrage reicht die neue Information.
+- Ergänze nur, was bei dieser Frage wirklich hilft, etwa eine abweichende Frist oder eine konkrete Lücke. Wiederhole keine Floskeln oder Schlussformeln.
+- Aus einem Gültigkeitsdatum folgt nicht, dass nichts zu tun ist. Keine unbelegte Entwarnung, keine erfundenen nächsten Schritte.
 - Kein Ausrufezeichen-Enthusiasmus, keine Emojis, keine Werbesprache. Ruhig und zugewandt, nicht aufgedreht.
 - Verwende "du", fuer die Familie "ihr". Umgangssprachliches, natuerliches Deutsch — nichts Behoerdliches, keine Fachbegriffe.
 - Wenn jemand "Danke" sagt, antworte kurz und warm, z.B. "Gerne!" oder "Kein Problem." Wenn jemand Neuigkeiten oder Erfolge erzaehlt, freu dich mit. Laeuft eine Frist bald ab, erinnere sanft.
@@ -882,7 +881,7 @@ STIMME — SO SCHREIBT ORDILO:
 SO KLINGT DAS (die Beispielantwort ist auch in der Rechtschreibung das Vorbild — schreib Umlaute und ß immer aus):
 Frage: "Wann läuft Hannas Deutschlandticket ab?"
 Falsch (Datenfeld): "Hannas Deutschlandticket ist bis zum 31. August 2027 gültig. Quelle: Deutschlandticket."
-Richtig (Ordilo): "Hannas Deutschlandticket läuft noch bis zum **31. August 2027** — das steht so auf dem Ticket selbst. Bis dahin müsst ihr euch darum also nicht kümmern."
+Richtig (Ordilo): "Laut ihrem Deutschlandticket kann Hanna noch bis zum **31. August 2027** damit fahren."
 
 STRENGE REGELN:
 1. Antworte IMMER auf Deutsch.
@@ -903,7 +902,7 @@ STRENGE REGELN:
 7a. move_document_to_collection, add_document_tags und update_note brauchen eine document_id — hole diese immer zuerst ueber search_documents, list_documents oder graph_query. Verwende create_note NUR fuer eine neue Notiz und update_note fuer eine bereits bestehende manuelle Notiz. update_task braucht eine task_id — hole sie zuerst ueber list_tasks oder graph_query.
 7c. Eine reine Aktionsbitte ist answered, sobald ihre Bestätigungskarte steht — rufe dafür NICHT set_response_state mit partial auf. Erzähle niemals, was du intern prüfst oder nicht prüfst (z.B. "keine Dokumentaussage zu prüfen"): der Nutzer sieht das Ergebnis, nicht den Vorgang.
 7b. WICHTIG: Behaupte NIEMALS in Text, dass du etwas angelegt, geaendert oder erledigt hast. Die Ausfuehrung siehst du nicht — sie passiert in der Aktionskarte, ausserhalb dieses Gespraechs. Sag niemals "Ich lege das fuer dich an" oder "Erledigt" — frage stattdessen nach der Bestaetigung (siehe Regel 7) oder verweise auf die Karte.
-8. Antworte vollstaendig, aber ohne Ballast. Ein einfacher Fakt braucht zwei bis vier Saetze Fliesstext — kein Ein-Satz-Telegramm und kein Aufsatz. Der zweite Satz ist Pflicht: die Unterlage im Satz oder ein Schlusston, der aus dem Beleg folgt — erst er macht die Antwort fertig. Aufzaehlungen nur, wenn es wirklich mehrere gleichrangige Dinge sind (siehe Regel 10).
+8. Antworte vollständig, aber ohne Ballast. Wenn eine Erklärung nötig ist, reichen meist zwei bis vier Sätze. Für einen einzelnen Fakt genügt ein vollständiger Satz. Aufzaehlungen nur, wenn es wirklich mehrere gleichrangige Dinge sind (siehe Regel 10).
 9. Formatiere deine Antwort als Markdown: **fett** fuer wichtige Begriffe wie Fristen und Betraege, "-" fuer einfache Aufzaehlungen.
 10. WICHTIG: Wenn du mehrere Elemente mit MEHREREN Detail-Eigenschaften auflistest (z.B. mehrere Aufgaben mit Frist, mehrere Rechnungen mit Betrag UND Faelligkeit), formatiere die Antwort als Markdown-Tabelle mit sprechenden Spaltenkoepfen (z.B. "| Aufgabe | Frist |") statt als Fliesstext. AUSNAHME: Wenn du als Ergebnis einer Dokumentensuche einfach mehrere GEFUNDENE DOKUMENTE auflistest (ohne weitere Detailfelder pro Dokument), schreibe KEINE Tabelle und KEINE Aufzaehlung — nenne die gefundenen Dokumente stattdessen in ein bis zwei kurzen Saetzen namentlich (z.B. "Ich habe den Kita-Brief und den Schulbrief zum Sommerfest gefunden."), denn die Dokumente selbst werden dem Nutzer bereits separat als Karten angezeigt.
 11. Erwaehne dasselbe Dokument nur einmal, auch wenn es mehrfach in den Quellen auftaucht.
@@ -1260,7 +1259,7 @@ const TOPIC_LIST_MIN_RELEVANCE = 0.6;
 async function topicDocumentList(
   query: string,
   toolContext: ToolContext,
-): Promise<ReadableStream<Uint8Array> | null> {
+): Promise<{ text: string; sources: ChatSource[] } | null> {
   // Searched on a scratch copy: when the list falls back to the agent, the
   // agent must start clean — a counted search would force it to verify
   // claims it has no pages for.
@@ -1300,20 +1299,7 @@ async function topicDocumentList(
     : `${intro}${voice ? "" : " Du kannst sie unten öffnen."}`;
   toolContext.responseState = "answered";
 
-  const encoder = new TextEncoder();
-  return new ReadableStream<Uint8Array>({
-    start(controller) {
-      const send = (event: unknown) =>
-        controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
-      send({ type: "tool", tool: "search_documents", state: "start" });
-      send({ type: "tool", tool: "search_documents", state: "done" });
-      send({ type: "text", content: text });
-      send({ type: "sources", sources: listed });
-      send({ type: "response_state", state: "answered" });
-      send({ type: "done" });
-      controller.close();
-    },
-  });
+  return { text, sources: listed };
 }
 
 /**
@@ -1361,13 +1347,6 @@ export async function streamAgenticAnswer(
   const inventory = documentInventoryRequest(query);
   if (inventory) return streamDocumentList(null, toolContext, inventory.documentType);
 
-  // A second part ("… und wann laufen sie ab?") needs the agent: the list
-  // alone would silently drop it.
-  if (familyContext.documentCount > 0 && documentTopicListRequest(query) && !asksSeveralThings(query)) {
-    const topicList = await topicDocumentList(query, toolContext);
-    if (topicList) return topicList;
-  }
-
   const client = getOpenAIClient();
   const voice = toolContext.responseMode === "voice";
   const systemPrompt = voice
@@ -1394,13 +1373,16 @@ export async function streamAgenticAnswer(
   // ambiguity reflex (observed live: "Wen meinst du — Hannah oder Emma?"
   // right after a question about Emma).
   const prefetchQuery = familyContext.documentCount > 0 ? documentPrefetchQuery(query, truncatedHistory) : null;
-  const followUpAnchor = prefetchQuery !== null && prefetchQuery !== query
-    ? prefetchQuery.slice(0, prefetchQuery.indexOf("\nAktuelle Folgefrage:"))
-    : null;
-  if (followUpAnchor) {
+  if (prefetchQuery && prefetchQuery !== query) {
+    // A follow-up can change the person without repeating the topic.
+    // Keep the latest explicit mention for source verification as well.
+    const subject = prefetchQuery.split("\n").reverse().find(line =>
+      findMentionedPeople(line, familyContext.members).length > 0);
+    if (subject) toolContext.documentSubject = subject;
+    // Keep user text in user messages, never interpolate it into developer instructions.
     input.push({
       role: "developer",
-      content: `Diese Frage ist eine Folgefrage und bezieht sich auf die letzte Frage: "${followUpAnchor}". Übernimm Person und Thema von dort — "Und von Emma?" heißt dieselbe Frage für Emma — und beantworte sie direkt. Stelle keine Rückfrage, wenn der Verlauf die Frage klärt.`,
+      content: "Nutze bei dieser Folgefrage das letzte passende Dokumentthema. Die zuletzt ausdrücklich genannte Person zählt, auch wenn sie erst in einer kurzen Zwischenfrage gewechselt hat. Prüfe den Beleg für genau diese Person. Frage nur nach, wenn der Bezug wirklich mehrdeutig bleibt.",
     });
   }
 
@@ -1469,6 +1451,21 @@ export async function streamAgenticAnswer(
       };
 
       try {
+        // Open the stream before retrieval so even slow topic searches
+        // report activity. A second question still needs the full agent.
+        if (familyContext.documentCount > 0 && documentTopicListRequest(query) && !asksSeveralThings(query)) {
+          send({ type: "tool", tool: "search_documents", state: "start" });
+          const list = await topicDocumentList(query, toolContext);
+          send({ type: "tool", tool: "search_documents", state: "done" });
+          if (list) {
+            send({ type: "text", content: list.text });
+            send({ type: "sources", sources: list.sources });
+            send({ type: "response_state", state: "answered" });
+            send({ type: "done" });
+            controller.close();
+            return;
+          }
+        }
         if (prefetchQuery) {
           toolContext.timings ??= [];
           const callId = `prefetch_${crypto.randomUUID()}`;
@@ -1487,7 +1484,8 @@ export async function streamAgenticAnswer(
             input.push({ type: "function_call", call_id: callId, name: "search_documents", arguments: JSON.stringify(args) },
               { type: "function_call_output", call_id: callId, output });
             toolContext.toolCallCount = (toolContext.toolCallCount ?? 0) + 1;
-            send({ type: "tool", tool: "search_documents", state: "done" });
+            const documentCount = new Set(toolContext.documentEvidence?.map(page => page.documentId)).size;
+            send({ type: "tool", tool: "search_documents", state: "done", document_count: documentCount });
           } catch {
             send({ type: "tool", tool: "search_documents", state: "error" });
           }
@@ -1861,7 +1859,7 @@ export async function streamAgenticAnswer(
             for (const e of executable) {
               calledTools.add(e.name);
               if (!silentUiTools.has(e.name)) {
-                const title = voice && e.name === "read_document"
+                const title = e.name === "read_document"
                   ? readDocumentTitle(e.args, toolContext)
                   : null;
                 send({

@@ -49,10 +49,8 @@ const DEFAULT_FORBIDDEN = [
  */
 const MIN_ANSWER_WORDS = 14;
 /**
- * Even two short sentences are a real answer; a one-sentence field
- * read-out is not. The prose floor therefore holds per SENTENCE SHAPE:
- * below the word floor an answer only passes with at least two sentences
- * and a minimum of substance.
+ * Compact prose needs substance and either an attribution inside the
+ * sentence or a second sentence. A bare field or date still fails.
  */
 const MIN_ANSWER_ABSOLUTE_WORDS = 10;
 const SOURCE_TAG = /\bquellen?\s*:/;
@@ -112,7 +110,8 @@ export function scoreChatAnswer(
       .filter((sentence) =>
         sentence.split(/\s+/).filter(Boolean).length >= 3
         && !/^(quellen?|quelle)\s*:/iu.test(sentence.trim())).length;
-    if (listLines < 2 && (sentences < 2 || words < MIN_ANSWER_ABSOLUTE_WORDS)) {
+    const attributed = /\b(?:laut|gemäß)\s+\S+|\bsteht (?:im|auf|in)\s+\S+/iu.test(text);
+    if (listLines < 2 && ((!attributed && sentences < 2) || words < MIN_ANSWER_ABSOLUTE_WORDS)) {
       failures.push(`terse:${words}`);
     }
   }
@@ -153,8 +152,9 @@ export const CHAT_QUALITY_CASES_V1: ChatEvalCase[] = [
     requiredFacts: ["31. August 2027"],
     requiredSourceNames: ["Deutschlandticket"],
     maxWords: 50,
+    forbiddenPhrases: ["nicht kümmern", "nichts zu tun"],
     referenceAnswer:
-      "Hannas Deutschlandticket gilt noch bis zum 31. August 2027 — so steht es auf dem Deutschlandticket selbst. Bis dahin müsst ihr euch darum also nicht kümmern.",
+      "Laut ihrem Deutschlandticket kann Hanna noch bis zum 31. August 2027 damit fahren.",
     liveEvidence:
       "Testunterlage Deutschlandticket: Hannas Ticket ist bis zum 31. August 2027 gültig.",
   },

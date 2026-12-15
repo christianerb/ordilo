@@ -2,7 +2,7 @@ import { z } from "zod";
 import { isTravelTicket } from "./document-type";
 import type { ChatSource } from "@ordilo/chat-contract";
 import { redactPII } from "./pii-redact";
-import { matchesPersonName } from "@/lib/schemas/search";
+import { findMentionedMembers, matchesPersonName } from "@/lib/schemas/search";
 
 type Client = Awaited<ReturnType<typeof import("@/lib/supabase/server").createClient>>;
 
@@ -507,13 +507,19 @@ export function pageCarriesQuote(pageText: string, passages: string[]): boolean 
   });
 }
 
-export function verifyDocumentAnswer(args: unknown, evidence: DocumentEvidence[], people: string[] = [], question = "", today?: Date):
+export function verifyDocumentAnswer(args: unknown, evidence: DocumentEvidence[], people: string[] = [], question = "", today?: Date, subject = question):
   | { text: string; sources: ChatSource[]; state: "answered" | "partial" | "conflict" | "not_found"; gap?: string; unverified_claims?: string[] }
   | { error: string } {
   const parsed = documentAnswerSchema.safeParse(args);
   if (!parsed.success) return { error: "Nutze claims mit Text, document_id, page_number und wörtlichem Zitat, sowie state." };
   if (!parsed.data.claims.length && (parsed.data.state === "answered" || !parsed.data.gap)) return { error: "Eine beantwortete Frage braucht einen Beleg; ohne Beleg beschreibe die konkrete Lücke in gap." };
   if (parsed.data.state === "conflict" && parsed.data.claims.length < 2) return { error: "Ein Widerspruch braucht beide belegten Angaben." };
+  const requested = findMentionedMembers(subject, people);
+  const wantsClock = /\b(?:um (?:wie\s*viel|welche) uhr|uhrzeit)\b/iu.test(question);
+  if (parsed.data.state === "answered" && wantsClock
+    && !parsed.data.claims.some(claim => /\b\d{1,2}(?::\d{2}\b|(?:\.\d{2})?\s*Uhr\b)/iu.test(claim.text))) {
+    return { error: "Nenne die belegte Uhrzeit. Fehlt sie, benenne die Lücke statt nur das Datum zu nennen." };
+  }
   const temporalQuestion = /\bwann\b|um welche uhrzeit/iu.test(question);
   const clock = /\b\d{1,2}:\d{2}\b/u;
   if (parsed.data.state === "answered" && temporalQuestion
@@ -549,8 +555,14 @@ export function verifyDocumentAnswer(args: unknown, evidence: DocumentEvidence[]
     if (page.page === null && passages.length > 1) {
       return "Für diese Fundstelle liegen keine Seitenzahlen vor. Zitiere eine einzelne zusammenhängende Stelle statt mehrerer Stellen.";
     }
+    // A real quote for a sibling can still answer the wrong question.
+    const sourceText = `${page.title ?? ""} ${page.text}`;
+    const sourcePeople = findMentionedMembers(sourceText, people);
+    if (requested.length === 1 && sourcePeople.length && !sourcePeople.includes(requested[0])) {
+      return "Die Fundstelle nennt ein anderes Familienmitglied. Suche nach der gefragten Person oder benenne die Lücke.";
+    }
     for (const person of people) {
-      if (matchesPersonName(claim.text, person) && !matchesPersonName(`${page.title ?? ""} ${page.text}`, person)) {
+      if (matchesPersonName(claim.text, person) && !matchesPersonName(sourceText, person)) {
         return "Die genannte Person gehört nicht zu dieser Fundstelle. Lies die Unterlage der richtigen Person.";
       }
     }

@@ -42,7 +42,7 @@ export interface AISearchBarProps {
   onValueChange?: (value: string) => void;
   /** Placeholder text (German). Defaults to "Frage Ordilo oder suche nach Dokumenten…". */
   placeholder?: string;
-  /** When true, the input and send button are disabled and no submit fires. */
+  /** When true, drafting stays available but submitting is blocked. */
   isLoading?: boolean;
   /**
    * "stacked" puts the text on its own full-width row with the controls
@@ -488,7 +488,7 @@ export function AISearchBar({
         stacked
           ? "flex flex-col gap-1 rounded-ordilo-md px-3 py-2"
           : "flex items-center gap-2 rounded-full py-2 pr-1.5 pl-3",
-        isLoading ? "border-transparent opacity-70" : "border-border",
+        isLoading ? "border-transparent" : "border-border",
         className,
       )}
     >
@@ -522,7 +522,6 @@ export function AISearchBar({
           }
         }}
         onFocus={onFocus}
-        disabled={isLoading}
         placeholder={listening ? "Ich höre zu …" : placeholder}
         rows={1}
         aria-label="Such- und Chat-Eingabe"

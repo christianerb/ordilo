@@ -487,6 +487,8 @@ async function handleChat(request: Request): Promise<Response> {
         // is measurable instead of guessed (time-to-first-visible-word
         // from the user's perspective, tool calls per answer).
         let firstVisibleAt: number | null = null;
+        let firstProgressAt: number | null = null;
+        let readyAt: number | null = null;
 
         const reader = stream.getReader();
         const decoder = new TextDecoder();
@@ -523,7 +525,9 @@ async function handleChat(request: Request): Promise<Response> {
             // `done` is terminal for clients. Hold it until the best-effort
             // persistence event has been emitted, so freshly streamed
             // answers can receive feedback immediately.
+            if (event.type === "tool" && event.state === "start") firstProgressAt ??= Date.now();
             if (event.type === "done") {
+              readyAt = Date.now();
               streamDone = true;
               if (!repairMessageId) ctrl.enqueue(encoder.encode(JSON.stringify({ type: "answer_ready" }) + "\n"));
               return;
@@ -686,6 +690,8 @@ async function handleChat(request: Request): Promise<Response> {
             event: "chat_metrics",
             family_id: familyId,
             conversation_id: conversationId || null,
+            first_progress_ms: firstProgressAt === null ? null : firstProgressAt - requestStartedAt,
+            answer_ready_ms: readyAt === null ? null : readyAt - requestStartedAt,
             ttft_ms:
               firstVisibleAt === null
                 ? null

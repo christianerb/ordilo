@@ -592,3 +592,39 @@ describe("topic document lists", () => {
     expect(result.find(event => event.type === "text")).toBeDefined();
   });
 });
+
+it("streams search progress before the topic list has been ranked", async () => {
+  let finish!: () => void;
+  vi.mocked(rerankResults).mockImplementationOnce(async (_, hits) => {
+    await new Promise<void>(resolve => { finish = resolve; });
+    return hits;
+  });
+  const result = streamAgenticAnswer("Welche Dokumente haben wir zur Schule?", [], context());
+  await vi.waitFor(() => expect(finish).toBeDefined());
+  try {
+    const reader = (await result).getReader();
+    const first = await reader.read();
+    expect(JSON.parse(new TextDecoder().decode(first.value))).toMatchObject({
+      type: "tool", tool: "search_documents", state: "start",
+    });
+  } finally {
+    finish();
+  }
+}, 1500);
+
+it("rejects a sibling's valid quote after the user switches to Emma", async () => {
+  create.mockResolvedValueOnce(round("answer_from_documents", {
+    claims: [claim], state: "answered", answer: claim.text,
+  })).mockResolvedValueOnce(finalAnswer("Für Emma fehlt der Beleg."));
+  const ctx = context();
+  const stream = await streamAgenticAnswer("Und ab wann gilt es?", [
+    { role: "user", content: "Wann läuft Hannahs Ticket ab?" },
+    { role: "assistant", content: claim.text },
+    { role: "user", content: "Und von Emma?" },
+  ], ctx);
+  const output = await new Response(stream).text();
+  expect(ctx.documentSubject).toContain("Emma");
+  expect(output).not.toContain(claim.text);
+  expect(ctx.documentAnswer).toBeUndefined();
+  expect(output).toContain('"document_count":1');
+});

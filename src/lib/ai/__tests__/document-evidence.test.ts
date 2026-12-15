@@ -511,3 +511,13 @@ describe("past dates stated as if still ahead", () => {
     expect(verifyDocumentAnswer(current, expiredPages, ["Hannah"], "", today)).not.toHaveProperty("error");
   });
 });
+
+it("does not accept Hannah's ticket as a complete answer about Emma", () => {
+  expect(verifyDocumentAnswer(answer, pages, ["Hannah", "Emma"], "Wann läuft Emmas Ticket ab?")).toHaveProperty("error");
+});
+
+it("does not pass a date alone as a clock time", () => {
+  const passage = "Elternabend am 15.09.2027 um 19:30 Uhr.";
+  const claims = [{ document_id: id, page_number: 2, text: "Der Elternabend ist am 15.09.2027.", quote: passage }];
+  expect(verifyDocumentAnswer({ claims, state: "answered" }, [{ ...pages[0], text: passage }], [], "Um wie viel Uhr ist der Elternabend?")).toHaveProperty("error");
+});

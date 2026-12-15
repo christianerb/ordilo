@@ -84,7 +84,7 @@ export async function rerankResults(
     const prompt = `Bewerte die Relevanz der folgenden Dokumente fuer die Suchanfrage.
 Ursprüngliche Nutzerfrage: "${userQuestion}"
 Aktueller Suchschritt: "${query}"
-Beurteile die Treffer für die Nutzerfrage. Ein allgemeiner Suchschritt darf den gesuchten Unterlagentyp, die Person oder Institution nicht aufweichen. Nur bei einer unvollständigen Folgefrage dient der Suchschritt dazu, den Bezug zu klären.
+Beurteile die Treffer für die Nutzerfrage. Ein allgemeiner Suchschritt darf den gesuchten Unterlagentyp, die Person oder Institution nicht aufweichen. Nur bei einer unvollständigen Folgefrage dient der Suchschritt dazu, den Bezug zu klären. Bei einem Personenwechsel zählt die zuletzt ausdrücklich genannte Person. Ein älterer Name liefert dann nur den Kontext, kein Dokument für die neue Person.
 
 Dokumente:
 ${resultTexts}

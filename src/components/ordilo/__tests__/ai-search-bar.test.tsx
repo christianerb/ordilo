@@ -149,13 +149,16 @@ describe("AISearchBar", () => {
     expect(input.value).toBe("Vorausgefüllt");
   });
 
-  it("disables input and button when isLoading is true", () => {
+  it("keeps a draft while sending is blocked", () => {
     render(<AISearchBar onSubmit={vi.fn()} isLoading={true} />);
     const input = screen.getByRole("textbox") as HTMLTextAreaElement;
     const button = screen.getByRole("button", {
       name: /senden/i,
     }) as HTMLButtonElement;
-    expect(input.disabled).toBe(true);
+    expect(input.disabled).toBe(false);
+    fireEvent.change(input, { target: { value: "Und wann?" } });
+    fireEvent.keyDown(input, { key: "Enter", ctrlKey: true });
+    expect(input.value).toBe("Und wann?");
     expect(button.disabled).toBe(true);
   });
 

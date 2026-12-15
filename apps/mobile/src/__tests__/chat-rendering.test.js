@@ -21,6 +21,16 @@ describe("native conversation rendering", () => {
     expect(stop).toHaveBeenCalledTimes(1);
     await act(async () => tree.unmount());
   });
+  it("does not offer to stop a completed answer during saving", async () => {
+    let tree;
+    await act(async () => {
+      tree = renderer.create(<ChatComposer busy value="Entwurf" inputRef={{ current: null }} onChange={() => {}} onSend={() => {}} />);
+    });
+    expect(tree.root.findAllByProps({ accessibilityLabel: "Antwort stoppen" })).toHaveLength(0);
+    expect(tree.root.findAllByProps({ accessibilityLabel: "Wird gespeichert" })[0].props.disabled).toBe(true);
+    await act(async () => tree.unmount());
+  });
+
   it("uses one primary composer action for live voice and sending", async () => {
     const live = jest.fn();
     const send = jest.fn();

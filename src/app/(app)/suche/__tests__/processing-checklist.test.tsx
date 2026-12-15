@@ -51,6 +51,17 @@ describe("ProcessingChecklist", () => {
     expect(step.textContent).toMatch(/Schreibt die Antwort/);
   });
 
+  it("names the document being read and only counts actual evidence", () => {
+    const view = render(<ProcessingChecklist toolCalls={[
+      { toolName: "read_document", state: "start", documentTitle: "Kita-Brief" },
+    ]} />);
+    expect(screen.getByText(/Liest „Kita-Brief“/)).toBeDefined();
+    view.rerender(<ProcessingChecklist toolCalls={[
+      { toolName: "search_documents", state: "done", documentCount: 3 },
+    ]} />);
+    expect(screen.getByText(/Prüft 3 Unterlagen/)).toBeDefined();
+  });
+
   it("keeps a still-running tool as the status when a parallel one finished first", () => {
     // With parallel tool calls the last-started tool can finish before an
     // earlier one — the writing state must wait until ALL have settled.

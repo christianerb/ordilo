@@ -298,7 +298,23 @@ export function SucheClient({
   // Conversation management
   // -------------------------------------------------------------------------
 
+  const chatAbortRef = useRef<AbortController | null>(null);
+  const generation = useRef(0);
+  const detachTurn = useCallback(() => {
+    generation.current++;
+    const active = chatAbortRef.current;
+    chatAbortRef.current = null;
+    active?.abort();
+  }, []);
+  useMountEffect(() => detachTurn);
+
   const handleNewChat = useCallback(() => {
+    detachTurn();
+    setIsLoading(false);
+    setBusy(liveActive);
+    setQuotedMessage(null);
+    lastQueryRef.current = "";
+    lastOperationIdRef.current = "";
     setShowChatList(false);
     // Reset chat state so the empty state shows immediately
     setMessages([]);
@@ -311,12 +327,17 @@ export function SucheClient({
     if (window.location.search.includes("chat=")) {
       router.push("/suche");
     }
-  }, [router]);
+  }, [router, detachTurn, setBusy, liveActive]);
 
   const handleSelectChat = useCallback((chatId: string) => {
     setShowChatList(false);
+    if (chatId === activeConversationId) return;
+    detachTurn();
+    setIsLoading(false);
+    setStreamingId(null);
+    setBusy(liveActive);
     router.push(`/suche?chat=${chatId}`);
-  }, [router]);
+  }, [router, activeConversationId, detachTurn, setBusy, liveActive]);
 
   const handleDeleteChat = useCallback(async (chatId: string) => {
     try {
@@ -324,68 +345,28 @@ export function SucheClient({
       setConversations((prev) => prev.filter((c) => c.id !== chatId));
       // If we deleted the active conversation, go to new chat
       if (chatId === activeConversationId) {
-        router.push("/suche");
+        handleNewChat();
       }
     } catch {
       // Silent fail — user can retry
     }
-  }, [activeConversationId, router]);
+  }, [activeConversationId, handleNewChat]);
 
   // -------------------------------------------------------------------------
   // Auto-scroll — ResizeObserver on the messages container (Rule 4: DOM
   // integration). Observes DOM size changes directly instead of syncing
   // with React state via dependency arrays.
   // -------------------------------------------------------------------------
-  const messagesContainerRef = useRef<HTMLDivElement>(null);
   const followAnswerRef = useRef(true);
-  const chatAbortRef = useRef<AbortController | null>(null);
-  useMountEffect(() => () => chatAbortRef.current?.abort());
-
-  // Auto-scroll: observe the messages container for size changes (new
-  // messages, streaming text) and scroll to the bottom. Re-connect when
-  // the container appears (after the first message, when the Empty State
-  // is replaced by the messages list).
-  const scrollObserverRef = useRef<ResizeObserver | null>(null);
-  useMountEffect(() => {
-    const connect = () => {
-      const container = messagesContainerRef.current;
-      if (!container) return;
-
-      // Disconnect any previous observer
-      scrollObserverRef.current?.disconnect();
-
-      const observer = new ResizeObserver(() => {
-        if (!followAnswerRef.current) return;
-        messagesEndRef.current?.scrollIntoView({
-          behavior: "smooth",
-          block: "end",
-        });
-      });
-      observer.observe(container);
-      scrollObserverRef.current = observer;
-
-      // Also scroll immediately when connecting
-      messagesEndRef.current?.scrollIntoView({
-        behavior: "smooth",
-        block: "end",
-      });
-    };
-
-    // Check periodically for the container to appear (when messages list
-    // replaces the empty state). Once connected, the ResizeObserver handles
-    // subsequent changes.
-    const interval = window.setInterval(() => {
-      if (messagesContainerRef.current) {
-        connect();
-        window.clearInterval(interval);
-      }
-    }, 100);
-
-    return () => {
-      window.clearInterval(interval);
-      scrollObserverRef.current?.disconnect();
-    };
-  });
+  // A new conversation mounts a fresh list. Observe each list for its lifetime.
+  const observeMessages = useCallback((container: HTMLDivElement | null) => {
+    if (!container) return;
+    const observer = new ResizeObserver(() => {
+      if (followAnswerRef.current) messagesEndRef.current?.scrollIntoView({ block: "end", behavior: "instant" });
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, []);
 
   // -------------------------------------------------------------------------
   // Submit handler — streaming fetch to /api/chat (NDJSON)
@@ -404,7 +385,9 @@ export function SucheClient({
       if (!query.trim() || isLoading) return null;
       // Apple 5.1.2(i): the question and its document context go to
       // OpenAI — collect the explicit consent before the turn exists.
-      if (!(await ensureAiConsent())) return null;
+      const current = generation.current;
+      if (!(await ensureAiConsent()) || current !== generation.current || chatAbortRef.current) return null;
+      const turn = ++generation.current;
 
       setError(false);
       setRateLimitError(null);
@@ -421,8 +404,10 @@ export function SucheClient({
       }
 
       // Consume the pending quote (if any) — it applies to this one turn.
-      const quoted = quotedMessage;
-      setQuotedMessage(null);
+      const retry = retryOperationId ? messagesRef.current.at(-1) : undefined;
+      const retrying = retry?.role === "user" && retry.content === query;
+      const quoted = retrying ? (retry.quotedText ? { text: retry.quotedText } : null) : quotedMessage;
+      if (!retrying) setQuotedMessage(null);
 
       const userMsg: ChatMessage = {
         id: `user-${Date.now()}`,
@@ -452,7 +437,7 @@ export function SucheClient({
           ),
         );
       } else {
-        setMessages((prev) => [...prev, userMsg, aiMsg]);
+        setMessages((prev) => retrying ? [...prev, aiMsg] : [...prev, userMsg, aiMsg]);
       }
       setStreamingId(aiMsg.id);
 
@@ -460,7 +445,7 @@ export function SucheClient({
       // Include source context so the model knows which documents were
       // found in previous turns — enables follow-up questions like
       // "Welche davon hat Fristen?" without re-searching.
-      const history = messagesRef.current
+      const history = (retrying ? messagesRef.current.slice(0, -1) : messagesRef.current)
         .slice(-MAX_CLIENT_CHAT_HISTORY_MESSAGES)
         .map((m) => {
         const entry: { role: string; content: string } = {
@@ -516,10 +501,12 @@ export function SucheClient({
           }),
         });
 
+        if (turn !== generation.current) return null;
         if (!res.ok) {
           const errorBody = (await res.json().catch(() => null)) as {
             error?: string;
           } | null;
+          if (turn !== generation.current) return null;
           // Remove the empty AI placeholder so the user doesn't see a
           // blank bubble alongside the error message.
           setMessages((prev) =>
@@ -554,6 +541,8 @@ export function SucheClient({
 
         for (;;) {
           const { done, value } = await reader.read();
+          if (turn !== generation.current) return null;
+          chatAbort.signal.throwIfAborted();
           if (done && !buffer.trim()) break;
 
           const chunk = splitChatNdjsonChunk(
@@ -598,12 +587,12 @@ export function SucheClient({
                     if (m.id !== aiMsg.id) return m;
                     const calls = [...(m.toolCalls ?? [])];
                     if (state === "start") {
-                      calls.push({ toolName, state });
+                      calls.push({ toolName, state, documentTitle: event.documentTitle });
                     } else {
                       // Close the most recent open call for this tool.
                       for (let i = calls.length - 1; i >= 0; i--) {
                         if (calls[i].toolName === toolName && calls[i].state === "start") {
-                          calls[i] = { toolName, state };
+                          calls[i] = { toolName, state, documentCount: event.documentCount };
                           break;
                         }
                       }
@@ -694,6 +683,8 @@ export function SucheClient({
                 setMessages((prev) => prev.map((message) => message.id === aiMsg.id ? { ...message, saveWarning: true } : message));
               } else if (event.type === "answer_ready") {
                 receivedReady = true;
+                // Let persistence finish even if the user opens a new chat.
+                chatAbortRef.current = null;
                 setStreamingId(null);
               } else if (event.type === "done") {
                 receivedDone = true;
@@ -711,6 +702,7 @@ export function SucheClient({
         }
         return accumulatedText.trim() || null;
       } catch (streamError) {
+        if (turn !== generation.current) return null;
         if (receivedReady && !repairRequest) {
           setMessages((prev) => prev.map((message) => message.id === aiMsg.id ? { ...message, saveWarning: !message.dbId } : message));
           // The answer on screen is already complete; only the final
@@ -740,10 +732,12 @@ export function SucheClient({
         if (repairRequest) throw streamError;
         return null;
       } finally {
-        if (chatAbortRef.current === chatAbort) chatAbortRef.current = null;
-        setStreamingId(null);
-        setIsLoading(false);
-        setBusy(liveActive);
+        if (turn === generation.current) {
+          chatAbortRef.current = null;
+          setStreamingId(null);
+          setIsLoading(false);
+          setBusy(liveActive);
+        }
       }
     },
     [familyId, isLoading, liveActive, activeConversationId, conversations, setBusy, quotedMessage, ensureAiConsent],
@@ -757,21 +751,23 @@ export function SucheClient({
   // on unmount so the topbar falls back to redirect-based search.
   // -------------------------------------------------------------------------
   setActiveHandler(handleSubmit);
-  useMountEffect(() => () => {
-    setActiveHandler(null);
-    setBusy(false);
+  useMountEffect(() => {
+    setActiveHandler(handleSubmit);
+    return () => {
+      setActiveHandler(null);
+      setBusy(false);
+    };
   });
 
 
   // -------------------------------------------------------------------------
   // Auto-submit initial query (Rule 4: mount-only external sync)
   // -------------------------------------------------------------------------
-  const initialQuerySubmitted = useRef(false);
   const handleSubmitRef = useRef(handleSubmit);
   handleSubmitRef.current = handleSubmit;
   useMountEffect(() => {
-    if (initialQuery && !initialQuerySubmitted.current) {
-      initialQuerySubmitted.current = true;
+    // The generation check after consent ignores a discarded Strict Mode mount.
+    if (initialQuery) {
       void handleSubmitRef.current(initialQuery);
     }
   });
@@ -1136,7 +1132,7 @@ export function SucheClient({
               onExampleClick={handleExampleClick}
             />
           ) : (
-            <div ref={messagesContainerRef} className="space-y-4 py-2">
+            <div ref={observeMessages} className="space-y-4 py-2">
               {messages.map((message) => (
                 <MessageBubble
                   key={message.id}
@@ -1233,7 +1229,8 @@ export function SucheClient({
                 </div>
               )}
 
-              {isLoading && <button type="button" className="sticky bottom-2 mx-auto block min-h-11 rounded-full border border-border bg-background px-5 text-sm text-foreground focus-ring" onClick={() => chatAbortRef.current?.abort()}>Antwort stoppen</button>}
+              {isLoading && !streamingId && <p role="status" className="text-sm text-muted-foreground">Wird gespeichert …</p>}
+              {isLoading && streamingId && <button type="button" className="sticky bottom-2 mx-auto block min-h-11 rounded-full border border-border bg-background px-5 text-sm text-foreground focus-ring" onClick={() => chatAbortRef.current?.abort()}>Antwort stoppen</button>}
               <div ref={messagesEndRef} />
             </div>
           )}

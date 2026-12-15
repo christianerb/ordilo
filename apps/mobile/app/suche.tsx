@@ -276,6 +276,7 @@ function SucheScreenContent({ consentSheet }: { consentSheet: ReactNode }) {
   const historySheetRef = useRef<OrdiloSheetHandle>(null);
   const pendingHistoryRef = useRef<ConversationSummary | null>(null);
   const [busy, setBusy] = useState(false);
+  const [savingAnswer, setSavingAnswer] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState<VoiceStatus>("idle");
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const inputRef = useRef<TextInput>(null);
@@ -560,7 +561,10 @@ function SucheScreenContent({ consentSheet }: { consentSheet: ReactNode }) {
             updateMessage(assistantMessage.id, (message) =>
               applyChatEvent(message, event),
             );
-            if (event.type === "answer_ready") receivedReady = true;
+            if (event.type === "answer_ready") {
+              receivedReady = true;
+              setSavingAnswer(true);
+            }
             if (event.type === "sources" && event.sources.length > 0) {
               receivedSources = true;
             }
@@ -637,6 +641,7 @@ function SucheScreenContent({ consentSheet }: { consentSheet: ReactNode }) {
       } finally {
         flushPendingText();
         if (chatAbortRef.current === abort) chatAbortRef.current = null;
+        setSavingAnswer(false);
         setBusy(false);
       }
     },
@@ -1257,7 +1262,7 @@ function SucheScreenContent({ consentSheet }: { consentSheet: ReactNode }) {
                       })();
                     } : undefined}
                     onSend={() => void send(input)}
-                    onStop={() => chatAbortRef.current?.abort()}
+                    onStop={savingAnswer ? undefined : () => chatAbortRef.current?.abort()}
                     onVoiceStart={() => void startVoice()}
                     onVoiceCancel={() => void discardVoiceRecording()}
                     onVoiceFinish={() => void finishVoice()}
