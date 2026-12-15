@@ -661,7 +661,7 @@ export function verifyDocumentAnswer(
     if (inQuote.length) return inQuote.filter(name => onPage.includes(name));
     // A fee on a registration form can belong to its sole named applicant
     // even if another member is listed for the family discount.
-    if (/€|\beuro\b/iu.test(claim.quote) && !ownQuestion && !requested.length) {
+    if (/€|\beuro\b/iu.test(claim.quote) && !ownQuestion && requested.length <= 1) {
       const fields = page.text.match(/\bvorname\b[^\n|]*/giu) ?? [];
       if (fields.length === 1) {
         const applicants = documentMembers(fields[0], onPage);

@@ -170,7 +170,11 @@ it.each(["Wann genau ist die Abholung?", "Wann ist denn die Abholung?"])("allows
 
 it("does not move another member's fees into the applicant's section", () => {
   const page = { documentId: id, title: "Anmeldung", page: 1, text: "Vorname Alex\nBeitrag 25 €\nMarie\nBeitrag 50 €" };
-  expect(verifyDocumentAnswer({ state: "answered", claims: [
-    { text: "Für Alex beträgt der Beitrag 50 €.", document_id: id, page_number: 1, quote: "Beitrag 50 €" },
-  ] }, [page], ["Alex", "Marie"])).toHaveProperty("error");
+  const verify = (amount: number, question: string) => verifyDocumentAnswer({ state: "answered", claims: [
+    { text: `Für Alex beträgt der Beitrag ${amount} €.`, document_id: id, page_number: 1, quote: `Beitrag ${amount} €` },
+  ] }, [page], ["Alex", "Marie"], question);
+  expect(verify(50, "Wie hoch ist der Beitrag?")).toHaveProperty("error");
+  expect(verify(50, "Wie hoch ist der Beitrag für Alex?")).toHaveProperty("error");
+  expect(verify(25, "Wie hoch ist der Beitrag für Alex?")).toHaveProperty("state", "answered");
+  expect(verify(25, "Wie hoch ist der Beitrag für Marie?")).toHaveProperty("error");
 });
