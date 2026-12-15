@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { citedFollowUp } from "./document-intent";
 import { isTravelTicket } from "./document-type";
 import type { ChatSource } from "@ordilo/chat-contract";
 import { redactPII } from "./pii-redact";
@@ -13,6 +14,7 @@ export interface DocumentEvidence {
   text: string;
   hasOriginal?: boolean;
   /** A summary can flag an ambiguous scan, never supply a quote. */
+  matchingSummaryDate?: string;
   dateDiscrepancy?: { scanned: string; summary: string };
 }
 
@@ -175,12 +177,14 @@ export async function readDocumentEvidence(
   const readable = (pages ?? []).map((row) => ({ ...row, ocr_markdown: safeText(row.ocr_markdown ?? "") })).filter((row) => row.ocr_markdown.trim());
   // Compare only single-date documents. An annual contract may have both
   // dates on different pages, and a requested page is not the whole file.
-  const discrepancy = doc.document_type !== "credentials" && doc.source !== "manual"
+  const comparison = doc.document_type !== "credentials" && doc.source !== "manual"
     && (doc.page_count === 1 || (page === undefined && doc.page_count == null))
     && (pages?.length ?? 0) <= 1
     ? compareSingleDates(readable[0]?.ocr_markdown || doc.ocr_text || "", doc.summary ?? "")
     : null;
-  const caution = discrepancy ? { dateDiscrepancy: discrepancy } : {};
+  const caution = !comparison ? {} : comparison.scanned === comparison.summary
+    ? { matchingSummaryDate: comparison.scanned }
+    : { dateDiscrepancy: comparison };
   const selected = readable.map((row) => ({ row, score: words.reduce((score, word) =>
     score + Number(normalizeEvidence(row.ocr_markdown!).includes(word)), 0) }))
     .sort((a, b) => b.score - a.score || a.row.page_number - b.row.page_number).slice(0, 4);
@@ -213,13 +217,65 @@ export function normalizeFactText(text: string): string {
     .replace(/\b(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})\b/g, (_, day, month, year) => `${Number(day)}.${Number(month)}.${year}`);
 }
 
+function dateIsUncertain(text: string): boolean {
+  // Ignore uncertainty scoped explicitly to another field. Keep ambiguous
+  // warnings, including a standalone note about an illegible year.
+  const relevant = text.replace(/(?:^|[.\n;])\s*(?:die |der )?(?:unterschrift|name|adresse|telefonnummer)\s*:?\s*(?:ist )?(?:unleserlich|unlesbar|nicht lesbar|unklar)(?=[.\n;]|$)/giu, " ");
+  return /unleserlich|unlesbar|nicht (?:mehr |sicher |gut )?(?:lesbar|erkennbar|entzifferbar)|unklar|unsicher|fraglich/iu.test(relevant);
+}
+
 function compareSingleDates(page: string, summary: string) {
-  const dates = (text: string) => [...new Set(normalizeFactText(text).match(/\b\d{1,2}\.\d{1,2}\.\d{4}\b/gu))];
-  const [summaryDate, extra] = dates(summary);
-  if (!summaryDate || extra) return null;
-  const [scanned, other] = dates(page);
-  if (!scanned || other || scanned === summaryDate || scanned.slice(0, -4) !== summaryDate.slice(0, -4)) return null;
+  const soleDate = (text: string) => {
+    const normalized = normalizeFactText(text);
+    const fullDate = /\b\d{1,2}\.\d{1,2}\.\d{4}\b/gu;
+    // A standalone year can be the requested stamp even when the only
+    // complete date is the issue date. Leave ambiguous cases to retrieval.
+    if (/(?<!\d)(?:18|19|20|21)\d{2}(?!\d)/u.test(normalized.replace(fullDate, " "))) return null;
+    const dates = new Set(normalized.match(fullDate));
+    return dates.size === 1 ? [...dates][0] : null;
+  };
+  const summaryDate = soleDate(summary);
+  if (!summaryDate) return null;
+  const scanned = soleDate(page);
+  if (!scanned || scanned.slice(0, -4) !== summaryDate.slice(0, -4)) return null;
+  if (scanned === summaryDate && (dateIsUncertain(page) || dateIsUncertain(summary))) return null;
   return { scanned, summary: summaryDate };
+}
+
+function dateWarning({ scanned, summary }: NonNullable<DocumentEvidence["dateDiscrepancy"]>) {
+  return `Das Jahr ist unklar. Im erkannten Text steht ${scanned}, in der Zusammenfassung ${summary}. Bitte prüfe das Datum im Original.`;
+}
+
+/** The summary is only a warning. Cite the literal scanned date, never
+ * manufacture a second quote or display one year as the winning answer. */
+export function compareScannedDate(pages: DocumentEvidence[], question: string): VerifiedDocumentAnswer | null {
+  if (pages.length !== 1) return null;
+  const page = pages[0];
+  const dates = page.dateDiscrepancy;
+  const scanned = dates?.scanned ?? page.matchingSummaryDate;
+  if (!scanned || dateIsUncertain(page.text)) return null;
+  const quote = page.text.match(/\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}\.\s*(?:\d{1,2}\.|\p{L}{3,9}\.?\s)\s*\d{4})\b/gu)
+    ?.find(value => normalizeFactText(value) === scanned);
+  if (!quote) return null;
+  let text = dates ? dateWarning(dates) : `Ja, im erkannten Text und in der Zusammenfassung steht jeweils der ${scanned}.`;
+  if (/\bstempel\b/iu.test(question)) {
+    const label = page.text.slice(0, page.text.indexOf(quote));
+    if (!/(?:^|\n)\s*stempel(?:datum)?\s*:?\s*$/iu.test(label)) {
+      // A return slip may contain only a return date. Report the two
+      // readings as such, never infer which marks were stamped.
+      if (!dates || !/(?:^|\n)\s*rückgabe\s*:?\s*$/iu.test(label)) return null;
+      text = `Ob das Datum vom Stempel stammt, ist unklar. Zur Rückgabe steht im erkannten Text ${scanned}, in der Zusammenfassung ${dates.summary}. Bitte prüfe das Original.`;
+    }
+  }
+  return {
+    text,
+    state: dates ? "conflict" : "answered",
+    preserveWording: true,
+    sources: [{
+      document_id: page.documentId, title: page.title, page_number: page.page ?? undefined,
+      quote, excerpt: quote, cited: true, origin: "semantic", score: 1, has_original: page.hasOriginal,
+    }],
+  };
 }
 
 /** A relative date written in a letter refers to the author’s day. Require
@@ -751,7 +807,7 @@ export function verifyDocumentAnswer(
     if (dates && normalizeFactText(claim.quote).includes(dates.scanned)
       && (temporalQuestion || /\b(?:datum|tag|jahr|frist)\b/iu.test(question) || normalizeFactText(claim.text).includes(dates.scanned))) {
       conflictingDate = true;
-      verifiedTexts.push(`Das Jahr ist unklar. Im erkannten Text steht ${dates.scanned}, in der Zusammenfassung ${dates.summary}. Bitte prüfe das Datum im Original.`);
+      verifiedTexts.push(dateWarning(dates));
     } else {
       verifiedTexts.push(claim.text);
     }
@@ -760,7 +816,16 @@ export function verifyDocumentAnswer(
     const shownQuote = readableQuote(passages.length > 1 ? passages.join(" … ") : claim.quote);
     sources.push({ document_id: page.documentId, title: page.title, excerpt: shownQuote,
       score: 1, origin: "semantic", page_number: page.page ?? undefined,
-      quote: shownQuote, highlight: claim.highlight && readableQuote(claim.highlight), cited: true, has_original: page.hasOriginal });
+      quote: shownQuote, highlight: conflictingDate ? undefined : claim.highlight && readableQuote(claim.highlight), cited: true, has_original: page.hasOriginal });
+  }
+  // A real quote for an issue date cannot prove agreement about a stamp.
+  // Apply the same comparison even after a normal search or a model retry.
+  if (citedFollowUp(question) === "compare" && /\bstempel\b/iu.test(question) && evidence.length) {
+    const citedIds = new Set(sources.map(source => source.document_id));
+    const comparison = compareScannedDate(evidence.filter(page => citedIds.has(page.documentId)), question);
+    if (comparison && sources.length && !problems.length) return comparison;
+    const gap = "Ich kann das Stempeldatum und die Angabe in der Zusammenfassung nicht sicher vergleichen. Bitte prüfe den Stempel im Original.";
+    return { text: gap, gap, sources: [], state: "partial", preserveWording: true };
   }
   // An empty-claims answer with a named gap is the honest not-found path;
   // only claims that failed verification justify an error return.

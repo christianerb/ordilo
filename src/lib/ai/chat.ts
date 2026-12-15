@@ -1,7 +1,7 @@
 import { meteredOpenAIFetch } from "@/lib/analytics/api-usage";
 import OpenAI from "openai";
-import { comparableEvidence, misattributesDocument, normalizeEvidence, normalizeFactText, pastDateStatedAsFuture, readableQuote, unsupportedRelativeDay } from "./document-evidence";
-import { documentInventoryRequest, documentListQuestion, documentPrefetchQuery, documentTopicListRequest, isPureActionRequest } from "./document-intent";
+import { compareScannedDate, comparableEvidence, misattributesDocument, normalizeEvidence, normalizeFactText, pastDateStatedAsFuture, readableQuote, unsupportedRelativeDay } from "./document-evidence";
+import { citedFollowUp, documentInventoryRequest, documentListQuestion, documentPrefetchQuery, documentTopicListRequest, isPureActionRequest } from "./document-intent";
 import type { SearchResult } from "@/lib/schemas/search";
 import { findMentionedPeople, isTaskQuery } from "@/lib/schemas/search";
 import {
@@ -502,7 +502,7 @@ const SECOND_PART = new RegExp(
  * request, means the question has a part the document claims may not
  * cover — even when that part needs no tool at all. */
 export function asksSeveralThings(question: string): boolean {
-  return /\?[\s\S]*\S[\s\S]*\?/u.test(question) || SECOND_PART.test(question);
+  return /\?[\s\S]*\S[\s\S]*\?/u.test(question) || SECOND_PART.test(question.replace(/^\s*und\s+/iu, ""));
 }
 
 export function incompleteDocumentAnswer(context: ToolContext, calledTools: ReadonlySet<string> = new Set()): string {
@@ -1486,9 +1486,56 @@ export async function streamAgenticAnswer(
             return;
           }
         }
-        if (prefetchQuery) {
-          toolContext.timings ??= [];
+        const continuation = citedFollowUp(query);
+        const citation = toolContext.previousCitation;
+        const addLookup = (name: "read_document" | "search_documents", args: Record<string, string>, output: string) => {
           const callId = `prefetch_${crypto.randomUUID()}`;
+          input.push({ type: "function_call", call_id: callId, name, arguments: JSON.stringify(args) },
+            { type: "function_call_output", call_id: callId, output });
+          toolContext.toolCallCount = (toolContext.toolCallCount ?? 0) + 1;
+        };
+        let reused = false;
+        if (continuation && citation && familyContext.documentCount > 0) {
+          send({ type: "tool", tool: "read_document", state: "start" });
+          // A slow read may settle after the timeout. Keep its writes isolated.
+          const local: ToolContext = { ...toolContext, sources: [], documentEvidence: [], readPageTexts: [] };
+          const args = { document_id: citation.documentId, question: prefetchQuery ?? query };
+          try {
+            // Check event ratings in addition to the message. Never use a rejected citation
+            // or an unavailable rating lookup to bypass a new search.
+            const [output, feedback] = await withTimeout(Promise.all([
+              executeTool("read_document", args, local),
+              toolContext.client.from("chat_feedback_events").select("rating")
+                .eq("family_id", toolContext.familyId).eq("message_id", citation.messageId)
+                .eq("rating", "negative").limit(1),
+            ]), 2000, "follow-up read");
+            send({ type: "tool", tool: "read_document", state: "done" });
+            if (local.documentEvidence?.length && !feedback.error && feedback.data?.length === 0) {
+              const comparison = continuation === "compare" && compareScannedDate(local.documentEvidence, query);
+              if (comparison) {
+                toolContext.responseState = comparison.state;
+                toolContext.documentAnswer = comparison;
+                toolContext.sources.push(...comparison.sources);
+                send({ type: "text", content: comparison.text });
+                send({ type: "sources", sources: comparison.sources });
+                send({ type: "response_state", state: comparison.state });
+                send({ type: "done" });
+                controller.close();
+                return;
+              }
+              toolContext.documentEvidence = local.documentEvidence;
+              toolContext.readPageTexts = local.readPageTexts;
+              toolContext.sources.push(...local.sources);
+              toolContext.relevantDocumentIds = new Set([citation.documentId]);
+              addLookup("read_document", args, output);
+              reused = true;
+            }
+          } catch {
+            send({ type: "tool", tool: "read_document", state: "error" });
+          }
+        }
+        if (!reused && prefetchQuery) {
+          toolContext.timings ??= [];
           const args = { query: prefetchQuery };
           send({ type: "tool", tool: "search_documents", state: "start" });
           try {
@@ -1501,9 +1548,7 @@ export async function streamAgenticAnswer(
               PREFETCH_TIMEOUT_MS,
               "prefetch search",
             );
-            input.push({ type: "function_call", call_id: callId, name: "search_documents", arguments: JSON.stringify(args) },
-              { type: "function_call_output", call_id: callId, output });
-            toolContext.toolCallCount = (toolContext.toolCallCount ?? 0) + 1;
+            addLookup("search_documents", args, output);
             const documentCount = new Set(toolContext.documentEvidence?.map(page => page.documentId)).size;
             send({ type: "tool", tool: "search_documents", state: "done", document_count: documentCount });
           } catch {

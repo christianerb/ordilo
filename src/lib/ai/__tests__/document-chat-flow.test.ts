@@ -9,6 +9,7 @@ vi.mock("@/lib/ai/search", async (load) => {
 vi.mock("@/lib/ai/web-search", () => ({ searchPublicWeb: vi.fn(async () => ({query:"Ticket aktueller Preis",summary:"Der Beispieltarif kostet 63 Euro.",sources:[{document_id:"web-price",title:"Tarifauskunft",excerpt:"Der Beispieltarif kostet 63 Euro.",url:"https://example.org/tarif",origin:"web",score:1}]})) }));
 vi.mock("@/lib/ai/reranking", () => ({ RERANK_TOP_K: 10, rerankResults: vi.fn(async (_query, results) => results) }));
 import { streamAgenticAnswer } from "../chat";
+import { lastCitedDocument, loadConversationMessages, rowsToHistory } from "../chat-history";
 import { hybridSearch } from "../search";
 import { rerankResults } from "../reranking";
 import type { ToolContext } from "../tools";
@@ -34,7 +35,7 @@ function round(name: string, args: unknown) {
 }
 function context(otherDocuments: Array<{ id: string; title: string }> = [], readable = true, document: { title: string; text: string; summary?: string } = { title: "Abo-Bestätigung Hannah", text: quote }, emptyDocumentLists = false): ToolContext {
   const from = vi.fn((table: string) => {
-    const rows = table === "documents" ? [{ id, title: document.title, document_type: "contract", summary: document.summary ?? "Ticket", category: "Mobilität", created_at: "2026-10-01T12:00:00Z" },
+    const rows = table === "chat_feedback_events" ? [] : table === "documents" ? [{ id, title: document.title, document_type: "contract", summary: document.summary ?? "Ticket", category: "Mobilität", created_at: "2026-10-01T12:00:00Z" },
       ...otherDocuments.map(document => ({ ...document, document_type: "contract", summary: "", category: "Mobilität", created_at: "2026-10-01T12:00:00Z" }))] :
       table === "document_pages" && readable ? [{ page_number: 2, ocr_markdown: "Bedingungen. ".repeat(80) + "\n\n" + document.text }] : [];
     const chain = {
@@ -683,4 +684,140 @@ it("retains a scan discrepancy despite a definitive model answer", async () => {
   expect(result.find(event => event.type === "text").content).toMatch(/2020.*2026.*Original/s);
   expect(JSON.stringify(result)).not.toContain(draft);
   expect(create).toHaveBeenCalledTimes(1);
+});
+
+describe("follow-ups to the last cited document", () => {
+  const question = "Stimmen das Jahr auf dem Stempel und das in der Zusammenfassung überein?";
+  const scan = { title: "Rückgabe", text: "Rückgabe 12. Okt. 2025", summary: "Rückgabe 12.10.2026" };
+  beforeEach(() => vi.mocked(hybridSearch).mockClear());
+
+  it("compares the freshly read dates without retrieval or model rounds", async () => {
+    const ctx = context([], true, scan);
+    ctx.previousCitation = { documentId: id, messageId: "last" };
+    const result = await events(ctx, question);
+    expect(result.find(event => event.type === "text").content).toMatch(/2025.*2026.*Original/s);
+    expect(result).toContainEqual({ type: "response_state", state: "conflict" });
+    expect(result.find(event => event.type === "sources").sources).toMatchObject([
+      { cited: true, document_id: id, page_number: 2, quote: "12. Okt. 2025" },
+    ]);
+    expect(hybridSearch).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it.each(["10115 Berlin", "Belegnummer 894315", "PLZ 12025", "Referenz 8934"])(
+    "keeps the warning despite an unrelated number in %s", async prefix => {
+      const ctx = context([], true, { ...scan, text: prefix + "\n" + scan.text });
+      ctx.previousCitation = { documentId: id, messageId: "last" };
+      const result = await events(ctx, question);
+      expect(result).toContainEqual({ type: "response_state", state: "conflict" });
+      expect(create).not.toHaveBeenCalled();
+    },
+  );
+
+  it("confirms agreement only when a matching summary is present", async () => {
+    const ctx = context([], true, { ...scan, text: "Stempel: 12. Okt. 2025", summary: "Rückgabe am 12.10.2025" });
+    ctx.previousCitation = { documentId: id, messageId: "last" };
+    const result = await events(ctx, question);
+    expect(result.find(event => event.type === "text").content).toMatch(/^Ja,.*12.10.2025/);
+    expect(result).toContainEqual({ type: "response_state", state: "answered" });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["Stempel 2025. Ausgestellt am 12.10.2026.", "Stempel 2024. Ausgestellt am 12.10.2026."],
+    ["Ausgestellt am 12.10.2025. Stempel: 2026", "Ausgestellt am 12.10.2025."],
+    ["Ausgestellt am 12.10.2025.", "Ausgestellt am 12.10.2025. Stempel: 2027"],
+  ])("does not treat an issue date as the only year in %s", async (text, summary) => {
+    const ctx = context([], true, { ...scan, text, summary });
+    ctx.previousCitation = { documentId: id, messageId: "last" };
+    create.mockImplementation(async () => finalAnswer("Kein Nachweis."));
+    const result = await events(ctx, question);
+    expect(create).toHaveBeenCalled();
+    expect(JSON.stringify(result)).not.toContain("Ja, im erkannten Text");
+  });
+
+  it.each(["Ausgestellt am 12.10.2025. Stempel unleserlich.", "Ausgestellt am 12.10.2025.", "Stempel: 12.10.2025 (Jahr unleserlich)"])(
+    "does not confirm stamp dates from unrelated fields in %s", async text => {
+      const ctx = context([], true, { ...scan, text, summary: "Ausgestellt am 12.10.2025." });
+      ctx.previousCitation = { documentId: id, messageId: "last" };
+      const draft = "Ja, das Datum auf dem Stempel und in der Zusammenfassung stimmt überein.";
+      create.mockResolvedValueOnce(round("answer_from_documents", { state: "answered", answer: draft,
+        claims: [{ text: draft, document_id: id, page_number: 2, quote: text }] }))
+        .mockImplementation(async () => finalAnswer(draft));
+      const result = await events(ctx, question);
+      expect(result).toContainEqual({ type: "response_state", state: "partial" });
+      expect(JSON.stringify(result)).not.toContain(draft);
+      expect(create).toHaveBeenCalled();
+    },
+  );
+
+  it("does not confirm agreement when the summary is missing", async () => {
+    const ctx = context([], true, { ...scan, summary: "" });
+    ctx.previousCitation = { documentId: id, messageId: "last" };
+    create.mockImplementation(async () => finalAnswer("Kein Nachweis."));
+    const result = await events(ctx, question);
+    expect(create).toHaveBeenCalled();
+    expect(JSON.stringify(result)).not.toContain("Ja, im erkannten Text");
+  });
+
+  it.each(["negative", "unavailable", "message-only"])("does a fresh search when feedback is %s", async status => {
+    const ctx = context([], true, scan);
+    const from = ctx.client.from.bind(ctx.client);
+    const history = [
+      { id: "last", family_id: ctx.familyId, role: "assistant", content: "Rückgabe",
+        feedback: status === "message-only" ? "negative" : null, response_state: "conflict",
+        sources: [{ document_id: id, title: scan.title, cited: true, quote: scan.text, excerpt: scan.text }] },
+      { id: "first", family_id: ctx.familyId, role: "user", content: "Wann müssen wir die Schulbücher zurückgeben?" },
+    ];
+    const feedback = status === "message-only" ? { data: [] } : status === "negative" ? { data: [{ rating: "negative" }] } : { data: null, error: new Error() };
+    const eq = vi.fn().mockReturnThis();
+    Object.assign(ctx.client, { from: (table: string) => {
+      if (table !== "chat_messages" && table !== "chat_feedback_events") return from(table as "documents");
+      return { select: vi.fn().mockReturnThis(), eq, order: vi.fn().mockReturnThis(),
+        limit: async () => table === "chat_messages" ? { data: history } : feedback };
+    } });
+    const rows = await loadConversationMessages(ctx.client, "conversation");
+    ctx.previousCitation = lastCitedDocument(rows.at(-1), ctx.familyId);
+    create.mockImplementation(async () => finalAnswer("Kein Nachweis."));
+    const stream = await streamAgenticAnswer(question, rowsToHistory(rows), ctx);
+    await new Response(stream).text();
+    if (status === "message-only") {
+      expect(ctx.previousCitation).toBeUndefined();
+    } else {
+      expect(eq).toHaveBeenCalledWith("message_id", "last");
+      expect(eq).toHaveBeenCalledWith("family_id", ctx.familyId);
+      expect(eq).toHaveBeenCalledWith("rating", "negative");
+    }
+    expect(hybridSearch).toHaveBeenCalled();
+    expect(create).toHaveBeenCalled();
+  });
+
+  it("uses the current original for a short payment question", async () => {
+    const text = "Die Zahlung erfolgt bar.";
+    const ctx = context([], true, { title: "Abholung", text });
+    ctx.previousCitation = { documentId: id, messageId: "last" };
+    create.mockResolvedValueOnce(round("answer_from_documents", { state: "answered", answer: text,
+      claims: [{ text, document_id: id, page_number: 2, quote: text }] }));
+    const result = await events(ctx, "Und wie sollten wir bezahlen?");
+    expect(result).toContainEqual({ type: "text", content: text });
+    expect(hybridSearch).not.toHaveBeenCalled();
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a person switch on the normal search path", async () => {
+    const ctx = context([], true, scan);
+    ctx.previousCitation = { documentId: id, messageId: "last" };
+    create.mockImplementation(async () => finalAnswer("Kein Nachweis."));
+    await events(ctx, "Welches Datum steht auf Emmas Zeugnis?");
+    expect(hybridSearch).toHaveBeenCalled();
+  });
+
+  it("falls back to normal verification if the cited page is unreadable", async () => {
+    const ctx = context([], false, scan);
+    ctx.previousCitation = { documentId: id, messageId: "last" };
+    create.mockImplementation(async () => finalAnswer("Kein Nachweis."));
+    const result = await events(ctx, question);
+    expect(create).toHaveBeenCalled();
+    expect(JSON.stringify(result)).not.toContain("2025");
+  });
 });

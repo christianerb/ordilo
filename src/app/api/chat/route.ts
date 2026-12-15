@@ -27,6 +27,7 @@ import {
   saveAssistantMessage,
   replaceAssistantMessage,
   rowsToHistory,
+  lastCitedDocument,
   appendUnpersistedClientSuffix,
   autoGenerateTitle,
   updateConversationTitle,
@@ -451,6 +452,11 @@ async function handleChat(request: Request): Promise<Response> {
     (conversation.kind === "existing"
       ? appendUnpersistedClientSuffix(dbHistory, clientHistory)
       : clientHistory);
+
+  // Client suffixes and repairs may refer to a different turn.
+  if (!repair && conversation.kind === "existing" && effectiveHistory === dbHistory) {
+    toolContext.previousCitation = lastCitedDocument(conversation.rows.at(-1), familyId);
+  }
 
   try {
     const stream = await streamAgenticAnswer(

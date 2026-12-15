@@ -62,6 +62,17 @@ export interface ChatMessageRow {
   created_at: string;
 }
 
+/** Never anchor a follow-up to a list, a web answer or a pending action. */
+export function lastCitedDocument(row: ChatMessageRow | undefined, familyId: string) {
+  if (!row || row.family_id !== familyId || row.role !== "assistant" || row.card || row.actions?.length
+    || !row.sources?.length || row.feedback === "negative"
+    || (row.response_state !== "answered" && row.response_state !== "conflict")) return;
+  const id = row.sources[0].document_id;
+  if (row.sources.every(source => source.document_id === id && source.cited && source.quote && source.origin !== "web")) {
+    return { documentId: id, messageId: row.id };
+  }
+}
+
 /** A conversation row from the database. */
 export interface ChatConversationRow {
   id: string;
@@ -307,7 +318,9 @@ export async function loadConversationMessages(
 ): Promise<ChatMessageRow[]> {
   const { data, error } = await client
     .from("chat_messages")
-    .select("id, conversation_id, family_id, role, content, sources, card, actions, response_state, suggestion, created_at")
+    // Some deployments store a legacy feedback column, others only use
+    // events. Read the actual row without requiring the optional column.
+    .select("*")
     .eq("conversation_id", conversationId)
     .order("created_at", { ascending: false })
     .limit(limit);
