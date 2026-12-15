@@ -32,11 +32,20 @@ function excluded(query: string): boolean {
     || /^(?:was ist|was bedeutet|wie funktioniert|erklär|erkläre)\b/iu.test(query.trim());
 }
 
+/** Only complete, single-purpose continuations can skip a fresh search.
+ * A new name, document, or second request must go through retrieval. */
+export function citedFollowUp(query: string): "compare" | "read" | null {
+  const text = query.trim().replace(/[?.!]+$/u, "").trim().replace(/^und\s+/iu, "");
+  if (/^(?:stimmen (?:das jahr|das datum|die jahreszahlen|die daten) (?:auf dem stempel|im (?:scan|original|text)) und (?:das |die )?in der zusammenfassung überein|welche (?:beiden )?jahreszahlen widersprechen sich|stimmen die jahreszahlen überein)$/iu.test(text)) return "compare";
+  return /^(?:(?:wie|womit) (?:sollen|sollten|können) wir (?:be)?zahlen|um wie viel uhr(?: genau)?|welches datum steht (?:wörtlich )?auf dem stempel|auf wen ist (?:das zeugnis|die urkunde) ausgestellt|wie (?:breit|hoch|lang) ist es laut der nachricht)$/iu.test(text)
+    ? "read" : null;
+}
+
 /** Ellipsis or anaphora, not every question word: "Wann ist Ostern?" starts a new topic. */
 function followsDocument(query: string): boolean {
   const text = query.trim();
   if (excluded(text)) return false;
-  return /\b(?:es|sie|dort|da|dafür|dazu|davon|deren|dessen)\b/iu.test(text)
+  return citedFollowUp(text) !== null || /\b(?:es|sie|dort|da|dafür|dazu|davon|deren|dessen)\b/iu.test(text)
     || /\b(?:das|die|den|dies(?:e[rsnm]?)?)(?=\s*(?:[?!.]|$)|\s+(?:noch|dann|auch|jetzt|genau|insgesamt|ab|von|für)\b)/iu.test(text)
     || /^(?:und\s+)?(?:von|für|bei)\s+[\p{L}-]+\s*\?*$/iu.test(text)
     || /^(?:und\s+)?(?:wann|wo|wie lange|wie viel|wieviel|wie teuer|bis wann)\s*\?*$/iu.test(text)

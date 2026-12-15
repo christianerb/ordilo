@@ -684,3 +684,51 @@ it("retains a scan discrepancy despite a definitive model answer", async () => {
   expect(JSON.stringify(result)).not.toContain(draft);
   expect(create).toHaveBeenCalledTimes(1);
 });
+
+describe("follow-ups to the last cited document", () => {
+  const question = "Stimmen das Jahr auf dem Stempel und das in der Zusammenfassung überein?";
+  const scan = { title: "Rückgabe", text: "Rückgabe 12. Okt. 2025", summary: "Rückgabe 12.10.2026" };
+  beforeEach(() => vi.mocked(hybridSearch).mockClear());
+
+  it("compares the freshly read dates without retrieval or model rounds", async () => {
+    const ctx = context([], true, scan);
+    ctx.previousCitedDocumentId = id;
+    const result = await events(ctx, question);
+    expect(result.find(event => event.type === "text").content).toMatch(/2025.*2026.*Original/s);
+    expect(result).toContainEqual({ type: "response_state", state: "conflict" });
+    expect(result.find(event => event.type === "sources").sources).toMatchObject([
+      { cited: true, document_id: id, page_number: 2, quote: "12. Okt. 2025" },
+    ]);
+    expect(hybridSearch).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("uses the current original for a short payment question", async () => {
+    const text = "Die Zahlung erfolgt bar.";
+    const ctx = context([], true, { title: "Abholung", text });
+    ctx.previousCitedDocumentId = id;
+    create.mockResolvedValueOnce(round("answer_from_documents", { state: "answered", answer: text,
+      claims: [{ text, document_id: id, page_number: 2, quote: text }] }));
+    const result = await events(ctx, "Und wie sollten wir bezahlen?");
+    expect(result).toContainEqual({ type: "text", content: text });
+    expect(hybridSearch).not.toHaveBeenCalled();
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a person switch on the normal search path", async () => {
+    const ctx = context([], true, scan);
+    ctx.previousCitedDocumentId = id;
+    create.mockImplementation(async () => finalAnswer("Kein Nachweis."));
+    await events(ctx, "Welches Datum steht auf Emmas Zeugnis?");
+    expect(hybridSearch).toHaveBeenCalled();
+  });
+
+  it("falls back to normal verification if the cited page is unreadable", async () => {
+    const ctx = context([], false, scan);
+    ctx.previousCitedDocumentId = id;
+    create.mockImplementation(async () => finalAnswer("Kein Nachweis."));
+    const result = await events(ctx, question);
+    expect(create).toHaveBeenCalled();
+    expect(JSON.stringify(result)).not.toContain("2025");
+  });
+});

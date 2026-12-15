@@ -222,6 +222,26 @@ function compareSingleDates(page: string, summary: string) {
   return { scanned, summary: summaryDate };
 }
 
+function dateWarning({ scanned, summary }: NonNullable<DocumentEvidence["dateDiscrepancy"]>) {
+  return `Das Jahr ist unklar. Im erkannten Text steht ${scanned}, in der Zusammenfassung ${summary}. Bitte prüfe das Datum im Original.`;
+}
+
+/** The summary is only a warning. Cite the literal scanned date, never
+ * manufacture a second quote or display one year as the winning answer. */
+export function scannedDateConflict(pages: DocumentEvidence[]): VerifiedDocumentAnswer | null {
+  if (pages.length !== 1) return null;
+  const page = pages[0];
+  const dates = page.dateDiscrepancy;
+  if (!dates) return null;
+  const quote = page.text.match(/\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}\.\s*(?:\d{1,2}\.|\p{L}{3,9}\.?\s)\s*\d{4})\b/gu)
+    ?.find(value => normalizeFactText(value) === dates.scanned);
+  if (!quote) return null;
+  return { text: dateWarning(dates), state: "conflict", preserveWording: true, sources: [{
+    document_id: page.documentId, title: page.title, page_number: page.page ?? undefined,
+    quote, excerpt: quote, cited: true, origin: "semantic", score: 1, has_original: page.hasOriginal,
+  }] };
+}
+
 /** A relative date written in a letter refers to the author’s day. Require
  * an absolute date for turning it into an appointment relative to now. */
 export function unsupportedRelativeDay(text: string, evidence: string, now: Date,
@@ -751,7 +771,7 @@ export function verifyDocumentAnswer(
     if (dates && normalizeFactText(claim.quote).includes(dates.scanned)
       && (temporalQuestion || /\b(?:datum|tag|jahr|frist)\b/iu.test(question) || normalizeFactText(claim.text).includes(dates.scanned))) {
       conflictingDate = true;
-      verifiedTexts.push(`Das Jahr ist unklar. Im erkannten Text steht ${dates.scanned}, in der Zusammenfassung ${dates.summary}. Bitte prüfe das Datum im Original.`);
+      verifiedTexts.push(dateWarning(dates));
     } else {
       verifiedTexts.push(claim.text);
     }
@@ -760,7 +780,7 @@ export function verifyDocumentAnswer(
     const shownQuote = readableQuote(passages.length > 1 ? passages.join(" … ") : claim.quote);
     sources.push({ document_id: page.documentId, title: page.title, excerpt: shownQuote,
       score: 1, origin: "semantic", page_number: page.page ?? undefined,
-      quote: shownQuote, highlight: claim.highlight && readableQuote(claim.highlight), cited: true, has_original: page.hasOriginal });
+      quote: shownQuote, highlight: conflictingDate ? undefined : claim.highlight && readableQuote(claim.highlight), cited: true, has_original: page.hasOriginal });
   }
   // An empty-claims answer with a named gap is the honest not-found path;
   // only claims that failed verification justify an error return.

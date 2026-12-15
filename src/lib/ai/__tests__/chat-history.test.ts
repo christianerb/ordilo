@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import {
+  lastCitedDocument,
   estimateTokens,
   appendUnpersistedClientSuffix,
   loadConversationMessages,
@@ -309,5 +310,25 @@ describe("appendUnpersistedClientSuffix", () => {
     expect(
       appendUnpersistedClientSuffix(server, untrustedClient),
     ).toBe(server);
+  });
+});
+
+describe("lastCitedDocument", () => {
+  const source = { document_id: "doc-1", title: "Test", excerpt: "Text", quote: "Text", score: 1, cited: true };
+  const row: ChatMessageRow = {
+    id: "1", conversation_id: "conv", family_id: "fam", role: "assistant", content: "Antwort",
+    sources: [source], card: null, actions: null, feedback: null, created_at: "", response_state: "conflict",
+  };
+
+  it("recognizes multiple quotes from a single family document", () => {
+    expect(lastCitedDocument({ ...row, sources: [source, source] }, "fam")).toBe("doc-1");
+  });
+
+  it.each<Partial<ChatMessageRow>>([
+    { family_id: "other" }, { role: "user" }, { sources: [] }, { response_state: "partial" },
+    { sources: [source, { ...source, document_id: "doc-2" }] },
+    { sources: [{ ...source, origin: "web" }] }, { sources: [{ ...source, cited: false }] },
+  ])("ignores an unsuitable anchor %j", change => {
+    expect(lastCitedDocument({ ...row, ...change }, "fam")).toBeUndefined();
   });
 });

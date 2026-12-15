@@ -88,6 +88,8 @@ export interface ToolContext {
    * copied verbatim from an older answer would bypass the excerpt guard.
    */
   historyExcerpts?: string[];
+  /** A lookup hint from the last persisted answer. Always re-read under RLS. */
+  previousCitedDocumentId?: string;
   preloadedDocumentCount?: number;
   preloadedFamilyMembers?: Array<{
     name: string;

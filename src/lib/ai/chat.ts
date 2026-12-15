@@ -1,7 +1,7 @@
 import { meteredOpenAIFetch } from "@/lib/analytics/api-usage";
 import OpenAI from "openai";
-import { comparableEvidence, misattributesDocument, normalizeEvidence, normalizeFactText, pastDateStatedAsFuture, readableQuote, unsupportedRelativeDay } from "./document-evidence";
-import { documentInventoryRequest, documentListQuestion, documentPrefetchQuery, documentTopicListRequest, isPureActionRequest } from "./document-intent";
+import { scannedDateConflict, comparableEvidence, misattributesDocument, normalizeEvidence, normalizeFactText, pastDateStatedAsFuture, readableQuote, unsupportedRelativeDay } from "./document-evidence";
+import { citedFollowUp, documentInventoryRequest, documentListQuestion, documentPrefetchQuery, documentTopicListRequest, isPureActionRequest } from "./document-intent";
 import type { SearchResult } from "@/lib/schemas/search";
 import { findMentionedPeople, isTaskQuery } from "@/lib/schemas/search";
 import {
@@ -502,7 +502,7 @@ const SECOND_PART = new RegExp(
  * request, means the question has a part the document claims may not
  * cover — even when that part needs no tool at all. */
 export function asksSeveralThings(question: string): boolean {
-  return /\?[\s\S]*\S[\s\S]*\?/u.test(question) || SECOND_PART.test(question);
+  return /\?[\s\S]*\S[\s\S]*\?/u.test(question) || SECOND_PART.test(question.replace(/^\s*und\s+/iu, ""));
 }
 
 export function incompleteDocumentAnswer(context: ToolContext, calledTools: ReadonlySet<string> = new Set()): string {
@@ -1486,7 +1486,45 @@ export async function streamAgenticAnswer(
             return;
           }
         }
-        if (prefetchQuery) {
+        const continuation = citedFollowUp(query);
+        const previousId = toolContext.previousCitedDocumentId;
+        let reused = false;
+        if (continuation && previousId && familyContext.documentCount > 0) {
+          send({ type: "tool", tool: "read_document", state: "start" });
+          // A slow read may settle after the timeout. Keep its writes isolated.
+          const local: ToolContext = { ...toolContext, sources: [], documentEvidence: [], readPageTexts: [] };
+          const args = { document_id: previousId, question: prefetchQuery ?? query };
+          try {
+            const output = await withTimeout(executeTool("read_document", args, local), 2000, "follow-up read");
+            send({ type: "tool", tool: "read_document", state: "done" });
+            if (local.documentEvidence?.length) {
+              const conflict = continuation === "compare" && scannedDateConflict(local.documentEvidence);
+              if (conflict) {
+                toolContext.responseState = conflict.state;
+                toolContext.documentAnswer = conflict;
+                toolContext.sources.push(...conflict.sources);
+                send({ type: "text", content: conflict.text });
+                send({ type: "sources", sources: conflict.sources });
+                send({ type: "response_state", state: conflict.state });
+                send({ type: "done" });
+                controller.close();
+                return;
+              }
+              toolContext.documentEvidence = local.documentEvidence;
+              toolContext.readPageTexts = local.readPageTexts;
+              toolContext.sources.push(...local.sources);
+              toolContext.relevantDocumentIds = new Set([previousId]);
+              const callId = `followup_${crypto.randomUUID()}`;
+              input.push({ type: "function_call", call_id: callId, name: "read_document", arguments: JSON.stringify(args) },
+                { type: "function_call_output", call_id: callId, output });
+              toolContext.toolCallCount = (toolContext.toolCallCount ?? 0) + 1;
+              reused = true;
+            }
+          } catch {
+            send({ type: "tool", tool: "read_document", state: "error" });
+          }
+        }
+        if (!reused && prefetchQuery) {
           toolContext.timings ??= [];
           const callId = `prefetch_${crypto.randomUUID()}`;
           const args = { query: prefetchQuery };

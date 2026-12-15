@@ -161,7 +161,7 @@ export async function resolveAutoMode(
  *
  * Instead of embedding only the original query, this function:
  *   1. Generates 2 query variants + 1 hypothetical answer (HyDE) via LLM
- *   2. Embeds the original query + all variants in a single batched call
+ *   2. Starts the original lookup in parallel with the variant batch
  *   3. Runs `semantic_search` RPC for each embedding
  *   4. Fuses all result lists with RRF
  *
@@ -182,23 +182,6 @@ export async function semanticSearch(
   familyId: string,
   options: { expand?: boolean } = {},
 ): Promise<SearchResult[]> {
-  // 1. Generate query variants + HyDE via LLM (time-boxed).
-  const [variants, queryEmbedding] = await Promise.all([
-    options.expand === false ? Promise.resolve([]) : generateSearchQueries(query),
-    getQueryEmbedding(query),
-  ]);
-
-  // 2. Embed the original query + all variants in one batched call.
-  const variantEmbeddings = await generateEmbeddings(
-    variants.map((v, i) => ({ text: v, index: i })),
-  );
-
-  // 3. Run semantic_search RPC for the original query first (must throw
-  //    on error so the caller can surface failures), then variant queries
-  //    in parallel (errors are swallowed — variants are a recall bonus).
-  const originalVec = embeddingToVectorString(queryEmbedding);
-  const variantVecs = variantEmbeddings.map((e) => embeddingToVectorString(e));
-
   type SemanticRow = {
     document_id: string;
     title: string | null;
@@ -206,36 +189,29 @@ export async function semanticSearch(
     score: number;
   };
 
-  // Original query — propagate errors.
-  const { data: origData, error: origError } = await serverClient.rpc(
-    "semantic_search",
-    {
-      p_query_embedding: originalVec,
+  const lookup = async (vector: number[]): Promise<SemanticRow[]> => {
+    const { data, error } = await serverClient.rpc("semantic_search", {
+      p_query_embedding: embeddingToVectorString(vector),
       p_family_id: familyId,
       p_limit: MAX_RESULTS,
-    },
-  );
-  if (origError) {
-    throw new Error("Semantische Suche fehlgeschlagen.");
-  }
-  const origRows = (origData ?? []) as SemanticRow[];
+    });
+    if (error) throw new Error("Semantische Suche fehlgeschlagen.");
+    return (data ?? []) as SemanticRow[];
+  };
 
-  // Variant queries — best effort, swallow errors.
-  const variantResults = await Promise.all(
-    variantVecs.map(async (vec): Promise<SemanticRow[]> => {
-      try {
-        const { data, error } = await serverClient.rpc("semantic_search", {
-          p_query_embedding: vec,
-          p_family_id: familyId,
-          p_limit: MAX_RESULTS,
-        });
-        if (error) return [];
-        return (data ?? []) as SemanticRow[];
-      } catch {
-        return [];
-      }
-    }),
-  );
+  // Optional expansion never delays the start of the original lookup or
+  // discards its matches if a variant fails. Keep ranking order stable.
+  const expanded = async () => {
+    if (options.expand === false) return [];
+    const variants = await generateSearchQueries(query);
+    if (!variants.length) return [];
+    const vectors = await generateEmbeddings(variants.map((text, index) => ({ text, index })));
+    return Promise.all(vectors.map(vector => lookup(vector).catch(() => [])));
+  };
+  const [origRows, variantResults] = await Promise.all([
+    getQueryEmbedding(query).then(lookup),
+    expanded().catch(() => []),
+  ]);
 
   // 4. Map each RPC result list to SearchResult[].
   const allRows = [origRows, ...variantResults];

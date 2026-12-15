@@ -2244,6 +2244,7 @@ describe("streamAgenticAnswer — confirmation requests", () => {
 describe("asksSeveralThings", () => {
   it.each([
     "Nenne die Kündigungsfrist und erläutere mir, warum sie gilt.",
+    "Und wann endet der Vertrag und was kostet er danach?",
     "Wann endet der Vertrag und was kostet er danach?",
     "Bis wann muss ich zahlen und kannst du mir eine Erinnerung schreiben?",
     "Wie lange gilt das Ticket? Und gibt es ein günstigeres?",
@@ -2253,6 +2254,7 @@ describe("asksSeveralThings", () => {
   });
   it.each([
     "Bis wann kann ich den Handyvertrag kündigen?",
+    "Und wie sollten wir bezahlen?",
     "Wann ist der Elternabend für Mia und Paul nächste Woche?",
     "Was steht in der Rechnung von Strom und Gas?",
     "das bahndings von Hannah wie lang geht das noch?",

@@ -62,6 +62,17 @@ export interface ChatMessageRow {
   created_at: string;
 }
 
+/** Never anchor a follow-up to a list, a web answer or a pending action. */
+export function lastCitedDocument(row: ChatMessageRow | undefined, familyId: string): string | undefined {
+  if (!row || row.family_id !== familyId || row.role !== "assistant" || row.card || row.actions?.length
+    || !row.sources?.length || row.feedback === "negative"
+    || (row.response_state !== "answered" && row.response_state !== "conflict")) return;
+  const id = row.sources[0].document_id;
+  if (row.sources.every(source => source.document_id === id && source.cited && source.quote && source.origin !== "web")) {
+    return id;
+  }
+}
+
 /** A conversation row from the database. */
 export interface ChatConversationRow {
   id: string;
