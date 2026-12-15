@@ -546,3 +546,30 @@ describe("conflicting years on a scanned date", () => {
     }] }, pages)).toMatchObject({ state: "answered" });
   });
 });
+
+describe("stamp comparisons from verified claims", () => {
+  const question = "Stimmen das Jahr auf dem Stempel und das in der Zusammenfassung überein?";
+  const stamp = "Stempel: 12.10.2025";
+  const args = { state: "answered", claims: [
+    { text: "Das Datum stimmt überein.", quote: stamp, document_id: id, page_number: 1 },
+  ] };
+
+  it.each(["Unterschrift unleserlich.", "Die Unterschrift ist nicht lesbar."])(
+    "distinguishes an unreadable signature from an uncertain stamp in %s", async note => {
+      const db = database({ id, title: "Rückgabe", document_type: "letter", summary: "Rückgabe am 12.10.2025." },
+        [{ page_number: 1, ocr_markdown: stamp + "\n" + note }]);
+      const evidence = await readDocumentEvidence(db.client, "family-a", id, question);
+      expect(verifyDocumentAnswer(args, evidence, [], question)).toMatchObject({ state: "answered" });
+    },
+  );
+
+  it("uses only the cited document when an unrelated receipt is also retrieved", () => {
+    const evidence = [
+      { documentId: id, page: 1, title: "Rückgabe", text: stamp, matchingSummaryDate: "12.10.2025" },
+      { documentId: "other", page: 1, title: "Quittung", text: "Beleg 2024" },
+    ];
+    expect(verifyDocumentAnswer(args, evidence, [], question)).toMatchObject({
+      state: "answered", sources: [{ document_id: id, quote: "12.10.2025" }],
+    });
+  });
+});

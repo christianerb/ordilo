@@ -217,7 +217,12 @@ export function normalizeFactText(text: string): string {
     .replace(/\b(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})\b/g, (_, day, month, year) => `${Number(day)}.${Number(month)}.${year}`);
 }
 
-const UNCERTAIN_DATE = /unleserlich|unlesbar|nicht (?:mehr |sicher |gut )?(?:lesbar|erkennbar|entzifferbar)|unklar|unsicher|fraglich/iu;
+function dateIsUncertain(text: string): boolean {
+  // Ignore uncertainty scoped explicitly to another field. Keep ambiguous
+  // warnings, including a standalone note about an illegible year.
+  const relevant = text.replace(/(?:^|[.\n;])\s*(?:die |der )?(?:unterschrift|name|adresse|telefonnummer)\s*:?\s*(?:ist )?(?:unleserlich|unlesbar|nicht lesbar|unklar)(?=[.\n;]|$)/giu, " ");
+  return /unleserlich|unlesbar|nicht (?:mehr |sicher |gut )?(?:lesbar|erkennbar|entzifferbar)|unklar|unsicher|fraglich/iu.test(relevant);
+}
 
 function compareSingleDates(page: string, summary: string) {
   const soleDate = (text: string) => {
@@ -233,7 +238,7 @@ function compareSingleDates(page: string, summary: string) {
   if (!summaryDate) return null;
   const scanned = soleDate(page);
   if (!scanned || scanned.slice(0, -4) !== summaryDate.slice(0, -4)) return null;
-  if (scanned === summaryDate && (UNCERTAIN_DATE.test(page) || UNCERTAIN_DATE.test(summary))) return null;
+  if (scanned === summaryDate && (dateIsUncertain(page) || dateIsUncertain(summary))) return null;
   return { scanned, summary: summaryDate };
 }
 
@@ -248,7 +253,7 @@ export function compareScannedDate(pages: DocumentEvidence[], question: string):
   const page = pages[0];
   const dates = page.dateDiscrepancy;
   const scanned = dates?.scanned ?? page.matchingSummaryDate;
-  if (!scanned || UNCERTAIN_DATE.test(page.text)) return null;
+  if (!scanned || dateIsUncertain(page.text)) return null;
   const quote = page.text.match(/\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}\.\s*(?:\d{1,2}\.|\p{L}{3,9}\.?\s)\s*\d{4})\b/gu)
     ?.find(value => normalizeFactText(value) === scanned);
   if (!quote) return null;
@@ -816,7 +821,8 @@ export function verifyDocumentAnswer(
   // A real quote for an issue date cannot prove agreement about a stamp.
   // Apply the same comparison even after a normal search or a model retry.
   if (citedFollowUp(question) === "compare" && /\bstempel\b/iu.test(question) && evidence.length) {
-    const comparison = compareScannedDate(evidence, question);
+    const citedIds = new Set(sources.map(source => source.document_id));
+    const comparison = compareScannedDate(evidence.filter(page => citedIds.has(page.documentId)), question);
     if (comparison && sources.length && !problems.length) return comparison;
     const gap = "Ich kann das Stempeldatum und die Angabe in der Zusammenfassung nicht sicher vergleichen. Bitte prüfe den Stempel im Original.";
     return { text: gap, gap, sources: [], state: "partial", preserveWording: true };
