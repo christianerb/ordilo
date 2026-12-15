@@ -704,6 +704,16 @@ describe("follow-ups to the last cited document", () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it.each(["10115 Berlin", "Belegnummer 894315", "PLZ 12025", "Referenz 8934"])(
+    "keeps the warning despite an unrelated number in %s", async prefix => {
+      const ctx = context([], true, { ...scan, text: prefix + "\n" + scan.text });
+      ctx.previousCitation = { documentId: id, messageId: "last" };
+      const result = await events(ctx, question);
+      expect(result).toContainEqual({ type: "response_state", state: "conflict" });
+      expect(create).not.toHaveBeenCalled();
+    },
+  );
+
   it("confirms agreement only when a matching summary is present", async () => {
     const ctx = context([], true, { ...scan, summary: "Rückgabe am 12.10.2025" });
     ctx.previousCitation = { documentId: id, messageId: "last" };

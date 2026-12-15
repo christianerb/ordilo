@@ -222,7 +222,7 @@ function compareSingleDates(page: string, summary: string) {
     const fullDate = /\b\d{1,2}\.\d{1,2}\.\d{4}\b/gu;
     // A standalone year can be the requested stamp even when the only
     // complete date is the issue date. Leave ambiguous cases to retrieval.
-    if (/\d{4}/u.test(normalized.replace(fullDate, " "))) return null;
+    if (/(?<!\d)(?:18|19|20|21)\d{2}(?!\d)/u.test(normalized.replace(fullDate, " "))) return null;
     const dates = new Set(normalized.match(fullDate));
     return dates.size === 1 ? [...dates][0] : null;
   };
