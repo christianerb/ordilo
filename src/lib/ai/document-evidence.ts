@@ -224,7 +224,7 @@ function compareSingleDates(page: string, summary: string) {
 
 /** A relative date written in a letter refers to the author’s day. Require
  * an absolute date for turning it into an appointment relative to now. */
-export function unsupportedRelativeDay(text: string, evidence: string, now: Date): boolean {
+export function unsupportedRelativeDay(text: string, evidence: string, now: Date, page = evidence): boolean {
   const normalized = normalizeEvidence(text)
     .replace(/\bam morgen\b/gu, "")
     .replace(/\b(heute|gestern|morgen|übermorgen) morgen\b/gu, "$1");
@@ -233,8 +233,15 @@ export function unsupportedRelativeDay(text: string, evidence: string, now: Date
   const berlin = now.toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" });
   // A date elsewhere in a message cannot anchor a different event.
   // Ask for a narrower quote or an absolute answer for compound passages.
+  // Check original rows too: quote matching deliberately collapses whitespace.
+  if (!page.split(/\r?\n|<br\s*\/?>/iu).some(row =>
+    comparableEvidence(row).includes(comparableEvidence(evidence)))) return true;
   const passage = normalizeFactText(evidence);
   if (/[.!?;,…]\s|\b(?:und|aber|oder|während)\b/u.test(passage)) return true;
+  // An isolated payment date cannot establish a collection today.
+  const eventWords = (normalized.match(/\p{L}{4,}/gu) ?? []).filter(word =>
+    !days.includes(word) && !/^(?:eure|deine|heute|abend|mittag|wird|findet|statt|steht|dann|laut|diese|dazu|noch)$/u.test(word));
+  if (!eventWords.some(word => passage.includes(word))) return true;
   const times = normalizeFactText(text).match(/\b\d{1,2}(?::\d{2}|\s*uhr\b)/gu) ?? [];
   if (times.some(time => !passage.includes(time))) return true;
   const dates = new Set(passage.match(/\b\d{1,2}\.\d{1,2}\.\d{4}\b/gu));
@@ -264,13 +271,19 @@ function documentMembers(text: string, people: string[]): string[] {
     .map(name => aliases.get(name) ?? name))];
 }
 
+// A contact field does not say who earned a degree or owns a contract.
+function attributionText(source: string, question: string) {
+  if (/\b(?:kontakt\w*|ansprech\w*|erreich\w*|telefon\w*)\b/iu.test(question)) return source;
+  return source.replace(/\b(?:kontakt(?:person)?|ansprechpartner(?:in)?|rückfragen)\b[^.?!;\n]*/giu, " ");
+}
+
 export function misattributesDocument(
   text: string, question: string, evidence: string, people: string[], speaker?: string | null,
 ): boolean {
   if (!PERSONAL_CLAIM.test(text)) return false;
   if (!speaker && !PERSONAL_QUESTION.test(question)) return false;
-  const named = documentMembers(evidence, people);
-  if (!named.length) return false;
+  const named = documentMembers(attributionText(evidence, question), people);
+  if (!named.length) return documentMembers(evidence, people).length > 0;
   return named.some(name => name !== speaker);
 }
 
@@ -629,6 +642,7 @@ export function verifyDocumentAnswer(
   // One unverifiable claim must not discard the verified ones: a multi-part
   // question (several documents, a second child's unreadable slip) keeps its
   // verified parts and reports only the failing claims for correction.
+  const pageContent = (page: DocumentEvidence) => `${page.title ?? ""}\n${page.text}`;
   const claimProblem = (claim: DocumentAnswerClaim): string | null => {
     // Markup-only quotes ("<br><br>") normalize to "" and would match any page.
     if (comparableEvidence(claim.quote).replace(/[^\p{L}\p{N}]/gu, "").length < 8) {
@@ -647,25 +661,22 @@ export function verifyDocumentAnswer(
       return "Für diese Fundstelle liegen keine Seitenzahlen vor. Zitiere eine einzelne zusammenhängende Stelle statt mehrerer Stellen.";
     }
     // A real quote for a sibling can still answer the wrong question.
-    const sourceText = `${page.title ?? ""} ${page.text}`;
-    const sourcePeople = documentMembers(sourceText, people);
-    const attribution = `${page.title ?? ""} ${claim.quote}`;
-    const otherMembers = documentMembers(attribution, people).filter(name => name !== speaker);
-    if (misattributesDocument(claim.text, subject, attribution, people, speaker)
-      || (ownQuestion && speaker && (otherMembers.length || (sourcePeople.length && !sourcePeople.includes(speaker)))
-        && !documentMembers(claim.text, people).some(person => person !== speaker && sourcePeople.includes(person)))) {
+    const sourceText = pageContent(page);
+    const sourcePeople = documentMembers(attributionText(sourceText, subject), people);
+    const namedInClaim = documentMembers(claim.text, people);
+    if (misattributesDocument(claim.text, subject, sourceText, people, speaker)
+      || (ownQuestion && speaker && sourcePeople.some(name => name !== speaker)
+        && !namedInClaim.some(person => person !== speaker && sourcePeople.includes(person)))) {
       return "Die Unterlage nennt ein anderes Familienmitglied. Suche nach der fragenden Person. Fehlt ihr Beleg, nenne den abweichenden Namen aus dem Beleg und frage, ob diese Person gemeint ist. Schreibe nicht „dein“.";
     }
-    if (today && unsupportedRelativeDay(claim.text, claim.quote, today)) {
+    if (today && unsupportedRelativeDay(claim.text, claim.quote, today, page.text)) {
       return "Das Datum relativ zu heute ist nicht belegt. Nenne nur die belegte Angabe, etwa die vereinbarte Uhrzeit, ohne einen aktuellen Termin zu behaupten.";
     }
     if (requested.length === 1 && sourcePeople.length && !sourcePeople.includes(requested[0])) {
       return "Die Fundstelle nennt ein anderes Familienmitglied. Suche nach der gefragten Person oder benenne die Lücke.";
     }
-    for (const person of people) {
-      if (matchesPersonName(claim.text, person) && !matchesPersonName(sourceText, person)) {
-        return "Die genannte Person gehört nicht zu dieser Fundstelle. Lies die Unterlage der richtigen Person.";
-      }
+    if (namedInClaim.some(name => !sourcePeople.includes(name))) {
+      return "Die genannte Person gehört nicht zu dieser Fundstelle. Lies die Unterlage der richtigen Person.";
     }
     if (validityDateConflict(claim.text, claim.quote)) return "Die Ticketgültigkeit wurde mit einem anderen Datum verwechselt. Zitiere das Gültigkeitsende, nicht die Kündigungsfrist.";
     const staleDate = today ? pastDateStatedAsFuture(claim.text, today) : null;
@@ -697,7 +708,7 @@ export function verifyDocumentAnswer(
     const passages = quotePassages(claim.quote);
     const page = citedPage(claim, passages)!;
     if (ownQuestion && speaker) {
-      const named = documentMembers(`${page.title ?? ""} ${claim.quote} ${claim.text}`, people);
+      const named = documentMembers(attributionText(pageContent(page), subject), people);
       differentOwner ||= named.some(name => name !== speaker);
     }
     const dates = page.dateDiscrepancy;

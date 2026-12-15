@@ -100,3 +100,39 @@ it("does not borrow a date from a second source during rewriting", () => {
   ] } } as unknown as ToolContext;
   expect(acceptedNaturalAnswer(claim + " Das ist heute.", context, [], now)).toBeNull();
 });
+
+it.each(["\n", " "])("does not join separate rows even if the quote uses %j", (separator) => {
+  const page = "Abholung um 18:30 Uhr\nNachzahlung am 15.12.2026";
+  expect(verifyDocumentAnswer({ state: "answered", claims: [
+    { text: "Die Abholung ist heute um 18:30 Uhr.", document_id: id, page_number: 1, quote: page.replace("\n", separator) },
+  ] }, [{ documentId: id, title: "Termine", page: 1, text: page }],
+  [], "Wann ist die Abholung?", { today: now })).toHaveProperty("error");
+});
+
+it("checks the page for a holder even when a short quote omits the names", () => {
+  const page = "Name Marie\nMaster in Berlin\nKontakt Alex";
+  expect(verifyDocumentAnswer({ state: "answered", claims: [
+    { text: "Du hast deinen Master in Berlin gemacht.", document_id: id, page_number: 1, quote: "Master in Berlin" },
+  ] }, [{ documentId: id, title: "Masterzeugnis", page: 1, text: page }],
+  ["Alex", "Marie"], "Wo habe ich meinen Master gemacht?", { today: now, speaker: "Alex" })).toHaveProperty("error");
+});
+
+it("distinguishes a named contact from the person who earned the degree", () => {
+  const quote = "Marie hat den Master in Berlin gemacht. Kontakt Alex.";
+  const verify = (text: string, question: string) => verifyDocumentAnswer({ state: "answered", claims: [
+    { text, document_id: id, page_number: 1, quote },
+  ] }, [{ documentId: id, title: "Masterzeugnis Marie", page: 1, text: quote }],
+  ["Alex", "Marie"], question, { today: now, speaker: "Marie" });
+  expect(verify("Alex hat den Master in Berlin gemacht.", "Wo hat Alex den Master gemacht?")).toHaveProperty("error");
+  expect(verify("Marie hat den Master in Berlin gemacht.", "Wo habe ich meinen Master gemacht?")).toHaveProperty("state", "answered");
+  expect(verify("Du hast den Master in Berlin gemacht.", "Wo habe ich meinen Master gemacht?")).toHaveProperty("state", "answered");
+});
+
+it("does not use a standalone payment date as proof of today's collection", () => {
+  expect(check("Wann ist die Abholung?", "Termine", "Nachzahlung am 15.12.2026.", "Die Abholung ist heute.")).toHaveProperty("error");
+});
+
+it("keeps contact names available for contact questions", () => {
+  expect(check("Wer ist die Kontaktperson?", "Masterzeugnis Marie",
+    "Marie hat den Master in Berlin gemacht. Kontakt Alex.", "Alex ist die Kontaktperson.")).toHaveProperty("state", "answered");
+});
