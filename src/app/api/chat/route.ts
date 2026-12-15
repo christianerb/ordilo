@@ -455,7 +455,7 @@ async function handleChat(request: Request): Promise<Response> {
 
   // Client suffixes and repairs may refer to a different turn.
   if (!repair && conversation.kind === "existing" && effectiveHistory === dbHistory) {
-    toolContext.previousCitedDocumentId = lastCitedDocument(conversation.rows.at(-1), familyId);
+    toolContext.previousCitation = lastCitedDocument(conversation.rows.at(-1), familyId);
   }
 
   try {

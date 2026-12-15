@@ -1,6 +1,6 @@
 import { meteredOpenAIFetch } from "@/lib/analytics/api-usage";
 import OpenAI from "openai";
-import { scannedDateConflict, comparableEvidence, misattributesDocument, normalizeEvidence, normalizeFactText, pastDateStatedAsFuture, readableQuote, unsupportedRelativeDay } from "./document-evidence";
+import { compareScannedDate, comparableEvidence, misattributesDocument, normalizeEvidence, normalizeFactText, pastDateStatedAsFuture, readableQuote, unsupportedRelativeDay } from "./document-evidence";
 import { citedFollowUp, documentInventoryRequest, documentListQuestion, documentPrefetchQuery, documentTopicListRequest, isPureActionRequest } from "./document-intent";
 import type { SearchResult } from "@/lib/schemas/search";
 import { findMentionedPeople, isTaskQuery } from "@/lib/schemas/search";
@@ -1487,25 +1487,38 @@ export async function streamAgenticAnswer(
           }
         }
         const continuation = citedFollowUp(query);
-        const previousId = toolContext.previousCitedDocumentId;
+        const citation = toolContext.previousCitation;
+        const addLookup = (name: "read_document" | "search_documents", args: Record<string, string>, output: string) => {
+          const callId = `prefetch_${crypto.randomUUID()}`;
+          input.push({ type: "function_call", call_id: callId, name, arguments: JSON.stringify(args) },
+            { type: "function_call_output", call_id: callId, output });
+          toolContext.toolCallCount = (toolContext.toolCallCount ?? 0) + 1;
+        };
         let reused = false;
-        if (continuation && previousId && familyContext.documentCount > 0) {
+        if (continuation && citation && familyContext.documentCount > 0) {
           send({ type: "tool", tool: "read_document", state: "start" });
           // A slow read may settle after the timeout. Keep its writes isolated.
           const local: ToolContext = { ...toolContext, sources: [], documentEvidence: [], readPageTexts: [] };
-          const args = { document_id: previousId, question: prefetchQuery ?? query };
+          const args = { document_id: citation.documentId, question: prefetchQuery ?? query };
           try {
-            const output = await withTimeout(executeTool("read_document", args, local), 2000, "follow-up read");
+            // The feedback table is authoritative. Never use a rejected citation
+            // or an unavailable rating lookup to bypass a new search.
+            const [output, feedback] = await withTimeout(Promise.all([
+              executeTool("read_document", args, local),
+              toolContext.client.from("chat_feedback_events").select("rating")
+                .eq("family_id", toolContext.familyId).eq("message_id", citation.messageId)
+                .eq("rating", "negative").limit(1),
+            ]), 2000, "follow-up read");
             send({ type: "tool", tool: "read_document", state: "done" });
-            if (local.documentEvidence?.length) {
-              const conflict = continuation === "compare" && scannedDateConflict(local.documentEvidence);
-              if (conflict) {
-                toolContext.responseState = conflict.state;
-                toolContext.documentAnswer = conflict;
-                toolContext.sources.push(...conflict.sources);
-                send({ type: "text", content: conflict.text });
-                send({ type: "sources", sources: conflict.sources });
-                send({ type: "response_state", state: conflict.state });
+            if (local.documentEvidence?.length && !feedback.error && feedback.data?.length === 0) {
+              const comparison = continuation === "compare" && compareScannedDate(local.documentEvidence);
+              if (comparison) {
+                toolContext.responseState = comparison.state;
+                toolContext.documentAnswer = comparison;
+                toolContext.sources.push(...comparison.sources);
+                send({ type: "text", content: comparison.text });
+                send({ type: "sources", sources: comparison.sources });
+                send({ type: "response_state", state: comparison.state });
                 send({ type: "done" });
                 controller.close();
                 return;
@@ -1513,11 +1526,8 @@ export async function streamAgenticAnswer(
               toolContext.documentEvidence = local.documentEvidence;
               toolContext.readPageTexts = local.readPageTexts;
               toolContext.sources.push(...local.sources);
-              toolContext.relevantDocumentIds = new Set([previousId]);
-              const callId = `followup_${crypto.randomUUID()}`;
-              input.push({ type: "function_call", call_id: callId, name: "read_document", arguments: JSON.stringify(args) },
-                { type: "function_call_output", call_id: callId, output });
-              toolContext.toolCallCount = (toolContext.toolCallCount ?? 0) + 1;
+              toolContext.relevantDocumentIds = new Set([citation.documentId]);
+              addLookup("read_document", args, output);
               reused = true;
             }
           } catch {
@@ -1526,7 +1536,6 @@ export async function streamAgenticAnswer(
         }
         if (!reused && prefetchQuery) {
           toolContext.timings ??= [];
-          const callId = `prefetch_${crypto.randomUUID()}`;
           const args = { query: prefetchQuery };
           send({ type: "tool", tool: "search_documents", state: "start" });
           try {
@@ -1539,9 +1548,7 @@ export async function streamAgenticAnswer(
               PREFETCH_TIMEOUT_MS,
               "prefetch search",
             );
-            input.push({ type: "function_call", call_id: callId, name: "search_documents", arguments: JSON.stringify(args) },
-              { type: "function_call_output", call_id: callId, output });
-            toolContext.toolCallCount = (toolContext.toolCallCount ?? 0) + 1;
+            addLookup("search_documents", args, output);
             const documentCount = new Set(toolContext.documentEvidence?.map(page => page.documentId)).size;
             send({ type: "tool", tool: "search_documents", state: "done", document_count: documentCount });
           } catch {

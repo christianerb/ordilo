@@ -13,6 +13,7 @@ export interface DocumentEvidence {
   text: string;
   hasOriginal?: boolean;
   /** A summary can flag an ambiguous scan, never supply a quote. */
+  matchingSummaryDate?: string;
   dateDiscrepancy?: { scanned: string; summary: string };
 }
 
@@ -175,12 +176,14 @@ export async function readDocumentEvidence(
   const readable = (pages ?? []).map((row) => ({ ...row, ocr_markdown: safeText(row.ocr_markdown ?? "") })).filter((row) => row.ocr_markdown.trim());
   // Compare only single-date documents. An annual contract may have both
   // dates on different pages, and a requested page is not the whole file.
-  const discrepancy = doc.document_type !== "credentials" && doc.source !== "manual"
+  const comparison = doc.document_type !== "credentials" && doc.source !== "manual"
     && (doc.page_count === 1 || (page === undefined && doc.page_count == null))
     && (pages?.length ?? 0) <= 1
     ? compareSingleDates(readable[0]?.ocr_markdown || doc.ocr_text || "", doc.summary ?? "")
     : null;
-  const caution = discrepancy ? { dateDiscrepancy: discrepancy } : {};
+  const caution = !comparison ? {} : comparison.scanned === comparison.summary
+    ? { matchingSummaryDate: comparison.scanned }
+    : { dateDiscrepancy: comparison };
   const selected = readable.map((row) => ({ row, score: words.reduce((score, word) =>
     score + Number(normalizeEvidence(row.ocr_markdown!).includes(word)), 0) }))
     .sort((a, b) => b.score - a.score || a.row.page_number - b.row.page_number).slice(0, 4);
@@ -218,7 +221,7 @@ function compareSingleDates(page: string, summary: string) {
   const [summaryDate, extra] = dates(summary);
   if (!summaryDate || extra) return null;
   const [scanned, other] = dates(page);
-  if (!scanned || other || scanned === summaryDate || scanned.slice(0, -4) !== summaryDate.slice(0, -4)) return null;
+  if (!scanned || other || scanned.slice(0, -4) !== summaryDate.slice(0, -4)) return null;
   return { scanned, summary: summaryDate };
 }
 
@@ -228,18 +231,24 @@ function dateWarning({ scanned, summary }: NonNullable<DocumentEvidence["dateDis
 
 /** The summary is only a warning. Cite the literal scanned date, never
  * manufacture a second quote or display one year as the winning answer. */
-export function scannedDateConflict(pages: DocumentEvidence[]): VerifiedDocumentAnswer | null {
+export function compareScannedDate(pages: DocumentEvidence[]): VerifiedDocumentAnswer | null {
   if (pages.length !== 1) return null;
   const page = pages[0];
   const dates = page.dateDiscrepancy;
-  if (!dates) return null;
+  const scanned = dates?.scanned ?? page.matchingSummaryDate;
+  if (!scanned) return null;
   const quote = page.text.match(/\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}\.\s*(?:\d{1,2}\.|\p{L}{3,9}\.?\s)\s*\d{4})\b/gu)
-    ?.find(value => normalizeFactText(value) === dates.scanned);
+    ?.find(value => normalizeFactText(value) === scanned);
   if (!quote) return null;
-  return { text: dateWarning(dates), state: "conflict", preserveWording: true, sources: [{
-    document_id: page.documentId, title: page.title, page_number: page.page ?? undefined,
-    quote, excerpt: quote, cited: true, origin: "semantic", score: 1, has_original: page.hasOriginal,
-  }] };
+  return {
+    text: dates ? dateWarning(dates) : `Ja, im erkannten Text und in der Zusammenfassung steht jeweils der ${scanned}.`,
+    state: dates ? "conflict" : "answered",
+    preserveWording: true,
+    sources: [{
+      document_id: page.documentId, title: page.title, page_number: page.page ?? undefined,
+      quote, excerpt: quote, cited: true, origin: "semantic", score: 1, has_original: page.hasOriginal,
+    }],
+  };
 }
 
 /** A relative date written in a letter refers to the author’s day. Require

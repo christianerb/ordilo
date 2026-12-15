@@ -321,7 +321,7 @@ describe("lastCitedDocument", () => {
   };
 
   it("recognizes multiple quotes from a single family document", () => {
-    expect(lastCitedDocument({ ...row, sources: [source, source] }, "fam")).toBe("doc-1");
+    expect(lastCitedDocument({ ...row, sources: [source, source] }, "fam")).toEqual({ documentId: "doc-1", messageId: "1" });
   });
 
   it.each<Partial<ChatMessageRow>>([
