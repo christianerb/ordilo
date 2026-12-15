@@ -155,3 +155,22 @@ it("checks a short time answer against the event in the question", () => {
   expect(check("Wann ist die Abholung?", "Termin", "Nachzahlung Marie am 15.12.2026",
     "Die Abholung von Marie ist heute.")).toHaveProperty("error");
 });
+
+it("does not use a shared document's title to assign a nameless quote", () => {
+  const page = { documentId: id, title: "Zeugnisse Alex", page: 1, text: "Marie: Master in Berlin\nAlex: Master in Bremen" };
+  expect(verifyDocumentAnswer({ state: "answered", claims: [
+    { text: "Du hast den Master in Berlin gemacht.", document_id: id, page_number: 1, quote: "Master in Berlin" },
+  ] }, [page], ["Alex", "Marie"], "Wo habe ich meinen Master gemacht?", { today: now, speaker: "Alex" })).toHaveProperty("error");
+});
+
+it.each(["Wann genau ist die Abholung?", "Wann ist denn die Abholung?"])("allows a concise answer to %s", question => {
+  expect(check(question, "Termin", "Abholung am 15.12.2026 um 18:30 Uhr.",
+    "Heute um 18:30 Uhr.")).toHaveProperty("state", "answered");
+});
+
+it("does not move another member's fees into the applicant's section", () => {
+  const page = { documentId: id, title: "Anmeldung", page: 1, text: "Vorname Alex\nBeitrag 25 €\nMarie\nBeitrag 50 €" };
+  expect(verifyDocumentAnswer({ state: "answered", claims: [
+    { text: "Für Alex beträgt der Beitrag 50 €.", document_id: id, page_number: 1, quote: "Beitrag 50 €" },
+  ] }, [page], ["Alex", "Marie"])).toHaveProperty("error");
+});

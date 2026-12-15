@@ -246,7 +246,7 @@ export function unsupportedRelativeDay(text: string, evidence: string, now: Date
   // whenever the event cannot be matched without guessing.
   const eventWords = (value: string) => (value.match(/\p{L}{4,}/gu) ?? []).filter(word =>
     !days.includes(word) && !documentMembers(word, people).length &&
-    !/^(?:wann|welche|uhrzeit|eure|deine|heute|abend|mittag|wird|findet|statt|steht|dann|laut|diese|dazu|noch)$/u.test(word));
+    !/^(?:wann|genau|denn|bitte|eigentlich|nochmal|nochmals|jetzt|welche|uhrzeit|eure|deine|heute|abend|mittag|wird|findet|statt|steht|dann|laut|diese|dazu|noch)$/u.test(word));
   const stated = eventWords(normalized);
   const event = stated.length ? stated : eventWords(normalizeEvidence(question));
   const words = new Set(passage.match(/\p{L}+/gu));
@@ -658,8 +658,22 @@ export function verifyDocumentAnswer(
     // A name elsewhere on a shared page does not identify this entry.
     if (onPage.length <= 1) return onPage;
     const inQuote = documentMembers(attributionText(claim.quote, subject), people);
-    const names = inQuote.length ? inQuote : documentMembers(attributionText(page.title ?? "", subject), people);
-    return names.filter(name => onPage.includes(name));
+    if (inQuote.length) return inQuote.filter(name => onPage.includes(name));
+    // A fee on a registration form can belong to its sole named applicant
+    // even if another member is listed for the family discount.
+    if (/€|\beuro\b/iu.test(claim.quote) && !ownQuestion && !requested.length) {
+      const fields = page.text.match(/\bvorname\b[^\n|]*/giu) ?? [];
+      if (fields.length === 1) {
+        const applicants = documentMembers(fields[0], onPage);
+        const start = page.text.indexOf(fields[0]);
+        const section = page.text.slice(start).split("\n");
+        const boundary = section.findIndex(line =>
+          documentMembers(line, onPage).some(name => !applicants.includes(name)));
+        const block = section.slice(0, boundary < 0 ? undefined : boundary).join("\n");
+        if (applicants.length === 1 && pageCarriesQuote(block, quotePassages(claim.quote))) return applicants;
+      }
+    }
+    return [];
   };
   const claimProblem = (claim: DocumentAnswerClaim): string | null => {
     // Markup-only quotes ("<br><br>") normalize to "" and would match any page.
