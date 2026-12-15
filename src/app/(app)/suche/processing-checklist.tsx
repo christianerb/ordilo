@@ -10,7 +10,7 @@ import {
   Network,
   type LucideIcon,
 } from "lucide-react";
-import { CHAT_TOOL_STEP_LABELS, documentProgressLabel } from "@ordilo/chat-contract";
+import { CHAT_TOOL_STEP_LABELS, documentProgressLabel, type ToolCallProgress } from "@ordilo/chat-contract";
 import { cn } from "@/lib/utils";
 
 /**
@@ -28,14 +28,7 @@ import { cn } from "@/lib/utils";
  * reported — nothing is invented on a timer.
  */
 
-export type ToolCallState = "start" | "done" | "error";
-
-export interface ToolCallProgress {
-  toolName: string;
-  state: ToolCallState;
-  documentTitle?: string;
-  documentCount?: number;
-}
+export type { ChatToolCallState as ToolCallState, ToolCallProgress } from "@ordilo/chat-contract";
 
 const TOOL_ICONS: Record<string, LucideIcon> = {
   search_documents: Search,

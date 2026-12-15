@@ -8,7 +8,7 @@ const now = new Date("2026-12-15T12:00:00Z");
 function check(question: string, title: string, quote: string, text: string) {
   return verifyDocumentAnswer({
     state: "answered", claims: [{ document_id: id, page_number: 1, quote, text }],
-  }, [{documentId: id, title, page: 1, text: quote}], ["Alex", "Marie"], question, now);
+  }, [{documentId: id, title, page: 1, text: quote}], ["Alex", "Marie"], question, { today: now });
 }
 
 it("rejects attributing a sibling's diploma to the speaker via a possessive", () => {
@@ -54,7 +54,7 @@ it("recognizes first names in a diploma when profiles have full names", () => {
   const result = verifyDocumentAnswer({ state: "answered", claims: [
     { text: "Du hast den Master an der Beispielhochschule gemacht.", document_id: id, page_number: 1, quote },
   ] }, [{ documentId: id, title: "Masterzeugnis Marie", page: 1, text: quote }],
-  ["Alex Beispiel", "Marie Beispiel"], "Wo habe ich meinen Master gemacht?", now, undefined, "Alex Beispiel");
+  ["Alex Beispiel", "Marie Beispiel"], "Wo habe ich meinen Master gemacht?", { today: now, speaker: "Alex Beispiel" });
   expect(result).toHaveProperty("error");
 });
 
@@ -63,7 +63,7 @@ it("distinguishes a different person's document from the speaker's own answer", 
   const result = verifyDocumentAnswer({ state: "answered", claims: [
     { text: quote, document_id: id, page_number: 1, quote },
   ] }, [{ documentId: id, title: "Masterzeugnis Marie", page: 1, text: quote }],
-  ["Alex", "Marie"], "Wo habe ich meinen Master gemacht?", now, undefined, "Alex");
+  ["Alex", "Marie"], "Wo habe ich meinen Master gemacht?", { today: now, speaker: "Alex" });
   expect(result).toMatchObject({ state: "partial", text: expect.stringMatching(/Marie.*\?/s) });
 });
 
@@ -72,6 +72,31 @@ it("allows attribution to the verified speaker", () => {
   const result = verifyDocumentAnswer({ state: "answered", claims: [
     { text: "Du hast den Master an der Beispielhochschule gemacht.", document_id: id, page_number: 1, quote },
   ] }, [{ documentId: id, title: "Masterzeugnis Marie", page: 1, text: quote }],
-  ["Alex", "Marie"], "Wo habe ich meinen Master gemacht?", now, undefined, "Marie");
+  ["Alex", "Marie"], "Wo habe ich meinen Master gemacht?", { today: now, speaker: "Marie" });
   expect(result).toHaveProperty("state", "answered");
+});
+
+it("does not mistake a contact for the holder of a diploma", () => {
+  const quote = "Marie hat den Master in Berlin gemacht. Kontakt Alex.";
+  const verify = (text: string) => verifyDocumentAnswer({ state: "answered", claims: [
+    { text, document_id: id, page_number: 1, quote },
+  ] }, [{ documentId: id, title: "Masterzeugnis Marie", page: 1, text: quote }],
+  ["Alex", "Marie"], "Wo habe ich meinen Master gemacht?", { today: now, speaker: "Alex" });
+  expect(verify("Du hast deinen Master in Berlin gemacht.")).toHaveProperty("error");
+  expect(verify("Marie hat den Master in Berlin gemacht.")).toMatchObject({
+    state: "partial", text: expect.stringMatching(/Marie.*\?/s),
+  });
+});
+
+it("does not borrow a payment date for a collection time", () => {
+  expect(check("Wann ist die Abholung?", "Termin",
+    "Abholung um 18:30 Uhr. Nachzahlung am 15.12.2026.", "Die Abholung ist heute um 18:30 Uhr.")).toHaveProperty("error");
+});
+
+it("does not borrow a date from a second source during rewriting", () => {
+  const claim = "Die Abholung ist um 18:30 Uhr.";
+  const context = { documentAnswer: { state: "answered", text: claim, sources: [
+    { quote: "Abholung um 18:30 Uhr." }, { quote: "Nachzahlung am 15.12.2026." },
+  ] } } as unknown as ToolContext;
+  expect(acceptedNaturalAnswer(claim + " Das ist heute.", context, [], now)).toBeNull();
 });

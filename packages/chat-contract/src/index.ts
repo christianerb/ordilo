@@ -207,12 +207,14 @@ export const CHAT_FEEDBACK_REASON_OPTIONS: ReadonlyArray<{
 
 export type ChatToolCallState = "start" | "done" | "error";
 
-export function documentProgressLabel(step: {
+export interface ToolCallProgress {
   toolName: string;
   state: ChatToolCallState;
   documentTitle?: string;
   documentCount?: number;
-}): string | null {
+}
+
+export function documentProgressLabel(step: ToolCallProgress): string | null {
   if (step.toolName === "read_document" && step.state === "start" && step.documentTitle) {
     return `Liest „${step.documentTitle}“`;
   }
@@ -224,14 +226,7 @@ export function documentProgressLabel(step: {
 
 export type ChatWireEvent =
   | { type: "conversation"; conversationId: string }
-  | {
-      type: "tool";
-      toolName: string;
-      state: ChatToolCallState;
-      /** The family document a read_document call opens. */
-      documentTitle?: string;
-      documentCount?: number;
-    }
+  | ({ type: "tool" } & ToolCallProgress)
   | { type: "text"; content: string }
   | { type: "replace"; content: string }
   | { type: "card"; card: Record<string, unknown> }

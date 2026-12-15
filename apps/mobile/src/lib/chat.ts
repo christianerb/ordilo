@@ -4,6 +4,7 @@ import {
   CHAT_ACTION_TARGET_LABELS,
   CHAT_TOOL_STEP_LABELS,
   documentProgressLabel,
+  type ToolCallProgress,
   buildAssistantHistoryContext,
   formatChatActionDate,
   getChatActionContent,
@@ -112,24 +113,11 @@ export interface ChatAction {
   target?: ChatActionTarget;
 }
 
-export type ToolCallState = "start" | "done" | "error";
-
-export interface ToolCallProgress {
-  toolName: string;
-  state: ToolCallState;
-  documentTitle?: string;
-  documentCount?: number;
-}
+export type { ChatToolCallState as ToolCallState, ToolCallProgress } from "@ordilo/chat-contract";
 
 export type ChatStreamEvent =
   | { type: "conversation"; conversationId: string }
-  | {
-      type: "tool";
-      toolName: string;
-      state: ToolCallState;
-      documentTitle?: string;
-      documentCount?: number;
-    }
+  | ({ type: "tool" } & ToolCallProgress)
   | { type: "text"; content: string }
   | { type: "replace"; content: string }
   | { type: "card"; card: AnswerCard }

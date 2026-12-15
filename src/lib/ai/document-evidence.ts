@@ -144,7 +144,7 @@ export async function readDocumentEvidence(
   client: Client, familyId: string, documentId: string, query: string, page?: number,
 ): Promise<DocumentEvidence[]> {
   const { data: doc, error } = await client.from("documents")
-    .select("id, title, ocr_text, document_type, source, file_url, corrections_text, summary")
+    .select("id, title, ocr_text, document_type, source, file_url, corrections_text, summary, page_count")
     .eq("id", documentId).eq("family_id", familyId).eq("status", "confirmed").maybeSingle();
   if (error || !doc) return [];
   if (doc.document_type === "credentials" && !/\b(?:deutschlandticket|ticket|fahrkarte)\b/i.test(doc.title ?? "")) return [];
@@ -176,7 +176,8 @@ export async function readDocumentEvidence(
   // Compare only single-date documents. An annual contract may have both
   // dates on different pages, and a requested page is not the whole file.
   const discrepancy = doc.document_type !== "credentials" && doc.source !== "manual"
-    && page === undefined && readable.length <= 1
+    && (doc.page_count === 1 || (page === undefined && doc.page_count == null))
+    && (pages?.length ?? 0) <= 1
     ? compareSingleDates(readable[0]?.ocr_markdown || doc.ocr_text || "", doc.summary ?? "")
     : null;
   const caution = discrepancy ? { dateDiscrepancy: discrepancy } : {};
@@ -230,7 +231,14 @@ export function unsupportedRelativeDay(text: string, evidence: string, now: Date
   const days = normalized.match(/(?<!\p{L})(?:heute|gestern|morgen|übermorgen|heutigen?|morgigen?)(?!\p{L})/gu);
   if (!days) return false;
   const berlin = now.toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" });
-  const dates = new Set(normalizeFactText(evidence).match(/\b\d{1,2}\.\d{1,2}\.\d{4}\b/gu));
+  // A date elsewhere in a message cannot anchor a different event.
+  // Ask for a narrower quote or an absolute answer for compound passages.
+  const passage = normalizeFactText(evidence);
+  if (/[.!?;,…]\s|\b(?:und|aber|oder|während)\b/u.test(passage)) return true;
+  const times = normalizeFactText(text).match(/\b\d{1,2}(?::\d{2}|\s*uhr\b)/gu) ?? [];
+  if (times.some(time => !passage.includes(time))) return true;
+  const dates = new Set(passage.match(/\b\d{1,2}\.\d{1,2}\.\d{4}\b/gu));
+  if (dates.size !== 1) return true;
   return days.some(day => {
     const shift = day === "gestern" ? -1 : day === "übermorgen" ? 2 : day.startsWith("morg") ? 1 : 0;
     const date = new Date(berlin + "T00:00:00Z");
@@ -263,7 +271,7 @@ export function misattributesDocument(
   if (!speaker && !PERSONAL_QUESTION.test(question)) return false;
   const named = documentMembers(evidence, people);
   if (!named.length) return false;
-  return !speaker || !named.includes(speaker);
+  return named.some(name => name !== speaker);
 }
 
 /** Present/future wording: the thing is still running or still ahead. */
@@ -590,9 +598,7 @@ export function verifyDocumentAnswer(
   evidence: DocumentEvidence[],
   people: string[] = [],
   question = "",
-  today?: Date,
-  subject = question,
-  speaker?: string | null,
+  { today, subject = question, speaker }: { today?: Date; subject?: string; speaker?: string | null } = {},
 ): VerifiedDocumentAnswer | { error: string } {
   const parsed = documentAnswerSchema.safeParse(args);
   if (!parsed.success) return { error: "Nutze claims mit Text, document_id, page_number und wörtlichem Zitat, sowie state." };
@@ -644,9 +650,10 @@ export function verifyDocumentAnswer(
     const sourceText = `${page.title ?? ""} ${page.text}`;
     const sourcePeople = documentMembers(sourceText, people);
     const attribution = `${page.title ?? ""} ${claim.quote}`;
+    const otherMembers = documentMembers(attribution, people).filter(name => name !== speaker);
     if (misattributesDocument(claim.text, subject, attribution, people, speaker)
-      || (ownQuestion && speaker && sourcePeople.length && !sourcePeople.includes(speaker)
-        && !documentMembers(claim.text, people).some(person => sourcePeople.includes(person)))) {
+      || (ownQuestion && speaker && (otherMembers.length || (sourcePeople.length && !sourcePeople.includes(speaker)))
+        && !documentMembers(claim.text, people).some(person => person !== speaker && sourcePeople.includes(person)))) {
       return "Die Unterlage nennt ein anderes Familienmitglied. Suche nach der fragenden Person. Fehlt ihr Beleg, nenne den abweichenden Namen aus dem Beleg und frage, ob diese Person gemeint ist. Schreibe nicht „dein“.";
     }
     if (today && unsupportedRelativeDay(claim.text, claim.quote, today)) {
@@ -689,9 +696,9 @@ export function verifyDocumentAnswer(
     if (problem) { problems.push(problem); continue; }
     const passages = quotePassages(claim.quote);
     const page = citedPage(claim, passages)!;
-    if (ownQuestion && speaker && parsed.data.claims.length === 1) {
-      const named = documentMembers(`${page.title ?? ""} ${claim.quote}`, people);
-      differentOwner = named.length === 1 && named[0] !== speaker;
+    if (ownQuestion && speaker) {
+      const named = documentMembers(`${page.title ?? ""} ${claim.quote} ${claim.text}`, people);
+      differentOwner ||= named.some(name => name !== speaker);
     }
     const dates = page.dateDiscrepancy;
     if (dates && normalizeFactText(claim.quote).includes(dates.scanned)
@@ -717,7 +724,7 @@ export function verifyDocumentAnswer(
   const gap = differentOwner && !conflictingDate
     ? "Für dich kann ich das damit nicht bestätigen. Meinst du diese Unterlage?"
     : parsed.data.gap;
-  if (gap && today && unsupportedRelativeDay(gap, sources.map(source => source.quote).join("\n"), today)) {
+  if (gap && today && unsupportedRelativeDay(gap, "", today)) {
     return { error: "Benenne bei einer Lücke nur die fehlende Angabe. Leite aus einer alten Nachricht keinen aktuellen Termin ab." };
   }
   // Naming where the model looked ("Seite 1 und 2") is navigation, not a
@@ -735,7 +742,8 @@ export function verifyDocumentAnswer(
   const text = claimTexts.join("\n\n") + (gap ? `${claimTexts.length ? "\n\n" : ""}${gap}` : "");
   if (conflictingDate) return { text, sources, state: "conflict", preserveWording: true, gap: gap || undefined,
     ...(problems.length ? { unverified_claims: problems } : {}) };
-  if (differentOwner) return { text, sources, state: "partial", gap, preserveWording: true };
+  if (differentOwner) return { text, sources, state: "partial", gap, preserveWording: true,
+    ...(problems.length ? { unverified_claims: problems } : {}) };
   if (!problems.length) return { text, sources, state: parsed.data.state, gap: gap || undefined };
   // Unverified claims remain open parts of the question: the honest state is
   // partial (or conflict, when the contradiction itself is verified twice).

@@ -289,8 +289,8 @@ function negationCount(text: string): number {
 function unsafeDocumentWording(text: string, context: ToolContext, now = new Date()): boolean {
   const answer = context.documentAnswer;
   if (!answer?.sources.length) return false;
-  const quotes = answer.sources.map(source => source.quote ?? source.excerpt).join("\n");
-  if (unsupportedRelativeDay(text, quotes, now)) return true;
+  // Relative days belong to a verified claim, never to the union of sources.
+  if (text !== answer.text && unsupportedRelativeDay(text, "", now)) return true;
   const people = context.preloadedFamilyMembers?.map(member => member.name) ?? [];
   const evidence = answer.sources.map(source => `${source.title ?? ""} ${source.quote ?? source.excerpt}`).join("\n");
   return misattributesDocument(text, context.documentSubject ?? context.documentQuestion ?? "",

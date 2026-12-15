@@ -1183,7 +1183,7 @@ export async function executeTool(
     case "answer_from_documents": {
       const answer = verifyDocumentAnswer(
         args, ctx.documentEvidence ?? [], ctx.preloadedFamilyMembers?.map(member => member.name),
-        ctx.documentQuestion, new Date(), ctx.documentSubject, ctx.speakerName,
+        ctx.documentQuestion, { today: new Date(), subject: ctx.documentSubject, speaker: ctx.speakerName },
       );
       if ("error" in answer) return JSON.stringify(answer);
       const relevantIds = ctx.relevantDocumentIds;

@@ -506,9 +506,9 @@ describe("past dates stated as if still ahead", () => {
     const expired = "Hannahs Deutschlandticket: gültig bis 31.08.2026.";
     const expiredPages: DocumentEvidence[] = [{ documentId: id, title: "Abo-Bestätigung Hannah", page: 2, text: expired }];
     const stale = { claims: [{ text: "Hannahs Ticket gilt bis zum 31.08.2026.", document_id: id, page_number: 2, quote: expired }], state: "answered" };
-    expect(verifyDocumentAnswer(stale, expiredPages, ["Hannah"], "", today)).toMatchObject({ error: expect.stringContaining("Vergangenheit") });
+    expect(verifyDocumentAnswer(stale, expiredPages, ["Hannah"], "", { today })).toMatchObject({ error: expect.stringContaining("Vergangenheit") });
     const current = { claims: [{ text: "Hannahs Ticket galt bis zum 31.08.2026.", document_id: id, page_number: 2, quote: expired }], state: "answered" };
-    expect(verifyDocumentAnswer(current, expiredPages, ["Hannah"], "", today)).not.toHaveProperty("error");
+    expect(verifyDocumentAnswer(current, expiredPages, ["Hannah"], "", { today })).not.toHaveProperty("error");
   });
 });
 
@@ -523,10 +523,10 @@ it("does not pass a date alone as a clock time", () => {
 });
 
 describe("conflicting years on a scanned date", () => {
-  it("reports both readings without declaring either one definitive", async () => {
-    const db = database({ id, title: "Rückgabe", document_type: "letter", summary: "Rückgabe am 22. September 2026." },
+  it.each([undefined, 1])("reports both readings for page %s without declaring either definitive", async (page) => {
+    const db = database({ id, title: "Rückgabe", page_count: 1, document_type: "letter", summary: "Rückgabe am 22. September 2026." },
       [{ page_number: 1, ocr_markdown: "Rückgabe 22. Sep. 2020" }]);
-    const pages = await readDocumentEvidence(db.client, "family-a", id, "Wann ist die Rückgabe?");
+    const pages = await readDocumentEvidence(db.client, "family-a", id, "Wann ist die Rückgabe?", page);
     const result = verifyDocumentAnswer({ state: "answered", claims: [{
       document_id: id, page_number: 1, quote: "Rückgabe 22. Sep. 2020", text: "Die Rückgabe war am 22. Sep. 2020.",
     }] }, pages);
