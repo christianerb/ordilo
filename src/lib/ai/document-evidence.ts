@@ -224,7 +224,9 @@ function compareSingleDates(page: string, summary: string) {
 
 /** A relative date written in a letter refers to the author’s day. Require
  * an absolute date for turning it into an appointment relative to now. */
-export function unsupportedRelativeDay(text: string, evidence: string, now: Date, page = evidence): boolean {
+export function unsupportedRelativeDay(text: string, evidence: string, now: Date,
+  { page = evidence, question = "", people = [] }: { page?: string; question?: string; people?: string[] } = {},
+): boolean {
   const normalized = normalizeEvidence(text)
     .replace(/\bam morgen\b/gu, "")
     .replace(/\b(heute|gestern|morgen|übermorgen) morgen\b/gu, "$1");
@@ -233,17 +235,25 @@ export function unsupportedRelativeDay(text: string, evidence: string, now: Date
   const berlin = now.toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" });
   // A date elsewhere in a message cannot anchor a different event.
   // Ask for a narrower quote or an absolute answer for compound passages.
-  // Check original rows too: quote matching deliberately collapses whitespace.
-  if (!page.split(/\r?\n|<br\s*\/?>/iu).some(row =>
-    comparableEvidence(row).includes(comparableEvidence(evidence)))) return true;
+  // Check original cells too: quote matching deliberately collapses whitespace.
+  const quoted = comparableEvidence(evidence);
+  if (!quoted || !page.split(/[\r\n|\t]|<br\s*\/?>|<\/t[dh]>/iu).some(cell =>
+    comparableEvidence(cell).includes(quoted))) return true;
   const passage = normalizeFactText(evidence);
   if (/[.!?;,…]\s|\b(?:und|aber|oder|während)\b/u.test(passage)) return true;
-  // An isolated payment date cannot establish a collection today.
-  const eventWords = (normalized.match(/\p{L}{4,}/gu) ?? []).filter(word =>
-    !days.includes(word) && !/^(?:eure|deine|heute|abend|mittag|wird|findet|statt|steht|dann|laut|diese|dazu|noch)$/u.test(word));
-  if (!eventWords.some(word => passage.includes(word))) return true;
-  const times = normalizeFactText(text).match(/\b\d{1,2}(?::\d{2}|\s*uhr\b)/gu) ?? [];
-  if (times.some(time => !passage.includes(time))) return true;
+  // A shared name or time alone cannot identify an event. Use the question
+  // for terse replies such as "Heute um 18:30 Uhr." Prefer absolute dates
+  // whenever the event cannot be matched without guessing.
+  const eventWords = (value: string) => (value.match(/\p{L}{4,}/gu) ?? []).filter(word =>
+    !days.includes(word) && !documentMembers(word, people).length &&
+    !/^(?:wann|welche|uhrzeit|eure|deine|heute|abend|mittag|wird|findet|statt|steht|dann|laut|diese|dazu|noch)$/u.test(word));
+  const stated = eventWords(normalized);
+  const event = stated.length ? stated : eventWords(normalizeEvidence(question));
+  const words = new Set(passage.match(/\p{L}+/gu));
+  if (!event.length || !event.every(word => words.has(word))) return true;
+  const times = (value: string): string[] => value.match(/\b\d{1,2}(?::\d{2}|\s*uhr\b)/gu) ?? [];
+  const sourceTimes = times(passage);
+  if (sourceTimes.length > 1 || times(normalized).some(time => !sourceTimes.includes(time))) return true;
   const dates = new Set(passage.match(/\b\d{1,2}\.\d{1,2}\.\d{4}\b/gu));
   if (dates.size !== 1) return true;
   return days.some(day => {
@@ -274,7 +284,7 @@ function documentMembers(text: string, people: string[]): string[] {
 // A contact field does not say who earned a degree or owns a contract.
 function attributionText(source: string, question: string) {
   if (/\b(?:kontakt\w*|ansprech\w*|erreich\w*|telefon\w*)\b/iu.test(question)) return source;
-  return source.replace(/\b(?:kontakt(?:person)?|ansprechpartner(?:in)?|rückfragen)\b[^.?!;\n]*/giu, " ");
+  return source.replace(/\b(?:kontakt(?:person)?|ansprechpartner(?:in)?|rückfragen)\b[\s:–-]*[^.?!;\n|]*/giu, " ");
 }
 
 export function misattributesDocument(
@@ -643,6 +653,14 @@ export function verifyDocumentAnswer(
   // question (several documents, a second child's unreadable slip) keeps its
   // verified parts and reports only the failing claims for correction.
   const pageContent = (page: DocumentEvidence) => `${page.title ?? ""}\n${page.text}`;
+  const claimMembers = (page: DocumentEvidence, claim: DocumentAnswerClaim) => {
+    const onPage = documentMembers(attributionText(pageContent(page), subject), people);
+    // A name elsewhere on a shared page does not identify this entry.
+    if (onPage.length <= 1) return onPage;
+    const inQuote = documentMembers(attributionText(claim.quote, subject), people);
+    const names = inQuote.length ? inQuote : documentMembers(attributionText(page.title ?? "", subject), people);
+    return names.filter(name => onPage.includes(name));
+  };
   const claimProblem = (claim: DocumentAnswerClaim): string | null => {
     // Markup-only quotes ("<br><br>") normalize to "" and would match any page.
     if (comparableEvidence(claim.quote).replace(/[^\p{L}\p{N}]/gu, "").length < 8) {
@@ -662,14 +680,18 @@ export function verifyDocumentAnswer(
     }
     // A real quote for a sibling can still answer the wrong question.
     const sourceText = pageContent(page);
-    const sourcePeople = documentMembers(attributionText(sourceText, subject), people);
+    const sourcePeople = claimMembers(page, claim);
     const namedInClaim = documentMembers(claim.text, people);
-    if (misattributesDocument(claim.text, subject, sourceText, people, speaker)
+    if ((requested.length === 1 || ownQuestion) && sourcePeople.length !== 1
+      && documentMembers(sourceText, people).length) {
+      return "Die Zuordnung ist unklar. Zitiere die Stelle mit der gesuchten Person und ihrer Angabe zusammen.";
+    }
+    if ((PERSONAL_CLAIM.test(claim.text) && (speaker || ownQuestion) && sourcePeople.some(name => name !== speaker))
       || (ownQuestion && speaker && sourcePeople.some(name => name !== speaker)
         && !namedInClaim.some(person => person !== speaker && sourcePeople.includes(person)))) {
       return "Die Unterlage nennt ein anderes Familienmitglied. Suche nach der fragenden Person. Fehlt ihr Beleg, nenne den abweichenden Namen aus dem Beleg und frage, ob diese Person gemeint ist. Schreibe nicht „dein“.";
     }
-    if (today && unsupportedRelativeDay(claim.text, claim.quote, today, page.text)) {
+    if (today && unsupportedRelativeDay(claim.text, claim.quote, today, { page: page.text, question: subject, people })) {
       return "Das Datum relativ zu heute ist nicht belegt. Nenne nur die belegte Angabe, etwa die vereinbarte Uhrzeit, ohne einen aktuellen Termin zu behaupten.";
     }
     if (requested.length === 1 && sourcePeople.length && !sourcePeople.includes(requested[0])) {
@@ -708,7 +730,7 @@ export function verifyDocumentAnswer(
     const passages = quotePassages(claim.quote);
     const page = citedPage(claim, passages)!;
     if (ownQuestion && speaker) {
-      const named = documentMembers(attributionText(pageContent(page), subject), people);
+      const named = claimMembers(page, claim);
       differentOwner ||= named.some(name => name !== speaker);
     }
     const dates = page.dateDiscrepancy;

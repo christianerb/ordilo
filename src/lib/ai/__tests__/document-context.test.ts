@@ -136,3 +136,22 @@ it("keeps contact names available for contact questions", () => {
   expect(check("Wer ist die Kontaktperson?", "Masterzeugnis Marie",
     "Marie hat den Master in Berlin gemacht. Kontakt Alex.", "Alex ist die Kontaktperson.")).toHaveProperty("state", "answered");
 });
+
+it.each(["Kontakt:\nAlex.", "Alex hat den Master in Bremen gemacht."])("keeps claims with the named holder despite %s", extra => {
+  const quote = "Marie hat den Master in Berlin gemacht.";
+  const page = { documentId: id, title: "Zeugnisse", page: 1, text: quote + "\n" + extra };
+  const verify = (name: string) => verifyDocumentAnswer({ state: "answered", claims: [
+    { text: name + " hat den Master in Berlin gemacht.", document_id: id, page_number: 1, quote },
+  ] }, [page], ["Alex", "Marie"], "Wo hat " + name + " den Master gemacht?", { today: now });
+  expect(verify("Alex")).toHaveProperty("error");
+  expect(verify("Marie")).toHaveProperty("state", "answered");
+});
+
+it("checks a short time answer against the event in the question", () => {
+  expect(check("Wann ist die Abholung?", "Termin", "Abholung am 15.12.2026 um 18:30 Uhr.",
+    "Heute um 18:30 Uhr.")).toHaveProperty("state", "answered");
+  expect(check("Wann ist die Abholung?", "Termin", "Abholung um 18:30 Uhr | Nachzahlung am 15.12.2026",
+    "Die Abholung ist heute um 18:30 Uhr.")).toHaveProperty("error");
+  expect(check("Wann ist die Abholung?", "Termin", "Nachzahlung Marie am 15.12.2026",
+    "Die Abholung von Marie ist heute.")).toHaveProperty("error");
+});
