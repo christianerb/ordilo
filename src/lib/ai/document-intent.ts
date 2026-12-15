@@ -2,7 +2,7 @@
 // a prefetch commits the turn to a verified document answer, so generic
 // words that also open contact, card or task questions ("Nummer",
 // "Passwort", "Frist") stay out.
-const topic = /krankenkasse|krankenversicherung|versichert|police|gutschein|bescheid|bewilligung|kita\b|kindergarten|steuer|finanzamt|lohnabrechnung|gehaltsabrechnung|einkommen|erklärung|antrag|formular|kontoauszug|\biban\b|versicherungsnummer|kundennummer|vertragsnummer|mitgliedsnummer|aktenzeichen|ausweis|reisepass|führerschein|zulassung|mietvertrag|nebenkosten|garantie|quittung|kassenbon|arztbrief|impfpass|mahnung|\bbrief\b|schreiben\b|steht (?:in|auf|im)\b|ticket|bahnding|fahrkarte|klassenfahrt|elternabend|schulfest|rechnung|strom|vertrag|versicherung|einladung|kündig|\babo\b|mitglied(?:schaft)?|academy|befund|zeugnis|zeignis|zertifikat|abschluss|\bmaster\b|\bbachelor\b|nachweis|beitrag|unterlag|dokument|schulbrief|reparatur|selbstbehalt|selbstbeteiligung|schule|fest|buffet|mitbringen|eingepackt|sporttag|bibliothek|jahreskarte|abholschein|abholen|fahrrad|termin/iu;
+const topic = /krankenkasse|krankenversicherung|versichert|police|gutschein|bescheid|bewilligung|kita\b|kindergarten|steuer|finanzamt|lohnabrechnung|gehaltsabrechnung|einkommen|erklärung|antrag|formular|kontoauszug|\biban\b|versicherungsnummer|kundennummer|vertragsnummer|mitgliedsnummer|aktenzeichen|ausweis|reisepass|führerschein|zulassung|mietvertrag|nebenkosten|garantie|quittung|kassenbon|arztbrief|impfpass|mahnung|\bbrief\b|schreiben\b|steht (?:in|auf|im)\b|ticket|bahnding|fahrkarte|klassenfahrt|elternabend|schulfest|rechnung|strom|vertrag|verträge|versicherung|einladung|kündig|\babo\b|mitglied(?:schaft)?|academy|befund|zeugnis|zeignis|zertifikat|abschluss|\bmaster\b|\bbachelor\b|nachweis|beitrag|unterlag|dokument|schulbrief|schulbücher|schulbuch|bücherrückgabe|reparatur|selbstbehalt|selbstbeteiligung|schule|fest|buffet|mitbringen|eingepackt|sporttag|bibliothek|jahreskarte|abholschein|abholen|fahrrad|termin/iu;
 
 // Imperative forms with and without the trailing -e ("leg mir …", "lege mir …").
 // The optional trailing \w* keeps inflected commands ("Verschlagworte …",
@@ -36,13 +36,14 @@ function excluded(query: string): boolean {
 function followsDocument(query: string): boolean {
   const text = query.trim();
   if (excluded(text)) return false;
-  return /\b(?:es|sie|die|den|dort|da|dafür|dazu|davon|deren|dessen)\b/iu.test(text)
-    || /\b(?:das|dies(?:e[rsnm]?)?)(?=\s*(?:[?!.]|$)|\s+(?:noch|dann|auch|jetzt|genau|insgesamt|ab|von|für)\b)/iu.test(text)
+  return /\b(?:es|sie|dort|da|dafür|dazu|davon|deren|dessen)\b/iu.test(text)
+    || /\b(?:das|die|den|dies(?:e[rsnm]?)?)(?=\s*(?:[?!.]|$)|\s+(?:noch|dann|auch|jetzt|genau|insgesamt|ab|von|für)\b)/iu.test(text)
     || /^(?:und\s+)?(?:von|für|bei)\s+[\p{L}-]+\s*\?*$/iu.test(text)
     || /^(?:und\s+)?(?:wann|wo|wie lange|wie viel|wieviel|wie teuer|bis wann)\s*\?*$/iu.test(text)
     // "Und wann fährt der Zug dann ab?" — the lead-in "und" plus a question
     // word marks a continuation of the last turn, whatever it adds on top.
     || /^und\s+(?:wann|wo|wie lange|wie viel|wieviel|wie teuer|bis wann)\b/iu.test(text)
+    || /^(?:und\s+)?(?:wie|womit)\s+(?:sollten|sollen|können|konnten|müssen)\s+wir\s+(?:be)?zahlen\b/iu.test(text)
     // "Haben wir die schon bezahlt?" — a bare definite pronoun object asks
     // about the thing the last turn established.
     || /^(?:und\s+)?(?:haben|habt)\s+wir\s+(?:die|das|den|sie|es)\b/iu.test(text)
@@ -54,11 +55,15 @@ export function documentPrefetchQuery(query: string, history: Array<{ role: stri
   if (excluded(query)) return null;
   if (topic.test(query) && !calendarOnly(query)) return query;
   if (!followsDocument(query)) return null;
+  const continuation: string[] = [];
   for (const turn of [...history].reverse()) {
     if (turn.role !== 'user') continue;
     if (excluded(turn.content)) return null;
-    if (topic.test(turn.content) && !calendarOnly(turn.content)) return `${turn.content}\nAktuelle Folgefrage: ${query}`;
+    if (topic.test(turn.content) && !calendarOnly(turn.content)) {
+      return [turn.content, ...continuation, `Aktuelle Folgefrage: ${query}`].join("\n");
+    }
     if (!followsDocument(turn.content)) return null;
+    if (continuation.length < 4) continuation.unshift(turn.content.slice(0, 180));
   }
   return null;
 }
@@ -96,10 +101,15 @@ const LIST_NOUNS = "dokumente|unterlagen|papiere|briefe|bescheide|rechnungen|ver
 export function documentTopicListRequest(query: string): boolean {
   const text = query.trim();
   if (/\b(?:brauch|benötig|muss|müssen|soll|sollte|fehl|einreich|mitbring)\p{L}*/iu.test(text)) return false;
+  // Only a named topic can use metadata alone. A predicate such as
+  // "sind noch offen" requires evidence from the document itself.
   const match = new RegExp(`^(?:und\\s+)?(?:welche|was für)\\s+(?:${LIST_NOUNS})\\s+(?:habe ich|hab ich|haben wir|gibt es|liegen|sind)\\b`, "iu").exec(text)
     ?? new RegExp(`^(?:bitte\\s+)?(?:zeig(?:e)?|liste)(?:\\s+mir)?\\s+(?:alle\\s+)?(?:(?:meine|unsere|die)\\s+)?(?:${LIST_NOUNS})\\s+(?=zu|zum|zur|vom|von|über|aus)`, "iu").exec(text)
     ?? /^(?:und\s+)?was haben wir (?:alles\s+)?(?=zu|zum|zur|vom|von|über)/iu.exec(text);
   if (!match) return false;
+  const tail = text.slice(match[0].length).trim();
+  if (/\b(?:offen|fällig|bezahlt|unbezahlt|beglichen|gültig|abgelaufen|gekündigt|unterschrieben|überfällig|erledigt|überwiesen|ausstehend|frist|laufen|enthalten|kosten)\p{L}*/iu.test(tail)) return false;
+  if (/\b(?:sind|liegen)$/iu.test(match[0]) && !/^(?:zu|zur|zum|von|vom|über|aus|für)\s/iu.test(tail)) return false;
   // The topic must be in the question itself: "Und welche Unterlagen haben
   // wir dazu?" names none, and a search for "dazu" would list whatever
   // ranks first. Such follow-ups stay with the agent, which reads the

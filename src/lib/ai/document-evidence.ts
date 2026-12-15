@@ -2,7 +2,7 @@ import { z } from "zod";
 import { isTravelTicket } from "./document-type";
 import type { ChatSource } from "@ordilo/chat-contract";
 import { redactPII } from "./pii-redact";
-import { matchesPersonName } from "@/lib/schemas/search";
+import { findMentionedMembers, matchesPersonName } from "@/lib/schemas/search";
 
 type Client = Awaited<ReturnType<typeof import("@/lib/supabase/server").createClient>>;
 
@@ -12,6 +12,8 @@ export interface DocumentEvidence {
   page: number | null;
   text: string;
   hasOriginal?: boolean;
+  /** A summary can flag an ambiguous scan, never supply a quote. */
+  dateDiscrepancy?: { scanned: string; summary: string };
 }
 
 export function normalizeEvidence(text: string): string {
@@ -142,7 +144,7 @@ export async function readDocumentEvidence(
   client: Client, familyId: string, documentId: string, query: string, page?: number,
 ): Promise<DocumentEvidence[]> {
   const { data: doc, error } = await client.from("documents")
-    .select("id, title, ocr_text, document_type, source, file_url, corrections_text")
+    .select("id, title, ocr_text, document_type, source, file_url, corrections_text, summary, page_count")
     .eq("id", documentId).eq("family_id", familyId).eq("status", "confirmed").maybeSingle();
   if (error || !doc) return [];
   if (doc.document_type === "credentials" && !/\b(?:deutschlandticket|ticket|fahrkarte)\b/i.test(doc.title ?? "")) return [];
@@ -171,6 +173,14 @@ export async function readDocumentEvidence(
   }] : [];
   const words = normalizeEvidence(query).match(/[\p{L}\p{N}]{3,}/gu) ?? [];
   const readable = (pages ?? []).map((row) => ({ ...row, ocr_markdown: safeText(row.ocr_markdown ?? "") })).filter((row) => row.ocr_markdown.trim());
+  // Compare only single-date documents. An annual contract may have both
+  // dates on different pages, and a requested page is not the whole file.
+  const discrepancy = doc.document_type !== "credentials" && doc.source !== "manual"
+    && (doc.page_count === 1 || (page === undefined && doc.page_count == null))
+    && (pages?.length ?? 0) <= 1
+    ? compareSingleDates(readable[0]?.ocr_markdown || doc.ocr_text || "", doc.summary ?? "")
+    : null;
+  const caution = discrepancy ? { dateDiscrepancy: discrepancy } : {};
   const selected = readable.map((row) => ({ row, score: words.reduce((score, word) =>
     score + Number(normalizeEvidence(row.ocr_markdown!).includes(word)), 0) }))
     .sort((a, b) => b.score - a.score || a.row.page_number - b.row.page_number).slice(0, 4);
@@ -179,23 +189,112 @@ export async function readDocumentEvidence(
   if (selected.length) return [...corrections, ...selected.map(({ row }) => {
     const window = selectEvidenceWindow(row.ocr_markdown!, query);
     return {
-      documentId: doc.id, title: doc.title, page: row.page_number, hasOriginal: Boolean(doc.file_url),
+      ...caution, documentId: doc.id, title: doc.title, page: row.page_number, hasOriginal: Boolean(doc.file_url),
       text: redactPII(row.page_number === 1 ? withNoteTitle(window) : window),
     };
   })];
   // A legacy combined OCR field has no trustworthy page attribution.
   if (page !== undefined || !safeText(doc.ocr_text ?? "").trim()) return corrections;
-  return [...corrections, { documentId: doc.id, title: doc.title, page: null, hasOriginal: Boolean(doc.file_url),
+  return [...corrections, { ...caution, documentId: doc.id, title: doc.title, page: null, hasOriginal: Boolean(doc.file_url),
     text: redactPII(withNoteTitle(selectEvidenceWindow(safeText(doc.ocr_text!), query))) }];
 }
 
 const months = ["januar", "februar", "märz", "april", "mai", "juni", "juli", "august", "september", "oktober", "november", "dezember"];
 export function normalizeFactText(text: string): string {
   return normalizeEvidence(text)
+    .replace(/(\d{1,2}\.)\s*(jan|feb|mär|mrz|apr|jun|jul|aug|sept?|okt|nov|dez)\.?\s+(?=\d{4}\b)/gu,
+      (_, day, abbreviation: string) => {
+        const prefix = abbreviation === "mrz" ? "mär" : abbreviation.slice(0, 3);
+        return `${day} ${months.find(month => month.startsWith(prefix))} `;
+      })
     .replace(/(\d{4})-(\d{2})-(\d{2})/g, (_, year, month, day) => `${Number(day)}.${Number(month)}.${year}`)
     .replace(/(\d{1,2})\.\s*(januar|februar|märz|april|mai|juni|juli|august|september|oktober|november|dezember)\s+(\d{4})/g,
       (_, day, month, year) => `${Number(day)}.${months.indexOf(month) + 1}.${year}`)
     .replace(/\b(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})\b/g, (_, day, month, year) => `${Number(day)}.${Number(month)}.${year}`);
+}
+
+function compareSingleDates(page: string, summary: string) {
+  const dates = (text: string) => [...new Set(normalizeFactText(text).match(/\b\d{1,2}\.\d{1,2}\.\d{4}\b/gu))];
+  const [summaryDate, extra] = dates(summary);
+  if (!summaryDate || extra) return null;
+  const [scanned, other] = dates(page);
+  if (!scanned || other || scanned === summaryDate || scanned.slice(0, -4) !== summaryDate.slice(0, -4)) return null;
+  return { scanned, summary: summaryDate };
+}
+
+/** A relative date written in a letter refers to the author’s day. Require
+ * an absolute date for turning it into an appointment relative to now. */
+export function unsupportedRelativeDay(text: string, evidence: string, now: Date,
+  { page = evidence, question = "", people = [] }: { page?: string; question?: string; people?: string[] } = {},
+): boolean {
+  const normalized = normalizeEvidence(text)
+    .replace(/\bam morgen\b/gu, "")
+    .replace(/\b(heute|gestern|morgen|übermorgen) morgen\b/gu, "$1");
+  const days = normalized.match(/(?<!\p{L})(?:heute|gestern|morgen|übermorgen|heutigen?|morgigen?)(?!\p{L})/gu);
+  if (!days) return false;
+  const berlin = now.toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" });
+  // A date elsewhere in a message cannot anchor a different event.
+  // Ask for a narrower quote or an absolute answer for compound passages.
+  // Check original cells too: quote matching deliberately collapses whitespace.
+  const quoted = comparableEvidence(evidence);
+  if (!quoted || !page.split(/[\r\n|\t]|<br\s*\/?>|<\/t[dh]>/iu).some(cell =>
+    comparableEvidence(cell).includes(quoted))) return true;
+  const passage = normalizeFactText(evidence);
+  if (/[.!?;,…]\s|\b(?:und|aber|oder|während)\b/u.test(passage)) return true;
+  // A shared name or time alone cannot identify an event. Use the question
+  // for terse replies such as "Heute um 18:30 Uhr." Prefer absolute dates
+  // whenever the event cannot be matched without guessing.
+  const eventWords = (value: string) => (value.match(/\p{L}{4,}/gu) ?? []).filter(word =>
+    !days.includes(word) && !documentMembers(word, people).length &&
+    !/^(?:wann|genau|denn|bitte|eigentlich|nochmal|nochmals|jetzt|welche|uhrzeit|eure|deine|heute|abend|mittag|wird|findet|statt|steht|dann|laut|diese|dazu|noch)$/u.test(word));
+  const stated = eventWords(normalized);
+  const event = stated.length ? stated : eventWords(normalizeEvidence(question));
+  const words = new Set(passage.match(/\p{L}+/gu));
+  if (!event.length || !event.every(word => words.has(word))) return true;
+  const times = (value: string): string[] => value.match(/\b\d{1,2}(?::\d{2}|\s*uhr\b)/gu) ?? [];
+  const sourceTimes = times(passage);
+  if (sourceTimes.length > 1 || times(normalized).some(time => !sourceTimes.includes(time))) return true;
+  const dates = new Set(passage.match(/\b\d{1,2}\.\d{1,2}\.\d{4}\b/gu));
+  if (dates.size !== 1) return true;
+  return days.some(day => {
+    const shift = day === "gestern" ? -1 : day === "übermorgen" ? 2 : day.startsWith("morg") ? 1 : 0;
+    const date = new Date(berlin + "T00:00:00Z");
+    date.setUTCDate(date.getUTCDate() + shift);
+    return !dates.has(`${date.getUTCDate()}.${date.getUTCMonth() + 1}.${date.getUTCFullYear()}`);
+  });
+}
+
+const PERSONAL_QUESTION = /\b(?:mein(?:e|en|em|er|es)?|habe ich|bin ich|war ich|ich habe|ich bin)\b/iu;
+const PERSONAL_CLAIM = /\b(?:dein(?:e|en|em|er|es)?|du (?:hast|bist|warst|bekommst)|auf dich|dir gehört)\b/iu;
+
+/** Resolve an abbreviated name only if exactly one profile owns it. */
+function documentMembers(text: string, people: string[]): string[] {
+  const aliases = new Map<string, string>();
+  for (const name of people) {
+    const first = name.trim().split(/\s+/u)[0];
+    if (first && first !== name && !people.some(other =>
+      other !== name && normalizeEvidence(other).split(" ")[0] === normalizeEvidence(first))) {
+      aliases.set(first, name);
+    }
+  }
+  return [...new Set(findMentionedMembers(text, [...people, ...aliases.keys()])
+    .map(name => aliases.get(name) ?? name))];
+}
+
+// A contact field does not say who earned a degree or owns a contract.
+function attributionText(source: string, question: string) {
+  if (/\b(?:kontakt\w*|ansprech\w*|erreich\w*|telefon\w*)\b/iu.test(question)) return source;
+  return source.replace(/\b(?:kontakt(?:person)?|ansprechpartner(?:in)?|rückfragen)\b[\s:–-]*[^.?!;\n|]*/giu, " ");
+}
+
+export function misattributesDocument(
+  text: string, question: string, evidence: string, people: string[], speaker?: string | null,
+): boolean {
+  if (!PERSONAL_CLAIM.test(text)) return false;
+  if (!speaker && !PERSONAL_QUESTION.test(question)) return false;
+  const named = documentMembers(attributionText(evidence, question), people);
+  if (!named.length) return documentMembers(evidence, people).length > 0;
+  return named.some(name => name !== speaker);
 }
 
 /** Present/future wording: the thing is still running or still ahead. */
@@ -507,13 +606,34 @@ export function pageCarriesQuote(pageText: string, passages: string[]): boolean 
   });
 }
 
-export function verifyDocumentAnswer(args: unknown, evidence: DocumentEvidence[], people: string[] = [], question = "", today?: Date):
-  | { text: string; sources: ChatSource[]; state: "answered" | "partial" | "conflict" | "not_found"; gap?: string; unverified_claims?: string[] }
-  | { error: string } {
+export interface VerifiedDocumentAnswer {
+  text: string;
+  sources: ChatSource[];
+  state: "answered" | "partial" | "conflict" | "not_found";
+  gap?: string;
+  /** A source discrepancy or clarification must survive final wording. */
+  preserveWording?: boolean;
+  unverified_claims?: string[];
+}
+
+export function verifyDocumentAnswer(
+  args: unknown,
+  evidence: DocumentEvidence[],
+  people: string[] = [],
+  question = "",
+  { today, subject = question, speaker }: { today?: Date; subject?: string; speaker?: string | null } = {},
+): VerifiedDocumentAnswer | { error: string } {
   const parsed = documentAnswerSchema.safeParse(args);
   if (!parsed.success) return { error: "Nutze claims mit Text, document_id, page_number und wörtlichem Zitat, sowie state." };
   if (!parsed.data.claims.length && (parsed.data.state === "answered" || !parsed.data.gap)) return { error: "Eine beantwortete Frage braucht einen Beleg; ohne Beleg beschreibe die konkrete Lücke in gap." };
-  if (parsed.data.state === "conflict" && parsed.data.claims.length < 2) return { error: "Ein Widerspruch braucht beide belegten Angaben." };
+  const requested = documentMembers(subject, people);
+  const ownQuestion = !requested.length && PERSONAL_QUESTION.test(subject)
+    && !/\bmein(?:e|en|em|er|es)?\s+(?:kind|sohn|tochter|frau|mann|partner|familie|eltern)\p{L}*/iu.test(subject);
+  const wantsClock = /\b(?:um (?:wie\s*viel|welche) uhr|uhrzeit)\b/iu.test(question);
+  if (parsed.data.state === "answered" && wantsClock
+    && !parsed.data.claims.some(claim => /\b\d{1,2}(?::\d{2}\b|(?:\.\d{2})?\s*Uhr\b)/iu.test(claim.text))) {
+    return { error: "Nenne die belegte Uhrzeit. Fehlt sie, benenne die Lücke statt nur das Datum zu nennen." };
+  }
   const temporalQuestion = /\bwann\b|um welche uhrzeit/iu.test(question);
   const clock = /\b\d{1,2}:\d{2}\b/u;
   if (parsed.data.state === "answered" && temporalQuestion
@@ -532,6 +652,29 @@ export function verifyDocumentAnswer(args: unknown, evidence: DocumentEvidence[]
   // One unverifiable claim must not discard the verified ones: a multi-part
   // question (several documents, a second child's unreadable slip) keeps its
   // verified parts and reports only the failing claims for correction.
+  const pageContent = (page: DocumentEvidence) => `${page.title ?? ""}\n${page.text}`;
+  const claimMembers = (page: DocumentEvidence, claim: DocumentAnswerClaim) => {
+    const onPage = documentMembers(attributionText(pageContent(page), subject), people);
+    // A name elsewhere on a shared page does not identify this entry.
+    if (onPage.length <= 1) return onPage;
+    const inQuote = documentMembers(attributionText(claim.quote, subject), people);
+    if (inQuote.length) return inQuote.filter(name => onPage.includes(name));
+    // A fee on a registration form can belong to its sole named applicant
+    // even if another member is listed for the family discount.
+    if (/€|\beuro\b/iu.test(claim.quote) && !ownQuestion && requested.length <= 1) {
+      const fields = page.text.match(/\bvorname\b[^\n|]*/giu) ?? [];
+      if (fields.length === 1) {
+        const applicants = documentMembers(fields[0], onPage);
+        const start = page.text.indexOf(fields[0]);
+        const section = page.text.slice(start).split("\n");
+        const boundary = section.findIndex(line =>
+          documentMembers(line, onPage).some(name => !applicants.includes(name)));
+        const block = section.slice(0, boundary < 0 ? undefined : boundary).join("\n");
+        if (applicants.length === 1 && pageCarriesQuote(block, quotePassages(claim.quote))) return applicants;
+      }
+    }
+    return [];
+  };
   const claimProblem = (claim: DocumentAnswerClaim): string | null => {
     // Markup-only quotes ("<br><br>") normalize to "" and would match any page.
     if (comparableEvidence(claim.quote).replace(/[^\p{L}\p{N}]/gu, "").length < 8) {
@@ -549,10 +692,27 @@ export function verifyDocumentAnswer(args: unknown, evidence: DocumentEvidence[]
     if (page.page === null && passages.length > 1) {
       return "Für diese Fundstelle liegen keine Seitenzahlen vor. Zitiere eine einzelne zusammenhängende Stelle statt mehrerer Stellen.";
     }
-    for (const person of people) {
-      if (matchesPersonName(claim.text, person) && !matchesPersonName(`${page.title ?? ""} ${page.text}`, person)) {
-        return "Die genannte Person gehört nicht zu dieser Fundstelle. Lies die Unterlage der richtigen Person.";
-      }
+    // A real quote for a sibling can still answer the wrong question.
+    const sourceText = pageContent(page);
+    const sourcePeople = claimMembers(page, claim);
+    const namedInClaim = documentMembers(claim.text, people);
+    if ((requested.length === 1 || ownQuestion) && sourcePeople.length !== 1
+      && documentMembers(sourceText, people).length) {
+      return "Die Zuordnung ist unklar. Zitiere die Stelle mit der gesuchten Person und ihrer Angabe zusammen.";
+    }
+    if ((PERSONAL_CLAIM.test(claim.text) && (speaker || ownQuestion) && sourcePeople.some(name => name !== speaker))
+      || (ownQuestion && speaker && sourcePeople.some(name => name !== speaker)
+        && !namedInClaim.some(person => person !== speaker && sourcePeople.includes(person)))) {
+      return "Die Unterlage nennt ein anderes Familienmitglied. Suche nach der fragenden Person. Fehlt ihr Beleg, nenne den abweichenden Namen aus dem Beleg und frage, ob diese Person gemeint ist. Schreibe nicht „dein“.";
+    }
+    if (today && unsupportedRelativeDay(claim.text, claim.quote, today, { page: page.text, question: subject, people })) {
+      return "Das Datum relativ zu heute ist nicht belegt. Nenne nur die belegte Angabe, etwa die vereinbarte Uhrzeit, ohne einen aktuellen Termin zu behaupten.";
+    }
+    if (requested.length === 1 && sourcePeople.length && !sourcePeople.includes(requested[0])) {
+      return "Die Fundstelle nennt ein anderes Familienmitglied. Suche nach der gefragten Person oder benenne die Lücke.";
+    }
+    if (namedInClaim.some(name => !sourcePeople.includes(name))) {
+      return "Die genannte Person gehört nicht zu dieser Fundstelle. Lies die Unterlage der richtigen Person.";
     }
     if (validityDateConflict(claim.text, claim.quote)) return "Die Ticketgültigkeit wurde mit einem anderen Datum verwechselt. Zitiere das Gültigkeitsende, nicht die Kündigungsfrist.";
     const staleDate = today ? pastDateStatedAsFuture(claim.text, today) : null;
@@ -575,13 +735,26 @@ export function verifyDocumentAnswer(args: unknown, evidence: DocumentEvidence[]
   };
   const sources: ChatSource[] = [];
   const verifiedTexts: string[] = [];
+  let conflictingDate = false;
+  let differentOwner = false;
   const problems: string[] = [];
   for (const claim of parsed.data.claims) {
     const problem = claimProblem(claim);
     if (problem) { problems.push(problem); continue; }
-    verifiedTexts.push(claim.text);
     const passages = quotePassages(claim.quote);
     const page = citedPage(claim, passages)!;
+    if (ownQuestion && speaker) {
+      const named = claimMembers(page, claim);
+      differentOwner ||= named.some(name => name !== speaker);
+    }
+    const dates = page.dateDiscrepancy;
+    if (dates && normalizeFactText(claim.quote).includes(dates.scanned)
+      && (temporalQuestion || /\b(?:datum|tag|jahr|frist)\b/iu.test(question) || normalizeFactText(claim.text).includes(dates.scanned))) {
+      conflictingDate = true;
+      verifiedTexts.push(`Das Jahr ist unklar. Im erkannten Text steht ${dates.scanned}, in der Zusammenfassung ${dates.summary}. Bitte prüfe das Datum im Original.`);
+    } else {
+      verifiedTexts.push(claim.text);
+    }
     // A form quote skips between fields; keep the skip visible to the family
     // instead of showing distant fields as one continuous passage.
     const shownQuote = readableQuote(passages.length > 1 ? passages.join(" … ") : claim.quote);
@@ -592,7 +765,15 @@ export function verifyDocumentAnswer(args: unknown, evidence: DocumentEvidence[]
   // An empty-claims answer with a named gap is the honest not-found path;
   // only claims that failed verification justify an error return.
   if (parsed.data.claims.length && !verifiedTexts.length) return { error: problems[0] ?? "Jede Aussage braucht einen Beleg aus einer gelesenen Seite." };
-  const gap = parsed.data.gap;
+  if (!conflictingDate && parsed.data.state === "conflict" && parsed.data.claims.length < 2) {
+    return { error: "Ein Widerspruch braucht beide belegten Angaben." };
+  }
+  const gap = differentOwner && !conflictingDate
+    ? "Für dich kann ich das damit nicht bestätigen. Meinst du diese Unterlage?"
+    : parsed.data.gap;
+  if (gap && today && unsupportedRelativeDay(gap, "", today)) {
+    return { error: "Benenne bei einer Lücke nur die fehlende Angabe. Leite aus einer alten Nachricht keinen aktuellen Termin ab." };
+  }
   // Naming where the model looked ("Seite 1 und 2") is navigation, not a
   // fact; every other digit in a gap could smuggle an unproven number past
   // the claims check. The grammar stays narrow on purpose: a comma or a
@@ -606,6 +787,10 @@ export function verifyDocumentAnswer(args: unknown, evidence: DocumentEvidence[]
   // family reads that sentence once; both page citations stay attached.
   const claimTexts = [...new Set(verifiedTexts)];
   const text = claimTexts.join("\n\n") + (gap ? `${claimTexts.length ? "\n\n" : ""}${gap}` : "");
+  if (conflictingDate) return { text, sources, state: "conflict", preserveWording: true, gap: gap || undefined,
+    ...(problems.length ? { unverified_claims: problems } : {}) };
+  if (differentOwner) return { text, sources, state: "partial", gap, preserveWording: true,
+    ...(problems.length ? { unverified_claims: problems } : {}) };
   if (!problems.length) return { text, sources, state: parsed.data.state, gap: gap || undefined };
   // Unverified claims remain open parts of the question: the honest state is
   // partial (or conflict, when the contradiction itself is verified twice).

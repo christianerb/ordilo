@@ -49,7 +49,7 @@ import {
 import { eventOccursOn, type EventOccurrenceSource } from "@/lib/calendar";
 import { contactInputSchema } from "@/lib/contacts";
 import { searchPublicWeb } from "@/lib/ai/web-search";
-import { readableQuote, readDocumentEvidence, verifyDocumentAnswer, type DocumentEvidence } from "./document-evidence";
+import { readableQuote, readDocumentEvidence, verifyDocumentAnswer, type DocumentEvidence, type VerifiedDocumentAnswer } from "./document-evidence";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -88,6 +88,7 @@ export interface ToolContext {
    * copied verbatim from an older answer would bypass the excerpt guard.
    */
   historyExcerpts?: string[];
+  preloadedDocumentCount?: number;
   preloadedFamilyMembers?: Array<{
     name: string;
     role: string | null;
@@ -105,10 +106,12 @@ export interface ToolContext {
    * compares against this instead. Not bounded like documentEvidence. */
   readPageTexts?: string[];
   documentQuestion?: string;
+  /** Most recent person reference in a continuous document follow-up. */
+  documentSubject?: string;
   documentSearchCount?: number;
   /** Search candidates whose relevance to the request was actually checked. */
   relevantDocumentIds?: Set<string>;
-  documentAnswer?: { text: string; sources: ChatSource[]; state: "answered" | "partial" | "conflict" | "not_found"; gap?: string };
+  documentAnswer?: VerifiedDocumentAnswer;
   signal?: AbortSignal;
   timings?: Array<{ phase: string; ms: number }>;
   /** "voice": the answer is read aloud in a Live conversation. */
@@ -133,13 +136,12 @@ export interface ToolResult {
  * Final-answer guidance returned with every verified document answer: keep
  * the verified sentences word for word, cover the remaining parts of the
  * question, check for a second same-type document for generic references,
- * and close in the Ordilo voice (document named mid-sentence, no
- * "Quelle:" label, at least two full sentences).
+ * and name the document naturally without a separate source label.
  */
 const ANSWER_FROM_DOCUMENTS_INSTRUCTION =
   "Bearbeite zuerst alle noch offenen Teile der Nutzerfrage mit den passenden Werkzeugen. " +
   "Bezieht sich die Frage allgemein auf eine Person oder Sache (z.B. \"das Kind\", \"die Rechnung\"), prüfe vor dem Abschluss, ob es noch eine WEITERE gleich passende Unterlage gibt (z.B. einen zweiten Abholschein für ein anderes Kind) — wenn ja, lies sie und nenne beide Personen mit ihren Angaben. " +
-  "Antworte danach vollständig in Textform im Ordilo-Ton (mindestens zwei vollständige Sätze: der Fakt mit der Unterlage im ersten, ein kurzer menschlicher Schlusston im zweiten; verbundene Sätze, Unterlage beim Namen genannt, kein \"Quelle:\"-Etikett, kein \"in der Unterlage\"), mit Quellen für öffentliche Angaben. " +
+  "Antworte danach vollständig in Textform im Ordilo-Ton (gesuchte Angabe zuerst, ein Satz genügt bei einem einzelnen Fakt, keine unbelegte Entwarnung, Unterlage beim Namen genannt, kein \"Quelle:\"-Etikett, kein \"in der Unterlage\"), mit Quellen für öffentliche Angaben. " +
   "Der Text um die geprüften Sätze herum darf keinen neuen Fakt enthalten.";
 
 const CHAT_COMPLETION_TOOL_DEFINITIONS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
@@ -159,7 +161,7 @@ const CHAT_COMPLETION_TOOL_DEFINITIONS: OpenAI.Chat.Completions.ChatCompletionTo
     type: "function",
     function: {
       name: "answer_from_documents",
-      description: "Prüft und merkt belegte Dokumentaussagen für die abschließende Antwort. Beendet das Gespräch NICHT: Bearbeite danach alle übrigen Teile der Nutzerfrage, etwa aktuelle Webinformationen oder Aufgaben. Ein Personenbezug aus dem Verlauf ('sie', 'er', 'Und von Emma?') übernimmt Person und Thema aus der letzten Frage — nimm genau diese Person und melde dafür KEINE Lücke oder Rückfrage. Gibt es für denselben Unterlagentyp Belege für MEHRERE Kinder (z.B. zwei Abholscheine), reiche für JEDES Kind einen eigenen Claim ein — auch für ein unleserliches: dann belegt der Claim die Unlesbarkeit ('Für Theo ist das Abholdatum auf dem Abholschein unleserlich'), nicht der Wert. Jede Aussage muss in ihrem wörtlichen Zitat aus gelesenen Seiten stehen. Ein Zitat darf bei Formularen Feldbeschriftung und Wert mit '...' verbinden (höchstens 6 Teile), solange jeder Teil wörtlich auf derselben Seite steht und die Reihenfolge der Seite einhält. Ordne jeden Betrag genau dem Feld zu, in dem die Seite ihn zeigt: Feldname und Betrag gehören in die Aussage so zusammen, wie sie auf der Seite zusammenstehen. Prüfe Person, Bedeutung der Frist und Widersprüche. Kein bloßer Titelbezug. Für eine konkrete Zahl/Datum highlight mitgeben. Keine Berechnungen oder nicht belegten Schlussfolgerungen. Wenn eine Angabe nach dem Nachlesen fehlt: claims leer, state not_found und konkrete Lücke in gap. Bei Fehler gezielt nachlesen/korrigieren.",
+      description: "Prüft und merkt belegte Dokumentaussagen für die abschließende Antwort. Beendet das Gespräch NICHT: Bearbeite danach alle übrigen Teile der Nutzerfrage, etwa aktuelle Webinformationen oder Aufgaben. Bei Folgefragen zählt die zuletzt ausdrücklich genannte Person. Verwende nur ihre Belege, benenne fehlende Angaben. Gibt es bei einer Frage ohne eindeutige Person für denselben Unterlagentyp Belege für MEHRERE Kinder (z.B. zwei Abholscheine), reiche für JEDES Kind einen eigenen Claim ein — auch für ein unleserliches: dann belegt der Claim die Unlesbarkeit ('Für Theo ist das Abholdatum auf dem Abholschein unleserlich'), nicht der Wert. Jede Aussage muss in ihrem wörtlichen Zitat aus gelesenen Seiten stehen. Ein Zitat darf bei Formularen Feldbeschriftung und Wert mit '...' verbinden (höchstens 6 Teile), solange jeder Teil wörtlich auf derselben Seite steht und die Reihenfolge der Seite einhält. Ordne jeden Betrag genau dem Feld zu, in dem die Seite ihn zeigt: Feldname und Betrag gehören in die Aussage so zusammen, wie sie auf der Seite zusammenstehen. Prüfe Person, Bedeutung der Frist und Widersprüche. Kein bloßer Titelbezug. Für eine konkrete Zahl/Datum highlight mitgeben. Keine Berechnungen oder nicht belegten Schlussfolgerungen. Wenn eine Angabe nach dem Nachlesen fehlt: claims leer, state not_found und konkrete Lücke in gap. Bei Fehler gezielt nachlesen/korrigieren.",
       parameters: { type: "object", properties: {
         claims: { type: "array", minItems: 0, maxItems: 5, items: {
           type: "object", properties: {
@@ -171,7 +173,7 @@ const CHAT_COMPLETION_TOOL_DEFINITIONS: OpenAI.Chat.Completions.ChatCompletionTo
         } },
         state: { type: "string", enum: ["answered", "partial", "conflict", "not_found"] },
         gap: { type: "string", description: "Optional: konkrete Lücke oder Widerspruch, höchstens eine gezielte Rückfrage. Keine neuen Fakten." },
-        answer: { type: "string", description: "Die fertige Endantwort an die Familie (Ordilo-Ton, 2–3 Sätze, Pronomen statt wiederholter Namen), wenn sie die ganze Frage beantwortet; sonst leer. Nur Belegtes, mit allen Zahlen, Daten und Personen der Claims; ein Datum vor heute in der Vergangenheit." },
+        answer: { type: "string", description: "Die fertige Endantwort an die Familie (Ordilo-Ton, 1–3 Sätze, Pronomen statt wiederholter Namen), wenn sie die ganze Frage beantwortet; sonst leer. Nur Belegtes, mit allen Zahlen, Daten und Personen der Claims; ein Datum vor heute in der Vergangenheit." },
       }, required: ["claims", "state"] },
     },
   },
@@ -1179,7 +1181,10 @@ export async function executeTool(
       return JSON.stringify({ pages: evidence, message: evidence.length ? undefined : "Hier ist kein lesbarer Originaltext verfügbar. Prüfe eine andere Unterlage oder benenne die Lücke." });
     }
     case "answer_from_documents": {
-      const answer = verifyDocumentAnswer(args, ctx.documentEvidence ?? [], ctx.preloadedFamilyMembers?.map((member) => member.name) ?? [], ctx.documentQuestion, new Date());
+      const answer = verifyDocumentAnswer(
+        args, ctx.documentEvidence ?? [], ctx.preloadedFamilyMembers?.map(member => member.name),
+        ctx.documentQuestion, { today: new Date(), subject: ctx.documentSubject, speaker: ctx.speakerName },
+      );
       if ("error" in answer) return JSON.stringify(answer);
       const relevantIds = ctx.relevantDocumentIds;
       if (relevantIds && answer.sources.some(source => !relevantIds.has(source.document_id))) {
@@ -1357,7 +1362,7 @@ function executeSetResponseState(
   if (!isChatResponseState(state) || state === "answered") {
     return JSON.stringify({ error: "Ungültiger Antwortzustand." });
   }
-  ctx.responseState = state;
+  ctx.responseState = ctx.documentAnswer?.preserveWording ? ctx.documentAnswer.state : state;
   return JSON.stringify({ success: true });
 }
 
@@ -1548,9 +1553,11 @@ export async function findRelevantDocuments(
   // Hybrid content search (facts + semantic + lexical, RRF-fused) plus
   // graph search (persons, tasks, knowledge-graph traversal).
   const searchStarted = performance.now();
+  // Only reuse a successful, request-scoped member lookup.
+  const members = ctx.preloadedFamilyMembersPrivacyReady ? ctx.preloadedFamilyMembers : undefined;
   const [content, graph] = await Promise.all([
-    hybridSearch(ctx.client, query, ctx.familyId, { expand }),
-    graphSearch(ctx.client, query, ctx.familyId),
+    hybridSearch(ctx.client, query, ctx.familyId, { expand, members }),
+    graphSearch(ctx.client, query, ctx.familyId, members),
   ]);
 
   ctx.timings?.push({ phase: "retrieval", ms: Math.round(performance.now() - searchStarted) });
@@ -1631,15 +1638,16 @@ async function executeSearchDocuments(
   // Read actual pages on the first search, so an exact question can finish
   // in the next model round. Failed reads remain explicit, never invented.
   const readStarted = performance.now();
-  const reads = await Promise.allSettled(sources.slice(0, 3).map((source) =>
-    readPages(source.document_id)));
-  const evidence = reads.flatMap((read) => read.status === "fulfilled" ? read.value : []);
-  rememberEvidence(ctx, evidence);
-  ctx.timings?.push({ phase: "read_pages", ms: Math.round(performance.now() - readStarted) });
+  const pages = Promise.allSettled(sources.slice(0, 3).map((source) =>
+    readPages(source.document_id))).then((reads) => {
+    ctx.timings?.push({ phase: "read_pages", ms: Math.round(performance.now() - readStarted) });
+    return reads.flatMap((read) => read.status === "fulfilled" ? read.value : []);
+  });
 
   // Enrich results with document metadata (type, category, summary, persons).
   const docIds = sources.map((s) => s.document_id);
-  const [docMetaResult, entityResult] = await Promise.all([
+  const [evidence, docMetaResult, entityResult] = await Promise.all([
+    pages,
     ctx.client
       .from("documents")
       .select("id, document_type, category, summary")
@@ -1653,6 +1661,7 @@ async function executeSearchDocuments(
       .in("document_id", docIds),
   ]);
 
+  rememberEvidence(ctx, evidence);
   const docMetaMap = new Map(
     (docMetaResult.data ?? []).map((d) => [d.id, d]),
   );

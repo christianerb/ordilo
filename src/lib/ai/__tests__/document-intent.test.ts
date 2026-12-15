@@ -86,3 +86,35 @@ describe('topic document list requests', () => {
     expect(documentTopicListRequest(question)).toBe(false);
   });
 });
+
+describe("document context", () => {
+  it("keeps a change of person across short follow-ups", () => {
+    const history = ["Wann läuft Hannahs Ticket ab?", "Und von Emma?", "Und wo?"]
+      .map(content => ({ role: "user", content }));
+    expect(documentPrefetchQuery("Wie teuer?", history)).toContain("Und von Emma?");
+  });
+
+  it.each(["Welche Rechnungen sind noch offen?", "Welche Verträge sind schon abgelaufen?",
+    "Welche Dokumente haben wir noch nicht unterschrieben?", "Welche Rechnungen haben wir bezahlt?"])(
+    "requires content evidence for %s", question => {
+      expect(documentTopicListRequest(question)).toBe(false);
+    },
+  );
+
+  it.each(["Wie wird die nächste Woche?", "Wer hat die WM gewonnen?", "Wie ist das Wetter in Berlin?"])(
+    "does not inherit a document from an article in %s", question => {
+      expect(documentPrefetchQuery(question, [{ role: "user", content: "Wann läuft das Ticket ab?" }])).toBeNull();
+    },
+  );
+});
+
+it("keeps a collection, payment and dimensions together", () => {
+  const history = ["Um wie viel Uhr sollten wir den Tisch abholen?", "Und wie sollten wir bezahlen?"]
+    .map(content => ({role: "user", content}));
+  expect(documentPrefetchQuery("Steht da auch, wie breit er ist?", history)).toContain("Tisch");
+});
+
+it("starts a separate lookup for a schoolbook return", () => {
+  const query = "Wann sollten wir die Schulbücher zurückgeben?";
+  expect(documentPrefetchQuery(query, [])).toBe(query);
+});

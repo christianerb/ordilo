@@ -137,7 +137,7 @@ async function handleChat(request: Request): Promise<Response> {
   //      the validated input — so they run concurrently instead of
   //      stacking sequential database round-trips onto every message's
   //      time-to-first-word.
-  const [membershipResult, rateLimit, conversation, familyMembersResult] =
+  const [membershipResult, rateLimit, conversation, familyMembersResult, documentsResult] =
     await Promise.all([
       // Membership: the client-supplied family_id is otherwise unverified:
       // a non-member would pass the rate-limit check (RLS hides the
@@ -205,6 +205,11 @@ async function handleChat(request: Request): Promise<Response> {
         .select("name, role, linked_user_id")
         .eq("family_id", familyId)
         .order("created_at", { ascending: true }),
+      // Use the same RLS-scoped count as the prompt, overlapping it with history.
+      serverClient.from("documents")
+        .select("id", { count: "exact", head: true })
+        .eq("family_id", familyId)
+        .eq("status", "confirmed"),
     ]);
 
   const { data: membership } = membershipResult;
@@ -413,6 +418,7 @@ async function handleChat(request: Request): Promise<Response> {
     searchedScopes: new Set(),
     responseState: "answered",
     speakerName,
+    preloadedDocumentCount: documentsResult.count ?? undefined,
     preloadedFamilyMembers: familyMembers,
     preloadedFamilyMembersPrivacyReady: !familyMembersResult.error,
     // Private excerpts from earlier turns join the Web-search guard: the
@@ -487,6 +493,8 @@ async function handleChat(request: Request): Promise<Response> {
         // is measurable instead of guessed (time-to-first-visible-word
         // from the user's perspective, tool calls per answer).
         let firstVisibleAt: number | null = null;
+        let firstProgressAt: number | null = null;
+        let readyAt: number | null = null;
 
         const reader = stream.getReader();
         const decoder = new TextDecoder();
@@ -523,7 +531,9 @@ async function handleChat(request: Request): Promise<Response> {
             // `done` is terminal for clients. Hold it until the best-effort
             // persistence event has been emitted, so freshly streamed
             // answers can receive feedback immediately.
+            if (event.type === "tool" && event.state === "start") firstProgressAt ??= Date.now();
             if (event.type === "done") {
+              readyAt = Date.now();
               streamDone = true;
               if (!repairMessageId) ctrl.enqueue(encoder.encode(JSON.stringify({ type: "answer_ready" }) + "\n"));
               return;
@@ -686,6 +696,8 @@ async function handleChat(request: Request): Promise<Response> {
             event: "chat_metrics",
             family_id: familyId,
             conversation_id: conversationId || null,
+            first_progress_ms: firstProgressAt === null ? null : firstProgressAt - requestStartedAt,
+            answer_ready_ms: readyAt === null ? null : readyAt - requestStartedAt,
             ttft_ms:
               firstVisibleAt === null
                 ? null

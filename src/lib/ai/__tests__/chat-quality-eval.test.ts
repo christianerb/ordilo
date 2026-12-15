@@ -81,10 +81,17 @@ describe(`${CHAT_EVAL_VERSION} deterministic scoring contract`, () => {
     expect(result.failures).toContain("tone:generic-source");
   });
 
+  it("rejects unwarranted reassurance after an otherwise correct answer", () => {
+    const result = scoreChatAnswer(CHAT_QUALITY_CASES_V1[0],
+      "Hannas Deutschlandticket gilt bis zum 31. August 2027. Bis dahin müsst ihr euch darum nicht kümmern.",
+      "answered");
+    expect(result.failures).toContain("phrase:nicht kümmern");
+  });
+
   it("accepts a source named inside the sentence instead", () => {
     const result = scoreChatAnswer(
       CHAT_QUALITY_CASES_V1[0],
-      "Hannas Deutschlandticket gilt noch bis zum 31. August 2027 — so steht es auf dem Ticket selbst. Bis dahin müsst ihr euch darum also nicht kümmern.",
+      "Hannas Deutschlandticket gilt noch bis zum 31. August 2027 — so steht es auf dem Ticket selbst.",
       "answered",
     );
 

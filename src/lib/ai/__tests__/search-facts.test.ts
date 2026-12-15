@@ -512,3 +512,13 @@ describe("factSearch", () => {
     expect(results).toEqual([]);
   });
 });
+
+it("uses the current request's members for fact scoping without another read", async () => {
+  const client = mockClient({ facts: [
+    fact({document_id: "one", label: "Kundennummer Alex"}),
+    fact({document_id: "two", label: "Kundennummer Marie"}),
+  ] });
+  const result = await factSearch(client, "Kundennummer von Alex", FAMILY_ID, [{name: "Alex"}, {name: "Marie"}]);
+  expect(client.from).not.toHaveBeenCalledWith("family_members");
+  expect(result.map(item => item.document_id)).toEqual(["one"]);
+});

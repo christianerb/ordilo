@@ -55,6 +55,12 @@ describe("chat thinking status", () => {
     ).toBe("Ordilo formuliert die Antwort …");
   });
 
+  it("reports the number of documents actually read", () => {
+    const started = applyChatEvent(baseMessage, { type: "tool", toolName: "search_documents", state: "start" });
+    const event = parseChatStreamEvent({ type: "tool", tool: "search_documents", state: "done", document_count: 2 });
+    expect(getChatThinkingLabel(applyChatEvent(started, event!).toolCalls)).toBe("Prüft 2 Unterlagen …");
+  });
+
   it("keeps a still-running parallel tool as the visible status", () => {
     expect(
       getChatThinkingLabel([

@@ -506,8 +506,43 @@ describe("past dates stated as if still ahead", () => {
     const expired = "Hannahs Deutschlandticket: gültig bis 31.08.2026.";
     const expiredPages: DocumentEvidence[] = [{ documentId: id, title: "Abo-Bestätigung Hannah", page: 2, text: expired }];
     const stale = { claims: [{ text: "Hannahs Ticket gilt bis zum 31.08.2026.", document_id: id, page_number: 2, quote: expired }], state: "answered" };
-    expect(verifyDocumentAnswer(stale, expiredPages, ["Hannah"], "", today)).toMatchObject({ error: expect.stringContaining("Vergangenheit") });
+    expect(verifyDocumentAnswer(stale, expiredPages, ["Hannah"], "", { today })).toMatchObject({ error: expect.stringContaining("Vergangenheit") });
     const current = { claims: [{ text: "Hannahs Ticket galt bis zum 31.08.2026.", document_id: id, page_number: 2, quote: expired }], state: "answered" };
-    expect(verifyDocumentAnswer(current, expiredPages, ["Hannah"], "", today)).not.toHaveProperty("error");
+    expect(verifyDocumentAnswer(current, expiredPages, ["Hannah"], "", { today })).not.toHaveProperty("error");
+  });
+});
+
+it("does not accept Hannah's ticket as a complete answer about Emma", () => {
+  expect(verifyDocumentAnswer(answer, pages, ["Hannah", "Emma"], "Wann läuft Emmas Ticket ab?")).toHaveProperty("error");
+});
+
+it("does not pass a date alone as a clock time", () => {
+  const passage = "Elternabend am 15.09.2027 um 19:30 Uhr.";
+  const claims = [{ document_id: id, page_number: 2, text: "Der Elternabend ist am 15.09.2027.", quote: passage }];
+  expect(verifyDocumentAnswer({ claims, state: "answered" }, [{ ...pages[0], text: passage }], [], "Um wie viel Uhr ist der Elternabend?")).toHaveProperty("error");
+});
+
+describe("conflicting years on a scanned date", () => {
+  it.each([undefined, 1])("reports both readings for page %s without declaring either definitive", async (page) => {
+    const db = database({ id, title: "Rückgabe", page_count: 1, document_type: "letter", summary: "Rückgabe am 22. September 2026." },
+      [{ page_number: 1, ocr_markdown: "Rückgabe 22. Sep. 2020" }]);
+    const pages = await readDocumentEvidence(db.client, "family-a", id, "Wann ist die Rückgabe?", page);
+    const result = verifyDocumentAnswer({ state: "answered", claims: [{
+      document_id: id, page_number: 1, quote: "Rückgabe 22. Sep. 2020", text: "Die Rückgabe war am 22. Sep. 2020.",
+    }] }, pages);
+    expect(result).toMatchObject({ state: "conflict", sources: [{ quote: "Rückgabe 22. Sep. 2020" }] });
+    if ("error" in result) throw new Error(result.error);
+    expect(result.text).toMatch(/2020.*2026/s);
+    expect(result.text).toContain("Original");
+    expect(result.text).not.toContain("Die Rückgabe war");
+  });
+
+  it("does not confuse two explicit dates in a contract with inconsistent years", async () => {
+    const db = database({ id, title: "Vertrag", document_type: "contract", summary: "Ende 22.09.2026" },
+      [{ page_number: 1, ocr_markdown: "Beginn 22.09.2020, Ende 22.09.2026" }]);
+    const pages = await readDocumentEvidence(db.client, "family-a", id, "Wann begann der Vertrag?");
+    expect(verifyDocumentAnswer({ state: "answered", claims: [{
+      document_id: id, page_number: 1, quote: "Beginn 22.09.2020", text: "Beginn war am 22.09.2020.",
+    }] }, pages)).toMatchObject({ state: "answered" });
   });
 });

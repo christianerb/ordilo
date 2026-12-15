@@ -931,9 +931,9 @@ export function ChatComposer({
   const transcribing = voiceStatus === "transcribing";
   const voiceWorking = voiceStatus === "starting" || transcribing;
   const voiceEnabled = !busy && !voiceWorking;
-  const primaryDisabled = !busy && !canSend && (!onLiveStart || !voiceEnabled);
+  const primaryDisabled = busy ? !onStop : !canSend && (!onLiveStart || !voiceEnabled);
   const primaryLabel = busy
-    ? "Antwort stoppen"
+    ? (onStop ? "Antwort stoppen" : "Wird gespeichert")
     : canSend
       ? "Frage senden"
       : onLiveStart
@@ -1004,7 +1004,9 @@ export function ChatComposer({
                 pressed && styles.pressed,
               ]}
             >
-              {busy ? (
+              {busy && !onStop ? (
+                <ActivityIndicator color={colors.warmWhite} size="small" />
+              ) : busy ? (
                 <Square color={colors.warmWhite} fill={colors.warmWhite} size={15} />
               ) : canSend || !onLiveStart ? (
                 <Send color={colors.warmWhite} size={18} strokeWidth={2} />

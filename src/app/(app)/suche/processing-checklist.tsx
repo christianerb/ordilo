@@ -10,7 +10,7 @@ import {
   Network,
   type LucideIcon,
 } from "lucide-react";
-import { CHAT_TOOL_STEP_LABELS } from "@ordilo/chat-contract";
+import { CHAT_TOOL_STEP_LABELS, documentProgressLabel, type ToolCallProgress } from "@ordilo/chat-contract";
 import { cn } from "@/lib/utils";
 
 /**
@@ -28,12 +28,7 @@ import { cn } from "@/lib/utils";
  * reported — nothing is invented on a timer.
  */
 
-export type ToolCallState = "start" | "done" | "error";
-
-export interface ToolCallProgress {
-  toolName: string;
-  state: ToolCallState;
-}
+export type { ChatToolCallState as ToolCallState, ToolCallProgress } from "@ordilo/chat-contract";
 
 const TOOL_ICONS: Record<string, LucideIcon> = {
   search_documents: Search,
@@ -87,6 +82,7 @@ export function ProcessingChecklist({
   } else if (latest.state === "start") {
     status = "active";
     ({ icon: Icon, label } = stepFor(latest.toolName));
+    label = documentProgressLabel(latest) ?? label;
   } else if (latest.state === "error") {
     status = "error";
     ({ icon: Icon, label } = stepFor(latest.toolName));
@@ -95,7 +91,7 @@ export function ProcessingChecklist({
     // All reported tools finished, the answer is being written now.
     status = "done";
     Icon = Sparkles;
-    label = "Schreibt die Antwort";
+    label = documentProgressLabel(latest) ?? "Schreibt die Antwort";
   }
 
   return (

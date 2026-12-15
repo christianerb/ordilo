@@ -226,3 +226,9 @@ describe("graphSearch", () => {
     await expect(graphSearch(client, "Kita-Gutschein", FAMILY_ID)).resolves.toEqual([]);
   });
 });
+
+it("reuses members already read for this chat request", async () => {
+  const { client, from } = mockClient({ data: { seeds: [], edges: [], nodes: [] }, error: null });
+  await graphSearch(client, "Abholung", FAMILY_ID, [{ name: "Marie" }]);
+  expect(from).not.toHaveBeenCalledWith("family_members");
+});
