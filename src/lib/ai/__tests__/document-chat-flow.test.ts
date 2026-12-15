@@ -32,9 +32,9 @@ function round(name: string, args: unknown) {
     yield { type: "response.completed", response: { output: [{ type: "function_call", name, arguments: JSON.stringify(args), call_id: crypto.randomUUID(), id: "fc_test", status: "completed" }] } };
   })();
 }
-function context(otherDocuments: Array<{ id: string; title: string }> = [], readable = true, document = { title: "Abo-Bestätigung Hannah", text: quote }, emptyDocumentLists = false): ToolContext {
+function context(otherDocuments: Array<{ id: string; title: string }> = [], readable = true, document: { title: string; text: string; summary?: string } = { title: "Abo-Bestätigung Hannah", text: quote }, emptyDocumentLists = false): ToolContext {
   const from = vi.fn((table: string) => {
-    const rows = table === "documents" ? [{ id, title: document.title, document_type: "contract", summary: "Ticket", category: "Mobilität", created_at: "2026-10-01T12:00:00Z" },
+    const rows = table === "documents" ? [{ id, title: document.title, document_type: "contract", summary: document.summary ?? "Ticket", category: "Mobilität", created_at: "2026-10-01T12:00:00Z" },
       ...otherDocuments.map(document => ({ ...document, document_type: "contract", summary: "", category: "Mobilität", created_at: "2026-10-01T12:00:00Z" }))] :
       table === "document_pages" && readable ? [{ page_number: 2, ocr_markdown: "Bedingungen. ".repeat(80) + "\n\n" + document.text }] : [];
     const chain = {
@@ -627,4 +627,60 @@ it("rejects a sibling's valid quote after the user switches to Emma", async () =
   expect(output).not.toContain(claim.text);
   expect(ctx.documentAnswer).toBeUndefined();
   expect(output).toContain('"document_count":1');
+});
+
+it("keeps an invented appointment out of the follow-up wording", async () => {
+  const quote = "Abholung um 18:30 Uhr.";
+  const text = "Die Abholung war für 18:30 Uhr vereinbart.";
+  create.mockResolvedValueOnce(round("answer_from_documents", { state: "answered", claims: [
+    { text, document_id: id, page_number: 2, quote },
+  ] })).mockResolvedValueOnce(finalAnswer(text + " Dann seid ihr für heute Abend verabredet."));
+  const result = await events(context([], true, { title: "Abholung Tisch", text: quote }), "Wann sollten wir den Tisch abholen?");
+  expect(result).toContainEqual({ type: "text", content: text });
+  expect(JSON.stringify(result)).not.toContain("heute Abend");
+});
+
+it("uses an already loaded document count and skips a redundant synthesis for unsafe wording", async () => {
+  const ctx = context([], true, { title: "Abholung", text: "Abholung um 18:30 Uhr." });
+  ctx.preloadedDocumentCount = 1;
+  const text = "Die Abholung war für 18:30 Uhr vereinbart.";
+  create.mockResolvedValueOnce(round("answer_from_documents", {
+    state: "answered", answer: text + " Ihr seid heute Abend verabredet.",
+    claims: [{ text, document_id: id, page_number: 2, quote: "Abholung um 18:30 Uhr." }],
+  }));
+  const result = await events(ctx, "Wann sollten wir den Tisch abholen?");
+  expect(result).toContainEqual({ type: "text", content: text });
+  expect(create).toHaveBeenCalledTimes(1);
+  // One evidence read and one metadata read. No third request to count documents.
+  expect(vi.mocked(ctx.client.from).mock.calls.filter(([table]) => table === "documents")).toHaveLength(2);
+});
+
+it("asks about the alternative diploma without echoing a false personal attribution", async () => {
+  const quote = "Emma hat ihren Master an der Beispielhochschule gemacht.";
+  const draft = "Du hast deinen Master an der Beispielhochschule gemacht.";
+  const ctx = context([], true, { title: "Masterzeugnis Emma", text: quote });
+  create.mockResolvedValueOnce(round("answer_from_documents", {
+    state: "answered", answer: draft,
+    claims: [{ text: quote, document_id: id, page_number: 2, quote }],
+  }));
+  const result = await events(ctx, "Wo habe ich meinen Master gemacht?");
+  expect(result).toContainEqual({ type: "response_state", state: "partial" });
+  expect(result.find(event => event.type === "text").content).toMatch(/Emma.*\?/s);
+  expect(JSON.stringify(result)).not.toContain(draft);
+  expect(create).toHaveBeenCalledTimes(1);
+});
+
+it("retains a scan discrepancy despite a definitive model answer", async () => {
+  const quote = "Rückgabe 22. Sep. 2020";
+  const ctx = context([], true, { title: "Rückgabe", text: quote, summary: "Rückgabe am 22.09.2026" });
+  const draft = "Die Rückgabe war am 22. Sep. 2020.";
+  create.mockResolvedValueOnce(round("answer_from_documents", {
+    state: "answered", answer: draft,
+    claims: [{ text: draft, document_id: id, page_number: 2, quote }],
+  }));
+  const result = await events(ctx, "Wann sollten wir die Schulbücher zurückgeben?");
+  expect(result).toContainEqual({ type: "response_state", state: "conflict" });
+  expect(result.find(event => event.type === "text").content).toMatch(/2020.*2026.*Original/s);
+  expect(JSON.stringify(result)).not.toContain(draft);
+  expect(create).toHaveBeenCalledTimes(1);
 });

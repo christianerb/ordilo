@@ -107,3 +107,14 @@ describe("document context", () => {
     },
   );
 });
+
+it("keeps a collection, payment and dimensions together", () => {
+  const history = ["Um wie viel Uhr sollten wir den Tisch abholen?", "Und wie sollten wir bezahlen?"]
+    .map(content => ({role: "user", content}));
+  expect(documentPrefetchQuery("Steht da auch, wie breit er ist?", history)).toContain("Tisch");
+});
+
+it("starts a separate lookup for a schoolbook return", () => {
+  const query = "Wann sollten wir die Schulbücher zurückgeben?";
+  expect(documentPrefetchQuery(query, [])).toBe(query);
+});

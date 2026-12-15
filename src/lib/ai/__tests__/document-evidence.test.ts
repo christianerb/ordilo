@@ -521,3 +521,28 @@ it("does not pass a date alone as a clock time", () => {
   const claims = [{ document_id: id, page_number: 2, text: "Der Elternabend ist am 15.09.2027.", quote: passage }];
   expect(verifyDocumentAnswer({ claims, state: "answered" }, [{ ...pages[0], text: passage }], [], "Um wie viel Uhr ist der Elternabend?")).toHaveProperty("error");
 });
+
+describe("conflicting years on a scanned date", () => {
+  it("reports both readings without declaring either one definitive", async () => {
+    const db = database({ id, title: "Rückgabe", document_type: "letter", summary: "Rückgabe am 22. September 2026." },
+      [{ page_number: 1, ocr_markdown: "Rückgabe 22. Sep. 2020" }]);
+    const pages = await readDocumentEvidence(db.client, "family-a", id, "Wann ist die Rückgabe?");
+    const result = verifyDocumentAnswer({ state: "answered", claims: [{
+      document_id: id, page_number: 1, quote: "Rückgabe 22. Sep. 2020", text: "Die Rückgabe war am 22. Sep. 2020.",
+    }] }, pages);
+    expect(result).toMatchObject({ state: "conflict", sources: [{ quote: "Rückgabe 22. Sep. 2020" }] });
+    if ("error" in result) throw new Error(result.error);
+    expect(result.text).toMatch(/2020.*2026/s);
+    expect(result.text).toContain("Original");
+    expect(result.text).not.toContain("Die Rückgabe war");
+  });
+
+  it("does not confuse two explicit dates in a contract with inconsistent years", async () => {
+    const db = database({ id, title: "Vertrag", document_type: "contract", summary: "Ende 22.09.2026" },
+      [{ page_number: 1, ocr_markdown: "Beginn 22.09.2020, Ende 22.09.2026" }]);
+    const pages = await readDocumentEvidence(db.client, "family-a", id, "Wann begann der Vertrag?");
+    expect(verifyDocumentAnswer({ state: "answered", claims: [{
+      document_id: id, page_number: 1, quote: "Beginn 22.09.2020", text: "Beginn war am 22.09.2020.",
+    }] }, pages)).toMatchObject({ state: "answered" });
+  });
+});

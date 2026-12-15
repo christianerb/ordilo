@@ -49,7 +49,7 @@ import {
 import { eventOccursOn, type EventOccurrenceSource } from "@/lib/calendar";
 import { contactInputSchema } from "@/lib/contacts";
 import { searchPublicWeb } from "@/lib/ai/web-search";
-import { readableQuote, readDocumentEvidence, verifyDocumentAnswer, type DocumentEvidence } from "./document-evidence";
+import { readableQuote, readDocumentEvidence, verifyDocumentAnswer, type DocumentEvidence, type VerifiedDocumentAnswer } from "./document-evidence";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -88,6 +88,7 @@ export interface ToolContext {
    * copied verbatim from an older answer would bypass the excerpt guard.
    */
   historyExcerpts?: string[];
+  preloadedDocumentCount?: number;
   preloadedFamilyMembers?: Array<{
     name: string;
     role: string | null;
@@ -110,7 +111,7 @@ export interface ToolContext {
   documentSearchCount?: number;
   /** Search candidates whose relevance to the request was actually checked. */
   relevantDocumentIds?: Set<string>;
-  documentAnswer?: { text: string; sources: ChatSource[]; state: "answered" | "partial" | "conflict" | "not_found"; gap?: string };
+  documentAnswer?: VerifiedDocumentAnswer;
   signal?: AbortSignal;
   timings?: Array<{ phase: string; ms: number }>;
   /** "voice": the answer is read aloud in a Live conversation. */
@@ -1180,7 +1181,10 @@ export async function executeTool(
       return JSON.stringify({ pages: evidence, message: evidence.length ? undefined : "Hier ist kein lesbarer Originaltext verfügbar. Prüfe eine andere Unterlage oder benenne die Lücke." });
     }
     case "answer_from_documents": {
-      const answer = verifyDocumentAnswer(args, ctx.documentEvidence ?? [], ctx.preloadedFamilyMembers?.map((member) => member.name) ?? [], ctx.documentQuestion, new Date(), ctx.documentSubject);
+      const answer = verifyDocumentAnswer(
+        args, ctx.documentEvidence ?? [], ctx.preloadedFamilyMembers?.map(member => member.name),
+        ctx.documentQuestion, new Date(), ctx.documentSubject, ctx.speakerName,
+      );
       if ("error" in answer) return JSON.stringify(answer);
       const relevantIds = ctx.relevantDocumentIds;
       if (relevantIds && answer.sources.some(source => !relevantIds.has(source.document_id))) {
@@ -1358,7 +1362,7 @@ function executeSetResponseState(
   if (!isChatResponseState(state) || state === "answered") {
     return JSON.stringify({ error: "Ungültiger Antwortzustand." });
   }
-  ctx.responseState = state;
+  ctx.responseState = ctx.documentAnswer?.preserveWording ? ctx.documentAnswer.state : state;
   return JSON.stringify({ success: true });
 }
 
@@ -1549,9 +1553,11 @@ export async function findRelevantDocuments(
   // Hybrid content search (facts + semantic + lexical, RRF-fused) plus
   // graph search (persons, tasks, knowledge-graph traversal).
   const searchStarted = performance.now();
+  // Only reuse a successful, request-scoped member lookup.
+  const members = ctx.preloadedFamilyMembersPrivacyReady ? ctx.preloadedFamilyMembers : undefined;
   const [content, graph] = await Promise.all([
-    hybridSearch(ctx.client, query, ctx.familyId, { expand }),
-    graphSearch(ctx.client, query, ctx.familyId),
+    hybridSearch(ctx.client, query, ctx.familyId, { expand, members }),
+    graphSearch(ctx.client, query, ctx.familyId, members),
   ]);
 
   ctx.timings?.push({ phase: "retrieval", ms: Math.round(performance.now() - searchStarted) });

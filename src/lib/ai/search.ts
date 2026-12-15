@@ -400,6 +400,7 @@ export async function factSearch(
   serverClient: ServerClient,
   query: string,
   familyId: string,
+  preloadedMembers?: MemberRef[],
 ): Promise<SearchResult[]> {
   const keywords = extractKeywords(query);
   if (keywords.length === 0) return [];
@@ -483,6 +484,7 @@ export async function factSearch(
     familyId,
     visibleFacts,
     [...labelTerms],
+    preloadedMembers,
   );
 
   const results: SearchResult[] = [];
@@ -592,10 +594,11 @@ async function narrowFactCandidates<T extends ScopableFact>(
   familyId: string,
   facts: T[],
   labelTerms: string[],
+  preloadedMembers?: MemberRef[],
 ): Promise<T[]> {
   if (facts.length === 0) return facts;
 
-  const members = await fetchMembers(serverClient, familyId);
+  const members = preloadedMembers ?? await fetchMembers(serverClient, familyId);
   const mentioned = findMentionedPeople(query, members);
 
   // 1. Kind pass. Everything the query said that is NOT one of the named
@@ -805,12 +808,12 @@ export async function hybridSearch(
   serverClient: ServerClient,
   query: string,
   familyId: string,
-  options: { expand?: boolean } = {},
+  options: { expand?: boolean; members?: MemberRef[] } = {},
 ): Promise<SearchResult[]> {
   const [semanticResult, lexicalResult, factResult] = await Promise.allSettled([
     semanticSearch(serverClient, query, familyId, options),
     lexicalSearch(serverClient, query, familyId),
-    factSearch(serverClient, query, familyId),
+    factSearch(serverClient, query, familyId, options.members),
   ]);
 
   const semantic =
@@ -860,6 +863,7 @@ export async function graphSearch(
   serverClient: ServerClient,
   query: string,
   familyId: string,
+  preloadedMembers?: MemberRef[],
 ): Promise<SearchResult[]> {
   // Independent lookups start together. The LLM query expansion (synonyms
   // for the traversal) rarely beats the rest of the search, so it never
@@ -880,7 +884,7 @@ export async function graphSearch(
   // Warm the shared query embedding while the members load.
   void getQueryEmbedding(query).catch(() => undefined);
 
-  const members = await fetchMembers(serverClient, familyId);
+  const members = preloadedMembers ?? await fetchMembers(serverClient, familyId);
   const mentionedMembers = findMentionedPeople(query, members);
   const taskQuery = isTaskQuery(query);
 

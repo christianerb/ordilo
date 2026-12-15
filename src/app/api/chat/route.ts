@@ -137,7 +137,7 @@ async function handleChat(request: Request): Promise<Response> {
   //      the validated input — so they run concurrently instead of
   //      stacking sequential database round-trips onto every message's
   //      time-to-first-word.
-  const [membershipResult, rateLimit, conversation, familyMembersResult] =
+  const [membershipResult, rateLimit, conversation, familyMembersResult, documentsResult] =
     await Promise.all([
       // Membership: the client-supplied family_id is otherwise unverified:
       // a non-member would pass the rate-limit check (RLS hides the
@@ -205,6 +205,11 @@ async function handleChat(request: Request): Promise<Response> {
         .select("name, role, linked_user_id")
         .eq("family_id", familyId)
         .order("created_at", { ascending: true }),
+      // Use the same RLS-scoped count as the prompt, overlapping it with history.
+      serverClient.from("documents")
+        .select("id", { count: "exact", head: true })
+        .eq("family_id", familyId)
+        .eq("status", "confirmed"),
     ]);
 
   const { data: membership } = membershipResult;
@@ -413,6 +418,7 @@ async function handleChat(request: Request): Promise<Response> {
     searchedScopes: new Set(),
     responseState: "answered",
     speakerName,
+    preloadedDocumentCount: documentsResult.count ?? undefined,
     preloadedFamilyMembers: familyMembers,
     preloadedFamilyMembersPrivacyReady: !familyMembersResult.error,
     // Private excerpts from earlier turns join the Web-search guard: the
