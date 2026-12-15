@@ -217,11 +217,19 @@ export function normalizeFactText(text: string): string {
 }
 
 function compareSingleDates(page: string, summary: string) {
-  const dates = (text: string) => [...new Set(normalizeFactText(text).match(/\b\d{1,2}\.\d{1,2}\.\d{4}\b/gu))];
-  const [summaryDate, extra] = dates(summary);
-  if (!summaryDate || extra) return null;
-  const [scanned, other] = dates(page);
-  if (!scanned || other || scanned.slice(0, -4) !== summaryDate.slice(0, -4)) return null;
+  const soleDate = (text: string) => {
+    const normalized = normalizeFactText(text);
+    const fullDate = /\b\d{1,2}\.\d{1,2}\.\d{4}\b/gu;
+    // A standalone year can be the requested stamp even when the only
+    // complete date is the issue date. Leave ambiguous cases to retrieval.
+    if (/\d{4}/u.test(normalized.replace(fullDate, " "))) return null;
+    const dates = new Set(normalized.match(fullDate));
+    return dates.size === 1 ? [...dates][0] : null;
+  };
+  const summaryDate = soleDate(summary);
+  if (!summaryDate) return null;
+  const scanned = soleDate(page);
+  if (!scanned || scanned.slice(0, -4) !== summaryDate.slice(0, -4)) return null;
   return { scanned, summary: summaryDate };
 }
 

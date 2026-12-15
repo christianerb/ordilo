@@ -713,6 +713,19 @@ describe("follow-ups to the last cited document", () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["Stempel 2025. Ausgestellt am 12.10.2026.", "Stempel 2024. Ausgestellt am 12.10.2026."],
+    ["Ausgestellt am 12.10.2025. Stempel: 2026", "Ausgestellt am 12.10.2025."],
+    ["Ausgestellt am 12.10.2025.", "Ausgestellt am 12.10.2025. Stempel: 2027"],
+  ])("does not treat an issue date as the only year in %s", async (text, summary) => {
+    const ctx = context([], true, { ...scan, text, summary });
+    ctx.previousCitation = { documentId: id, messageId: "last" };
+    create.mockImplementation(async () => finalAnswer("Kein Nachweis."));
+    const result = await events(ctx, question);
+    expect(create).toHaveBeenCalled();
+    expect(JSON.stringify(result)).not.toContain("Ja, im erkannten Text");
+  });
+
   it("does not confirm agreement when the summary is missing", async () => {
     const ctx = context([], true, { ...scan, summary: "" });
     ctx.previousCitation = { documentId: id, messageId: "last" };
