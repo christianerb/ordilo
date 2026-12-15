@@ -736,12 +736,17 @@ describe("follow-ups to the last cited document", () => {
     expect(JSON.stringify(result)).not.toContain("Ja, im erkannten Text");
   });
 
-  it.each(["Ausgestellt am 12.10.2025. Stempel unleserlich.", "Ausgestellt am 12.10.2025."])(
+  it.each(["Ausgestellt am 12.10.2025. Stempel unleserlich.", "Ausgestellt am 12.10.2025.", "Stempel: 12.10.2025 (Jahr unleserlich)"])(
     "does not confirm stamp dates from unrelated fields in %s", async text => {
       const ctx = context([], true, { ...scan, text, summary: "Ausgestellt am 12.10.2025." });
       ctx.previousCitation = { documentId: id, messageId: "last" };
-      create.mockImplementation(async () => finalAnswer("Kein Nachweis."));
-      await events(ctx, question);
+      const draft = "Ja, das Datum auf dem Stempel und in der Zusammenfassung stimmt überein.";
+      create.mockResolvedValueOnce(round("answer_from_documents", { state: "answered", answer: draft,
+        claims: [{ text: draft, document_id: id, page_number: 2, quote: text }] }))
+        .mockImplementation(async () => finalAnswer(draft));
+      const result = await events(ctx, question);
+      expect(result).toContainEqual({ type: "response_state", state: "partial" });
+      expect(JSON.stringify(result)).not.toContain(draft);
       expect(create).toHaveBeenCalled();
     },
   );

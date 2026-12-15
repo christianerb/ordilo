@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { citedFollowUp } from "./document-intent";
 import { isTravelTicket } from "./document-type";
 import type { ChatSource } from "@ordilo/chat-contract";
 import { redactPII } from "./pii-redact";
@@ -216,6 +217,8 @@ export function normalizeFactText(text: string): string {
     .replace(/\b(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})\b/g, (_, day, month, year) => `${Number(day)}.${Number(month)}.${year}`);
 }
 
+const UNCERTAIN_DATE = /unleserlich|unlesbar|nicht (?:mehr |sicher |gut )?(?:lesbar|erkennbar|entzifferbar)|unklar|unsicher|fraglich/iu;
+
 function compareSingleDates(page: string, summary: string) {
   const soleDate = (text: string) => {
     const normalized = normalizeFactText(text);
@@ -230,6 +233,7 @@ function compareSingleDates(page: string, summary: string) {
   if (!summaryDate) return null;
   const scanned = soleDate(page);
   if (!scanned || scanned.slice(0, -4) !== summaryDate.slice(0, -4)) return null;
+  if (scanned === summaryDate && (UNCERTAIN_DATE.test(page) || UNCERTAIN_DATE.test(summary))) return null;
   return { scanned, summary: summaryDate };
 }
 
@@ -244,7 +248,7 @@ export function compareScannedDate(pages: DocumentEvidence[], question: string):
   const page = pages[0];
   const dates = page.dateDiscrepancy;
   const scanned = dates?.scanned ?? page.matchingSummaryDate;
-  if (!scanned) return null;
+  if (!scanned || UNCERTAIN_DATE.test(page.text)) return null;
   const quote = page.text.match(/\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}\.\s*(?:\d{1,2}\.|\p{L}{3,9}\.?\s)\s*\d{4})\b/gu)
     ?.find(value => normalizeFactText(value) === scanned);
   if (!quote) return null;
@@ -808,6 +812,14 @@ export function verifyDocumentAnswer(
     sources.push({ document_id: page.documentId, title: page.title, excerpt: shownQuote,
       score: 1, origin: "semantic", page_number: page.page ?? undefined,
       quote: shownQuote, highlight: conflictingDate ? undefined : claim.highlight && readableQuote(claim.highlight), cited: true, has_original: page.hasOriginal });
+  }
+  // A real quote for an issue date cannot prove agreement about a stamp.
+  // Apply the same comparison even after a normal search or a model retry.
+  if (citedFollowUp(question) === "compare" && /\bstempel\b/iu.test(question) && evidence.length) {
+    const comparison = compareScannedDate(evidence, question);
+    if (comparison && sources.length && !problems.length) return comparison;
+    const gap = "Ich kann das Stempeldatum und die Angabe in der Zusammenfassung nicht sicher vergleichen. Bitte prüfe den Stempel im Original.";
+    return { text: gap, gap, sources: [], state: "partial", preserveWording: true };
   }
   // An empty-claims answer with a named gap is the honest not-found path;
   // only claims that failed verification justify an error return.
