@@ -49,7 +49,7 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
 // Graph errors can echo the recipient, message or credentials. Only allow numeric codes.
 const graphCode = z.number().int().nonnegative().max(9999999).optional().catch(undefined);
 const graphFailure = z.object({ error: z.object({ code: graphCode, error_subcode: graphCode }) });
-const graphSuccess = z.object({ messages: z.array(z.object({ id: z.string().min(1) })).min(1) });
+const graphSuccess = z.object({ messages: z.array(z.object({ id: z.string() })).min(1) });
 
 async function deliver(config: Config, to: string, response: Reply, attempt?: number) {
   let status: number | null = null;

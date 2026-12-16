@@ -91,6 +91,7 @@ it.each([
   ["timeout", null, null, {}],
   ["network", null, null, {}],
   ["accepted", 200, { messages: [{ id: number }] }, {}],
+  ["accepted", 200, { messages: [{ id: "" }] }, {}],
 ] as const)("reports only safe delivery diagnostics for %s (%s)", async (reason, status, body, codes) => {
   const log = vi.spyOn(console, "warn").mockImplementation(() => {});
   try {
