@@ -87,6 +87,9 @@ async function revokeDevice(): Promise<void> {
 /** Only known destinations within the active, authenticated family can open. */
 export function notificationDestination(data: Record<string, unknown>, familyId: string): string | null {
   if (data.familyId !== familyId) return null;
+  if (typeof data.taskId === "string" && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(data.taskId)) {
+    return `/(tabs)/plan?task=${data.taskId}`;
+  }
   if (typeof data.documentId === "string" && /^[0-9a-f-]{36}$/i.test(data.documentId)) return `/document/${data.documentId}`;
   return "/(tabs)/plan";
 }

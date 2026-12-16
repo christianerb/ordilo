@@ -1669,6 +1669,17 @@ describe("update_task confirmation gate", () => {
     expect(getUpdate()).toEqual({ assigned_to: MEMBER_ID });
   });
 
+  it("does not accept a wildcard match as a literal member name", async () => {
+    const { ctx, getUpdate } = makeUpdateTaskCtx({
+      task: { id: TASK_ID, title: "Test" }, member: { id: MEMBER_ID, name: "Emma" },
+    });
+    const result = await executeTool("update_task", {
+      task_id: TASK_ID, assignee_name: "E*", confirmed: true,
+    }, ctx);
+    expect(JSON.parse(result).error).toContain("E*");
+    expect(getUpdate()).toBeNull();
+  });
+
   it("returns error for an unknown assignee instead of clearing it", async () => {
     const { ctx, getUpdate } = makeUpdateTaskCtx({
       task: { id: TASK_ID, title: "Test" },

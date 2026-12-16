@@ -263,7 +263,7 @@ export const tables: Record<string, Record<string, unknown>[]> = {
   family_members: members,
   family_memberships: [{ id: "mem-1", family_id: FAMILY_ID, user_id: USER_ID, role: "owner", intro_seen_at: null, created_at: isoTimestamp(-120), families: families[0] }],
   documents,
-  tasks,
+  tasks: tasks.map((task) => ({ recurrence: "none", recurrence_until: null, ...task })),
   calendar_events,
   calendar_event_attendees,
   extracted_entities,

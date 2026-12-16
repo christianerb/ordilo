@@ -28,6 +28,7 @@ const TOOL_PROGRESS: Record<string, string> = {
   read_document: "Ich lese die passende Stelle …",
   answer_from_documents: "Ich prüfe die Fundstelle …",
   list_documents: "Ich sehe eure Dokumente durch …",
+  query_calendar_events: "Ich schaue in euren Kalender …",
   list_tasks: "Ich schaue in eure Aufgaben …",
   list_family_members: "Ich schaue, wer zur Familie gehört …",
   graph_query: "Ich suche Zusammenhänge …",
@@ -47,6 +48,16 @@ function toolProgress(toolName: string): string {
 export function speakAnswerCard(card: AnswerCard): string {
   if (card.type === "zugangsdaten" || card.hasSecret) {
     return `Die Zugangsdaten für ${card.title} stehen jetzt auf dem Bildschirm.`;
+  }
+  if (card.type === "termin") {
+    const details = card.fields.map(({label, value}) => {
+      switch (label.trim().toLowerCase()) {
+        case "datum": return /^am /i.test(value) ? value : `am ${value}`;
+        case "uhrzeit": return /^\d/.test(value) ? `um ${value}` : value;
+        default: return `${label}: ${value}`;
+      }
+    });
+    return [card.title, card.subtitle, ...details].filter(Boolean).join(", ") + ".";
   }
   return [
     card.title,
@@ -162,7 +173,9 @@ export function createLiveTurnCollector() {
         case "done": {
           if (finished) return {};
           finished = true;
-          const answer = text.trim() || (card ? speakAnswerCard(card) : "");
+          const answer = card && (card.hasSecret || card.type === "zugangsdaten")
+            ? speakAnswerCard(card)
+            : text.trim() || (card ? speakAnswerCard(card) : "");
           return answer ? { answer } : {};
         }
         default:

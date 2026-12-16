@@ -55,6 +55,7 @@ class Query implements PromiseLike<any> {
   }
   range(from: number, to: number) { this.from = from; this.to = to; return this; }
   limit(count: number) { this.to = Math.min(this.to, this.from + count - 1); return this; }
+  abortSignal(_signal: AbortSignal) { return this; }
   maybeSingle() { this.singleMode = "maybe"; return this; }
   single() { this.singleMode = "strict"; return this; }
 
