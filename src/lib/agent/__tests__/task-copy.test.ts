@@ -16,7 +16,10 @@ it("keeps all changes visible and distinguishes removing a date from leaving it 
   const base = { action: "tasks.update" as const, ...target };
   expect(proposalText({ ...base, values: { title: "Termin", due_date: "2026-12-18" } }, received))
     .toBe("Soll ich „TÜV buchen“ in „Termin“ umbenennen und von morgen (17. Dezember) auf Freitag (18. Dezember) verschieben?");
-  expect(proposalText({ ...base, values: { due_date: null } }, received)).toContain("Datum entfernen");
+  expect(proposalText({ ...base, values: { due_date: null } }, received))
+    .toBe("Soll ich bei „TÜV buchen“ die Frist für morgen (17. Dezember) entfernen?");
+  expect(proposalText({ ...base, values: { title: "Termin", due_date: null } }, received))
+    .toBe("Soll ich „TÜV buchen“ in „Termin“ umbenennen und die Frist für morgen (17. Dezember) entfernen?");
   expect(proposalText({ ...base, values: { title: "Termin" } }, received)).not.toContain("entfernen");
   expect(proposalText({ ...target, action: "tasks.complete", values: {} }, received)).toContain("abhaken?");
 });

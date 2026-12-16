@@ -38,9 +38,13 @@ export function proposalText(p: Preview, received: string) {
   const changes = [];
   if (p.values.title) changes.push("in " + quote(p.values.title) + " umbenennen");
   if (when) changes.push(old ? "von " + old + " auf " + when + " verschieben" : "für " + when + " einplanen");
-  if (next === null) changes.push("das Datum entfernen");
+  if (next === null) {
+    const date = old ? "die Frist für " + old : "das Datum";
+    if (!p.values.title) return "Soll ich bei " + task + " " + date + " entfernen?";
+    changes.push(date + " entfernen");
+  }
   if (!changes.length) throw new Error("Missing task changes");
-  return "Soll ich " + task + (old && !when ? " für " + old : "") + " " + changes.join(" und ") + "?";
+  return "Soll ich " + task + (old && next === undefined ? " für " + old : "") + " " + changes.join(" und ") + "?";
 }
 
 export function savedText(task: TaskSummary, received: string) {
