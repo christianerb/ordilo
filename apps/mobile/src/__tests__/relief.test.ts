@@ -31,6 +31,10 @@ it("names the actual document and task in starter labels", () => {
   expect(starters[1].label).toBe("Was brauche ich für „Für Fahrten einen Ausweis …“?");
 });
 it("refuses notification destinations from a different family", () => {
+  const taskId = "00000000-0000-4000-a000-000000000001";
+  expect(notificationDestination({ familyId: "ours", taskId }, "ours")).toBe(`/(tabs)/plan?task=${taskId}`);
+  expect(notificationDestination({ familyId: "other", taskId }, "ours")).toBeNull();
+  expect(notificationDestination({ familyId: "ours", taskId: "../other" }, "ours")).toBe("/(tabs)/plan");
   expect(notificationDestination({ familyId: "other", documentId: "00000000-0000-4000-a000-000000000001" }, "ours")).toBeNull();
   expect(notificationDestination({ familyId: "ours", url: "https://example.com" }, "ours")).toBe("/(tabs)/plan");
 });

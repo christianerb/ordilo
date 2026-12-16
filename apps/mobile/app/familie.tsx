@@ -287,11 +287,11 @@ export default function FamilieScreen() {
                 />
               ))}
             </View>
+            {!members.some((person) => person.linked_user_id === session?.user.id) ? (
+              <OrdiloButton title="Mein Profil anlegen" variant="outline" onPress={() => setMode("self")} />
+            ) : null}
             {family?.isOwner ? (
               <>
-                {!members.some((person) => person.linked_user_id === session?.user.id) ? (
-                  <OrdiloButton title="Mein Profil anlegen" variant="outline" onPress={() => setMode("self")} />
-                ) : null}
                 <OrdiloButton title="Profil ohne Konto anlegen" variant="outline" onPress={() => setMode("person")} />
                 <Text style={styles.subtitle}>Mit eigenem Konto kann dein Partner alle Familienunterlagen sehen und bearbeiten.</Text>
                 <Pressable
@@ -400,8 +400,8 @@ export default function FamilieScreen() {
         onCancel={() => setInviteConfirmOpen(false)}
         onConfirm={() => { setInviteConfirmOpen(false); void handleInvite(); }}
       />
-      {mode && family?.isOwner ? (
-        <FamilyProfileSheet key={family.id} mode={mode} family={family}
+      {mode && family && (mode === "self" || family.isOwner) ? (
+        <FamilyProfileSheet members={members} key={family.id} mode={mode} family={family}
           onClose={() => setMode(null)}
           onSaved={() => {
             setMode(null);

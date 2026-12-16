@@ -34,7 +34,6 @@ import {
 } from "react-native";
 import Animated from "react-native-reanimated";
 
-import { FirstValueExample } from "@/src/components/first-value-example";
 import { ConfirmDialog } from "@/src/components/confirm-dialog";
 import { NotificationPrimer } from "@/src/components/notification-primer";
 import { OrdiloCharacter } from "@/src/components/ordilo-character";
@@ -80,6 +79,7 @@ import {
   getDiscoveryInsight,
   getEventOccurrences,
   getHeuteBriefing,
+  tomorrowBrief,
   getHomeGreeting,
   getOpenTasksWithoutDueDate,
   getTodayEvents,
@@ -133,6 +133,11 @@ export default function HeuteScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [completedTask, setCompletedTask] = useState<HeuteTask | null>(null);
+  useEffect(() => {
+    if (!completedTask) return;
+    const timer = setTimeout(() => setCompletedTask(null), 10000);
+    return () => clearTimeout(timer);
+  }, [completedTask]);
   const [mutatingTaskId, setMutatingTaskId] = useState<string | null>(null);
   const [mutatingSuggestionId, setMutatingSuggestionId] = useState<
     string | null
@@ -221,29 +226,27 @@ export default function HeuteScreen() {
   // midnight or returning to foreground. Recalculating occurrences alone
   // cannot reveal events that newly entered the query horizon.
   useEffect(() => {
-    let midnightTimer: ReturnType<typeof setTimeout> | null = null;
+    let refreshTimer: ReturnType<typeof setTimeout> | null = null;
     const refreshDashboard = () => {
       setClock(Date.now());
       void load(true);
     };
-    const scheduleMidnight = () => {
+    const scheduleRefresh = () => {
       const now = new Date();
-      const nextMidnight = new Date(
-        now.getFullYear(),
-        now.getMonth(),
-        now.getDate() + 1,
-      ).getTime();
-      midnightTimer = setTimeout(() => {
+      const nextRefresh = now.getHours() < 18
+        ? new Date(now.getFullYear(), now.getMonth(), now.getDate(), 18).getTime()
+        : new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
+      refreshTimer = setTimeout(() => {
         refreshDashboard();
-        scheduleMidnight();
-      }, nextMidnight - now.getTime() + 100);
+        scheduleRefresh();
+      }, nextRefresh - now.getTime() + 100);
     };
-    scheduleMidnight();
+    scheduleRefresh();
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") refreshDashboard();
     });
     return () => {
-      if (midnightTimer) clearTimeout(midnightTimer);
+      if (refreshTimer) clearTimeout(refreshTimer);
       subscription.remove();
     };
   }, [load]);
@@ -322,7 +325,15 @@ export default function HeuteScreen() {
     [todayEvents.length, todayTasks.length, data?.unconfirmedDocumentCount],
   );
 
+  const tomorrow = useMemo(
+    () => tomorrowBrief(tasks, eventOccurrences, referenceDate),
+    [tasks, eventOccurrences, referenceDate],
+  );
+  const packingPrompt = tomorrow.question;
   const isFirstVisit =
+    !upcomingCount &&
+    !completedTask &&
+    !tasks.some((task) => task.status === "done") &&
     !datedTasks.length &&
     !undatedOpenTasks.length &&
     !todayEvents.length &&
@@ -536,10 +547,7 @@ export default function HeuteScreen() {
         {header}
 
         {isFirstVisit ? (
-          <FirstVisit
-            onAsk={() => router.push("/posteingang")}
-            onScan={() => router.push({ pathname: "/scan", params: { auto: "1" } })}
-          />
+          <FirstVisit onScan={() => router.push("/scan")} />
         ) : (
           <BriefingCard
             briefing={briefing}
@@ -547,12 +555,16 @@ export default function HeuteScreen() {
             onCompleteTask={toggleTask}
             onOpenDocument={openDocument}
             onOpenLibrary={() => router.push("/(tabs)/ablage")}
-            onOpenPlan={() => router.push("/(tabs)/plan")}
+            onOpenPlan={() => router.push(heroTaskId
+              ? { pathname: "/(tabs)/plan", params: { task: heroTaskId } }
+              : "/(tabs)/plan")}
             taskBusy={mutatingTaskId === heroTaskId}
           />
         )}
 
-        {completedTask ? <InlineNotice message={`Erledigt: ${completedTask.title}`} actionLabel="Rückgängig" onAction={() => {
+        {completedTask ? <InlineNotice message={completedTask.dueDate && completedTask.dueDate <= toLocalDateStr(referenceDate) &&
+          !datedTasks.some((task) => task.dueDate && task.dueDate <= toLocalDateStr(referenceDate))
+          ? "Für heute ist alles abgehakt. Durchatmen!" : `Erledigt: ${completedTask.title}`} actionLabel="Rückgängig" onAction={() => {
           if (mutatingTaskId) return;
           void toggleTask({ ...completedTask, status: "done" }).then((ok) => { if (ok) setCompletedTask(null); });
         }} /> : null}
@@ -619,7 +631,7 @@ export default function HeuteScreen() {
                       }
                     : undefined
                 }
-                hint="Die nächsten 7 Tage"
+                hint={tomorrow.summary ?? "Die nächsten 7 Tage"}
                 title="Demnächst"
               >
                 <ListGroup>
@@ -628,6 +640,10 @@ export default function HeuteScreen() {
                       <View style={[styles.dayLabelRow, dayIndex > 0 && styles.dayLabelRowDivider]}>
                         <Text style={styles.dayLabel}>{day.label}</Text>
                       </View>
+                      {day.date === tomorrow.date && packingPrompt ? (
+                        <OrdiloButton title="Was müssen wir mitnehmen?" variant="ghost"
+                          onPress={() => router.push({ pathname: "/suche", params: { q: packingPrompt } })} />
+                      ) : null}
                       {day.entries.map((entry) => (
                         <AgendaRow
                           busy={mutatingTaskId === entry.task?.id}
@@ -951,19 +967,23 @@ function BriefingCard({
               <Text style={styles.briefingMetaText}>{assignee.name}</Text>
             </View>
           ) : null}
-          <View style={styles.sourceChip}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={task.documentId ? "Brief öffnen" : "Aufgabe öffnen"}
+            hitSlop={8}
+            onPress={() => task.documentId ? onOpenDocument(task.documentId) : onOpenPlan()}
+            style={styles.sourceChip}
+          >
             <FileText color={colors.mistDark} size={15} strokeWidth={1.8} />
             <Text numberOfLines={1} style={styles.sourceChipText}>
               {task.documentTitle ?? due.text}
             </Text>
-          </View>
+          </Pressable>
         </View>
         <View style={styles.priorityActions}>
           <OrdiloButton
-            onPress={() =>
-              task.documentId ? onOpenDocument(task.documentId) : onOpenPlan()
-            }
-            title={task.documentId ? "Brief öffnen" : "Im Plan öffnen"}
+            onPress={onOpenPlan}
+            title="Aufgabe öffnen"
           />
           <Pressable
             accessibilityLabel={`${task.title} als erledigt markieren`}
@@ -1088,30 +1108,17 @@ function DayBriefLead({
   );
 }
 
-function FirstVisit({ onAsk, onScan }: { onAsk: () => void; onScan: () => void }) {
+function FirstVisit({ onScan }: { onScan: () => void }) {
   return (
     <View style={styles.firstVisit}>
-      <OrdiloCharacter animated size={96} />
-      <Text style={styles.firstVisitTitle}>Schön, dass ihr da seid</Text>
-      <Text style={styles.firstVisitText}>
-        Gib Ordilo den ersten Brief. Ordilo liest ihn, merkt sich Termine und
-        Fristen und legt ihn für die ganze Familie ab.
-      </Text>
+      <OrdiloCharacter size={80} />
+      <Text style={styles.firstVisitTitle}>Platz für euren ersten Brief</Text>
       <OrdiloButton
         icon={<ScanLine color={colors.warmWhite} size={18} />}
         onPress={onScan}
         size="lg"
-        title="Ersten Brief scannen"
+        title="Brief hinzufügen"
       />
-      <FirstValueExample onContinue={onScan} />
-      <Pressable
-        accessibilityRole="button"
-        hitSlop={8}
-        onPress={onAsk}
-        style={({ pressed }) => [styles.firstVisitLink, pressed && styles.pressed]}
-      >
-        <Text style={styles.firstVisitLinkText}>Oder eine E-Mail weiterleiten</Text>
-      </Pressable>
     </View>
   );
 }
@@ -1703,21 +1710,6 @@ const styles = StyleSheet.create({
     marginTop: spacing.sm,
     textAlign: "center",
     ...typography.heading,
-  },
-  firstVisitText: {
-    color: colors.mistDark,
-    marginBottom: spacing.md,
-    maxWidth: 320,
-    textAlign: "center",
-    ...typography.body,
-  },
-  firstVisitLink: {
-    justifyContent: "center",
-    minHeight: 44,
-  },
-  firstVisitLinkText: {
-    color: colors.harborBlue,
-    ...typography.caption,
   },
   section: { gap: spacing.sm },
   todayList: {
