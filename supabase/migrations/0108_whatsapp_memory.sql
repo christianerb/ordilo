@@ -53,6 +53,8 @@ begin
   if tg_table_name='channel_connections' then
     delete from public.wa_memory where binding=old.id;
   elsif tg_table_name='family_memberships' then
+    if tg_op='UPDATE' and (old.role,old.user_id,old.family_id)
+        is not distinct from (new.role,new.user_id,new.family_id) then return null; end if;
     delete from public.wa_memory m using public.channel_connections c
       where c.id=m.binding and c.actor_id=old.user_id and c.family_id=old.family_id;
   else

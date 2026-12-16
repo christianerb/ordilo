@@ -30,6 +30,14 @@ begin
   insert into public.wa_jobs(event_key,subject,binding,received_at,available_at,lease,grants)
     values('next',h,b,now(),now()+interval '60 seconds',l,g) returning id into n;
   assert not public.wa_memory_save(n,l,null,'stale','reply');
+  update public.family_memberships set role=role where user_id=a and family_id=f;
+  assert found and (public.wa_memory_read(n,l)->>'revision')::uuid=v;
+  begin
+    update public.family_memberships set role='adult' where user_id=a and family_id=f;
+    assert not exists(select from public.wa_memory where binding=b);
+    raise exception 'rollback fixture' using errcode='Z0001';
+  exception when sqlstate 'Z0001' then null;
+  end;
   update public.user_consents set ai_data_sharing='declined' where user_id=a;
   assert public.wa_memory_read(n,l) is null;
   update public.user_consents set ai_data_sharing='granted' where user_id=a;
