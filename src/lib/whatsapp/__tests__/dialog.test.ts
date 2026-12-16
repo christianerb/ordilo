@@ -65,3 +65,16 @@ it("reserves and splits a multi-request once without executing it", async () => 
   expect(rpc.mock.calls[1][1].parts).toHaveLength(2);
   expect(JSON.stringify(rpc.mock.calls)).not.toContain("TÜV");
 });
+
+it("uses the pilot for an allowed binding with one reservation and no model fallback", async () => {
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP", "1");
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", job.binding);
+  vi.mocked(understand).mockResolvedValue([{ ...list, action: "create", title: "Test", due: tomorrow }]);
+  const proposal = await text("Test morgen");
+  expect(proposal?.buttons?.[0].title).toBe("Anlegen");
+  expect(calls()).toEqual(["wa_reserve", "wa_prepare"]);
+  vi.mocked(understand).mockRejectedValueOnce(new Error("offline"));
+  expect((await text("Test"))?.text).toContain("später");
+  expect(understand).toHaveBeenCalledTimes(2);
+  expect(calls()).toEqual(["wa_reserve", "wa_prepare", "wa_reserve"]);
+});

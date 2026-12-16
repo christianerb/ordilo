@@ -8,6 +8,9 @@ import { DAILY_MESSAGE_LIMIT } from "@/lib/ai/rate-limit";
 import { invokeChannelTask } from "@/lib/channels/tasks";
 import { digest, equals, open, seal, type Config } from "./config";
 import type { Inbound, Reply } from "./messages";
+import { whatsappPilot } from "@/lib/agent/capabilities";
+import { PlanningError, runAgentTurn } from "@/lib/agent/run";
+import type { Intent } from "@/lib/agent/contracts";
 import { understand } from "./intent";
 
 type Job = {
@@ -67,7 +70,34 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     await client.rpc("wa_clarify", { ...lease, sealed: seal(config, "question:" + job.event_key, msg.part ? JSON.stringify(msg.part) : msg.text) });
     return reply(text);
   }
+  async function splitRequests(requests: Intent[]) {
+    const parts = requests.map((part, index) => {
+      const key = digest(config, "part", job.event_key + ":" + index);
+      return { key, payload: seal(config, "inbox:" + key, { ...msg, part }) };
+    });
+    const split = await client.rpc("wa_split", { ...lease, parts });
+    if (split.error || !split.data) throw new Error("Split failed");
+    return null;
+  }
+  async function pilot(previous?: string) {
+    const result = await runAgentTurn({
+      text: msg.text, received: job.received_at, previous, part: msg.part, scopes: auth.scopes,
+    }, {
+      plan: input => understand(auth.actor, input.received, input.text, input.previous),
+      list: input => invokeChannelTask(client, {
+        provider: "whatsapp", binding: job.binding, digest: job.subject,
+      }, { action: "tasks.list", input }),
+    });
+    switch (result.kind) {
+      case "split": return splitRequests(result.requests);
+      case "clarify": return clarify(result.text);
+      case "propose": return prepare(result.command);
+      default: return reply(result.text);
+    }
+  }
+  const enabled = whatsappPilot(job.binding);
   let intent = msg.part;
+  if (intent && enabled) return pilot();
   if (!intent) {
     if (!await hasAiDataSharingConsent(auth.actor, client)) {
       return reply("Für freie Texte braucht Ordilo deine KI-Einwilligung. „Offene Aufgaben“ und „Stopp“ gehen ohne KI.");
@@ -87,19 +117,20 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       if (!reservation.allowed) return reply("Euer Monatslimit für Fragen ist erreicht.");
       if (reservation.duplicate) return reply("Diese Nachricht wurde schon verarbeitet.");
     }
+    if (enabled) {
+      try {
+        return await pilot(previous);
+      } catch (error) {
+        if (!(error instanceof PlanningError)) throw error;
+        if (monthly) await releaseMonthlyUsage(quota, client);
+        return reply("Ich konnte deine Nachricht gerade nicht verstehen. Bitte versuch es später noch einmal.");
+      }
+    }
     const requests = await understand(auth.actor, job.received_at, msg.text, previous).catch(() => null);
     if (!requests && monthly) await releaseMonthlyUsage(quota, client);
     if (!requests) return reply("Ich konnte deine Nachricht gerade nicht verstehen. Bitte versuch es später noch einmal.");
     if (!requests.length || requests.length > 5) return reply("Bitte schick höchstens fünf Wünsche auf einmal.");
-    if (requests.length > 1) {
-      const parts = requests.map((part, index) => {
-        const key = digest(config, "part", job.event_key + ":" + index);
-        return { key, payload: seal(config, "inbox:" + key, { ...msg, part }) };
-      });
-      const split = await client.rpc("wa_split", { ...lease, parts });
-      if (split.error || !split.data) throw new Error("Split failed");
-      return null;
-    }
+    if (requests.length > 1) return splitRequests(requests);
     intent = requests[0];
   }
   const { action, match, title, due, from, through, clearDue } = intent;

@@ -5,7 +5,7 @@ import { REASONING_MODEL } from "@/lib/ai/models";
 import { meteredOpenAIFetch, withUsageScope } from "@/lib/analytics/api-usage";
 import { berlinDay } from "@/lib/berlin-date";
 
-import { taskIntent } from "./messages";
+import { taskIntent } from "@/lib/agent/contracts";
 
 const batch = z.strictObject({ requests: z.array(taskIntent) });
 

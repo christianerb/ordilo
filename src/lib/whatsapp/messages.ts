@@ -1,3 +1,4 @@
+import { taskIntent } from "@/lib/agent/contracts";
 import { z } from "zod";
 import { digest, seal, type Config } from "./config";
 
@@ -16,13 +17,6 @@ const envelope = z.object({
 const change = z.object({
   messaging_product: z.literal("whatsapp"), metadata: z.object({ phone_number_id: z.string() }),
   messages: z.array(z.unknown()), group_id: z.unknown().optional(),
-});
-
-export const taskIntent = z.strictObject({
-  action: z.enum(["list", "create", "update", "complete", "clarify"]),
-  match: z.string().nullable(), title: z.string().nullable(),
-  due: z.string().nullable(), clearDue: z.boolean(),
-  from: z.string().nullable(), through: z.string().nullable(),
 });
 
 export const inbound = z.object({
