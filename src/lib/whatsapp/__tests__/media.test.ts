@@ -1,0 +1,48 @@
+// @vitest-environment node
+import { createHash, randomBytes } from "node:crypto";
+import { afterEach, expect, it, vi } from "vitest";
+import { downloadMedia, attachment } from "../media";
+import { open } from "../config";
+import { parseMessages } from "../messages";
+import { passages } from "@/lib/agent/document-answer";
+
+const config = { phoneId: "123", number: "49123456789", version: "v23.0",
+  access: "", verify: "", secret: "", key: randomBytes(32).toString("hex") };
+const bytes = Buffer.from("%PDF-1.6\nfile");
+const media = attachment.parse({ id: "234", mime_type: "application/pdf", sha256: createHash("sha256").update(bytes).digest("base64") });
+const info = { ...media, url: "https://lookaside.fbsbx.com/whatsapp_business/attachments/file", file_size: bytes.length };
+afterEach(() => vi.unstubAllGlobals());
+
+it("keeps only encrypted, validated metadata and never treats captions as commands", () => {
+  const [row] = parseMessages(config, { object: "whatsapp_business_account", entry: [{ changes: [{
+    field: "messages", value: { messaging_product: "whatsapp", metadata: { phone_number_id: config.phoneId },
+      messages: [{ from: config.number, id: "file", timestamp: "1800000000", type: "document",
+        document: { ...media, caption: "Stopp", filename: "Familie.pdf", url: "https://example.org" } }] },
+  }] }] });
+  expect(row.command).toBe("other");
+  expect(JSON.stringify(row)).not.toContain(media.sha256);
+  const input = open(config, "inbox:" + row.event_id, row.sealed);
+  expect(input).toMatchObject({ media, text: "" });
+  expect(JSON.stringify(input)).not.toContain("Familie.pdf");
+});
+
+it.each([{ url: "https://lookaside.fbsbx.com.example.org/test" }, { id: "999" }, { file_size: 4194305 },
+  { url: "http://lookaside.fbsbx.com/media" }, { mime_type: "image/png" }, { sha256: "0".repeat(64) }])(
+  "stops before the second request on unexpected metadata", async patch => {
+    const fetcher = vi.fn().mockResolvedValue(Response.json({ ...info, ...patch }));
+    vi.stubGlobal("fetch", fetcher);
+    expect(await downloadMedia(config, media)).toBeNull();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher).toHaveBeenCalledWith("https://graph.facebook.com/v23.0/234?phone_number_id=123",
+      expect.objectContaining({ redirect: "error", cache: "no-store" }));
+  });
+
+it.each([Buffer.concat([bytes, bytes]), Buffer.alloc(bytes.length), bytes.subarray(2)])("rejects changed bytes", async body => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json(info)).mockResolvedValueOnce(new Response(body)));
+  expect(await downloadMedia(config, media)).toBeNull();
+});
+
+it("omits credential and link lines from answer choices", () => {
+  expect(passages([{ page_number: 3, ocr_markdown: "PIN: 9988\nhttps://example.org\nStart um 19 Uhr." }], "Wann?"))
+    .toEqual([{ page: 3, text: "Start um 19 Uhr." }]);
+});

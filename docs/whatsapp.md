@@ -7,11 +7,11 @@ Apply 0104 after 0103. Configure the following server variables in the target en
 - WHATSAPP_APP_SECRET, WHATSAPP_VERIFY_TOKEN and WHATSAPP_ACCESS_TOKEN are distinct server credentials. Use the Meta app secret for webhook signatures, a separate random verification value and a messaging token with access to the configured number.
 - WHATSAPP_DATA_KEY is a separate random 32-byte key encoded as 64 hex characters. Keep it stable. Rotation requires draining pending jobs and re-linking numbers.
 
-Register the HTTPS callback /api/whatsapp/webhook and subscribe to messages. Never log the webhook query, request body, recipient, credentials or message contents. Confirm a direct message from an allowed test recipient. Delivery status events do not trigger commands. Replies are sent only within the inbound 24-hour window. No templates, groups, media or proactive messages.
+Register the HTTPS callback /api/whatsapp/webhook and subscribe to messages. Never log the webhook query, request body, recipient, credentials or message contents. Confirm a direct message from an allowed test recipient. Delivery status events do not trigger commands. Replies are sent only within the inbound 24-hour window. No templates, groups or proactive messages. Incoming files require the separate document pilot below.
 
 In Verbindungen choose WhatsApp verbinden. Send the prepared message, return to Ordilo, refresh and check the last four digits before granting access. Send Offene Aufgaben to list the first eight open tasks. Stopp disconnects the number. A new link invalidates the previous unused link for this account and family.
 
-The webhook verifies the raw HMAC, writes one durable job per provider message and returns before delivery. The worker runs after the response and on the existing jobs schedule. Encrypted inbox and outbox phases have separate retry counts. Sent content is erased immediately. A timeout after Meta accepts a message can cause a duplicate reply. The worker cannot guarantee exactly-once network delivery. Only message digests remain for deduplication after delivery, with cleanup after 25 hours.
+The webhook verifies the raw HMAC, writes one durable job per provider message and returns before delivery. The worker runs after the response and on the existing jobs schedule. Encrypted inbox and outbox phases have separate retry counts. Sent content is erased immediately. A timeout after Meta accepts a message can cause a duplicate reply. The worker cannot guarantee exactly-once network delivery. Message digests support deduplication. Short-lived references and encrypted offers are removed with the job after 25 hours. Explicit personal notes have separate retention as documented in whatsapp-agent-pilot.md.
 
 Before live rollout verify Meta terms, recipient eligibility, privacy notices and support process. Use a disposable database for supabase/tests/whatsapp.sql. See [Meta webhook verification](https://developers.facebook.com/docs/graph-api/webhooks/getting-started) and [messaging policy](https://business.whatsapp.com/policy/).
 
@@ -29,3 +29,16 @@ Before rollout run the following with a Meta test device and synthetic data.
 2. Repeat and tap Anlegen. Redeliver the same event. Check for exactly one task on mobile, web and MCP.
 3. Propose Monday via MCP, approve in Ordilo, then ask for Offene Aufgaben. Check the changed date. Try two similar titles and confirm a clarification appears.
 4. Send Stopp and try an old button after linking again. Confirm it cannot change the task. Send Hilfe for the support address.
+
+## Dokumente über WhatsApp
+
+Der Dokumentenpilot bleibt standardmäßig aus. Erst Migration 0109 nach 0108 anwenden. Nur nach Freigabe der Testverbindung deren UUID zusätzlich in `ORDILO_WHATSAPP_DOCUMENT_BINDINGS` eintragen. Beide Schalter des [Agentenpiloten](whatsapp-agent-pilot.md) müssen aktiv sein. Die Freigabe gilt pro Verbindung, die Bestätigung pro Datei. Für das bestehende Familienarchiv gibt es darüber keinen Zugriff.
+
+1. Im Einzelchat eine unkritische PDF-, JPG- oder PNG-Datei bis 4 MB senden. Ordilo bietet die Ablage an. Die Bildunterschrift löst keine Aktion aus.
+2. Abbrechen und prüfen, dass nichts abgelegt wurde. Erneut senden und „Ja, ablegen“ wählen. Erst jetzt lädt der Server die Datei und prüft Signatur, Größe und SHA-256. Der Upload geht in den Familienposteingang. Das Speichern und der OCR-Auftrag erfolgen in einer Datenbanktransaktion. Die Datei selbst liegt im privaten Storage. Der reguläre Hintergrunddienst übernimmt die Verarbeitung.
+3. Direkt auf die Eingangsbestätigung antworten, etwa mit „Wann beginnt der Elternabend?“. Solange die Analyse läuft, kann die Frage später wiederholt werden. Fragen wie „Was steht da drin?“ können sich auf die unmittelbar vorherige Antwort beziehen. Zum Wechseln die passende Bestätigung zitieren. Der Zugriff endet 24 Stunden nach dem Upload oder bei Widerruf.
+4. Eine Antwort mit einem Beleg aus dem Dokument vergleichen. Das Modell wählt eine einzelne Textstelle aus maskierten Auszügen. Die ersten 100 Seiten und bis zu 100 Textstellen werden berücksichtigt. Zugangsdokumente und Dateien mit Familienkorrekturen sind ausgeschlossen. Keine vertraulichen Zugangsdaten senden.
+
+Die Archivbestätigung samt Übernahme erkannter Aufgaben und Termine bleibt ein eigener Schritt in der App. Ohne diesen Schritt ist die Datei im Posteingang und bereits nach der Analyse im Chat befragbar. Ein Widerruf trennt den Chat, löscht aber keine angelegten Familiendokumente. Nach unklaren Speicherfehlern vor dem Aufräumen immer den Eintrag in documents prüfen.
+
+Lokale Abnahme mit `supabase/tests/whatsapp_documents.sql` und dem signierten Test aus dem Abschnitt oben. Dieser simuliert Meta, Storage, OCR-Ergebnis und Modell. Für den Live-Test zusätzlich den realen Download, den Hintergrunddienst und die Antwortzustellung prüfen.
