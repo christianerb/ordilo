@@ -3,6 +3,7 @@ import { z } from "zod";
 import { taskSummarySchema, scopesSchema } from "@ordilo/action-contract";
 import type { createClient } from "@/lib/supabase/admin";
 import { conversationalPilot, extendedPilot, whatsappPilot } from "@/lib/agent/capabilities";
+import { decideReminder } from "./reminders";
 import { holidays } from "./holidays";
 import { fileDialog } from "./documents";
 import { renderList } from "@/lib/agent/replies";
@@ -35,6 +36,9 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
     return info("Öffne in Ordilo die Verbindungen und aktualisiere die Liste. Prüfe deine Nummer und gib den Zugriff frei.");
   }
   if (!auth || !job.binding) return info("Öffne in Ordilo die Einstellungen und verbinde WhatsApp unter „Verbindungen“.");
+  if (msg.command === "button" && msg.button?.startsWith("remind:") && conversationalPilot(job.binding, msg.to)) {
+    return decideReminder(client, config, job, msg);
+  }
   if (extendedPilot(job.binding, msg.to) && !msg.part) {
     const response = await fileDialog(client, config, { ...job, binding: job.binding }, auth, msg);
     if (response !== undefined) return response;
@@ -141,7 +145,19 @@ async function processJob(client: Backend, config: Config, job: Job) {
         (output.private && !await authority(client, job)) ||
         Date.now() >= Date.parse(job.received_at) + 86400000 - 10000) return finish("dead");
     if (output.expires && Date.parse(output.expires) <= Date.now()) return finish("dead");
+    if (output.calendarRead && (!job.binding || process.env.ORDILO_AGENT_CALENDAR_BINDING !== job.binding)) return finish("dead");
+    if (output.conversational || output.memoryRevision) {
+      if (!job.binding || !(output.conversational ? conversationalPilot(job.binding, output.to) : whatsappPilot(job.binding))) return finish("dead");
+      const consent = await client.rpc("wa_memory_read", { job: job.id, claim: job.lease });
+      if (consent.error) throw Error("Consent unavailable");
+      if (!consent.data || (consent.data.revision ?? null) !== (output.memoryRevision ?? null)) return finish("dead");
+    }
     if (output.deferred && (!job.binding || !conversationalPilot(job.binding, output.to))) return finish("dead");
+    if (output.reminder) {
+      const active = await client.rpc("wa_reminder_active", { job: job.id, claim: job.lease });
+      if (active.error) throw Error("Reminder check failed");
+      if (!active.data) return finish("dead");
+    }
     if (output.statusFile) {
       const status = await client.rpc("wa_file_status_allowed", { job: job.id, claim: job.lease, doc: output.statusFile });
       if (status.error) throw Error("File status check failed");
@@ -152,12 +168,6 @@ async function processJob(client: Backend, config: Config, job: Job) {
       const { data, error } = await client.rpc("wa_file_access", { job: job.id, claim: job.lease, doc: output.fileRef });
       if (error) throw new Error("File check failed");
       if (!data) return finish("dead");
-    }
-    if (output.memoryRevision) {
-      if (!job.binding || !whatsappPilot(job.binding)) return finish("dead");
-      const { data, error } = await client.rpc("wa_memory_read", { job: job.id, claim: job.lease });
-      if (error) throw new Error("Memory check failed");
-      if (data?.revision !== output.memoryRevision) return finish("dead");
     }
     const sent = await deliver(config, output.to, output, job.attempts);
     return sent ? finish("sent", sent) : finish("retry");

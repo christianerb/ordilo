@@ -13,6 +13,22 @@ vi.mock("@/lib/analytics/api-usage", () => ({
   meteredOpenAIFetch: async (_url: string, init: RequestInit) => {
     const request = JSON.parse(String(init.body));
     expect(request.store).toBe(false);
+    if (Array.isArray(request.input)) {
+      const completed = request.input.filter((part: { type: string }) => part.type === "function_call_output").length;
+      if (completed === 2) {
+        const output = request.input.filter((part: { type: string }) => part.type === "function_call_output").at(-1).output;
+        expect(JSON.parse(output)).toEqual({ from: "2027-10-11", through: "2027-10-22", occupied: ["2027-10-13"] });
+      }
+      const reminder = JSON.stringify(request.input).includes("Koffer packen");
+      const [name, args] = JSON.stringify(request.input).includes("Trag die bitte ein") ? ["holidayProposal", {}]
+        : reminder ? ["reminder", { text: "Koffer packen", at: new Date(Date.now() + 3600000).toISOString() }]
+        : completed === 0 ? ["hamburgSchoolBreak", { name: "Herbstferien", year: 2027 }]
+        : completed === 1 ? ["busyDays", { from: "2027-10-11", through: "2027-10-22" }]
+        : ["finish", { text: "Am 13. Oktober steht schon etwas an." }];
+      return Response.json({ object: "response", id: "resp_test", created_at: 1700000000, model: request.model, status: "completed",
+        output: [{ type: "function_call", id: "fc_" + completed, call_id: "call_" + completed, name, arguments: JSON.stringify(args), status: "completed" }],
+        usage: { input_tokens: 10, output_tokens: 20, total_tokens: 30 } });
+    }
     const message = JSON.parse(request.input);
     const first = { clearDue: false,
       action: "create", title: "TÜV", due: "2027-01-01", match: null, from: null, through: null,
@@ -235,10 +251,17 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
     expect(downloads).toBe(1);
     await ask("Wann geht es los?", saved);
     expect(replies.at(-1)?.text?.body).toContain("noch ein");
+    vi.stubEnv("ORDILO_AGENT_LOOP", "1");
+    await ask("Wann geht es los?", saved);
+    expect(replies.at(-1)?.text?.body).toContain("antworte ich dir");
     await admin.from("documents").update({ status: "analyzed", ocr_text: "Der Elternabend beginnt um 19 Uhr." })
       .eq("family_id", family).select("id").single().throwOnError();
-    await ask("Wann geht es los?", saved);
+    const beforeAnalysis = replies.length;
+    await admin.rpc("wa_release_files").throwOnError();
+    await drainWhatsApp(admin);
+    expect(replies).toHaveLength(beforeAnalysis + 1);
     expect(replies.at(-1)?.text?.body).toContain("19 Uhr");
+    vi.stubEnv("ORDILO_AGENT_LOOP", "0");
     await ask("Merk dir: Ausflug", saved);
     expect(replies.at(-1)?.text?.body).toContain("Hab ich mir gemerkt");
     await ask("Vergiss alles", saved);
@@ -247,11 +270,28 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
     await ask("Was steht da drin?");
     expect(replies.at(-1)?.text?.body).toContain("19 Uhr");
 
+    vi.stubEnv("ORDILO_AGENT_LOOP", "1");
+    await ask("Wann sind die Herbstferien in Bayern?");
+    expect(replies.at(-1)?.text?.body).toContain("keine geprüfte Ferienquelle");
     await ask("Wann sind die Herbstferien 2027?");
     expect(replies.at(-1)?.text?.body).toContain("Bundesland");
     await ask("Hamburg", "sent-" + replies.length);
     expect(replies.at(-1)?.text?.body).toContain("22. Oktober 2027");
     await ask("Merk dir: Wir sind in Hamburg");
+    vi.stubEnv("ORDILO_AGENT_LOOP", "1");
+    vi.stubEnv("ORDILO_AGENT_CALENDAR_BINDING", binding.data);
+    const occupied = await admin.from("calendar_events").insert({ family_id: family, created_by: actor,
+      title: "Privat", starts_on: "2027-10-13", ends_on: "2027-10-13", all_day: true }).select("id").single().throwOnError();
+    await ask("Wir müssen langsam die Herbstferien planen.");
+    expect(replies.at(-1)?.text?.body).toContain("Am 13. Oktober steht schon etwas an.");
+    expect(replies.at(-1)?.text?.body).toContain("hamburg.de");
+    await admin.from("calendar_events").delete().eq("id", occupied.data.id).throwOnError();
+    await ask("Trag die bitte ein");
+    expect(replies.at(-1)?.interactive?.action.buttons[0].reply).toMatchObject({ title: "Eintragen" });
+    await ask("Erinnere mich in einer Stunde an Koffer packen");
+    expect(replies.at(-1)?.interactive?.action.buttons[0].reply).toMatchObject({ title: "Ja, erinner mich" });
+    await clickProposal(replies.length);
+    expect(replies.at(-1)?.text?.body).toContain("ich erinnere dich hier");
     await ask("Hey, trag bei uns mal bitte die ganzen Schulherbstferien ein");
     const holidays = replies.length;
     expect(replies.at(-1)?.interactive?.action.buttons[0].reply).toMatchObject({ title: "Eintragen" });

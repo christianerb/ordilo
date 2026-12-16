@@ -18,6 +18,7 @@ export type Intent = z.infer<typeof plannedIntent>;
 export const exchange = z.strictObject({
   question: z.string().max(600), answer: z.string().max(900),
   revision: z.uuid().nullable(),
+  holiday: z.strictObject({ name: z.string().max(30), year: z.number().int() }).optional(),
 });
 export type Exchange = z.infer<typeof exchange>;
 

@@ -1,0 +1,32 @@
+// @vitest-environment node
+import { randomBytes, randomUUID } from "node:crypto";
+import { expect, it, vi } from "vitest";
+import { open } from "../config";
+import { decideReminder, offerReminder } from "../reminders";
+import { replySchema } from "../messages";
+
+const config = { number: "49123456789", phoneId: "123", access: "", key: randomBytes(32).toString("hex"),
+  secret: "", verify: "", version: "v27.0" };
+const job = { id: 1, lease: randomUUID(), binding: randomUUID(), event_key: "a".repeat(64), received_at: new Date().toISOString() };
+const msg = { command: "button" as const, to: config.number, text: "", context: "sent" };
+
+it("requires a signed choice, bounds reminders and keeps the message encrypted", async () => {
+  const rpc = vi.fn().mockResolvedValue({ data: true });
+  const client = { rpc } as unknown as Parameters<typeof offerReminder>[0];
+  const text = "Koffer packen";
+  await offerReminder(client, config, job, msg.to, { at: new Date(Date.now() + 86400000).toISOString(), text });
+  expect(rpc).not.toHaveBeenCalled();
+  await offerReminder(client, config, job, msg.to, { at: new Date(Date.now() + 3600000).toISOString(), text });
+  const args = rpc.mock.calls[0][1];
+  expect(JSON.stringify(args)).not.toContain(text);
+  const preview = replySchema.parse(open(config, "outbox:" + job.event_key, args.content));
+  expect(preview.text).toContain(text);
+  expect(preview.reminder).toBe(true);
+  const button = preview.buttons![0].id;
+  await decideReminder(client, config, job, { ...msg, button: button + "a" });
+  expect(rpc).toHaveBeenCalledOnce();
+  await decideReminder(client, config, job, { ...msg, button });
+  expect(rpc.mock.calls[1][1]).toMatchObject({ operation: "confirm", original: job.event_key });
+  expect(open(config, "outbox:" + job.event_key, rpc.mock.calls[1][1].content)).toMatchObject({ reminder: true });
+  expect(open(config, "outbox:" + args.next_event, args.body)).toMatchObject({ reminder: true, deferred: true, private: true });
+});

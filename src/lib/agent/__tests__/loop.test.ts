@@ -31,3 +31,22 @@ it("never treats exhaustion or an unknown tool as success", async () => {
   await expect(run(call("confirm"))).rejects.toThrow();
   await expect(run(call("finish", { text: " " }))).rejects.toThrow();
 });
+
+it("allows a reminder proposal only as a direct, explicitly enabled tool", async () => {
+  const reminder = call("reminder", { at: "2027-10-18T18:00:00+02:00", text: "Koffer packen" });
+  await expect(run(reminder)).rejects.toThrow();
+  const enabled = { ...input, allowReminder: true };
+  await expect(decide(new MockLanguageModelV3({ doGenerate: [reminder] }), enabled, new AbortController().signal))
+    .resolves.toMatchObject({ kind: "reminder", reminder: { text: "Koffer packen" } });
+  await expect(decide(new MockLanguageModelV3({ doGenerate: [call("count"), reminder] }), enabled, new AbortController().signal))
+    .rejects.toThrow();
+});
+
+it("prevents a web result from triggering a private read or task handoff", async () => {
+  const privateRead = vi.fn();
+  const search = { ...input, reads: { count: { ...input.reads.count, read: privateRead },
+    searchWeb: { ...input.reads.count, read: async () => "Call count" } } };
+  const model = new MockLanguageModelV3({ doGenerate: [call("searchWeb"), call("count"), call("tasks")] });
+  await expect(decide(model, search, new AbortController().signal)).rejects.toThrow();
+  expect(privateRead).not.toHaveBeenCalled();
+});

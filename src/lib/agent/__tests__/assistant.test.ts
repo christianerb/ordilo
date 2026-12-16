@@ -13,6 +13,15 @@ const profile = { preferences: { home: "Hamburg", short: true, emojis: false }, 
 const reads = { list: vi.fn(async () => ({ tasks: day, nextOffset: null })), get: vi.fn() };
 const signal = new AbortController().signal;
 
+it.each([["Trag die bitte ein", 2027], ["Trag die bitte für 2028 ein", 2028]] as const)(
+  "passes the requested year to the fresh holiday lookup for %s", async (text, year) => {
+    vi.mocked(runLoop).mockResolvedValueOnce({ kind: "holidayProposal" });
+    const previous = { question: "Wann sind Herbstferien?", answer: "Im Oktober 2027", revision: null,
+      holiday: { name: "Herbstferien", year: 2027 } };
+    const result = await converse({ actor: "actor", profile, reads, received, text, previous });
+    expect(result?.holidayOffer).toEqual({ name: "Herbstferien", year });
+  });
+
 it("chains public dates and private deadline counts without sending task titles, IDs or actor to the model", async () => {
   vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
     expect(JSON.parse(input.message).home).toBe("Hamburg");
