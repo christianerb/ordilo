@@ -51,11 +51,8 @@ beforeEach(() => {
 });
 
 it.each([
-  ["Brief fotografieren", "camera", "scan"],
-  ["Foto auswählen", "photos", "import"],
-  ["PDF auswählen", "file", "import"],
-  ["Erstmal umschauen", null, "browse"],
-  ["Familie ergänzen", "family", "browse"],
+  ["Brief hinzufügen", true, "import"],
+  ["Später", false, "browse"],
 ])(
   "creates a family in one tap and handles %s",
   async (label, source, entry) => {
@@ -68,16 +65,12 @@ it.each([
     await press("Familie erstellen");
     expect(createFamily).toHaveBeenCalledWith("Unsere Familie");
     expect(completeOnboarding).not.toHaveBeenCalled();
+    expect(tree.root.findAllByType("Button").map(button => button.props.title)).toEqual(["Brief hinzufügen", "Später"]);
     await press(label);
     expect(completeOnboarding).toHaveBeenCalledWith("f1", entry);
     expect(mockRouter.replace).toHaveBeenCalledWith("/(tabs)");
     if (!source) expect(mockRouter.push).not.toHaveBeenCalled();
-    else
-      expect(mockRouter.push).toHaveBeenCalledWith(
-        source === "family"
-          ? "/familie"
-          : { pathname: "/scan", params: { auto: source } },
-      );
+    else expect(mockRouter.push).toHaveBeenCalledWith("/scan");
     await act(async () => tree.unmount());
   },
 );
@@ -93,7 +86,7 @@ it("resumes at the choice and does not launch a picker if saving fails", async (
     tree = renderer.create(<Onboarding />);
   });
   await act(async () =>
-    tree.root.findByProps({ title: "PDF auswählen" }).props.onPress(),
+    tree.root.findByProps({ title: "Brief hinzufügen" }).props.onPress(),
   );
   expect(createFamily).not.toHaveBeenCalled();
   expect(mockRouter.push).not.toHaveBeenCalled();

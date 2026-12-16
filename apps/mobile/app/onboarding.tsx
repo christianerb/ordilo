@@ -1,5 +1,5 @@
 import { useRouter } from "expo-router";
-import { Camera, FileText, Images, Users } from "lucide-react-native";
+
 import { useState } from "react";
 import {
   ActivityIndicator,
@@ -14,16 +14,11 @@ import {
 import Animated, { useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { FirstValueExample } from "@/src/components/first-value-example";
 import { OrdiloCharacter } from "@/src/components/ordilo-character";
 import { OrdiloButton, Screen } from "@/src/components/ui";
 import { useFamily } from "@/src/lib/family-context";
 import { completeOnboarding, createFamily } from "@/src/lib/onboarding-actions";
-import {
-  DEFAULT_FAMILY_NAME,
-  onboardingEntry,
-  type FirstAction,
-} from "@/src/lib/onboarding";
+import { DEFAULT_FAMILY_NAME } from "@/src/lib/onboarding";
 import { stepEntering, stepExiting } from "@/src/theme/motion";
 import { colors, radii, spacing, typography } from "@/src/theme/tokens";
 import { success } from "@/src/lib/feedback";
@@ -59,15 +54,12 @@ export default function OnboardingScreen() {
     }
   }
 
-  async function finish(action: FirstAction) {
+  async function finish(action: "import" | "browse") {
     if (!current || busy) return;
     setBusy(true);
     setError(null);
     try {
-      const result = await completeOnboarding(
-        current.id,
-        onboardingEntry(action),
-      );
+      const result = await completeOnboarding(current.id, action);
       if (!result.success) {
         setError(result.error);
         return;
@@ -75,9 +67,7 @@ export default function OnboardingScreen() {
       void success();
       await refresh();
       router.replace("/(tabs)");
-      if (action === "family") router.push("/familie");
-      else if (action !== "browse")
-        router.push({ pathname: "/scan", params: { auto: action } });
+      if (action === "import") router.push("/scan");
     } catch {
       setError(networkError);
     } finally {
@@ -117,17 +107,12 @@ export default function OnboardingScreen() {
               style={styles.step}
             >
               <View style={styles.mascot}>
-                <OrdiloCharacter size={72} />
+                <OrdiloCharacter size={72} animated={false} />
               </View>
               <Text style={styles.title} accessibilityRole="header">
-                Willkommen bei Ordilo!
-              </Text>
-              <Text style={styles.body}>
-                Hier ist Platz für eure Briefe, Termine und Aufgaben. Du kannst
-                allein starten und später andere einladen.
+                Wie heißt eure Familie?
               </Text>
               <View style={styles.field}>
-                <Text style={styles.label}>Wie soll eure Familie heißen?</Text>
                 <TextInput
                   accessibilityLabel="Familienname"
                   editable={!busy}
@@ -142,7 +127,7 @@ export default function OnboardingScreen() {
                   style={styles.input}
                 />
                 <Text style={styles.hint}>
-                  Den Namen kannst du später ändern.
+                  Du kannst den Namen später ändern.
                 </Text>
               </View>
               {notice}
@@ -153,8 +138,7 @@ export default function OnboardingScreen() {
                 onPress={() => void create()}
               />
               <Text style={styles.hint}>
-                Schon eingeladen? Öffne den Link aus deiner Einladung, um eurer
-                Familie beizutreten.
+                Schon eingeladen? Öffne deinen Einladungslink.
               </Text>
             </Animated.View>
           ) : (
@@ -165,57 +149,34 @@ export default function OnboardingScreen() {
               style={styles.step}
             >
               <View style={styles.mascot}>
-                <OrdiloCharacter size={72} />
+                <OrdiloCharacter size={72} animated={false} />
               </View>
-              <Text style={styles.hint}>„{current.name}“ ist startklar.</Text>
-              <Text style={styles.title} accessibilityRole="header">
-                Was hast du gerade zur Hand?
+              <Text
+                style={[styles.title, styles.center]}
+                accessibilityRole="header"
+              >
+                Dein erster Brief
               </Text>
-              <Text style={styles.body}>
-                Ordilo findet Termine und Aufgaben. Du prüfst die Vorschläge und
-                entscheidest, was in euren Plan kommt.
+              <Text style={[styles.body, styles.center]}>
+                Ordilo findet Termine und Aufgaben. Du wählst aus, was in euren
+                Plan kommt.
               </Text>
               {notice}
-              <OrdiloButton
-                size="lg"
-                icon={<Camera color={colors.warmWhite} size={19} />}
-                disabled={busy}
-                title="Brief fotografieren"
-                onPress={() => void finish("camera")}
-              />
-              <OrdiloButton
-                size="lg"
-                variant="outline"
-                icon={<Images color={colors.graphite} size={19} />}
-                disabled={busy}
-                title="Foto auswählen"
-                onPress={() => void finish("photos")}
-              />
-              <OrdiloButton
-                size="lg"
-                variant="outline"
-                icon={<FileText color={colors.graphite} size={19} />}
-                disabled={busy}
-                title="PDF auswählen"
-                onPress={() => void finish("file")}
-              />
-              <FirstValueExample />
-              <OrdiloButton
-                variant="ghost"
-                disabled={busy}
-                title="Erstmal umschauen"
-                onPress={() => void finish("browse")}
-              />
-              <OrdiloButton
-                variant="outline"
-                icon={<Users color={colors.graphite} size={18} />}
-                disabled={busy}
-                title="Familie ergänzen"
-                onPress={() => void finish("family")}
-              />
-              <Text style={styles.hint}>
-                Kinder eintragen oder deinen Partner einladen geht auch später.
-              </Text>
+              <View style={styles.actions}>
+                <OrdiloButton
+                  size="lg"
+                  disabled={busy}
+                  title={busy ? "Einen Moment …" : "Brief hinzufügen"}
+                  onPress={() => void finish("import")}
+                />
+                <OrdiloButton
+                  size="lg"
+                  variant="ghost"
+                  disabled={busy}
+                  title="Später"
+                  onPress={() => void finish("browse")}
+                />
+              </View>
             </Animated.View>
           )}
         </ScrollView>
@@ -240,7 +201,8 @@ const styles = StyleSheet.create({
   body: { ...typography.body, color: colors.mistDark },
   hint: { ...typography.timestamp, color: colors.mistDark },
   field: { gap: spacing.sm, paddingVertical: spacing.sm },
-  label: { ...typography.headline, color: colors.graphite },
+  center: { textAlign: "center" },
+  actions: { gap: spacing.sm, paddingTop: spacing.lg },
   input: {
     ...typography.body,
     color: colors.graphite,

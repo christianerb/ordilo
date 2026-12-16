@@ -357,10 +357,9 @@ describe("native motion wiring", () => {
     expect(layout).toContain('router.replace("/(auth)/einstieg")');
     expect(einstieg).toContain("<FirstValueExample featured");
     expect(einstieg).toContain('router.push("/(auth)/login")');
-    expect(einstieg).toContain("const largeText = fontScale > 1.3");
-    expect(einstieg).toContain("{largeText ? primaryAction : null}");
-    expect(einstieg).toContain("{largeText ? null : primaryAction}");
-    expect(einstieg).toContain("Mit eigenem Brief starten");
+    expect(einstieg).toContain('title="Beispiel ansehen"');
+    expect(einstieg).toContain('<Modal');
+    expect(einstieg).toContain('title="Loslegen"');
     // The login screen offers the way back to the intro.
     expect(login).toContain("Zurück zur Übersicht");
     expect(login).toContain('router.replace("/(auth)/einstieg")');
@@ -776,7 +775,7 @@ describe("native motion wiring", () => {
     expect(scan).toContain("styles.captureButton");
     expect(scan).toContain("styles.secondaryActionIcon");
     // Opened from an explicit scan CTA, the camera opens by itself once.
-    expect(scan).toContain('autoLaunchRef = useRef(auto)');
+    expect(scan).toContain('autoLaunchRef = useRef(auto === "1")');
     expect(scanHero).toContain("<Svg");
     expect(search).toContain("styles.dayDivider");
     expect(search).toContain("<OrdiloMark");

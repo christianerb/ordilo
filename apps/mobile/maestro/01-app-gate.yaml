@@ -4,9 +4,13 @@ appId: com.ordilo.app
 # clearState alone cannot guarantee that an iOS Keychain session is removed.
 - launchApp
 - assertVisible: "Ein Brief weniger im Kopf."
+- tapOn: "Beispiel ansehen"
 - assertVisible: "Ein Brief zum Klassenausflug"
+- tapOn: 'Was ist wichtig\?'
+- assertVisible: "Emmas Klassenausflug"
+- tapOn: "Schließen"
 - scrollUntilVisible:
-    element: "Mit eigenem Brief starten"
-- tapOn: "Mit eigenem Brief starten"
+    element: "Loslegen"
+- tapOn: "Loslegen"
 - assertVisible: "Schön, dass du da bist."
 - assertVisible: "Loslegen ohne Passwort"

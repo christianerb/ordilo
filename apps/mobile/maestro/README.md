@@ -18,7 +18,7 @@ maestro test maestro/01-app-gate.yaml
 maestro test maestro/02-login-validation.yaml
 ```
 
-The entry smoke follows the current introduction's “Mit eigenem Brief starten” button to the email
+The entry smoke follows the current introduction's “Loslegen” button to the email
 screen. The validation smoke checks the actual accessibility label and German
 validation error without sending an email.
 

@@ -44,82 +44,96 @@ export function FirstValueExample({
   }
   const planned = stage === "plan";
   return (
-    <View style={styles.paper}>
-      <Text style={styles.label}>
-        {featured ? "Beispiel ohne Anmeldung" : "Beispiel"} · Emmas Klasse
-      </Text>
-      <Text
-        accessibilityRole="header"
-        accessibilityLiveRegion="polite"
-        style={styles.title}
-      >
-        {stage === "letter"
-          ? example.title
-          : planned
-            ? "Im Beispielplan für euch beide"
-            : "Das habe ich gefunden"}
-      </Text>
-      {stage === "letter" ? (
-        <>
-          <Text style={styles.body}>{example.letter}</Text>
-          <OrdiloButton
-            variant="outline"
-            title="Was ist wichtig?"
-            onPress={() => setStage("result")}
-          />
-        </>
-      ) : (
-        <>
-          {items.map(({ icon: Icon, title, detail }) => (
-            <View key={title} style={styles.row}>
-              {planned ? (
-                <Check size={19} color={colors.harborBlue} />
-              ) : (
-                <Icon size={19} color={colors.harborBlue} />
-              )}
-              <View style={styles.copy}>
-                <Text style={styles.item}>{title}</Text>
-                <Text style={styles.note}>{detail}</Text>
+    <View style={featured ? styles.demo : styles.paper}>
+      <View style={featured ? styles.reading : styles.inline}>
+        <Text
+          accessibilityRole="header"
+          accessibilityLiveRegion="polite"
+          style={featured ? styles.heading : styles.title}
+        >
+          {stage === "letter"
+            ? example.title
+            : planned
+              ? "Im Beispielplan"
+              : "Emmas Klassenausflug"}
+        </Text>
+        {stage === "letter" ? (
+          <>
+            <Text style={styles.body}>{example.letter}</Text>
+            <Text style={styles.note}>{example.notice}</Text>
+          </>
+        ) : (
+          <>
+            {items.map(({ icon: Icon, title, detail }) => (
+              <View
+                key={title}
+                style={featured ? styles.resultRow : styles.row}
+              >
+                {planned ? (
+                  <Check size={19} color={colors.harborBlue} />
+                ) : (
+                  <Icon size={19} color={colors.harborBlue} />
+                )}
+                <View style={styles.copy}>
+                  <Text style={styles.item}>{title}</Text>
+                  <Text style={styles.note}>{detail}</Text>
+                </View>
               </View>
-            </View>
-          ))}
-          {planned ? (
-            <Text style={styles.body}>
-              Ihr seht beide den Termin und könnt die Aufgaben unter euch
-              aufteilen.
-            </Text>
-          ) : (
-            <OrdiloButton
-              variant="outline"
-              title="In den Beispielplan"
-              onPress={() => setStage("plan")}
-            />
-          )}
-          {answered ? (
-            <View accessibilityLiveRegion="polite" style={styles.source}>
-              <Text style={styles.item}>Die Fundstelle im Beispielbrief</Text>
-              <Text style={styles.note}>Im Brief steht „{example.quote}“</Text>
-            </View>
-          ) : (
-            <OrdiloButton
-              title={example.question}
-              variant="ghost"
-              onPress={() => setAnswered(true)}
-            />
-          )}
-          {onContinue ? (
-            <OrdiloButton title="Eigenen Brief scannen" onPress={onContinue} />
-          ) : null}
-        </>
-      )}
-      <Text style={styles.note}>{example.notice}</Text>
-      {!featured || stage !== "letter" ? (
+            ))}
+            {planned ? (
+              <Text style={styles.body}>
+                Ihr seht beide den Termin und könnt die Aufgaben aufteilen.
+              </Text>
+            ) : null}
+            {!featured || planned ? (
+              <>
+                {answered ? (
+                  <View accessibilityLiveRegion="polite" style={styles.source}>
+                    <Text style={styles.item}>
+                      Die Fundstelle im Beispielbrief
+                    </Text>
+                    <Text style={styles.note}>
+                      Im Brief steht „{example.quote}“
+                    </Text>
+                  </View>
+                ) : (
+                  <OrdiloButton
+                    title={example.question}
+                    variant="ghost"
+                    onPress={() => setAnswered(true)}
+                  />
+                )}
+              </>
+            ) : null}
+          </>
+        )}
+      </View>
+      {stage === "letter" ? (
         <OrdiloButton
-          title={featured ? "Brief nochmal lesen" : "Beispiel schließen"}
+          size="lg"
+          title="Was ist wichtig?"
+          onPress={() => setStage("result")}
+        />
+      ) : !planned ? (
+        <OrdiloButton
+          size="lg"
+          title="In den Beispielplan"
+          onPress={() => setStage("plan")}
+        />
+      ) : onContinue ? (
+        <OrdiloButton
+          size="lg"
+          title={featured ? "Loslegen" : "Eigenen Brief scannen"}
+          onPress={onContinue}
+        />
+      ) : null}
+      {!featured ? (
+        <OrdiloButton
+          title="Beispiel schließen"
           variant="ghost"
           onPress={() => {
             setAnswered(false);
-            setStage(featured ? "letter" : "closed");
+            setStage("closed");
           }}
         />
       ) : null}
@@ -128,6 +142,16 @@ export function FirstValueExample({
 }
 
 const styles = StyleSheet.create({
+  demo: { flexGrow: 1, alignSelf: "stretch" },
+  reading: {
+    flexGrow: 1,
+    justifyContent: "center",
+    gap: spacing.lg,
+    paddingVertical: spacing.xl,
+  },
+  heading: { ...typography.largeTitle, color: colors.graphite },
+  inline: { gap: 10 },
+  resultRow: { flexDirection: "row", alignItems: "center", gap: spacing.md },
   paper: {
     alignSelf: "stretch",
     backgroundColor: colors.warmWhite,

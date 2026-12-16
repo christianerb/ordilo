@@ -38,6 +38,22 @@ describe("native first value", () => {
     await act(async () => tree.unmount());
   });
 
+  it("keeps the signed-out example separate from the login action until the plan", async () => {
+    const start = jest.fn();
+    let tree;
+    await act(async () => { tree = renderer.create(<FirstValueExample featured onContinue={start} />); });
+    const buttons = () => tree.root.findAllByType("OrdiloButton").map(button => button.props.title);
+    expect(buttons()).toEqual(["Was ist wichtig?"]);
+    act(() => tree.root.findByProps({ title: "Was ist wichtig?" }).props.onPress());
+    expect(buttons()).toEqual(["In den Beispielplan"]);
+    act(() => tree.root.findByProps({ title: "In den Beispielplan" }).props.onPress());
+    expect(start).not.toHaveBeenCalled();
+    act(() => tree.root.findByProps({ title: "Loslegen" }).props.onPress());
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(recordFirstValueEvent).not.toHaveBeenCalled();
+    await act(async () => tree.unmount());
+  });
+
   // The planner tab is named "list" since tasks and appointments share it;
   // the analytics dimension keeps its original value so the funnel stays
   // comparable across the rename.

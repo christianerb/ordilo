@@ -1,6 +1,7 @@
 import { useRouter } from "expo-router";
-import { ArrowRight } from "lucide-react-native";
+import { useState } from "react";
 import {
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,9 +11,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { AmbientFields } from "@/src/components/ambient-fields";
-import { OrdiloCharacter } from "@/src/components/ordilo-character";
-
+import { AuthHeroIllustration } from "@/src/components/auth-hero-illustration";
 import { FirstValueExample } from "@/src/components/first-value-example";
 import { OrdiloButton, Screen } from "@/src/components/ui";
 import { colors, spacing, typography } from "@/src/theme/tokens";
@@ -20,130 +19,112 @@ import { colors, spacing, typography } from "@/src/theme/tokens";
 export default function IntroScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { fontScale, height } = useWindowDimensions();
-  const compact = height < 730;
-  const largeText = fontScale > 1.3;
-
-  const goToLogin = () => router.push("/(auth)/login");
-  const primaryAction = (
-    <OrdiloButton
-      icon={<ArrowRight color={colors.warmWhite} size={20} />}
-      onPress={goToLogin}
-      size="lg"
-      title="Mit eigenem Brief starten"
-    />
-  );
-
+  const { width, height, fontScale } = useWindowDimensions();
+  const [demo, setDemo] = useState(false);
+  const close = () => setDemo(false);
+  const goToLogin = () => {
+    close();
+    router.push("/(auth)/login");
+  };
+  const bottom = {
+    paddingBottom: Math.max(spacing.lg, insets.bottom + spacing.sm),
+  };
   return (
     <Screen>
-      <View style={styles.canvas}>
-        <AmbientFields variant="top" />
-        <ScrollView
-          contentContainerStyle={[
-            styles.scrollContent,
-            compact && styles.scrollContentCompact,
-            {
-              paddingBottom: Math.max(spacing.md, insets.bottom + spacing.sm),
-            },
-          ]}
-          showsVerticalScrollIndicator={false}
-        >
-          <View style={styles.headerBlock}>
-            <View style={styles.brand}>
-              <OrdiloCharacter size={compact ? 36 : 52} />
-              <Text
-                style={[styles.wordmark, compact && styles.wordmarkCompact]}
-              >
-                Ordilo
-              </Text>
-            </View>
-            <Text style={[styles.tagline, compact && styles.taglineCompact]}>
-              Ein Brief weniger im Kopf.
-            </Text>
-            {largeText ? primaryAction : null}
-            <Text style={[styles.intro, compact && styles.introCompact]}>
-              Fotografiere einen Brief. Ordilo findet Termine und Aufgaben für
-              eure Familie. Du entscheidest, was ihr übernehmt.
-            </Text>
-          </View>
-
-          <FirstValueExample featured />
-          {largeText ? null : primaryAction}
+      <ScrollView contentContainerStyle={[styles.page, bottom]}>
+        <View style={styles.header}>
+          <Text style={styles.brand}>Ordilo</Text>
           <Pressable
             accessibilityRole="button"
             onPress={goToLogin}
-            style={[styles.loginLink, compact && styles.loginLinkCompact]}
+            style={styles.link}
           >
-            <Text style={[typography.timestamp, styles.loginLinkText]}>
-              Schon dabei? <Text style={styles.loginLinkAction}>Anmelden</Text>
-            </Text>
+            <Text style={styles.linkText}>Anmelden</Text>
           </Pressable>
-        </ScrollView>
-      </View>
+        </View>
+        <View style={styles.intro}>
+          {fontScale <= 1.3 && height > 490 ? (
+            <AuthHeroIllustration
+              variant="einstieg"
+              scale={Math.min(0.9, (width - 72) / 320, height / 850)}
+            />
+          ) : null}
+          <Text accessibilityRole="header" style={styles.title}>
+            Ein Brief weniger im Kopf.
+          </Text>
+          <Text style={styles.body}>
+            Ordilo macht aus euren Briefen Termine und Aufgaben für die ganze
+            Familie.
+          </Text>
+        </View>
+        <OrdiloButton title="Loslegen" size="lg" onPress={goToLogin} />
+        <OrdiloButton
+          title="Beispiel ansehen"
+          variant="ghost"
+          size="lg"
+          onPress={() => setDemo(true)}
+        />
+      </ScrollView>
+      <Modal
+        visible={demo}
+        onRequestClose={close}
+        presentationStyle="pageSheet"
+      >
+        {demo ? (
+          <Screen>
+            <ScrollView contentContainerStyle={[styles.page, bottom]}>
+              <View style={styles.header}>
+                <Text style={styles.note}>Beispiel</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={close}
+                  style={styles.link}
+                >
+                  <Text style={styles.linkText}>Schließen</Text>
+                </Pressable>
+              </View>
+              <FirstValueExample featured onContinue={goToLogin} />
+            </ScrollView>
+          </Screen>
+        ) : null}
+      </Modal>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  brand: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
-  canvas: {
-    flex: 1,
+  page: {
+    flexGrow: 1,
+    paddingHorizontal: spacing.sm,
+    paddingTop: spacing.sm,
+    gap: spacing.sm,
   },
-  scrollContent: {
-    gap: 12,
-    paddingTop: spacing.md,
-  },
-  scrollContentCompact: {
-    gap: 6,
-    paddingTop: 0,
-  },
-  headerBlock: {
-    gap: 6,
-  },
-  wordmark: {
-    color: colors.harborBlue,
-    fontFamily: typography.display.fontFamily,
-    fontSize: 30,
-    lineHeight: 36,
-  },
-  wordmarkCompact: {
-    fontSize: 26,
-    lineHeight: 31,
-  },
-  tagline: {
-    color: colors.graphite,
-    fontFamily: typography.display.fontFamily,
-    fontSize: 23,
-    lineHeight: 29,
-  },
-  taglineCompact: {
-    fontSize: 20,
-    lineHeight: 25,
-  },
-  intro: {
-    color: colors.mistDark,
-    fontFamily: typography.body.fontFamily,
-    fontSize: 15,
-    lineHeight: 21,
-    maxWidth: 320,
-  },
-  introCompact: {
-    fontSize: 14,
-    lineHeight: 19,
-  },
-  loginLink: {
+  header: {
+    flexDirection: "row",
     alignItems: "center",
-    paddingVertical: spacing.sm,
+    justifyContent: "space-between",
   },
-  loginLinkCompact: {
-    paddingVertical: 2,
+  brand: { ...typography.heading, color: colors.harborBlue },
+  link: { minHeight: 44, justifyContent: "center" },
+  linkText: { ...typography.title, color: colors.harborBlue },
+  note: { ...typography.body, color: colors.mistDark },
+  intro: {
+    flexGrow: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    paddingVertical: spacing.xl,
+    gap: spacing.md,
   },
-  loginLinkText: {
+  title: {
+    ...typography.largeTitle,
+    textAlign: "center",
+    color: colors.graphite,
+    maxWidth: 220,
+  },
+  body: {
+    ...typography.body,
     color: colors.mistDark,
-  },
-  loginLinkAction: {
-    color: colors.harborBlue,
-    fontFamily: typography.title.fontFamily,
-    textDecorationLine: "underline",
+    textAlign: "center",
+    maxWidth: 300,
   },
 });

@@ -61,14 +61,6 @@ export const FRIENDLY_ERROR =
   "Etwas ist schiefgelaufen. Bitte versuche es erneut.";
 
 export const DEFAULT_FAMILY_NAME = "Unsere Familie";
-export type FirstAction = "camera" | "photos" | "file" | "browse" | "family";
-
-export function onboardingEntry(action: FirstAction) {
-  if (action === "camera") return "scan";
-  if (action === "file" || action === "photos") return "import";
-  return "browse";
-}
-
 export function validateFamilyName(
   name: string,
 ):
