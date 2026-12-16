@@ -238,7 +238,8 @@ export const chatActionConfirmationSchema = z.object({
     .string()
     .trim()
     .min(1, "action_id ist erforderlich.")
-    .max(120, "action_id ist zu lang."),
+    .max(120, "action_id ist zu lang.")
+    .refine(id => !id.startsWith("task-v2:"), "Bitte öffne die neue Vorschau."),
   tool_name: z.enum(CHAT_ACTION_TOOL_NAMES),
   args: z.record(z.string(), z.unknown()),
 });

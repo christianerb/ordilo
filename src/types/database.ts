@@ -1227,6 +1227,7 @@ export type Database = {
       // tasks --------------------------------------------------------------
       tasks: {
         Row: {
+          action_version: number;
           id: string;
           family_id: string;
           document_id: string | null;
@@ -1798,6 +1799,17 @@ export type Database = {
     };
     Views: Record<string, never>;
     Functions: {
+      task_proposal: {
+        Args: {
+          operation: "create" | "get" | "revise" | "confirm" | "reject";
+          proposal?: string;
+          family?: string;
+          kind?: string;
+          target?: string;
+          patch?: Record<string, unknown>;
+        };
+        Returns: Record<string, unknown>;
+      };
       record_app_open: {
         Args: { p_family_id?: string | null; p_platform?: string };
         /** The Berlin day (YYYY-MM-DD) whose open is recorded; null before setup. */

@@ -50,3 +50,29 @@ export const externalTaskWriteSchema = z.discriminatedUnion("action", [
   }),
   z.strictObject({ action: z.literal("tasks.complete"), ...target }),
 ]);
+
+export const proposalIdSchema = z.string().startsWith("task-v2:")
+  .transform(id => id.slice("task-v2:".length)).pipe(z.uuid());
+export const proposalCreateSchema = z.strictObject({ familyId: z.uuid(), command: taskWriteSchema });
+export const proposalReviseSchema = z.strictObject({ command: taskWriteSchema });
+export const proposalDecisionSchema = z.strictObject({ decision: z.enum(["confirm", "reject"]) });
+export const proposalErrorSchema = z.enum(["INVALID_INPUT", "NOT_FOUND", "CONFLICT", "ACTION_FAILED"]);
+export type ProposalError = z.infer<typeof proposalErrorSchema>;
+
+export const proposalResultSchema = z.discriminatedUnion("state", [
+  z.strictObject({
+    state: z.literal("pending"),
+    proposalId: z.string().refine(id => proposalIdSchema.safeParse(id).success),
+    expiresAt: z.iso.datetime({ offset: true }),
+    action: z.enum(["tasks.create", "tasks.update", "tasks.complete", "tasks.reopen", "tasks.dismiss"]),
+    id: z.uuid().nullable(),
+    values: z.strictObject({ ...fields, status: taskSummarySchema.shape.status }).partial(),
+    before: z.strictObject({
+      title: z.string(), due_date, description: z.string().nullable(), assigned_to: z.uuid().nullable(),
+      recurrence: z.string(), status: taskSummarySchema.shape.status,
+    }).nullable(),
+  }),
+  z.strictObject({ state: z.literal("completed"), taskId: z.uuid() }),
+  z.strictObject({ state: z.enum(["rejected", "expired", "replaced", "conflict"]) }),
+]);
+export type ProposalResult = z.infer<typeof proposalResultSchema>;
