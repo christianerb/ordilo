@@ -27,6 +27,7 @@ export type Inbound = z.infer<typeof inbound>;
 export const replySchema = z.object({
   text: z.string(), private: z.boolean(),
   buttons: z.array(z.object({ id: z.string(), title: z.string() })).optional(),
+  memoryRevision: z.uuid().optional(),
   expires: z.string().optional(),
 });
 export type Reply = z.infer<typeof replySchema> & { refs?: import("@/lib/agent/context").Context };

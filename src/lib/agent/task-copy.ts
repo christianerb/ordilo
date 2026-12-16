@@ -1,6 +1,7 @@
 import "server-only";
 import type { TaskSummary } from "@ordilo/action-contract";
 import { berlinDay } from "@/lib/berlin-date";
+import type { Preferences } from "./memory";
 import { displayTitle } from "./tasks";
 
 type Preview = {
@@ -47,10 +48,13 @@ export function proposalText(p: Preview, received: string) {
   return "Soll ich " + task + (old && next === undefined ? " für " + old : "") + " " + changes.join(" und ") + "?";
 }
 
-export function savedText(task: TaskSummary, received: string) {
+export function savedText(task: TaskSummary, received: string, preferences: Preferences = {}) {
   const title = quote(task.title);
-  if (task.status === "done") return "Erledigt! " + title + " ist abgehakt. ✅";
+  if (task.status === "done") return (preferences.short ? "" : "Erledigt! ") + title + " ist abgehakt." +
+    (preferences.emojis === false ? "" : " ✅");
   if (task.status !== "open") return "Alles klar, die Änderung ist gespeichert.";
+  if (preferences.short) return title + " ist eingetragen" +
+    (task.due_date ? " für " + dayLabel(task.due_date, received) : " ohne Datum") + ".";
   return task.due_date
     ? "Passt! " + title + " steht jetzt für " + dayLabel(task.due_date, received) + " auf deiner Liste."
     : "Alles klar, " + title + " steht jetzt ohne Datum auf deiner Liste.";

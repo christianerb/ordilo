@@ -1,0 +1,43 @@
+import "server-only";
+import { editMemory, memorySchema, type MemoryCommand, type Memory } from "@/lib/agent/memory";
+import type { createClient } from "@/lib/supabase/admin";
+import { open, seal, type Config } from "./config";
+import type { Reply } from "./messages";
+
+type Client = ReturnType<typeof createClient>;
+type Job = { id: number; lease: string; binding: string; event_key: string };
+type Auth = { actor: string; family: string; scopes: string[] };
+
+export function memoryStore(client: Client, config: Config, job: Job, auth: Auth) {
+  const lease = { job: job.id, claim: job.lease };
+  const key = "memory:" + JSON.stringify([job.binding, auth.actor, auth.family, [...auth.scopes].sort()]);
+  async function load() {
+    const { data, error } = await client.rpc("wa_memory_read", lease);
+    if (error || !data) throw new Error("Memory unavailable");
+    return data;
+  }
+  function decode(sealed: string | null): Memory {
+    return sealed === null ? { version: 1, notes: [] } : memorySchema.parse(open(config, key, sealed));
+  }
+  async function preferences() {
+    if (!auth.scopes.includes("tasks.read")) return {};
+    try {
+      const { short, emojis } = decode((await load()).sealed);
+      return { short, emojis };
+    } catch { return {}; }
+  }
+  async function handle(command: MemoryCommand, to: string): Promise<Reply | null> {
+    const { sealed, revision } = await load();
+    // An explicit reset also works after a key rotation.
+    const result = editMemory(decode(command.kind === "clear" ? null : sealed), command);
+    const response = { private: true, text: result.text };
+    if (result.next === undefined) return { ...response, memoryRevision: revision ?? undefined };
+    const { data, error } = await client.rpc("wa_memory_save", {
+      ...lease, expected: revision, sealed_value: result.next ? seal(config, key, memorySchema.parse(result.next)) : null,
+      content: seal(config, "outbox:" + job.event_key, { ...response, to }),
+    });
+    if (error || !data) throw new Error("Memory checkpoint failed");
+    return null;
+  }
+  return { preferences, handle };
+}

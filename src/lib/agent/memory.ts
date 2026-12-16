@@ -1,0 +1,55 @@
+import { z } from "zod";
+
+export const memorySchema = z.strictObject({
+  version: z.literal(1),
+  notes: z.array(z.string().min(1).max(160)).max(5),
+  emojis: z.boolean().optional(),
+  short: z.boolean().optional(),
+});
+export type Memory = z.infer<typeof memorySchema>;
+export type Preferences = Pick<Memory, "short" | "emojis">;
+
+export function memoryCommand(input: string) {
+  const text = input.trim().replace(/^bitte +/i, "");
+  if (/^(was hast du dir gemerkt|was weißt du über mich|zeige? (?:mir )?meine notizen)[?!.]*$/i.test(text))
+    return { kind: "show" } as const;
+  if (/^vergiss alles(?:,? was du dir gemerkt hast)?[.!]*$/i.test(text)) return { kind: "clear" } as const;
+  const emojis = /^(?:antworte (?:mir )?(?:bitte )?(?:ab jetzt )?)?(mit|ohne) emojis?[.!]*$/i.exec(text);
+  if (emojis) return { kind: "style", emojis: emojis[1].toLowerCase() === "mit" } as const;
+  const length = /^antworte (?:mir )?(?:bitte )?(?:ab jetzt |immer |wieder )?(kurz|knapp|normal)[.!]*$/i.exec(text);
+  if (length) return { kind: "length", short: length[1].toLowerCase() !== "normal" } as const;
+  const note = /^(merk(?:e)? dir|vergiss)\b[\s:,]*([\s\S]*)$/i.exec(text);
+  if (note) return { kind: /^v/i.test(text) ? "remove" : "add", note: note[2].trim() } as const;
+}
+export type MemoryCommand = NonNullable<ReturnType<typeof memoryCommand>>;
+
+export function editMemory(current: Memory, command: MemoryCommand): { text: string; next?: Memory | null } {
+  const { notes, short, emojis } = current;
+  switch (command.kind) {
+    case "show": {
+      const items = [...notes];
+      if (short !== undefined) items.push(short ? "Kurze Bestätigungen" : "Normale Bestätigungen");
+      if (emojis !== undefined) items.push(emojis ? "Mit Emojis" : "Ohne Emojis");
+      return { text: items.length ? "Das habe ich mir gemerkt\n• " + items.join("\n• ") +
+        "\n\nMit „Vergiss alles“ löschst du diese Liste." : "Ich habe mir noch nichts gemerkt." };
+    }
+    case "clear": return { text: "Deine Notizen und Antwortwünsche sind gelöscht.", next: null };
+    case "length": return { text: command.short ? "Klar, ich halte Bestätigungen kurz." : "Klar, ich bestätige wieder wie gewohnt.",
+      next: { ...current, short: command.short } };
+    case "style": return { text: command.emojis ? "Gerne, ab und zu mit Emoji." : "Alles klar, ich lasse Emojis weg.",
+      next: { ...current, emojis: command.emojis } };
+  }
+  const note = command.note;
+  const normalize = (s: string) => s.toLowerCase().replace(/[.!]+$/, "");
+  const keep = notes.filter(n => normalize(n) !== normalize(note));
+  if (command.kind === "remove") {
+    if (keep.length === notes.length) return { text: "Ich finde diese Notiz nicht. Frag mich „Was hast du dir gemerkt?“" };
+    return { text: "Die Notiz ist gelöscht.", next: { ...current, notes: keep } };
+  }
+  if (!normalize(note) || note.length > 160 || /[\p{Cc}\p{Cf}]|passwort|kennwort|\bpin\b|token|geheim|code|\d{4,}|api[- ]?key/iu.test(note))
+    return { text: "Bitte schick eine kurze Notiz ohne Zugangsdaten oder Codes mit höchstens 160 Zeichen." };
+  if (keep.length !== notes.length) return { text: "Das habe ich mir schon gemerkt." };
+  if (notes.length >= 5) return { text: "Ich habe schon fünf Notizen. Welche soll ich vergessen?" };
+  return { text: "Hab ich mir gemerkt. Mit „Was hast du dir gemerkt?“ siehst du deine Liste.",
+    next: { ...current, notes: [...notes, note] } };
+}
