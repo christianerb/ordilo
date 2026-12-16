@@ -18,7 +18,7 @@ it("finds another possible target beyond the first 100 and asks instead of writi
 it("never guesses from a partial list or exceeds three reads", async () => {
   const list = vi.fn(async ({ offset }: { offset: number }) => ({ tasks: offset ? [] : day, nextOffset: offset + 100 }));
   const result = await runAgentTurn(input, { list, plan, get: vi.fn() });
-  expect(list).toHaveBeenCalledTimes(3);
+  expect(list).toHaveBeenCalledTimes(2);
   expect(result).toMatchObject({ kind: "clarify", refs: { more: true } });
 });
 
@@ -44,4 +44,15 @@ it("asks the channel to prepare one verified target", async () => {
   const result = await runAgentTurn(input, { list: async () => ({ tasks: day, nextOffset: null }), plan,
     get: async () => ({ task: day[1] }) });
   expect(result).toEqual({ kind: "propose", command: { action: "tasks.complete", id: day[1].id } });
+});
+
+it("reserves a verification read for changes but lets lists use the third page", async () => {
+  const list = vi.fn(async ({ offset }: { offset: number }) => offset === 200
+    ? { tasks: [day[1]], nextOffset: null } : { tasks: [], nextOffset: offset + 100 });
+  const get = vi.fn();
+  expect(await runAgentTurn(input, { list, plan, get })).toMatchObject({ kind: "clarify", refs: { more: true } });
+  expect(list).toHaveBeenCalledTimes(2);
+  expect(get).not.toHaveBeenCalled();
+  expect(await runAgentTurn(input, { list, get, plan: async () => [{ ...intent, action: "list" }] }))
+    .toMatchObject({ kind: "answer", refs: { visible: [day[1]], more: false } });
 });

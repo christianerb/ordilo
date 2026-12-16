@@ -15,7 +15,8 @@ export const smallTalk = {
 export function directReply(text: string) {
   if (/^(danke( schön)?|vielen dank|dankeschön)[!. ]*$/i.test(text.trim())) return smallTalk.thanks;
   if (/^(hi|hallo|hey|moin)[!. ]*$/i.test(text.trim())) return smallTalk.hello;
-  if (/erinner|weck|benachrichtig/i.test(text) &&
+  if (!/(?:\b(?:und|auch|außerdem|sowie|dann)\b|[,;.!?\n])\s*\S/iu.test(text) &&
+    /erinner|weck|benachrichtig/i.test(text) &&
     /\b(uhr|mittags|abends|morgens)\b|\d+:\d\d|\bum\s+(?:\d|halb|viertel|eins|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf)/i.test(text)) return smallTalk.clock;
 }
 
