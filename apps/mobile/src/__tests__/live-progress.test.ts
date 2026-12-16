@@ -69,7 +69,7 @@ describe("Live turn collector", () => {
     const collector = createLiveTurnCollector();
     collector.apply({ type: "card", card: card() });
     expect(collector.apply({ type: "answer_ready" })).toEqual({
-      answer: "Zahnarzt. Dr. Weber. Datum: 3. September 2026. Uhrzeit: 10:30 Uhr.",
+      answer: "Zahnarzt, Dr. Weber, am 3. September 2026, um 10:30 Uhr.",
     });
   });
 
@@ -163,4 +163,11 @@ describe("Live speech helpers", () => {
     const parts = splitForCommentary("a".repeat(250), 100);
     expect(parts).toEqual(["a".repeat(100), "a".repeat(100), "a".repeat(50)]);
   });
+});
+
+it("keeps sensitive text silent even if it accompanies a card", () => {
+  const turn = createLiveTurnCollector();
+  turn.apply({type: "text", content: "Anmeldung mit Kennwort-Beispiel"});
+  turn.apply({type: "card", card: card({hasSecret: true})});
+  expect(turn.apply({type:"answer_ready"}).answer).toBe("Die Zugangsdaten für Zahnarzt stehen jetzt auf dem Bildschirm.");
 });
