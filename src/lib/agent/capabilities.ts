@@ -24,3 +24,7 @@ export function extendedPilot(binding: string, recipient: string) {
   return whatsappPilot(binding) && /^[1-9]\d{6,14}$/.test(recipient) &&
     process.env.ORDILO_WHATSAPP_PILOT_RECIPIENT === recipient;
 }
+
+export function conversationalPilot(binding: string, recipient: string) {
+  return process.env.ORDILO_AGENT_LOOP === "1" && extendedPilot(binding, recipient);
+}

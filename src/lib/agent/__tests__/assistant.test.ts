@@ -1,0 +1,37 @@
+import { expect, it, vi } from "vitest";
+import { day, received } from "@/lib/ai/evals/agent-dialog";
+import { converse } from "../assistant";
+import { runLoop } from "../loop";
+import { hamburgCalendar } from "../school-holidays";
+
+vi.mock("../loop", () => ({ runLoop: vi.fn() }));
+vi.mock("../school-holidays", async original => ({
+  ...await original<typeof import("../school-holidays")>(),
+  researchHamburg: async () => ({ start: "2027-10-11", end: "2027-10-22" }),
+}));
+const profile = { preferences: { home: "Hamburg", short: true, emojis: false }, revision: null };
+const reads = { list: vi.fn(async () => ({ tasks: day, nextOffset: null })), get: vi.fn() };
+const signal = new AbortController().signal;
+
+it("chains public dates and private deadline counts without sending task titles, IDs or actor to the model", async () => {
+  vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+    expect(JSON.parse(input.message).home).toBe("Hamburg");
+    expect(input.message).not.toContain("actor-id");
+    const range = await input.reads.hamburgSchoolBreak.read({ name: "Herbstferien", year: null }, signal);
+    expect(range).toMatchObject({ start: "2027-10-11" });
+    const deadlines = await input.reads.deadlines.read({ from: "2027-10-11", through: "2027-10-22" }, signal);
+    expect(JSON.stringify(deadlines)).not.toContain(day[0].title);
+    expect(JSON.stringify(deadlines)).not.toContain(day[0].id);
+    expect(deadlines).toMatchObject({ incomplete: false });
+    return { kind: "answer", text: "Wollt ihr ans Meer?" };
+  });
+  const result = await converse({ actor: "actor-id", profile, reads, received, text: "Wie sieht es in den Herbstferien aus?" });
+  expect(result?.text).toContain(hamburgCalendar);
+  expect(reads.list).toHaveBeenCalledOnce();
+  vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+    expect(JSON.parse(input.message).previous.answer).toBe("Wollt ihr ans Meer?");
+    return { kind: "tasks" };
+  });
+  expect(await converse({ actor: "actor-id", profile, reads, received,
+    text: "Setz Mallorca auf die Liste", previous: result?.refs.exchange })).toBeUndefined();
+});

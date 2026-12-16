@@ -1,7 +1,7 @@
 import "server-only";
 import { memoryCommand } from "@/lib/agent/memory";
 import { holidayIntent, holidayRequest, hamburgCalendar, researchHamburg } from "@/lib/agent/school-holidays";
-import { extendedPilot } from "@/lib/agent/capabilities";
+import { conversationalPilot, extendedPilot } from "@/lib/agent/capabilities";
 import { hasAiDataSharingConsent } from "@/lib/ai/consent";
 import type { createClient } from "@/lib/supabase/admin";
 import { digest, equals, type Config } from "./config";
@@ -39,6 +39,8 @@ export async function holidays(client: ReturnType<typeof createClient>, config: 
   const intent = holidayIntent(msg.text, job.received_at);
   const place = /^(?:wir (?:sind|wohnen) in |in )?Hamburg[.!]?$/i.test(msg.text.trim());
   if ((!intent || msg.context) && !place) return;
+  if (!place && conversationalPilot(job.binding, msg.to) && auth.scopes.includes("tasks.read") &&
+      !intent?.request?.write && !/\b(eintragen|trag|trage|speicher|planen? ein|kalender ein)\b/i.test(msg.text)) return;
   if (!await hasAiDataSharingConsent(auth.actor, client)) return reply("Für den Chat brauche ich deine KI-Einwilligung in Ordilo.");
   if (intent?.question) return reply(intent.question);
   if (intent?.other) return reply("Für diesen Ort habe ich noch keine geprüfte Ferienquelle. Für Hamburg kann ich direkt nachschauen.");
