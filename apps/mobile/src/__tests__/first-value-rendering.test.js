@@ -2,10 +2,12 @@
 import React from "react";
 import renderer, { act } from "react-test-renderer";
 import { FirstValueExample } from "../components/first-value-example";
+import { savedTarget } from "../lib/letter-plan";
 import { DocumentNextStep } from "../components/document-next-step";
 import { FIRST_VALUE_EXAMPLE as example } from "@ordilo/document-contract";
 import { recordFirstValueEvent } from "../lib/first-value";
 
+jest.mock("../lib/letter-plan", () => ({ savedTarget: jest.fn(async () => null) }));
 jest.mock("lucide-react-native", () => ({
   Camera: "Camera", CalendarDays: "CalendarDays", Wallet: "Wallet", ClipboardList: "ClipboardList", Check: "Check",
 }));
@@ -75,6 +77,15 @@ describe("native first value", () => {
     expect(recordFirstValueEvent).toHaveBeenCalledWith("family-1", {
       name: "document_next_step_selected", documentId: "doc-1", destination,
     });
+    await act(async () => tree.unmount());
+  });
+
+  it("opens the persisted scan result directly", async () => {
+    savedTarget.mockResolvedValueOnce({ kind: "event", id: "outing", label: "Ausflug am 12. Juni ansehen" });
+    let tree;
+    await act(async () => { tree = renderer.create(<DocumentNextStep documentId="doc-1" title="Brief" eventsCreated={1} tasksKept={1} />); });
+    await act(async () => tree.root.findByProps({ title: "Ausflug am 12. Juni ansehen" }).props.onPress());
+    expect(mockReplace).toHaveBeenCalledWith({ pathname: "/(tabs)/plan", params: { tab: "calendar", event: "outing", saved: "1" } });
     await act(async () => tree.unmount());
   });
 

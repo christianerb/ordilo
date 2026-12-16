@@ -175,3 +175,45 @@ Aufgabenfrage). Das zusätzliche abschließende Formulieren kostet eine Modellru
 die früheren 50er-Latenzen sind daher kein Nachweis für diese Orchestrierungsversion.
 Die Kombination mit Webrecherche ist zusätzlich deterministisch mit kontrollierten
 öffentlichen Quellen geprüft. Es wird kein neuer breiter 50er-Lauf behauptet.
+
+## Alltagstest für Chat und Sprachmodus
+
+Mit Node 22 aus dem Projektverzeichnis ausführen. Die lokale Vorprüfung prüft
+100 Fall-IDs und die Reihenfolge der 17 Folgefragen, ohne Antworten zu erzeugen.
+
+```sh
+node --experimental-strip-types scripts/live-chat-eval.ts --family-100 --validate
+```
+
+Der Satz kombiniert 50 Alltagsfragen, zwölf Grenzfälle und die ersten 38
+Gesprächsfälle bis einschließlich `action-relative-date`. Für den echten Lauf
+die synthetische Testfamilie und die oben beschriebenen Umgebungsvariablen
+`ORDILO_EVAL_BASE_URL`, `ORDILO_EVAL_FAMILY_ID` und `ORDILO_EVAL_TOKEN` verwenden.
+Jeder Lauf erzeugt Gespräche und verbraucht Kontingent.
+
+```sh
+node --experimental-strip-types scripts/live-chat-eval.ts --family-100
+node --experimental-strip-types scripts/live-chat-eval.ts --family-100 --voice
+```
+
+`latencyTargetMisses` erfasst im Textmodus die erste sichtbare Antwort und im
+Sprachmodus das fertige Ergebnis für die Sprachausgabe. Die Zielwerte sind
+1.000 ms für Folgefragen, 3.000 ms bei erwarteten Dokumentbelegen und sonst
+1.500 ms. Fehlende Messwerte zählen als verfehlt. Die Liste steht getrennt
+vom fachlichen Ergebnis. Für die Zeit bis zur hörbaren Reaktion zusätzlich
+auf dem Gerät messen. Der HTTP-Test enthält weder Spracherkennung noch Audio.
+
+### Hörprobe auf dem iPhone
+
+- Nach einer Begrüßung „Was steht morgen an?“ fragen. Nur die Planfrage
+  darf im Chat erscheinen. Vom Ende der Frage bis zur ersten hörbaren
+  Reaktion und bis zur ersten hilfreichen Information getrennt messen.
+  Ziel für die Reaktion sind weniger als 700 ms.
+- Während der Suche „Nein, ich meine Emma“ einwerfen. Die alte Antwort
+  darf die Korrektur nicht übertönen. Danach „Und wann genau?“ fragen.
+- Eine Aufgabe erst zuweisen, dann übernehmen und schließlich abhaken.
+  Nach jedem Schritt „Wer kümmert sich darum?“ fragen und die drei
+  Zustände mit dem Plan vergleichen.
+- Die Mikrofonanzeige in Stille, beim Sprechen, mit stummgeschaltetem
+  Mikrofon und mit reduzierter Bewegung prüfen. Adresse und Zugangsdaten
+  einer Testanmeldung dürfen nicht vorgelesen werden.

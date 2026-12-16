@@ -90,3 +90,41 @@ revoke all on function public.wa_reserve(bigint,uuid,int),public.wa_clarify(bigi
   public.wa_prepare(bigint,uuid,jsonb),public.wa_decide(bigint,uuid,text,text,text) from public,anon,authenticated;
 grant execute on function public.wa_reserve(bigint,uuid,int),public.wa_clarify(bigint,uuid,text),
   public.wa_prepare(bigint,uuid,jsonb),public.wa_decide(bigint,uuid,text,text,text) to service_role;
+
+-- Fan out a single metered model result into separately confirmed jobs.
+-- Keep siblings together even if another message arrived during inference.
+alter table public.wa_jobs add column if not exists batch_id bigint;
+create or replace function public.wa_split(job bigint,claim uuid,parts jsonb)
+returns boolean language plpgsql security invoker set search_path='' as $$
+declare j public.wa_jobs;
+begin
+  if parts is null or jsonb_typeof(parts)<>'array' or jsonb_array_length(parts) not between 2 and 5 then
+    return false;
+  end if;
+  select * into j from public.wa_jobs where id=job and lease=claim and phase='inbox'
+    and reserved and batch_id is null and proposal_id is null for update;
+  if not found or public.wa_authority(job,claim) is null then return false; end if;
+  insert into public.wa_jobs(event_key,subject,binding,payload,received_at,grants,reserved,batch_id)
+    select part->>'key',j.subject,j.binding,part->>'payload',j.received_at,j.grants,true,j.id
+      from jsonb_array_elements(parts) with ordinality as x(part,position) order by position;
+  update public.wa_jobs set phase='sent',lease=null,payload=null where id=job;
+  return true;
+end;
+$$;
+revoke all on function public.wa_split(bigint,uuid,jsonb) from public,anon,authenticated;
+grant execute on function public.wa_split(bigint,uuid,jsonb) to service_role;
+create or replace function public.wa_claim_job()
+returns jsonb language plpgsql security invoker set search_path='' as $$
+declare j public.wa_jobs;
+begin
+  update public.wa_jobs set phase='dead',payload=null,lease=null
+    where phase in ('inbox','outbox') and (received_at<=now()-interval '24 hours' or (attempts>=4 and available_at<=now()));
+  select * into j from public.wa_jobs a where a.phase in ('inbox','outbox') and a.available_at<=now()
+    and not exists(select 1 from public.wa_jobs b where b.subject=a.subject and (coalesce(b.batch_id,b.id),b.id)<(coalesce(a.batch_id,a.id),a.id) and b.phase in ('inbox','outbox'))
+    order by a.id limit 1 for update skip locked;
+  if not found then return null; end if;
+  update public.wa_jobs set attempts=attempts+1,lease=gen_random_uuid(),available_at=now()+interval '90 seconds'
+    where id=j.id returning * into j;
+  return to_jsonb(j);
+end;
+$$;

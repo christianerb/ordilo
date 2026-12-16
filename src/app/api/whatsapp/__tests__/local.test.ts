@@ -13,10 +13,11 @@ vi.mock("@/lib/analytics/api-usage", () => ({
   meteredOpenAIFetch: async (_url: string, init: RequestInit) => {
     const request = JSON.parse(String(init.body));
     expect(request.store).toBe(false);
-    expect(JSON.parse(request.input)).toEqual({ text: "Erinnere mich Freitag an den TÜV" });
-    const text = JSON.stringify({
+    const multiple = JSON.parse(request.input).text === "Zwei Aufgaben";
+    const first = { clearDue: false,
       action: "create", title: "TÜV", due: "2027-01-01", match: null, from: null, through: null,
-    });
+    };
+    const text = JSON.stringify({ requests: multiple ? [first, { ...first, title: "Post" }] : [first] });
     return Response.json({ object: "response", output: [{ type: "message", content: [{ type: "output_text", text }] }] });
   },
 }));
@@ -90,6 +91,17 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
     await session.from("tasks").update({ due_date: "2027-01-04" }).eq("id", task.data.id).throwOnError();
     await send({ type: "text", text: { body: "Offene Aufgaben" } });
     expect(replies.at(-1)?.text?.body).toBe("• TÜV · 04.01.2027");
+    await send({ type: "text", text: { body: "Zwei Aufgaben" } });
+    expect(replies).toHaveLength(8);
+    const buttons = replies.slice(-2).map(r => r.interactive!.action.buttons);
+    expect(buttons[0][0].reply.id).not.toBe(buttons[1][0].reply.id);
+    for (const [i, choice] of [1, 0].entries()) {
+      await send({ type: "interactive", context: { id: "sent-" + (7 + i) },
+        interactive: { type: "button_reply", button_reply: buttons[i][choice].reply } });
+      expect(replies.at(-1)?.text?.body).toContain(choice ? "Abgebrochen" : "Gespeichert");
+    }
+    await send({ type: "text", text: { body: "Offene Aufgaben" } });
+    expect(replies.at(-1)?.text?.body).toBe("• Post · 01.01.2027\n• TÜV · 04.01.2027");
   } finally {
     await admin.from("families").delete().eq("id", family);
     await admin.auth.admin.deleteUser(actor);

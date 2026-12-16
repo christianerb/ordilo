@@ -22,7 +22,7 @@ async function authority(client: Backend, job: Job) {
   return access.safeParse(data).data;
 }
 
-async function reply(config: Config, client: Backend, job: Job, msg: Inbound, auth?: Access): Promise<Reply> {
+async function reply(config: Config, client: Backend, job: Job, msg: Inbound, auth?: Access): Promise<Reply | null> {
   const info = (text: string) => ({ text, private: false });
   if (/^(hilfe|support)[?!.]?$/i.test(msg.text)) return info("Schreib „Offene Aufgaben“ oder „Stopp“ zum Trennen. Hilfe bekommst du bei info@ordilo.de.");
   if (msg.command === "stop") return info("WhatsApp ist getrennt.");
@@ -74,6 +74,7 @@ async function processJob(client: Backend, config: Config, job: Job) {
       const msg = inbound.parse(payload);
       if (digest(config, "sender", msg.to) !== job.subject) return finish("dead");
       const response = await reply(config, client, job, msg, await authority(client, job));
+      if (!response) return; // A split has already checkpointed the entire batch.
       return finish("outbox", seal(config, "outbox:" + job.event_key, { to: msg.to, ...response }));
     }
     const output = outbound.parse(payload);

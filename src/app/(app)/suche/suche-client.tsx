@@ -29,6 +29,7 @@ import {
   MAX_CLIENT_CHAT_HISTORY_MESSAGES,
   parseChatWireEvent,
   splitChatNdjsonChunk,
+  retireTaskCard,
 } from "@ordilo/chat-contract";
 import { DOCUMENT_TYPE_LABELS } from "@/lib/schemas/extraction";
 import { useMountEffect } from "@/lib/hooks/use-mount-effect";
@@ -965,10 +966,18 @@ export function SucheClient({
     [updateAction],
   );
 
-  const handleActionAdjust = useCallback((
+  const handleActionAdjust = useCallback(async (
     message: ChatMessage,
     action: ChatAction,
   ) => {
+    if (action.id.startsWith("task-v2:")) {
+      const retired = await retireTaskCard(action.id, decideTask);
+      if (!retired) {
+        updateAction(message.id, action.id, a => ({ ...a, state: "error", error: "Bitte lade den Chat neu." }));
+        return;
+      }
+      updateAction(message.id, action.id, a => ({ ...a, state: "dismissed" }));
+    }
     const title =
       typeof action.args.title === "string"
         ? action.args.title
@@ -981,7 +990,7 @@ export function SucheClient({
     setQuotedMessage({
       text: `Vorschlag von Ordilo: ${title}`,
     });
-  }, []);
+  }, [updateAction]);
 
   // -------------------------------------------------------------------------
   // Quote a message — the excerpt shows above the composer until the next

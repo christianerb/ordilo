@@ -45,7 +45,7 @@ import {
   deleteFamilyAccount,
   shareAccountDataExport,
 } from "@/src/lib/account";
-import type { Connection, Scope } from "../../../packages/action-contract/src/connections";
+import { connectionListSchema, type Connection, type Scope } from "../../../packages/action-contract/src/connections";
 import { apiJson, getApiUrl } from "@/src/lib/api";
 import { useAiConsent } from "@/src/lib/ai-consent-context";
 import { useAppLock } from "@/src/lib/app-lock";
@@ -636,13 +636,13 @@ function Connections({ familyId }: { familyId: string }) {
   async function load(id?: string, scopes?: Scope[]) {
     setBusy(true);
     try {
-      const response = await apiJson<{ connections: Connection[]; whatsappEnabled?: boolean }>(
+      const response = connectionListSchema.parse(await apiJson<unknown>(
         id ? "/api/connections" : "/api/connections?familyId=" + encodeURIComponent(familyId),
         id ? {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ familyId, id, operation: scopes ? "allow" : "revoke", scopes }),
         } : {},
-      );
+      ));
       setEnabled(Boolean(response.whatsappEnabled));
       setItems(response.connections);
     } catch {
@@ -690,7 +690,9 @@ function Permissions({ item, busy, save }: {
         <SettingsToggleRow key={scope} disabled={busy} value={checked.includes(scope)}
           icon={<ShieldCheck color={colors.harborBlue} size={20} />}
           title={scope === "tasks.read" ? "Aufgaben lesen" : "Änderungen vorschlagen"}
-          description={scope === "tasks.read" ? "Titel, Fristen und Status eurer Aufgaben" : "Du bestätigst jede Änderung in Ordilo."}
+          description={scope === "tasks.read" ? "Titel, Fristen und Status eurer Aufgaben" : item.channel === "whatsapp"
+            ? "Aufgaben und Änderungen vorschlagen. Du bestätigst direkt per Button in WhatsApp."
+            : "Aufgaben und Änderungen vorschlagen. Du bestätigst in Ordilo."}
           onToggle={on => setChecked(on ? [...checked, scope] : checked.filter(s => s !== scope))}
         />
       ))}

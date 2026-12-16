@@ -1812,6 +1812,7 @@ export type Database = {
     };
     Views: Record<string, never>;
     Functions: {
+      wa_split: { Args: { job: number; claim: string; parts: { key: string; payload: string }[] }; Returns: boolean };
       wa_prepare: { Args: { job: number; claim: string; command: Record<string, unknown> }; Returns: Record<string, unknown> | null };
       wa_decide: { Args: { job: number; claim: string; source_key: string; reply_to: string; decision: string }; Returns: Record<string, unknown> | null };
       wa_reserve: { Args: { job: number; claim: string; budget: number }; Returns: Record<string, unknown> | null };

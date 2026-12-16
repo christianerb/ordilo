@@ -18,9 +18,16 @@ const change = z.object({
   messages: z.array(z.unknown()), group_id: z.unknown().optional(),
 });
 
+export const taskIntent = z.strictObject({
+  action: z.enum(["list", "create", "update", "complete", "clarify"]),
+  match: z.string().nullable(), title: z.string().nullable(),
+  due: z.string().nullable(), clearDue: z.boolean(),
+  from: z.string().nullable(), through: z.string().nullable(),
+});
+
 export const inbound = z.object({
   to: z.string(), text: z.string(), command: z.enum(["pair", "stop", "text", "button", "other"]),
-  button: z.string().optional(), context: z.string().optional(),
+  part: taskIntent.optional(), button: z.string().optional(), context: z.string().optional(),
 });
 export type Inbound = z.infer<typeof inbound>;
 export const replySchema = z.object({

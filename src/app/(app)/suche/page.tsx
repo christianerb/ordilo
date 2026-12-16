@@ -9,7 +9,7 @@ import type { DocumentMetadata, InitialMessage } from "./suche-client";
 import {
   type ChatActionToolName,
 } from "@/lib/schemas/chat";
-import { isChatActionToolName } from "@ordilo/chat-contract";
+import { restoreTaskCards, isChatActionToolName } from "@ordilo/chat-contract";
 import { hasLiveConversationAccess } from "@/lib/billing/live-conversation";
 
 /**
@@ -156,12 +156,6 @@ export default async function SuchePage({
         card: row.card ?? undefined,
         responseState: row.response_state ?? "answered",
         suggestion: row.suggestion ?? null,
-        // Pending action cards are restored as "ready" — re-confirming is
-        // safe because the confirmation endpoint deduplicates on the
-        // action id, and the persisted id IS the one the live card used.
-        // The persisted args are the merged proposal (raw args + preview
-        // fields like existing_value), so the restored card discloses
-        // exactly what the live card did.
         actions: (row.actions ?? [])
           .filter(
             (action) =>
@@ -179,6 +173,8 @@ export default async function SuchePage({
           })),
         feedback: (row.feedback as "positive" | "negative" | null) ?? null,
       }));
+      await restoreTaskCards(initialMessages, async proposal =>
+        (await supabase.rpc("task_proposal", { operation: "get", proposal })).data);
     } catch {
       // Persistence not available — start fresh.
     }

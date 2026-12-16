@@ -100,7 +100,7 @@ import {
   loadConversationMessages,
   type ConversationSummary,
 } from "@/src/lib/conversations";
-import { buildPersonalChatStarters } from "@ordilo/chat-contract";
+import { buildPersonalChatStarters, retireTaskCard } from "@ordilo/chat-contract";
 import { AiConsentProvider, useAiConsent } from "@/src/lib/ai-consent-context";
 import { notePositiveMoment } from "@/src/lib/app-review";
 import { useBilling } from "@/src/lib/billing";
@@ -495,7 +495,7 @@ function SucheScreenContent({ consentSheet }: { consentSheet: ReactNode }) {
       retryOperationId?: string,
       // A Live turn: short spoken answer, and every stream event is
       // mirrored to the Live hook for its progress line.
-      voice?: { onEvent: (event: ChatStreamEvent) => void },
+      voice?: { onEvent: (event: ChatStreamEvent) => void; signal: AbortSignal },
     ) => {
       if (!family) return null;
       const operationId = retryOperationId ?? randomUUID();
@@ -506,6 +506,9 @@ function SucheScreenContent({ consentSheet }: { consentSheet: ReactNode }) {
       followAnswer.current = true;
       const abort = new AbortController();
       chatAbortRef.current = abort;
+      const interrupt = () => abort.abort();
+      voice?.signal.addEventListener("abort", interrupt);
+      if (voice?.signal.aborted) interrupt();
       let receivedDone = false;
       let receivedReady = false;
       let receivedError = false;
@@ -544,6 +547,7 @@ function SucheScreenContent({ consentSheet }: { consentSheet: ReactNode }) {
             mode: voice ? "voice" : undefined,
           },
           (event) => {
+            if (abort.signal.aborted) return;
             voice?.onEvent(event);
             if (event.type === "text") {
               accumulatedText += event.content;
@@ -641,6 +645,7 @@ function SucheScreenContent({ consentSheet }: { consentSheet: ReactNode }) {
         return null;
       } finally {
         flushPendingText();
+        voice?.signal.removeEventListener("abort", interrupt);
         if (chatAbortRef.current === abort) chatAbortRef.current = null;
         setSavingAnswer(false);
         setBusy(false);
@@ -652,13 +657,13 @@ function SucheScreenContent({ consentSheet }: { consentSheet: ReactNode }) {
   const send = useCallback(
     async (
       question: string,
-      voice?: { onEvent: (event: ChatStreamEvent) => void },
+      voice?: { onEvent: (event: ChatStreamEvent) => void; signal: AbortSignal },
     ) => {
       const trimmed = question.trim();
-      if (!trimmed || busy || !family) return null;
+      if (!trimmed || (busy && (!voice || chatAbortRef.current)) || !family || voice?.signal.aborted) return null;
       // Apple 5.1.2(i): the question and its document context go to
       // OpenAI — collect the explicit consent before the turn exists.
-      if (!(await ensureAiConsent())) return null;
+      if (!(await ensureAiConsent()) || voice?.signal.aborted) return null;
 
       const userMessage: ChatMessage = {
         id: nextId("user"),
@@ -907,12 +912,19 @@ function SucheScreenContent({ consentSheet }: { consentSheet: ReactNode }) {
   }, []);
 
   const adjustAction = useCallback(
-    (action: ChatAction) => {
+    async (messageId: string, action: ChatAction) => {
+      if (action.id.startsWith("task-v2:")) {
+        if (!await retireTaskCard(action.id, decideTask)) {
+          Alert.alert("Bitte lade den Chat neu.");
+          return;
+        }
+        updateAction(messageId, action.id, a => ({ ...a, state: "dismissed" }));
+      }
       const content = getActionContent(action);
       setInput(`Vorschlag von Ordilo: ${content.title} — bitte ändere: `);
       inputRef.current?.focus();
     },
-    [],
+    [updateAction],
   );
 
   const openDocument = useCallback(
@@ -924,7 +936,7 @@ function SucheScreenContent({ consentSheet }: { consentSheet: ReactNode }) {
 
   const live = useNativeLiveConversation({
     familyId: family?.id ?? "",
-    onTurn: (transcript, onEvent) => send(transcript, { onEvent }),
+    onTurn: (transcript, onEvent, signal) => send(transcript, { onEvent, signal }),
     onError: (message) => {
       setVoiceError(message);
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
@@ -1213,6 +1225,7 @@ function SucheScreenContent({ consentSheet }: { consentSheet: ReactNode }) {
                     live.toggleMute();
                   }}
                   previousTranscript={live.previousTranscript}
+                  readLevel={live.readLevel}
                   progress={live.progress}
                   status={live.status}
                 />
@@ -1390,7 +1403,7 @@ function SucheScreenContent({ consentSheet }: { consentSheet: ReactNode }) {
                                 <ActionCardView
                                   action={action}
                                   key={action.id}
-                                  onAdjust={() => adjustAction(action)}
+                                  onAdjust={() => void adjustAction(message.id, action)}
                                   onConfirm={() =>
                                     void confirmAction(message.id, action)
                                   }

@@ -26,7 +26,7 @@ const reply = (text: string): Reply => ({ private: true, text });
 const stale = reply("Diese Auswahl ist nicht mehr gültig. Bitte frag noch einmal.");
 
 export async function dialog(client: ReturnType<typeof createClient>, config: Config, job: Job,
-  auth: { actor: string; family: string; scopes: string[] }, msg: Inbound): Promise<Reply> {
+  auth: { actor: string; family: string; scopes: string[] }, msg: Inbound): Promise<Reply | null> {
   const lease = { job: job.id, claim: job.lease };
   const propose = auth.scopes.includes("tasks.propose");
   const button = (decision: string, key: string) => {
@@ -53,6 +53,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     const lines = [label + "?"];
     if (p.title) lines.push("„" + clean(p.title) + "“" + date(p.due));
     if (p.values.title) lines.push("Titel „" + clean(p.values.title) + "“");
+    if (p.values.due_date === null) lines.push("Frist entfernen");
     if (p.values.due_date) lines.push("Fällig am " + p.values.due_date.split("-").reverse().join("."));
     return { ...reply(lines.join("\n")), expires: p.expires, buttons: [
       { id: button("confirm", job.event_key), title: label },
@@ -62,31 +63,45 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
   if (job.proposal_id) return prepare({});
   if (msg.command !== "text") return reply("Bitte schreib eine kurze Nachricht zu einer Aufgabe.");
   if (/^(ja|ok|nein|abbrechen|bestätigen)[.!]?$/i.test(msg.text)) return reply("Bitte tippe auf den Button unter dem Vorschlag.");
-  if (!await hasAiDataSharingConsent(auth.actor, client)) {
-    return reply("Für freie Texte braucht Ordilo deine KI-Einwilligung. „Offene Aufgaben“ und „Stopp“ gehen ohne KI.");
-  }
-  const { data, error } = await client.rpc("wa_reserve", { ...lease, budget: DAILY_MESSAGE_LIMIT });
-  if (error) throw new Error("Budget unavailable");
-  if (data?.limited) return reply("Euer KI-Limit für heute ist erreicht. „Offene Aufgaben“ geht weiter.");
-  if (!data) return reply("Bitte sende deine Frage noch einmal.");
-  const previous = typeof data.context === "string"
-    ? z.string().parse(open(config, "question:" + data.source, data.context)) : undefined;
   async function clarify(text: string) {
     await client.rpc("wa_clarify", { ...lease, sealed: seal(config, "question:" + job.event_key, msg.text) });
     return reply(text);
   }
-  const quota = { familyId: auth.family, metric: "chat_answer" as const, operationKey: "wa:" + job.event_key };
-  const monthly = billingEntitlementsEnabled();
-  if (monthly) {
-    const reservation = await reserveMonthlyUsage(quota, client);
-    if (!reservation.allowed) return reply("Euer Monatslimit für Fragen ist erreicht.");
-    if (reservation.duplicate) return reply("Diese Nachricht wurde schon verarbeitet.");
+  let intent = msg.part;
+  if (!intent) {
+    if (!await hasAiDataSharingConsent(auth.actor, client)) {
+      return reply("Für freie Texte braucht Ordilo deine KI-Einwilligung. „Offene Aufgaben“ und „Stopp“ gehen ohne KI.");
+    }
+    const { data, error } = await client.rpc("wa_reserve", { ...lease, budget: DAILY_MESSAGE_LIMIT });
+    if (error) throw new Error("Budget unavailable");
+    if (data?.limited) return reply("Euer KI-Limit für heute ist erreicht. „Offene Aufgaben“ geht weiter.");
+    if (!data) return reply("Bitte sende deine Frage noch einmal.");
+    const previous = typeof data.context === "string"
+      ? z.string().parse(open(config, "question:" + data.source, data.context)) : undefined;
+    const quota = { familyId: auth.family, metric: "chat_answer" as const, operationKey: "wa:" + job.event_key };
+    const monthly = billingEntitlementsEnabled();
+    if (monthly) {
+      const reservation = await reserveMonthlyUsage(quota, client);
+      if (!reservation.allowed) return reply("Euer Monatslimit für Fragen ist erreicht.");
+      if (reservation.duplicate) return reply("Diese Nachricht wurde schon verarbeitet.");
+    }
+    const requests = await understand(auth.actor, job.received_at, msg.text, previous).catch(() => null);
+    if (!requests && monthly) await releaseMonthlyUsage(quota, client);
+    if (!requests) return reply("Ich konnte deine Nachricht gerade nicht verstehen. Bitte versuch es später noch einmal.");
+    if (!requests.length || requests.length > 5) return reply("Bitte schick höchstens fünf Wünsche auf einmal.");
+    if (requests.length > 1) {
+      const parts = requests.map((part, index) => {
+        const key = digest(config, "part", job.event_key + ":" + index);
+        return { key, payload: seal(config, "inbox:" + key, { ...msg, part }) };
+      });
+      const split = await client.rpc("wa_split", { ...lease, parts });
+      if (split.error || !split.data) throw new Error("Split failed");
+      return null;
+    }
+    intent = requests[0];
   }
-  const intent = await understand(auth.actor, job.received_at, msg.text, previous).catch(() => null);
-  if (!intent && monthly) await releaseMonthlyUsage(quota, client);
-  if (!intent) return reply("Ich konnte deine Nachricht gerade nicht verstehen. Bitte versuch es später noch einmal.");
-  const { action, match, title, due, from, through } = intent;
-  if (action === "multiple") return reply("Bitte schick jeden Wunsch einzeln. Dann kannst du jeden Vorschlag prüfen.");
+  const { action, match, title, due, from, through, clearDue } = intent;
+  if (clearDue && (due !== null || action !== "update")) return clarify("Welche Frist möchtest du entfernen?");
   if (action === "clarify") return clarify("Welche Aufgabe meinst du und was soll ich damit machen?");
   if (action !== "list" && !propose) return reply("Bitte erlaube in Ordilo zuerst Vorschläge für Aufgaben.");
   let id: string | undefined;
@@ -107,7 +122,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     }
     id = tasks[0].id;
   }
-  const values = { ...(title !== null && { title }), ...(due !== null && { due_date: due }) };
+  const values = { ...(title !== null && { title }), ...((due !== null || clearDue) && { due_date: due }) };
   const command = externalTaskWriteSchema.safeParse({
     action: "tasks." + action, ...(id && { id }), ...(action !== "complete" && { values }),
   });

@@ -18,13 +18,13 @@ const job = { id: 1, subject: "b".repeat(64), event_key: "c".repeat(64), binding
 const auth = { actor: id, family: id, scopes: ["tasks.read", "tasks.propose"] };
 const input: Inbound = { command: "text", text: "Erinnere mich Freitag an den TÜV", to: "123" };
 const ask = (msg = input) => dialog({ rpc } as never, config, job, auth, msg);
-const intent = { action: "create", title: "TÜV", due: "2026-12-18", from: null, through: null, match: null };
+const intent = { clearDue: false, action: "create", title: "TÜV", due: "2026-12-18", from: null, through: null, match: null };
 const task = { id, title: "TÜV", due_date: intent.due, status: "open" };
 
 beforeEach(() => {
   vi.resetAllMocks();
   consent.mockResolvedValue(true);
-  understand.mockResolvedValue(intent);
+  understand.mockResolvedValue([intent]);
   rpc.mockImplementation((name, args) => {
     if (name === "wa_prepare") return { data: {
       values: { status: "done" }, ...args.command, title: null, due: null, expires: "2026-12-16T12:15:00Z",
@@ -37,21 +37,21 @@ beforeEach(() => {
 
 it("previews the stored values and accepts only a contextual signed button without AI", async () => {
   const result = await ask();
-  expect(result.text).toContain("18.12.2026");
-  expect(result.buttons?.map(b => b.title)).toEqual(["Anlegen", "Abbrechen"]);
+  expect(result!.text).toContain("18.12.2026");
+  expect(result!.buttons?.map(b => b.title)).toEqual(["Anlegen", "Abbrechen"]);
   expect(rpc.mock.calls.map(([name]) => name)).toEqual(["wa_reserve", "wa_prepare"]);
-  const click: Inbound = { ...input, command: "button", button: result.buttons![0].id, context: "sent", text: "" };
+  const click: Inbound = { ...input, command: "button", button: result!.buttons![0].id, context: "sent", text: "" };
   consent.mockResolvedValue(false);
   rpc.mockClear();
   await ask({ ...input, text: "ja" });
   await ask({ ...click, context: undefined });
   await ask({ ...click, button: click.button!.replace("confirm", "reject") });
   expect(rpc).not.toHaveBeenCalled();
-  expect((await ask(click)).text).toContain("Gespeichert");
+  expect((await ask(click))!.text).toContain("Gespeichert");
   expect(rpc).toHaveBeenCalledWith("wa_decide", expect.objectContaining({
     reply_to: digest(config, "sent", "sent"), source_key: job.event_key, decision: "confirm",
   }));
-  expect((await ask({ ...click, button: result.buttons![1].id })).text).toBe("Abgebrochen.");
+  expect((await ask({ ...click, button: result!.buttons![1].id }))!.text).toBe("Abgebrochen.");
   expect(understand).toHaveBeenCalledOnce();
 });
 
@@ -72,11 +72,11 @@ it("gates free text on consent and both budgets", async () => {
 });
 
 it("asks about ambiguous tasks and encrypts the single follow-up", async () => {
-  understand.mockResolvedValue({ ...intent, action: "complete", title: null, due: null, match: "TÜV" });
+  understand.mockResolvedValue([{ ...intent, action: "complete", title: null, due: null, match: "TÜV" }]);
   rpc.mockResolvedValueOnce({ data: {} }).mockResolvedValueOnce({ data: { tasks: [task, task] } });
   const result = await ask({ ...input, text: "TÜV ist erledigt" });
-  expect(result.text).toContain("Welche Aufgabe");
-  expect(result.buttons).toBeUndefined();
+  expect(result!.text).toContain("Welche Aufgabe");
+  expect(result!.buttons).toBeUndefined();
   const [name, args] = rpc.mock.calls[2];
   expect(name).toBe("wa_clarify");
   expect(open(config, "question:" + job.event_key, args.sealed)).toBe("TÜV ist erledigt");
@@ -87,9 +87,16 @@ it("asks about ambiguous tasks and encrypts the single follow-up", async () => {
 });
 
 it("resolves a date change locally and refuses to guess beyond the first page", async () => {
-  understand.mockResolvedValue({ ...intent, action: "update", title: null, match: "tüv" });
+  understand.mockResolvedValue([{ ...intent, action: "update", title: null, match: "tüv" }]);
   await ask();
   expect(rpc.mock.calls.at(-1)?.[1].command).toEqual({ action: "tasks.update", id, values: { due_date: intent.due } });
   rpc.mockResolvedValueOnce({ data: {} }).mockResolvedValueOnce({ data: { tasks: [task], nextOffset: 100 } });
-  expect((await ask()).buttons).toBeUndefined();
+  expect((await ask())!.buttons).toBeUndefined();
+});
+
+it("previews explicit date removal separately from an omitted date", async () => {
+  understand.mockResolvedValue([{ ...intent, action: "update", title: null, match: "TÜV", due: null, clearDue: true }]);
+  const result = await ask();
+  expect(rpc.mock.calls.at(-1)?.[1].command.values).toEqual({ due_date: null });
+  expect(result?.text).toContain("Frist entfernen");
 });

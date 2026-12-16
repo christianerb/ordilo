@@ -5,6 +5,7 @@ import { prepareTaskWrite } from "@/lib/actions/policy";
 import { findTask, resolveTaskMember, applyChatTask } from "@/lib/actions/tasks/write";
 import { listTaskRows } from "@/lib/actions/tasks/read";
 import { berlinDay } from "@/lib/berlin-date";
+import { assignmentLabels, familyDate } from "./family-day";
 import type OpenAI from "openai";
 import type { Database } from "@/types/database";
 import {
@@ -355,6 +356,10 @@ const CHAT_COMPLETION_TOOL_DEFINITIONS: OpenAI.Chat.Completions.ChatCompletionTo
             type: "string",
             enum: ["open", "done", "all"],
             description: "Filter nach Status. Standard: 'open'.",
+          },
+          offset: {
+            type: "integer", minimum: 0,
+            description: "Für die nächste Seite nextOffset aus dem letzten Ergebnis mit denselben Filtern verwenden.",
           },
           upcoming_days: {
             type: "number",
@@ -1980,6 +1985,18 @@ async function executeListDocuments(
 
 // ---------------------------------------------------------------------------
 
+function upcomingTasks<T extends { due_date: string | null }>(tasks: T[], days?: number) {
+  if (days === undefined || days <= 0) return tasks;
+  const now = new Date();
+  const today = familyDate(0, now);
+  const limit = familyDate(days, now);
+  return tasks.filter(t => t.due_date && t.due_date >= today && t.due_date <= limit);
+}
+
+function assignmentText(task: { id: string; assigned_to: string | null }, labels: Map<string, string>) {
+  return task.assigned_to ? labels.get(task.id) ?? "unbekannt" : "nicht zugewiesen";
+}
+
 async function executeListTasks(
   args: Record<string, unknown>,
   ctx: ToolContext,
@@ -1990,7 +2007,7 @@ async function executeListTasks(
     ? new Date(Date.parse(from) + days * 86400000).toISOString().slice(0, 10)
     : undefined;
   const result = await listTaskRows(ctx, {
-    status: args.status ?? "open", limit: 100,
+    status: args.status ?? "open", limit: 100, offset: args.offset,
     ...(through ? { from, through } : {}),
   });
   if (!result.tasks) return JSON.stringify({ error: "Aufgaben konnten nicht geladen werden." });
@@ -2004,6 +2021,7 @@ async function executeListTasks(
   const docIds = tasks.map((t) => t.document_id).filter(Boolean) as string[];
   let docTitleMap = new Map<string, string>();
   const taskPersonMap = new Map<string, string[]>();
+  const assignments = assignmentLabels(ctx, tasks).catch(() => new Map<string, string>());
 
   if (docIds.length > 0) {
     const [docResult, entityResult] = await Promise.all([
@@ -2030,9 +2048,12 @@ async function executeListTasks(
     }
   }
 
+  const labels = await assignments;
   return JSON.stringify({
-    ...(result.nextOffset ? { weitere_aufgaben: true } : {}),
+    ...(result.nextOffset ? { weitere_aufgaben: true, nextOffset: result.nextOffset } : {}),
     tasks: tasks.map((t) => ({
+      zuständigkeit: assignmentText(t, labels),
+      document_id: t.document_id ?? undefined,
       id: t.id,
       titel: t.title,
       frist: t.due_date,
@@ -2096,6 +2117,10 @@ async function taskPreview(ctx: ToolContext, command: TaskWrite, preview: Record
     operation: "create", family: ctx.familyId, ...proposalInput(command),
   });
   if (data?.state !== "pending") return JSON.stringify({ error: "Bitte prüfe die Aufgabe noch einmal." });
+  if ("id" in command && (data.id !== command.id || data.before?.title !== preview.task_title)) {
+    await executeProposal(ctx.client, { operation: "reject", proposal: data.proposalId.slice(8) });
+    return JSON.stringify({ error: "Die Aufgabe hat sich geändert. Bitte suche sie noch einmal." });
+  }
   return JSON.stringify({ ...preview, action_id: data.proposalId });
 }
 
@@ -2164,6 +2189,8 @@ const RECURRENCE_LABELS: Record<string, string> = {
 };
 
 type CalendarQueryEvent = {
+  location?: string | null;
+  document_id?: string | null;
   id: string;
   title: string;
   note: string | null;
@@ -2348,7 +2375,7 @@ async function executeQueryCalendarEvents(
 
   let query = ctx.client
     .from("calendar_events")
-    .select("id, title, note, starts_on, ends_on, all_day, starts_time, ends_time, recurrence, recurrence_until, recurrence_exceptions")
+    .select("id, title, note, location, document_id, starts_on, ends_on, all_day, starts_time, ends_time, recurrence, recurrence_until, recurrence_exceptions")
     .eq("family_id", ctx.familyId);
 
   // Apply the attendee constraint before the cap. Date constraints are
@@ -2416,11 +2443,13 @@ async function executeQueryCalendarEvents(
     events: occurrences.map((e) => ({
       titel: e.title,
       notiz: e.note ?? undefined,
+      ort: e.location ?? undefined,
+      document_id: e.document_id ?? undefined,
       von: e.occurrence_starts_on,
       bis: e.occurrence_ends_on !== e.occurrence_starts_on
         ? e.occurrence_ends_on
         : undefined,
-      uhrzeit: e.all_day ? "ganztägig" : `${e.starts_time}–${e.ends_time}`,
+      uhrzeit: e.all_day ? "ganztägig" : [e.starts_time, e.ends_time].filter(Boolean).join("–") || undefined,
       wiederholung: RECURRENCE_LABELS[e.recurrence] ?? e.recurrence,
       teilnehmer: eventAttendees.get(e.id) ?? [],
     })),
@@ -2736,7 +2765,7 @@ async function executeGraphQuery(
     const docIds = [...documentIds];
     let taskQuery = ctx.client
       .from("tasks")
-      .select("id, title, due_date, status, document_id")
+      .select("id, title, due_date, status, document_id, assigned_to")
       .eq("family_id", ctx.familyId)
       .eq("confirmed", true)
       .in("document_id", docIds);
@@ -2750,20 +2779,9 @@ async function executeGraphQuery(
       nullsFirst: false,
     });
 
-    let tasks = taskData ?? [];
+    const tasks = upcomingTasks(taskData ?? [], upcomingDays);
 
-    // Filter by upcoming days if requested
-    if (upcomingDays !== undefined && upcomingDays > 0) {
-      const now = new Date();
-      const limit = new Date();
-      limit.setDate(now.getDate() + upcomingDays);
-      tasks = tasks.filter((t) => {
-        if (!t.due_date) return false;
-        const due = new Date(t.due_date);
-        return due >= now && due <= limit;
-      });
-    }
-
+    const assignments = assignmentLabels(ctx, tasks).catch(() => new Map<string, string>());
     // Enrich with document titles
     const docTitleMap = new Map<string, string>();
     if (tasks.length > 0) {
@@ -2779,7 +2797,10 @@ async function executeGraphQuery(
       }
     }
 
+    const labels = await assignments;
     result.tasks = tasks.map((t) => ({
+      zuständigkeit: assignmentText(t, labels),
+      document_id: t.document_id ?? undefined,
       id: t.id,
       titel: t.title,
       frist: t.due_date,

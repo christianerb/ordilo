@@ -82,7 +82,9 @@ function Permissions({ item, busy, save }: {
         <label key={scope} className="flex items-start gap-3 text-sm">
           <input type="checkbox" className="mt-0.5 size-4" checked={checked.includes(scope)}
             onChange={event => setChecked(event.target.checked ? [...checked, scope] : checked.filter(s => s !== scope))} />
-          {scope === "tasks.read" ? "Titel, Fristen und Status eurer Aufgaben lesen" : "Aufgaben und Änderungen vorschlagen. Du bestätigst in Ordilo."}
+          {scope === "tasks.read" ? "Titel, Fristen und Status eurer Aufgaben lesen" : item.channel === "whatsapp"
+            ? "Aufgaben und Änderungen vorschlagen. Du bestätigst direkt per Button in WhatsApp."
+            : "Aufgaben und Änderungen vorschlagen. Du bestätigst in Ordilo."}
         </label>
       ))}
       <div className="flex flex-wrap gap-2">

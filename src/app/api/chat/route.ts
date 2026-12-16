@@ -701,6 +701,7 @@ async function handleChat(request: Request): Promise<Response> {
         console.info(
           JSON.stringify({
             event: "chat_metrics",
+            mode: toolContext.responseMode ?? "text",
             family_id: familyId,
             conversation_id: conversationId || null,
             first_progress_ms: firstProgressAt === null ? null : firstProgressAt - requestStartedAt,
