@@ -8,12 +8,8 @@ import { getSupabase } from "./supabase";
 /**
  * Planner tasks ("Familienplaner") for the native app.
  *
- * Fachliche Referenz ist die Web-App: die puren Helfer (Sektionen,
- * Termin-Presets, Fälligkeits-Labels, Sortierung, Erledigt-Fenster) sind
- * 1:1 aus src/lib/task-utils.ts portiert, die Schreiblogik aus
- * src/lib/hooks/use-task-mutation.ts und task-create-sheet.tsx. Der
- * native Client nutzt die gemeinsame API. Ein Datenbank-Trigger stempelt
- * `completed_at` passend zum Status, wie auf der Web-Seite.
+ * The native planner shares the web app's task API. The database trigger
+ * maintains completed_at when the status changes.
  */
 
 export const FRIENDLY_ERROR =
@@ -50,6 +46,7 @@ export interface PlannerTask {
 
 /** A family member a task can belong to. */
 export interface FamilyMemberOption {
+  linked_user_id?: string | null;
   id: string;
   name: string;
   role: string | null;
@@ -491,7 +488,7 @@ export async function fetchFamilyMembers(
   const [{ data, error }, photoUrls] = await Promise.all([
     getSupabase()
       .from("family_members")
-      .select("id, name, role, avatar_color")
+      .select("id, name, role, avatar_color, linked_user_id")
       .eq("family_id", familyId)
       .order("created_at", { ascending: true }),
     fetchMemberPhotoUrls(familyId),

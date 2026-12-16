@@ -6,9 +6,12 @@ insert into auth.users(id, email) values
  ('22222222-2222-4222-a222-222222222222','relief-member@example.invalid'),
  ('33333333-3333-4333-a333-333333333333','relief-outsider@example.invalid');
 insert into public.families(id,name,created_by) values ('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa','Relief QA','11111111-1111-4111-a111-111111111111');
-insert into public.family_memberships(family_id,user_id) values
- ('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa','11111111-1111-4111-a111-111111111111'),
- ('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa','22222222-2222-4222-a222-222222222222') on conflict do nothing;
+insert into public.family_invites(family_id,created_by,token) values
+ ('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa','11111111-1111-4111-a111-111111111111','local-test-link');
+set local role authenticated;
+select set_config('request.jwt.claim.sub','22222222-2222-4222-a222-222222222222',true);
+select public.accept_family_invite('local-test-link');
+reset role;
 insert into public.family_members(id,family_id,name,linked_user_id) values
  ('bbbbbbbb-bbbb-4bbb-abbb-bbbbbbbbbbbb','aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa','QA member','22222222-2222-4222-a222-222222222222');
 insert into public.push_devices(id,user_id,token) values
@@ -65,6 +68,54 @@ do $$ declare first_claim integer; second_claim integer; begin
  update public.push_deliveries set attempts=8,retry_at=now()-interval '1 minute' where state='sending';
  perform * from public.claim_push_deliveries(100);
  if exists(select 1 from public.push_deliveries where state='sending' and attempts>=8) then raise exception 'Exhausted lease stuck'; end if;
+end $$;
+-- A free task can be claimed by an invited parent. Nobody can take
+-- another account's profile, steal the accepted task or receive a self-push.
+insert into public.tasks(id, family_id, title, confirmed) values
+ ('eeeeeeee-eeee-4eee-aeee-eeeeeeeeeeee','aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa','Pay for the trip',true);
+update public.family_members set linked_user_id = null where id='bbbbbbbb-bbbb-4bbb-abbb-bbbbbbbbbbbb';
+set local role authenticated;
+select set_config('request.jwt.claim.sub','22222222-2222-4222-a222-222222222222',true);
+select public.link_my_family_profile('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa','bbbbbbbb-bbbb-4bbb-abbb-bbbbbbbbbbbb');
+-- Both write paths must recheck inside the same per-account lock.
+do $$ declare other_id uuid; begin
+  begin
+    insert into public.family_members(family_id,name,linked_user_id)
+      values ('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa','Second profile',auth.uid());
+    raise exception 'Duplicate profile created';
+  exception when unique_violation then null; end;
+  insert into public.family_members(family_id,name)
+    values ('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa','Free profile') returning id into other_id;
+  begin
+    perform public.link_my_family_profile('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',other_id);
+    raise exception 'Second profile linked';
+  exception when unique_violation then null; end;
+end $$;
+select public.take_family_task('eeeeeeee-eeee-4eee-aeee-eeeeeeeeeeee');
+select public.take_family_task('eeeeeeee-eeee-4eee-aeee-eeeeeeeeeeee');
+select set_config('request.jwt.claim.sub','11111111-1111-4111-a111-111111111111',true);
+do $$ begin
+  begin
+    perform public.link_my_family_profile('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa','bbbbbbbb-bbbb-4bbb-abbb-bbbbbbbbbbbb');
+    raise exception 'Linked profile stolen';
+  exception when raise_exception then if sqlerrm <> 'Profil nicht verfügbar' then raise; end if; end;
+  begin
+    perform public.take_family_task('eeeeeeee-eeee-4eee-aeee-eeeeeeeeeeee');
+    raise exception 'Task stolen';
+  exception when raise_exception then if sqlerrm <> 'Nur die zugewiesene Person kann übernehmen' then raise; end if; end;
+end $$;
+reset role;
+do $$ begin
+  if not exists(select from public.tasks t join public.task_acceptances a on a.task_id=t.id and a.member_id=t.assigned_to
+    where t.id='eeeeeeee-eeee-4eee-aeee-eeeeeeeeeeee' and a.user_id='22222222-2222-4222-a222-222222222222')
+    then raise exception 'Missing linked acceptance'; end if;
+  if (select count(*) from public.push_deliveries where task_id='eeeeeeee-eeee-4eee-aeee-eeeeeeeeeeee'
+    and kind='task_accepted' and user_id='11111111-1111-4111-a111-111111111111') <> 1
+    then raise exception 'Missing or duplicate acceptance push'; end if;
+  if exists(select from public.push_deliveries where task_id='eeeeeeee-eeee-4eee-aeee-eeeeeeeeeeee' and kind='task_assigned')
+    then raise exception 'Unexpected self-assignment push'; end if;
+  if exists(select from public.push_deliveries where kind='task_accepted' and user_id <> '11111111-1111-4111-a111-111111111111')
+    then raise exception 'Acceptance leaked'; end if;
 end $$;
 rollback;
 select 'mobile relief integration: PASS' as result;

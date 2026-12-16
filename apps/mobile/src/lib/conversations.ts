@@ -7,6 +7,7 @@ import {
 } from "./chat";
 import { getSupabase } from "./supabase";
 import {
+  restoreTaskCards,
   isChatActionToolName,
   isChatResponseState,
   isChatSuggestion,
@@ -16,9 +17,7 @@ import {
 /**
  * Past conversations with Ordilo. Reads go straight to Supabase under RLS
  * (the same tables the web's suche page reads); deleting goes through the
- * API so the server owns the cascade. Persisted action proposals come
- * back as "ready" cards — re-confirming is safe because the confirmation
- * endpoint deduplicates on the action id.
+ * API so the server owns the cascade. Task cards are checked again on load.
  */
 
 export interface ConversationSummary {
@@ -87,7 +86,10 @@ export async function loadConversationMessages(
     .order("created_at", { ascending: false })
     .limit(limit);
   if (error) throw error;
-  return ((data ?? []) as MessageRow[]).slice().reverse().map(rowToChatMessage);
+  const messages = ((data ?? []) as MessageRow[]).slice().reverse().map(rowToChatMessage);
+  await restoreTaskCards(messages, async proposal =>
+    (await getSupabase().rpc("task_proposal", { operation: "get", proposal })).data);
+  return messages;
 }
 
 export async function deleteConversation(conversationId: string): Promise<void> {

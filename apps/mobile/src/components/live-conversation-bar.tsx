@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { AudioLines, Link, Mic, MicOff, PhoneOff, Search } from "lucide-react-native";
 import { StyleSheet, Text, View, useWindowDimensions, type ViewStyle } from "react-native";
 import Animated, { useReducedMotion, type AnimatedStyle } from "react-native-reanimated";
@@ -34,7 +35,36 @@ const HALO_TRANSITION = {
   transitionTimingFunction: cssEaseOut,
 } satisfies AnimatedStyle<ViewStyle>;
 
+type LevelReader = (remote: boolean) => Promise<number>;
+
+// Keep audio-level updates local so the chat list never re-renders at meter rate.
+function AudioHalo({ status, readLevel, enabled }: {
+  status: LiveConversationStatus; readLevel?: LevelReader; enabled: boolean;
+}) {
+  const [level, setLevel] = useState(0);
+  useEffect(() => {
+    if (!enabled || !readLevel) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function sample() {
+      const value = await readLevel!(status === "speaking").catch(() => 0);
+      if (stopped) return;
+      setLevel(value);
+      timer = setTimeout(sample, 140);
+    }
+    void sample();
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [enabled, readLevel, status]);
+  return (
+    <Animated.View testID="live-state-halo" style={[styles.halo, HALO_TRANSITION, {
+      opacity: status === "ending" ? 0 : enabled ? 0.6 + level * 0.4 : 0.45,
+      transform: [{ scale: enabled ? 1 + level * 0.15 : 1 }],
+    }]} />
+  );
+}
+
 export function LiveConversationBar({
+  readLevel,
   lastTranscript,
   muted,
   onStop,
@@ -43,6 +73,7 @@ export function LiveConversationBar({
   progress = "",
   status,
 }: {
+  readLevel?: LevelReader;
   lastTranscript: string;
   muted: boolean;
   onStop: () => void;
@@ -90,17 +121,7 @@ export function LiveConversationBar({
         importantForAccessibility="no-hide-descendants"
         style={styles.mark}
       >
-        <Animated.View
-          testID="live-state-halo"
-          style={[
-            styles.halo,
-            HALO_TRANSITION,
-            {
-              opacity: status === "ending" ? 0 : ready ? 1 : 0.35,
-              transform: [{ scale: reduced || ready ? 1 : 0.94 }],
-            },
-          ]}
-        />
+        <AudioHalo status={status} readLevel={readLevel} enabled={!reduced && ready && (!muted || status === "speaking")} />
         <OrdiloMark size={32} />
         <View style={styles.badge}>
           {STATES.map(({ status: phase, icon: Icon }) => (

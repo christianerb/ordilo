@@ -1,3 +1,4 @@
+import { liveLevel } from "./live-level";
 import { getProductPlatform } from "./event-platform";
 import { AudioModule, setAudioModeAsync } from "expo-audio";
 import { randomUUID } from "expo-crypto";
@@ -98,6 +99,7 @@ export function useNativeLiveConversation({
   onTurn: (
     transcript: string,
     onEvent: (event: ChatStreamEvent) => void,
+    signal: AbortSignal,
   ) => Promise<string | null>;
   onError: (message: string) => void;
   // The server refused the session with 402 PREMIUM_REQUIRED: the family
@@ -134,9 +136,15 @@ export function useNativeLiveConversation({
   const awaitingAnswerRef = useRef(false);
   const setupAbortRef = useRef<AbortController | null>(null);
   const generationRef = useRef(0);
-  const turnRunningRef = useRef(false);
+  const activeTurn = useRef<AbortController | null>(null);
+  const readLevel = useCallback(async (remote: boolean) => {
+    const peer = peerRef.current;
+    if (!peer || (!remote && mutedRef.current)) return 0;
+    return liveLevel(await peer.getStats(), remote);
+  }, []);
   const pendingTurnRef = useRef<PendingTurn | null>(null);
   const transcriptRef = useRef("");
+  const receivedSpeech = useRef(false);
   const operationIdRef = useRef<string | null>(null);
   const startedAtRef = useRef<number | null>(null);
   const providerSecondsRef = useRef(0);
@@ -188,9 +196,12 @@ export function useNativeLiveConversation({
     }
     providerSecondsRef.current = 0;
     generationRef.current += 1;
-    turnRunningRef.current = false;
+    // A delivered answer still needs message_saved and done after Live closes.
+    if (awaitingAnswerRef.current) activeTurn.current?.abort();
+    activeTurn.current = null;
     pendingTurnRef.current = null;
     transcriptRef.current = "";
+    receivedSpeech.current = false;
     if (limitTimerRef.current) clearTimeout(limitTimerRef.current);
     if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
     if (delegationTimerRef.current) clearTimeout(delegationTimerRef.current);
@@ -230,6 +241,8 @@ export function useNativeLiveConversation({
     (reason: "user" | "limit" | "background" | "error") => {
       if (stopReasonRef.current) return;
       stopReasonRef.current = reason;
+      pendingTurnRef.current = null;
+      if (awaitingAnswerRef.current) activeTurn.current?.abort();
 
       const channel = dataChannelRef.current;
       if (channel?.readyState === "open") {
@@ -293,11 +306,16 @@ export function useNativeLiveConversation({
 
   async function runTurn(turn: PendingTurn, generation: number) {
     if (generation !== generationRef.current) return;
-    if (turnRunningRef.current) {
+    if (stopReasonRef.current) return;
+    if (activeTurn.current) {
       pendingTurnRef.current = turn;
+      // Preserve an answer already delivered while its persistence finishes.
+      if (awaitingAnswerRef.current) activeTurn.current.abort();
       return;
     }
-    turnRunningRef.current = true;
+    const controller = new AbortController();
+    activeTurn.current = controller;
+    const stale = () => controller.signal.aborted || generation !== generationRef.current || !!stopReasonRef.current;
     awaitingAnswerRef.current = true;
     lastTranscriptRef.current = turn.transcript;
     setLastTranscript(turn.transcript);
@@ -307,7 +325,7 @@ export function useNativeLiveConversation({
     const collector = createLiveTurnCollector();
     let delivered = false;
     const deliver = (content: string) => {
-      if (delivered || generation !== generationRef.current) return;
+      if (delivered || stale()) return;
       delivered = true;
       awaitingAnswerRef.current = false;
       clearProgressTimers();
@@ -319,7 +337,7 @@ export function useNativeLiveConversation({
     clearProgressTimers();
     progressTimersRef.current = LIVE_SPOKEN_PROGRESS_DELAYS_MS.map((delay) =>
       setTimeout(() => {
-        if (delivered || generation !== generationRef.current) return;
+        if (delivered || stale()) return;
         const update = spokenProgress(collector.stage, spoken);
         if (!update) return;
         spoken.add(update);
@@ -330,13 +348,13 @@ export function useNativeLiveConversation({
     try {
       const answer = turn.transcript
         ? await onTurnRef.current(turn.transcript, (event) => {
-            if (delivered || generation !== generationRef.current) return;
+            if (delivered || stale()) return;
             const update = collector.apply(event);
             if (update.progress) setProgress(update.progress);
             if (update.answer) deliver(update.answer);
-          })
+          }, controller.signal)
         : null;
-      if (generation !== generationRef.current) return;
+      if (stale()) return;
       deliver(
         answer?.trim() ||
           "Ich habe die Frage nicht sicher verstanden. Bitte sag sie noch einmal.",
@@ -345,20 +363,22 @@ export function useNativeLiveConversation({
       if (generation !== generationRef.current) return;
       deliver("Das hat gerade nicht geklappt. Bitte versuch es noch einmal.");
     } finally {
-      if (generation === generationRef.current) {
+      if (activeTurn.current === controller) {
         clearProgressTimers();
         awaitingAnswerRef.current = false;
-      }
-      turnRunningRef.current = false;
-      const pending = pendingTurnRef.current;
-      pendingTurnRef.current = null;
-      if (pending && generation === generationRef.current) {
-        void runTurn(pending, generation);
+        activeTurn.current = null;
+        const pending = pendingTurnRef.current;
+        pendingTurnRef.current = null;
+        if (pending) void runTurn(pending, generation);
       }
     }
   }
 
   function queueDelegation(delegationId: string, generation: number) {
+    if (awaitingAnswerRef.current) {
+      pendingTurnRef.current = null;
+      activeTurn.current?.abort();
+    }
     if (delegationTimerRef.current) {
       clearTimeout(delegationTimerRef.current);
     }
@@ -367,7 +387,7 @@ export function useNativeLiveConversation({
       transcriptRef.current = "";
       delegationTimerRef.current = null;
       void runTurn({ delegationId, transcript }, generation);
-    }, 120);
+    }, transcriptRef.current.trim() ? 60 : 220);
   }
 
   async function start() {
@@ -380,6 +400,7 @@ export function useNativeLiveConversation({
     setMicBlocked(false);
 
     const { data } = await getSupabase().auth.getSession();
+    if (generation !== generationRef.current) return;
     const token = data.session?.access_token;
     if (!token) {
       fail("Nicht angemeldet. Bitte melde dich erneut an.");
@@ -392,6 +413,7 @@ export function useNativeLiveConversation({
         playsInSilentMode: true,
         shouldRouteThroughEarpiece: false,
       });
+      if (generation !== generationRef.current) return;
       // WebRTC replaces the audio session configuration when the call
       // audio starts, so the speaker route has to be part of its own
       // configuration — before getUserMedia opens the audio unit.
@@ -432,14 +454,20 @@ export function useNativeLiveConversation({
         } catch {
           return;
         }
+        if (generation !== generationRef.current) return;
+        if (stopReasonRef.current && event.type !== "session.closed" && event.type !== "session.usage.updated") return;
         if (event.type === "session.started") {
           setStatus("listening");
         } else if (event.type === "session.input_transcript.delta") {
+          // Direct small talk has no delegation to consume its transcript.
+          if (receivedSpeech.current && !delegationTimerRef.current) transcriptRef.current = "";
+          receivedSpeech.current = false;
           // A fresh spoken turn begins: the finished line moves up as the
           // previous transcript so the bar can show the last two turns.
           if (!transcriptRef.current && lastTranscriptRef.current) {
             setPreviousTranscript(lastTranscriptRef.current);
           }
+          if (speechSettleTimerRef.current) clearTimeout(speechSettleTimerRef.current);
           transcriptRef.current += event.delta ?? "";
           const current = transcriptRef.current.trim();
           lastTranscriptRef.current = current;
@@ -451,17 +479,18 @@ export function useNativeLiveConversation({
             queueDelegation(delegationId, generation);
           }
         } else if (event.type === "session.output_transcript.delta") {
+          // A short backchannel in the middle of a sentence is not a new turn.
+          const utterance = transcriptRef.current.trim();
+          receivedSpeech.current = /[.!?]$/.test(utterance) ||
+            /^(?:guten (?:morgen|tag|abend)|hallo|hey|hi|moin|servus|grüß dich|danke)(?:,? ordilo)?$/i.test(utterance);
           setStatus("speaking");
           if (speechSettleTimerRef.current) {
             clearTimeout(speechSettleTimerRef.current);
           }
           speechSettleTimerRef.current = setTimeout(() => {
             speechSettleTimerRef.current = null;
-            if (
-              generation === generationRef.current &&
-              awaitingAnswerRef.current
-            ) {
-              setStatus("thinking");
+            if (generation === generationRef.current && !stopReasonRef.current) {
+              setStatus(awaitingAnswerRef.current ? "thinking" : "listening");
             }
           }, SPEECH_SETTLE_MS);
         } else if (event.type === "session.usage.updated") {
@@ -488,6 +517,7 @@ export function useNativeLiveConversation({
       const offer = await peer.createOffer({ offerToReceiveAudio: true });
       await peer.setLocalDescription(offer);
       await waitForIceGathering(peer);
+      if (generation !== generationRef.current || stopReasonRef.current) return;
       const sdp = peer.localDescription?.sdp;
       if (!sdp) throw new Error("Missing SDP");
 
@@ -555,6 +585,7 @@ export function useNativeLiveConversation({
         type: "answer",
         sdp: session.sdp,
       });
+      if (generation !== generationRef.current || stopReasonRef.current) return;
       limitTimerRef.current = setTimeout(
         () => {
           stopSession("limit");
@@ -607,6 +638,7 @@ export function useNativeLiveConversation({
     micBlocked,
     muted,
     progress,
+    readLevel,
     start,
     status,
     stop,
