@@ -1,4 +1,5 @@
 import "server-only";
+import { publicProfile } from "@/lib/agent/conversation";
 import { knownHamburg } from "@/lib/agent/school-holidays";
 import { editMemory, memorySchema, type MemoryCommand, type Memory } from "@/lib/agent/memory";
 import type { createClient } from "@/lib/supabase/admin";
@@ -44,5 +45,10 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     try { return knownHamburg(decode((await load()).sealed).notes); }
     catch { return false; }
   }
-  return { preferences, handle, hamburg };
+  async function profile() {
+    if (!auth.scopes.includes("tasks.read")) throw Error("Profile unavailable");
+    const { sealed, revision } = await load();
+    return { preferences: publicProfile(decode(sealed)), revision: revision ?? null };
+  }
+  return { preferences, handle, hamburg, profile };
 }
