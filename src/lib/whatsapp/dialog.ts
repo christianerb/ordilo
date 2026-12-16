@@ -8,7 +8,7 @@ import { DAILY_MESSAGE_LIMIT } from "@/lib/ai/rate-limit";
 import { invokeChannelTask } from "@/lib/channels/tasks";
 import { digest, equals, open, seal, type Config } from "./config";
 import type { Inbound, Reply } from "./messages";
-import { whatsappPilot } from "@/lib/agent/capabilities";
+import { conversationalPilot, whatsappPilot } from "@/lib/agent/capabilities";
 import { PlanningError, runAgentTurn } from "@/lib/agent/run";
 import type { Intent } from "@/lib/agent/contracts";
 import { proposalText, savedText } from "@/lib/agent/task-copy";
@@ -37,6 +37,7 @@ const stale = reply("Diese Auswahl ist nicht mehr gültig. Bitte frag noch einma
 export async function dialog(client: ReturnType<typeof createClient>, config: Config, job: Job,
   auth: { actor: string; family: string; scopes: string[] }, msg: Inbound): Promise<Reply | null> {
   const enabled = whatsappPilot(job.binding);
+  const conversational = conversationalPilot(job.binding, msg.to) && auth.scopes.includes("tasks.read");
   const lease = { job: job.id, claim: job.lease };
   const propose = auth.scopes.includes("tasks.propose");
   const button = (decision: string, key: string) => {
@@ -116,16 +117,32 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     const sources = pending?.data ?? [];
     if (history?.error || pending?.error) throw new PlanningError("Context unavailable");
     const context = history?.data ? readContext(config, job.binding, auth, history.data) : undefined;
-    const result = await runAgentTurn({
-      pendingCount: sources.length, text: msg.text, received: job.received_at, context, quoted: !!msg.context, part: msg.part, scopes: auth.scopes,
-    }, {
-      plan: input => planTurn(auth.actor, input),
+    const reads: import("@/lib/agent/tasks").TaskReads = {
       get: input => invokeChannelTask(client, {
         provider: "whatsapp", binding: job.binding, digest: job.subject,
       }, { action: "tasks.get", input }),
       list: input => invokeChannelTask(client, {
         provider: "whatsapp", binding: job.binding, digest: job.subject,
       }, { action: "tasks.list", input }),
+    };
+    if (conversational && !msg.part && !sources.length && (!context || context.exchange) &&
+        (!msg.context || context?.exchange)) {
+      try {
+        const { converse } = await import("@/lib/agent/assistant");
+        const answer = await converse({
+          actor: auth.actor, received: job.received_at, text: msg.text, reads,
+          previous: context?.exchange, profile: await memoryStore(client, config, job, auth).profile(),
+        });
+        if (answer) return answer;
+      } catch {
+        throw new PlanningError("Conversation unavailable");
+      }
+    }
+    const result = await runAgentTurn({
+      pendingCount: sources.length, text: msg.text, received: job.received_at,
+      context: context?.exchange ? undefined : context, quoted: !!msg.context, part: msg.part, scopes: auth.scopes,
+    }, {
+      plan: input => planTurn(auth.actor, input), ...reads,
     });
     switch (result.kind) {
       case "revise": {
@@ -158,7 +175,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       if (!auth.scopes.includes("tasks.read")) return reply("Bitte prüfe zuerst die Lesefreigabe in Ordilo.");
       return memoryStore(client, config, job, auth).handle(memory, msg.to);
     }
-    const local = enabled && directReply(msg.text);
+    const local = enabled && !conversational && directReply(msg.text);
     if (local) return reply(local);
     const { data, error } = await client.rpc("wa_reserve", { ...lease, budget: DAILY_MESSAGE_LIMIT,
       reply_to: msg.context ? digest(config, "sent", msg.context) : undefined,

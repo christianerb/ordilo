@@ -130,3 +130,20 @@ it("keeps memory commands local and binds encrypted notes to a single connection
     { command: "text", to: config.number, text: "Was hast du dir gemerkt?" })).rejects.toThrow();
   expect(understand).not.toHaveBeenCalled();
 });
+
+it("only runs a conversation for the bound recipient after the normal reservation", async () => {
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP", "1");
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", job.binding);
+  vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", config.number);
+  vi.stubEnv("ORDILO_AGENT_LOOP", "1");
+  const loop = await import("@/lib/agent/loop");
+  const run = vi.spyOn(loop, "runLoop").mockResolvedValue({ kind: "answer", text: "Was beschäftigt dich?" });
+  try {
+    expect((await text("Hey"))?.text).toBe("Was beschäftigt dich?");
+    expect(calls()).toEqual(["wa_reserve", "wa_agent_context", "wa_revision_sources", "wa_memory_read"]);
+    vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", "49123456780");
+    await text("Hey");
+    expect(run).toHaveBeenCalledOnce();
+    expect(calls()).not.toContain("wa_decide");
+  } finally { run.mockRestore(); }
+});

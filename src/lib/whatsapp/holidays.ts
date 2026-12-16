@@ -1,7 +1,7 @@
 import "server-only";
 import { memoryCommand } from "@/lib/agent/memory";
 import { holidayIntent, holidayRequest, hamburgCalendar, researchHamburg } from "@/lib/agent/school-holidays";
-import { extendedPilot } from "@/lib/agent/capabilities";
+import { conversationalPilot, extendedPilot } from "@/lib/agent/capabilities";
 import { hasAiDataSharingConsent } from "@/lib/ai/consent";
 import type { createClient } from "@/lib/supabase/admin";
 import { digest, equals, type Config } from "./config";
@@ -60,6 +60,7 @@ export async function holidays(client: ReturnType<typeof createClient>, config: 
     if (!await prepare({ ...request, kind: "place" })) return stale;
     return reply("Für welches Bundesland soll ich die " + request.name + " nachschauen?");
   }
+  if (!place && !request.write && conversationalPilot(job.binding, msg.to) && auth.scopes.includes("tasks.read")) return;
   const range = await researchHamburg(request, job.received_at).catch(() => undefined);
   const source = "\n\nStadt Hamburg · " + hamburgCalendar;
   if (!range) return reply("Ich konnte die " + request.name + " für diesen Zeitraum gerade nicht sicher bestätigen. Der Kalender bleibt unverändert." + source);
