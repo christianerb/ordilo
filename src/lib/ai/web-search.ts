@@ -188,6 +188,7 @@ export interface PublicWebSearchResult {
 export async function searchPublicWeb(
   rawQuery: string,
   privateTerms: string[] = [],
+  signal?: AbortSignal,
 ): Promise<PublicWebSearchResult> {
   const sanitized = sanitizeWebSearchQuery(rawQuery, privateTerms);
   if (!sanitized.ok) {
@@ -211,7 +212,7 @@ export async function searchPublicWeb(
     max_output_tokens: 800,
     reasoning: { effort: "low" },
     store: false,
-  });
+  }, signal ? { signal, timeout: 12000, maxRetries: 0 } : undefined);
 
   const citations = extractWebCitations(response);
   if (citations.length === 0) {
