@@ -47,7 +47,7 @@ async function resolve(intent: Intent, capabilities: ReturnType<typeof taskCapab
     if (action !== "list" && !match?.trim()) return clarify("Wie heißt die Aufgabe?");
     const tools = taskTools(services, capabilities.read);
     const filter = { match, from, through };
-    const result = await tools.search(filter);
+    const result = await tools.search(filter, action !== "list");
     if (!result) return reply("Ich konnte die Aufgaben nicht lesen. Bitte prüfe die Verbindung und das Datum.");
     const refs = { ...result, filter };
     const lines = result.visible.map((task, index) => (index + 1) + ". " + displayTitle(task.title) +

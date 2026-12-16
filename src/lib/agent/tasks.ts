@@ -21,7 +21,7 @@ export const displayDate = (day: string) => day.split("-").reverse().join(".");
 // The caller supplies only already-authorized reads. No model-generated ID is accepted.
 export function taskTools(reads: TaskReads, allowed: boolean) {
   let remaining = 3;
-  async function search(filter: Pick<Intent, "from" | "through" | "match">) {
+  async function search(filter: Pick<Intent, "from" | "through" | "match">, reserveGet = false) {
     const matches: TaskSummary[] = [];
     let offset = 0;
     while (allowed && remaining > 0) {
@@ -36,7 +36,7 @@ export function taskTools(reads: TaskReads, allowed: boolean) {
         matches.push(task);
       }
       const next = result.data.nextOffset;
-      if (next === null || matches.length > 8 || remaining === 0) {
+      if (next === null || matches.length > 8 || remaining === (reserveGet ? 1 : 0)) {
         return { visible: matches.slice(0, 8), more: next !== null || matches.length > 8 };
       }
       if (next !== offset + query.data.limit) return null;
