@@ -39,6 +39,7 @@ function context(otherDocuments: Array<{ id: string; title: string }> = [], read
       ...otherDocuments.map(document => ({ ...document, document_type: "contract", summary: "", category: "Mobilität", created_at: "2026-10-01T12:00:00Z" }))] :
       table === "document_pages" && readable ? [{ page_number: 2, ocr_markdown: "Bedingungen. ".repeat(80) + "\n\n" + document.text }] : [];
     const chain = {
+      lte: vi.fn(() => chain), or: vi.fn(() => chain),
       select: vi.fn(() => chain), eq: vi.fn(() => chain), in: vi.fn(() => chain), order: vi.fn(() => chain), limit: vi.fn(() => chain),
       maybeSingle: vi.fn(async () => ({ data: rows[0] ?? null, error: null })),
       then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data: table === "documents" && emptyDocumentLists ? [] : rows, error: null, count: rows.length }).then(resolve),
@@ -820,4 +821,13 @@ describe("follow-ups to the last cited document", () => {
     expect(create).toHaveBeenCalled();
     expect(JSON.stringify(result)).not.toContain("2025");
   });
+});
+
+it("answers a direct day query without a model round or a document search", async () => {
+  const ctx = context();
+  ctx.responseMode = "voice";
+  const result = await events(ctx, "Was steht morgen an?");
+  expect(create).not.toHaveBeenCalled();
+  expect(result).toContainEqual({ type: "text", content: "Morgen stehen keine Termine oder offenen Aufgaben mit Frist im Plan." });
+  expect(result.at(-1)).toEqual({type:"done"});
 });

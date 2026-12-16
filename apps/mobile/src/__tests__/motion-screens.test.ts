@@ -222,7 +222,8 @@ describe("native motion wiring", () => {
     expect(bar).toContain('transitionProperty: "opacity"');
     expect(bar).toContain("transitionTimingFunction: cssEaseOut");
     expect(bar).toContain("useReducedMotion()");
-    expect(bar).toContain("reduced || ready ? 1 : 0.94");
+    expect(bar).toContain("!reduced && ready");
+    expect(bar).toContain("enabled ? 1 + level * 0.15 : 1");
     expect(bar).toContain('accessibilityLiveRegion="polite"');
     expect(bar).toContain("<SpringPressable");
     expect(bar).not.toContain("key={status}");
