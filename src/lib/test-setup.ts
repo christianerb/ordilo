@@ -54,7 +54,7 @@ if (typeof Blob.prototype.arrayBuffer !== "function") {
  * (via useMountEffect) don't crash in tests. Tests that need a specific
  * match state should mock window.matchMedia themselves.
  */
-if (typeof window.matchMedia !== "function") {
+if (typeof window !== "undefined" && typeof window.matchMedia !== "function") {
   window.matchMedia = (query: string) =>
     ({
       matches: false,

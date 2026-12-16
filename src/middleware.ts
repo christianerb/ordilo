@@ -16,6 +16,8 @@ import {
  */
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  if (pathname === "/.well-known/oauth-authorization-server" ||
+      pathname === "/.well-known/oauth-protected-resource/api/mcp") return NextResponse.next();
   if (isPublicMarketingPath(pathname)) return NextResponse.next();
   if (pathname === "/" && !hasSupabaseSessionCookie(request)) {
     return NextResponse.next();
