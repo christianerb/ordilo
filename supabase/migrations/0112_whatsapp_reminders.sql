@@ -72,8 +72,12 @@ $$;
 
 create or replace function public.wa_reminder_active(job bigint,claim uuid)
 returns boolean language sql stable security invoker set search_path='' as $$
-  select exists(select from public.wa_jobs j join public.wa_reminders r on r.next_key=j.event_key
-    and r.binding=j.binding and r.queued and r.send_at between now()-interval '30 minutes' and now()
+  select exists(select from public.wa_jobs j join public.wa_reminders r on r.binding=j.binding and (
+      (r.source=j.id and r.confirmed_by is null and r.send_at>now() and j.received_at>now()-interval '15 minutes')
+      or (r.confirmed_by=j.id and not r.queued and r.send_at>now()-interval '30 minutes')
+      or (r.next_key=j.event_key and r.queued and r.send_at between now()-interval '30 minutes' and now()))
+    join public.channel_connections c on c.id=r.binding
+    join public.user_consents u on u.user_id=c.actor_id and u.ai_data_sharing='granted'
     where j.id=job and j.phase='outbox' and public.wa_authority(job,claim) is not null);
 $$;
 
@@ -81,11 +85,17 @@ create or replace function public.wa_clear_reminders()
 returns trigger language plpgsql security definer set search_path='' as $$
 begin
   if tg_table_name='channel_connections' then
+    if (old.actor_id,old.family_id,old.subject_digest,old.grants,old.activated_at,old.revoked_at)
+      is not distinct from (new.actor_id,new.family_id,new.subject_digest,new.grants,new.activated_at,new.revoked_at)
+      then return null; end if;
     delete from public.wa_reminders where binding=old.id;
   elsif tg_table_name='family_memberships' then
+    if tg_op='UPDATE' and (old.role,old.family_id,old.user_id) is not distinct from (new.role,new.family_id,new.user_id)
+      then return null; end if;
     delete from public.wa_reminders m using public.channel_connections c
       where m.binding=c.id and c.actor_id=old.user_id and c.family_id=old.family_id;
   else
+    if tg_op='UPDATE' and old.ai_data_sharing is not distinct from new.ai_data_sharing then return null; end if;
     delete from public.wa_reminders m using public.channel_connections c where m.binding=c.id and c.actor_id=old.user_id;
   end if;
   return null;

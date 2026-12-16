@@ -25,7 +25,7 @@ export async function offerReminder(client: Client, config: Config, job: Job, to
   }
   const next = digest(config, "reminder", job.event_key);
   const proposal = {
-    private: true, to, deferred: true,
+    private: true, to, deferred: true, reminder: true,
     expires: new Date(Math.min(start + 900000, when.getTime())).toISOString(),
     text: "Soll ich dich am " + label(when) + " Uhr hier an „" + reminder.text + "“ erinnern? Es kann ein paar Minuten später werden.",
     buttons: [{ id: sign(config, "confirm", job.event_key), title: "Ja, erinner mich" },
@@ -48,7 +48,7 @@ export async function decideReminder(client: Client, config: Config, job: Job, m
   const { data, error } = await client.rpc("wa_remind", {
     job: job.id, claim: job.lease, operation: match[1], original: match[2],
     reply_to: digest(config, "sent", msg.context),
-    content: seal(config, "outbox:" + job.event_key, { private: true, to: msg.to, text, deferred: true }),
+    content: seal(config, "outbox:" + job.event_key, { private: true, to: msg.to, text, deferred: true, reminder: match[1] === "confirm" }),
   });
   if (error) throw Error("Reminder decision failed");
   return data ? null : stale;

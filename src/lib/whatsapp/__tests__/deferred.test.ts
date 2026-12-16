@@ -19,7 +19,7 @@ it("commits an acknowledgement and one encrypted follow-up without retaining the
   expect(JSON.stringify(args)).not.toContain(msg.text);
   expect(JSON.stringify(args)).not.toContain(msg.to);
   expect(inbound.parse(open(config, "inbox:" + args.next_key, args.sealed))).toEqual({ ...msg, command: "other", afterFile: doc });
-  expect(open(config, "outbox:test", args.acknowledgement)).toMatchObject({ text: "Ich lese noch.", private: true, deferred: true });
+  expect(open(config, "outbox:test", args.acknowledgement)).toMatchObject({ text: "Ich lese noch.", private: true, deferred: true, statusFile: doc });
 });
 it("never promises a callback on a rejected checkpoint", async () => {
   const rpc = vi.fn().mockResolvedValue({ data: false });

@@ -65,6 +65,10 @@ begin
   assert public.wa_wait_for_file(n,l,v,repeat('c',64),'body','ack');
   assert not public.wa_wait_for_file(n,l,v,repeat('c',64),'body','ack');
   assert (select phase='outbox' and payload='ack' from public.wa_jobs where id=n);
+  update public.wa_jobs set lease=l,available_at=now()+interval '60 seconds' where id=n;
+  assert public.wa_file_status_allowed(n,l,v);
+  assert not public.wa_file_status_allowed(n,l,gen_random_uuid());
+  assert not public.wa_file_access(n,l,v);
   perform public.wa_release_files();
   assert not exists(select from public.wa_jobs where event_key=repeat('c',64));
   update public.wa_jobs set phase='sent',sent_digest='ack' where id=n;
@@ -91,5 +95,7 @@ begin
   update public.user_consents set ai_data_sharing='granted' where user_id=a;
   assert not public.wa_file_access(n,l,v);
   assert public.wa_file_context(n,l,'saved') is null;
+  update public.wa_jobs set phase='outbox' where id=n;
+  assert not public.wa_file_status_allowed(n,l,v);
 end $$;
 rollback;

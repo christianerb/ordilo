@@ -1825,6 +1825,7 @@ export type Database = {
       wa_release_reminders: { Args: Record<string, never>; Returns: undefined };
       wa_wait_for_file: { Args: { job: number; claim: string; doc: string; next_key: string; sealed: string; acknowledgement: string }; Returns: boolean };
       wa_release_files: { Args: Record<string, never>; Returns: undefined };
+      wa_file_status_allowed: { Args: { job: number; claim: string; doc: string }; Returns: boolean };
       wa_file_access: { Args: { job: number; claim: string; doc: string }; Returns: boolean };
       wa_file_edit: { Args: { job: number; claim: string; kind: string; source_key: string | null; reply_to: string | null; sealed: string | null; doc: string | null; path: string | null; mime: string | null }; Returns: boolean };
       wa_memory_read: { Args: { job: number; claim: string }; Returns: { revision: string | null; sealed: string | null } | null };

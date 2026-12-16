@@ -52,7 +52,7 @@ export async function waitForFile(client: Client, config: Config, job: Job, msg:
   const { data, error } = await client.rpc("wa_wait_for_file", {
     job: job.id, claim: job.lease, doc, next_key: next,
     sealed: seal(config, "inbox:" + next, { command: "other", text: msg.text, to: msg.to, afterFile: doc }),
-    acknowledgement: seal(config, "outbox:" + job.event_key, { ...reply(notice), to: msg.to, deferred: true }),
+    acknowledgement: seal(config, "outbox:" + job.event_key, { ...reply(notice), to: msg.to, deferred: true, statusFile: doc }),
   });
   if (error) throw Error("File follow-up checkpoint failed");
   return data ? null : expired;
@@ -90,7 +90,7 @@ export async function fileDialog(client: Client, config: Config, job: Job, auth:
   const lease = { job: job.id, claim: job.lease };
   if (msg.afterFile) {
     const result = await question(client, auth, lease, job.event_key, msg.afterFile, msg.text);
-    return result && { ...result, deferred: true };
+    return result && { ...result, deferred: true, statusFile: msg.afterFile };
   }
   const button = (action: string, source: string) => action + ":" + source + ":" + digest(config, "file", action + ":" + source);
   const label = (source: string) => JSON.stringify(["file", job.binding, auth.actor, auth.family, source]);

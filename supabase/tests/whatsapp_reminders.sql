@@ -17,12 +17,33 @@ begin
     values('first',h,b,now(),now()+interval '60 seconds',l,g) returning id into n;
   assert not public.wa_remind(n,l,'prepare','preview',now()+interval '25 hours',repeat('a',64),'body');
   assert public.wa_remind(n,l,'prepare','preview',now()+interval '1 hour',repeat('a',64),'body');
+  update public.wa_jobs set lease=l,available_at=now()+interval '60 seconds' where id=n;
+  update public.channel_connections set grants=grants where id=b;
+  update public.family_memberships set role=role where user_id=a and family_id=f;
+  update public.user_consents set ai_data_sharing='granted' where user_id=a;
+  assert public.wa_reminder_active(n,l);
+  begin
+    update public.user_consents set ai_data_sharing='declined' where user_id=a;
+    update public.user_consents set ai_data_sharing='granted' where user_id=a;
+    assert not public.wa_reminder_active(n,l);
+    raise exception 'rollback preview' using errcode='Z0001';
+  exception when sqlstate 'Z0001' then null;
+  end;
   update public.wa_jobs set phase='sent',sent_digest='sent1' where id=n;
   insert into public.wa_jobs(event_key,subject,binding,received_at,available_at,lease,grants)
     values('click',h,b,now(),now()+interval '60 seconds',l,g) returning id into click;
   assert not public.wa_remind(click,l,'confirm','ack',original=>'first',reply_to=>'unrelated');
   assert public.wa_remind(click,l,'confirm','ack',original=>'first',reply_to=>'sent1');
   assert not public.wa_remind(click,l,'confirm','ack',original=>'first',reply_to=>'sent1');
+  update public.wa_jobs set lease=l,available_at=now()+interval '60 seconds' where id=click;
+  assert public.wa_reminder_active(click,l);
+  begin
+    update public.user_consents set ai_data_sharing='declined' where user_id=a;
+    update public.user_consents set ai_data_sharing='granted' where user_id=a;
+    assert not public.wa_reminder_active(click,l);
+    raise exception 'rollback ack' using errcode='Z0001';
+  exception when sqlstate 'Z0001' then null;
+  end;
   update public.wa_reminders set send_at=now() where source=n;
   perform public.wa_release_reminders();
   assert not exists(select from public.wa_jobs where event_key=repeat('a',64));

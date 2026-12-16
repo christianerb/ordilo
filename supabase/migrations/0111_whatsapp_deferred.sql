@@ -55,3 +55,21 @@ revoke all on function public.wa_wait_for_file(bigint,uuid,uuid,text,text,text),
   from public,anon,authenticated;
 grant execute on function public.wa_wait_for_file(bigint,uuid,uuid,text,text,text),public.wa_release_files() to service_role;
 select cron.schedule('ordilo-wa-files','* * * * *','select public.wa_release_files()');
+
+-- Status messages carry no excerpts and may precede successful analysis.
+-- Preserve the stricter wa_file_access check for messages with document text.
+create or replace function public.wa_file_status_allowed(job bigint,claim uuid,doc uuid)
+returns boolean language sql stable security invoker set search_path='' as $$
+  select exists(
+    select from public.wa_jobs j join public.wa_jobs s on s.id=j.file_origin
+      and s.binding=j.binding and s.subject=j.subject and s.grants=j.grants
+    join public.channel_connections c on c.id=j.binding
+    join public.user_consents u on u.user_id=c.actor_id and u.ai_data_sharing='granted'
+    join public.documents d on d.id=s.file_ref and d.family_id=c.family_id and d.uploaded_by=c.actor_id
+    where j.id=job and j.phase='outbox' and public.wa_authority(job,claim) is not null
+      and s.id<j.id and s.phase='sent' and s.sent_digest is not null and s.file_ref=doc
+      and s.received_at>now()-interval '24 hours'
+  );
+$$;
+revoke all on function public.wa_file_status_allowed(bigint,uuid,uuid) from public,anon,authenticated;
+grant execute on function public.wa_file_status_allowed(bigint,uuid,uuid) to service_role;

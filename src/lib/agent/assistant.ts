@@ -3,9 +3,9 @@ import { z } from "zod";
 import { masked, previousExchange, remember, type publicProfile } from "./conversation";
 import { runLoop, type ReadTool } from "./loop";
 import { taskTools, type TaskReads } from "./tasks";
-import { hamburgCalendar, holidayRequest, researchHamburg } from "./school-holidays";
 import { browserTool } from "./browser";
 import { webTool } from "./research";
+import { holidayIntent, hamburgCalendar, holidayRequest, researchHamburg } from "./school-holidays";
 import { voice } from "./voice";
 import type { Exchange } from "./contracts";
 
@@ -27,7 +27,10 @@ export async function converse(input: Input) {
   let publicPeriod = "";
   const periods = new Map<string, NonNullable<Exchange["holiday"]>>();
   const prior = previous && input.previous?.holiday;
-  const known = prior && holiday.safeParse(prior).data;
+  const continuation = prior && holidayIntent(prior.name + " " + text, received);
+  const known = prior && !continuation?.other && !continuation?.question && holiday.safeParse(prior).data;
+  const location = holidayIntent(text, received);
+  const localBreak = location?.request && !location.other && (location.hamburg || preferences.home === "Hamburg");
   const reads: Record<string, ReadTool> = {
     deadlines: {
       description: "Anzahl offener Aufgaben und Fristtage im Zeitraum (inklusive). Kein Zugriff auf Termine.",
@@ -45,6 +48,8 @@ export async function converse(input: Input) {
       input: holiday,
       read: async args => {
         const query = holiday.parse(args);
+        if (!localBreak || !location?.request || query.name !== location.request.name ||
+            (location.request.year !== null && query.year !== location.request.year)) return { unavailable: true };
         const range = await researchHamburg({ ...query, write: false }, received);
         if (!range) return { unavailable: true };
         publicPeriod = query.name + " Hamburg " + range.start + " – " + range.end;
@@ -74,6 +79,7 @@ export async function converse(input: Input) {
     if (endpoint && hosts?.length) reads.openSource = browserTool(sources, endpoint, hosts);
   }
   const allowReminder = /\b(?:erinner(?:e|ung|n)?|weck(?:e)?)\b/i.test(text);
+  if (!localBreak) delete reads.hamburgSchoolBreak;
   const decision = await runLoop(actor, {
     allowReminder, allowHolidayProposal: !!known,
     instructions: voice(received, preferences) + `

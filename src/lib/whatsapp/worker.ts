@@ -146,8 +146,8 @@ async function processJob(client: Backend, config: Config, job: Job) {
         Date.now() >= Date.parse(job.received_at) + 86400000 - 10000) return finish("dead");
     if (output.expires && Date.parse(output.expires) <= Date.now()) return finish("dead");
     if (output.calendarRead && (!job.binding || process.env.ORDILO_AGENT_CALENDAR_BINDING !== job.binding)) return finish("dead");
-    if (output.conversational) {
-      if (!job.binding || !conversationalPilot(job.binding, output.to)) return finish("dead");
+    if (output.conversational || output.memoryRevision) {
+      if (!job.binding || !(output.conversational ? conversationalPilot(job.binding, output.to) : whatsappPilot(job.binding))) return finish("dead");
       const consent = await client.rpc("wa_memory_read", { job: job.id, claim: job.lease });
       if (consent.error) throw Error("Consent unavailable");
       if (!consent.data || (consent.data.revision ?? null) !== (output.memoryRevision ?? null)) return finish("dead");
@@ -158,17 +158,16 @@ async function processJob(client: Backend, config: Config, job: Job) {
       if (active.error) throw Error("Reminder check failed");
       if (!active.data) return finish("dead");
     }
+    if (output.statusFile) {
+      const status = await client.rpc("wa_file_status_allowed", { job: job.id, claim: job.lease, doc: output.statusFile });
+      if (status.error) throw Error("File status check failed");
+      if (!status.data) return finish("dead");
+    }
     if (output.fileRef) {
       if (!job.binding || !extendedPilot(job.binding, output.to)) return finish("dead");
       const { data, error } = await client.rpc("wa_file_access", { job: job.id, claim: job.lease, doc: output.fileRef });
       if (error) throw new Error("File check failed");
       if (!data) return finish("dead");
-    }
-    if (output.memoryRevision && !output.conversational) {
-      if (!job.binding || !whatsappPilot(job.binding)) return finish("dead");
-      const { data, error } = await client.rpc("wa_memory_read", { job: job.id, claim: job.lease });
-      if (error) throw new Error("Memory check failed");
-      if (data?.revision !== output.memoryRevision) return finish("dead");
     }
     const sent = await deliver(config, output.to, output, job.attempts);
     return sent ? finish("sent", sent) : finish("retry");
