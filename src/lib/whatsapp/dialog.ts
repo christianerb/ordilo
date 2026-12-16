@@ -9,6 +9,7 @@ import { invokeChannelTask } from "@/lib/channels/tasks";
 import { digest, equals, open, seal, type Config } from "./config";
 import type { Inbound, Reply } from "./messages";
 import { conversationalPilot, whatsappPilot } from "@/lib/agent/capabilities";
+import { protectedNames } from "@/lib/agent/research";
 import { PlanningError, runAgentTurn } from "@/lib/agent/run";
 import type { Intent } from "@/lib/agent/contracts";
 import { proposalText, savedText } from "@/lib/agent/task-copy";
@@ -132,9 +133,9 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         const answer = await converse({
           actor: auth.actor, received: job.received_at, text: msg.text, reads,
           privateNames: async () => {
-            const names = await client.from("family_members").select("name").eq("family_id", auth.family);
+            const names = await client.from("family_members").select("name,linked_user_id").eq("family_id", auth.family);
             if (names.error || !names.data) throw Error("Privacy filter unavailable");
-            return names.data.map(member => member.name);
+            return protectedNames(auth.actor, names.data);
           },
           previous: context?.exchange, profile: await memoryStore(client, config, job, auth).profile(),
         });
