@@ -2,6 +2,7 @@ import type { NextConfig } from "next";
 import { withSentryConfig } from "@sentry/nextjs";
 
 const nextConfig: NextConfig = {
+  serverExternalPackages: ["playwright-core"],
   experimental: {
     // Tree-shake barrel-export icon libraries so only used icons are bundled
     optimizePackageImports: ["lucide-react"],

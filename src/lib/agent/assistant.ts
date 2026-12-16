@@ -4,6 +4,7 @@ import { masked, previousExchange, remember, type publicProfile } from "./conver
 import { runLoop, type ReadTool } from "./loop";
 import { taskTools, type TaskReads } from "./tasks";
 import { hamburgCalendar, holidayRequest, researchHamburg } from "./school-holidays";
+import { browserTool } from "./browser";
 import { webTool } from "./research";
 import { voice } from "./voice";
 import type { Exchange } from "./contracts";
@@ -48,6 +49,9 @@ export async function converse(input: Input) {
   const sources = new Set<string>();
   if (input.privateNames && process.env.ORDILO_AGENT_WEB === "1") {
     reads.searchWeb = webTool(text, input.privateNames, sources);
+    const endpoint = process.env.ORDILO_BROWSER_WS;
+    const hosts = process.env.ORDILO_BROWSER_HOSTS?.split(",").map(host => host.trim()).filter(Boolean);
+    if (endpoint && hosts?.length) reads.openSource = browserTool(sources, endpoint, hosts);
   }
   const decision = await runLoop(actor, {
     instructions: voice(received, preferences) + `
