@@ -7,7 +7,7 @@ vi.mock("@/lib/scan/scan-context", () => ({
   }),
 }));
 const mockTaskEq = vi.fn();
-const mockTaskUpdate = vi.fn((_values: object) => ({ eq: mockTaskEq }));
+const mockTaskUpdate = vi.fn<(values: object) => { eq: typeof mockTaskEq }>(() => ({ eq: mockTaskEq }));
 vi.mock("@/lib/actions/client", () => ({
   submitTask: (values: object, id: string) => mockTaskUpdate(values).eq("id", id),
 }));
