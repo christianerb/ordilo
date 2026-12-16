@@ -11,6 +11,7 @@ import type { Inbound, Reply } from "./messages";
 import { whatsappPilot } from "@/lib/agent/capabilities";
 import { PlanningError, runAgentTurn } from "@/lib/agent/run";
 import type { Intent } from "@/lib/agent/contracts";
+import { proposalText, savedText } from "@/lib/agent/task-copy";
 import { directReply } from "@/lib/agent/replies";
 import { planTurn } from "@/lib/agent/plan";
 import { readContext } from "./context";
@@ -47,6 +48,19 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       ...lease, source_key: match[2], reply_to: digest(config, "sent", msg.context), decision: match[1],
     });
     if (error) throw new Error("Decision failed");
+    if (enabled && data?.state === "completed" && match[1] === "confirm") {
+      // The write has committed. A failed read must never trigger another decision.
+      const id = z.uuid().safeParse(data.taskId);
+      if (id.success && auth.scopes.includes("tasks.read")) {
+        const result = await invokeChannelTask(client, {
+          provider: "whatsapp", binding: job.binding, digest: job.subject,
+        }, { action: "tasks.get", input: { id: id.data } }).catch(() => null);
+        const task = taskSummarySchema.safeParse(result?.task);
+        if (task.success && task.data.id === id.data) return reply(savedText(task.data, job.received_at));
+      }
+      return reply("Alles klar, die Änderung ist gespeichert.");
+    }
+    if (enabled && data?.state === "rejected") return reply("Alles klar, dann lassen wir das so.");
     if (data?.state === "completed") return reply("Gespeichert. Du siehst die Änderung in Ordilo.");
     if (data?.state === "rejected") return reply("Abgebrochen.");
     return stale;
@@ -63,8 +77,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     if (p.values.title) lines.push("Titel „" + clean(p.values.title) + "“");
     if (p.values.due_date === null) lines.push("Frist entfernen");
     if (p.values.due_date) lines.push("Fällig am " + p.values.due_date.split("-").reverse().join("."));
-    const text = move ? "„" + clean(move) + "“" + (p.due ? " vom " + p.due.split("-").reverse().join(".") : "") +
-      " auf den " + p.values.due_date!.split("-").reverse().join(".") + " verschieben?" : lines.join("\n");
+    const text = enabled ? proposalText(p, job.received_at) : lines.join("\n");
     return { ...reply(text), expires: p.expires, buttons: [
       { id: button("confirm", job.event_key), title: label },
       { id: button("reject", job.event_key), title: "Abbrechen" },
@@ -72,7 +85,9 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
   }
   if (job.proposal_id) return prepare({});
   if (msg.command !== "text") return reply("Bitte schreib eine kurze Nachricht zu einer Aufgabe.");
-  if (/^(ja|ok|nein|abbrechen|bestätigen)[.!]?$/i.test(msg.text)) return reply("Bitte tippe auf den Button unter dem Vorschlag.");
+  if (/^(ja|ok|nein|abbrechen|bestätigen)[.!]?$/i.test(msg.text)) return reply(enabled
+    ? "Tippe bitte direkt unter meinem Vorschlag auf den passenden Button. So weiß ich, welchen du meinst."
+    : "Bitte tippe auf den Button unter dem Vorschlag.");
   async function clarify(text: string) {
     await client.rpc("wa_clarify", { ...lease, sealed: seal(config, "question:" + job.event_key, msg.part ? JSON.stringify(msg.part) : msg.text) });
     return reply(text);

@@ -1,0 +1,53 @@
+import "server-only";
+import type { TaskSummary } from "@ordilo/action-contract";
+import { berlinDay } from "@/lib/berlin-date";
+import { displayTitle } from "./tasks";
+
+type Preview = {
+  action: "tasks.create" | "tasks.update" | "tasks.complete";
+  title: string | null;
+  due: string | null;
+  values: { title?: string; due_date?: string | null };
+};
+
+function dayLabel(day: string, received: string) {
+  const today = berlinDay(new Date(received));
+  const diff = (Date.parse(day) - Date.parse(today)) / 86400000;
+  const format = (options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat("de-DE", { ...options, timeZone: "UTC" }).format(new Date(day));
+  const relative = diff === 0 ? "heute" : diff === 1 ? "morgen" : format({ weekday: "long" });
+  const date = format({ day: "numeric", month: "long", year: day.slice(0, 4) === today.slice(0, 4) ? undefined : "numeric" });
+  return relative + " (" + date + ")";
+}
+
+const quote = (title: string) => "„" + displayTitle(title) + "“";
+
+export function proposalText(p: Preview, received: string) {
+  const next = p.values.due_date;
+  const when = next ? dayLabel(next, received) : null;
+  if (p.action === "tasks.create") {
+    if (!p.values.title) throw new Error("Missing task title");
+    return "Klar, ich trag dir " + quote(p.values.title) + (when ? " für " + when : " ohne Datum") + " ein. Passt das so?";
+  }
+  if (!p.title) throw new Error("Missing task target");
+  const task = quote(p.title);
+  const old = p.due ? dayLabel(p.due, received) : null;
+  if (p.action === "tasks.complete") {
+    return "Soll ich " + task + (old ? " für " + old : "") + " abhaken?";
+  }
+  const changes = [];
+  if (p.values.title) changes.push("in " + quote(p.values.title) + " umbenennen");
+  if (when) changes.push(old ? "von " + old + " auf " + when + " verschieben" : "für " + when + " einplanen");
+  if (next === null) changes.push("das Datum entfernen");
+  if (!changes.length) throw new Error("Missing task changes");
+  return "Soll ich " + task + (old && !when ? " für " + old : "") + " " + changes.join(" und ") + "?";
+}
+
+export function savedText(task: TaskSummary, received: string) {
+  const title = quote(task.title);
+  if (task.status === "done") return "Erledigt! " + title + " ist abgehakt. ✅";
+  if (task.status !== "open") return "Alles klar, die Änderung ist gespeichert.";
+  return task.due_date
+    ? "Passt! " + title + " steht jetzt für " + dayLabel(task.due_date, received) + " auf deiner Liste."
+    : "Alles klar, " + title + " steht jetzt ohne Datum auf deiner Liste.";
+}

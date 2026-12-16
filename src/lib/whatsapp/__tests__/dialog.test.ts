@@ -92,3 +92,21 @@ it("authenticates conversation snapshots against the entire access boundary", as
   expect(readContext(config, randomUUID(), auth, data)).toBeUndefined();
   expect(readContext(config, job.binding, auth, { ...data, source: randomUUID() })).toBeUndefined();
 });
+
+it.each(["open", "done", "unavailable", "no-read"])("checks the saved result after the button only (%s)", async status => {
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP", "1");
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", job.binding);
+  vi.mocked(understand).mockResolvedValue([{ ...list, action: "create", title: day[1].title, due: tomorrow }]);
+  const proposal = await text("TÜV buchen morgen");
+  expect(proposal?.text).toContain("Passt das so?");
+  rpc.mockResolvedValueOnce({ data: { state: "completed", taskId: day[1].id } });
+  if (status === "unavailable") rpc.mockRejectedValueOnce(new Error("offline"));
+  else rpc.mockResolvedValueOnce({ data: { task: { ...day[1], status } } });
+  const access = status === "no-read" ? { ...auth, scopes: ["tasks.propose"] } : auth;
+  const result = await dialog(client, config, job, access, {
+    command: "button", to: config.number, text: "", context: "sent", button: proposal!.buttons![0].id,
+  });
+  expect(result?.text).toContain(status === "done" ? "abgehakt" : status === "open" ? "TÜV buchen" : "gespeichert");
+  expect(calls().filter(name => name === "wa_decide")).toHaveLength(1);
+  expect(calls().includes("channel_tasks")).toBe(status !== "no-read");
+});
