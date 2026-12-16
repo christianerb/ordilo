@@ -1,3 +1,4 @@
+import { dayRequest, familyDayAnswer } from "./family-day";
 import { meteredOpenAIFetch } from "@/lib/analytics/api-usage";
 import OpenAI from "openai";
 import { compareScannedDate, comparableEvidence, misattributesDocument, normalizeEvidence, normalizeFactText, pastDateStatedAsFuture, readableQuote, unsupportedRelativeDay } from "./document-evidence";
@@ -45,6 +46,7 @@ import { RERANK_TOP_K } from "@/lib/ai/reranking";
 export const VOICE_RESPONSE_INSTRUCTIONS = `SPRACHMODUS — diese Antwort wird in einem Live-Gespräch vorgelesen. Diese Regeln haben Vorrang vor den Regeln zu Länge, Markdown, Tabellen und Antwortkarten:
 - Antworte in ein bis drei kurzen, gesprochenen Sätzen. Die Antwort steht im ersten Satz.
 - Kein Markdown, keine Tabellen, keine Aufzählungszeichen, keine Links.
+- Formuliere fürs Ohr. Nenne zuerst die gesuchte Uhrzeit, Person oder Sache. Sprich Beträge und Daten natürlich aus. Bei einer Korrektur zählt nur die neue Frage. Lies keine Feldnamen, IDs oder Quellenlisten vor.
 - Bei mehreren Treffern nenne höchstens drei und sage, dass alles Weitere auf dem Bildschirm steht.
 - Geprüfte Dokumentsätze übernimmst du weiterhin wortgleich. Fakten kommen weiterhin nur aus Werkzeugergebnissen.
 - Änderungen bleiben Vorschläge: Sage, dass sie auf dem Bildschirm bestätigt werden müssen.
@@ -719,7 +721,8 @@ const ROUND_TIMEOUT_MS = 15_000;
  * a stalled embedding call (observed: 48 s) must not hold the turn
  * hostage; past the budget the model searches on its own.
  */
-const PREFETCH_TIMEOUT_MS = 12_000;
+// Leave room for the four-second relevance check plus parallel retrieval.
+const PREFETCH_TIMEOUT_MS = 6_000;
 
 /**
  * Rejects past the budget with a TimeoutError while leaving the underlying
@@ -893,6 +896,8 @@ STIMME — SO SCHREIBT ORDILO:
 - Aus einem Gültigkeitsdatum folgt nicht, dass nichts zu tun ist. Keine unbelegte Entwarnung, keine erfundenen nächsten Schritte.
 - Kein Ausrufezeichen-Enthusiasmus, keine Emojis, keine Werbesprache. Ruhig und zugewandt, nicht aufgedreht.
 - Verwende "du", fuer die Familie "ihr". Umgangssprachliches, natuerliches Deutsch — nichts Behoerdliches, keine Fachbegriffe.
+- Bei Erleichterung oder einem kleinen Erfolg darf eine beiläufige, passende Pointe folgen. Beispiel nach erledigtem Papierkram: „Dann darf der Küchentisch wieder ein Küchentisch sein.“ Variiere und lass es meist bei der Antwort. Bei Stress, Krankheit, Geldsorgen, Fristen und unsicheren Fakten kein Humor.
+- Verbinde Termine, Aufgaben und Briefe nur bei belegtem Zusammenhang. Bei Fragen nach Zuständigkeit prüfe list_tasks. Personen im Brief sind keine Zuständigen. „Vorgesehen“ ist keine Übernahme, „übernommen“ ist nicht „erledigt“. Bei fehlendem Nachweis bleib offen. Erwähne nur, was gerade hilft, und biete höchstens einen konkreten nächsten Schritt an.
 - Wenn jemand "Danke" sagt, antworte kurz und warm, z.B. "Gerne!" oder "Kein Problem." Wenn jemand Neuigkeiten oder Erfolge erzaehlt, freu dich mit. Laeuft eine Frist bald ab, erinnere sanft.
 
 SO KLINGT DAS (die Beispielantwort ist auch in der Rechtschreibung das Vorbild — schreib Umlaute und ß immer aus):
@@ -1367,7 +1372,8 @@ export async function streamAgenticAnswer(
   const inventory = documentInventoryRequest(query);
   if (inventory) return streamDocumentList(null, toolContext, inventory.documentType);
 
-  const client = getOpenAIClient();
+  const day = dayRequest(query, truncatedHistory);
+  const configuredClient = day ? null : getOpenAIClient();
   const voice = toolContext.responseMode === "voice";
   const systemPrompt = voice
     ? `${buildAgenticSystemPrompt(familyContext)}\n\n${VOICE_RESPONSE_INSTRUCTIONS}`
@@ -1471,6 +1477,25 @@ export async function streamAgenticAnswer(
       };
 
       try {
+        if (day) {
+          const tool = day.scope === "tasks" ? "list_tasks" : "query_calendar_events";
+          send({ type: "tool", tool, state: "start" });
+          toolContext.searchedScopes?.add("family");
+          toolContext.toolCallCount = (toolContext.toolCallCount ?? 0) + 1;
+          const answer = await withTimeout(familyDayAnswer(day, toolContext), 1200, "day lookup").catch(() => null);
+          toolContext.signal?.throwIfAborted();
+          send({ type: "tool", tool, state: answer ? "done" : "error" });
+          if (answer) {
+            toolContext.responseState = "answered";
+            send({ type: "text", content: answer });
+            send({ type: "sources", sources: [] });
+            send({ type: "response_state", state: "answered" });
+            send({ type: "done" });
+            controller.close();
+            return;
+          }
+        }
+        const client = configuredClient ?? getOpenAIClient();
         // Open the stream before retrieval so even slow topic searches
         // report activity. A second question still needs the full agent.
         if (familyContext.documentCount > 0 && documentTopicListRequest(query) && !asksSeveralThings(query)) {
@@ -1543,11 +1568,28 @@ export async function streamAgenticAnswer(
             // stalled search (observed: 48 s on a slow embedding call)
             // must not hold the whole turn hostage. Past the budget the
             // turn continues without it — the model searches on its own.
+            // A late prefetch must never change the evidence for an active answer.
+            const local: ToolContext = {
+              ...toolContext, sources: [...toolContext.sources],
+              documentEvidence: [...(toolContext.documentEvidence ?? [])],
+              relevantDocumentIds: new Set(toolContext.relevantDocumentIds),
+              readPageTexts: [...(toolContext.readPageTexts ?? [])], timings: [],
+            };
+            // Mark the attempt before waiting. A failure is not permission to
+            // use unranked evidence or skip document verification.
+            toolContext.relevantDocumentIds ??= new Set();
+            toolContext.documentSearchCount = (toolContext.documentSearchCount ?? 0) + 1;
             const output = await withTimeout(
-              executeTool("search_documents", args, toolContext),
+              executeTool("search_documents", args, local),
               PREFETCH_TIMEOUT_MS,
               "prefetch search",
             );
+            toolContext.sources.splice(0, toolContext.sources.length, ...local.sources);
+            toolContext.documentSearchCount = local.documentSearchCount;
+            toolContext.documentEvidence = local.documentEvidence;
+            toolContext.readPageTexts = local.readPageTexts;
+            toolContext.relevantDocumentIds = local.relevantDocumentIds;
+            toolContext.timings.push(...(local.timings ?? []));
             addLookup("search_documents", args, output);
             const documentCount = new Set(toolContext.documentEvidence?.map(page => page.documentId)).size;
             send({ type: "tool", tool: "search_documents", state: "done", document_count: documentCount });
