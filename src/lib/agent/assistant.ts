@@ -28,7 +28,8 @@ export async function converse(input: Input) {
   const periods = new Map<string, NonNullable<Exchange["holiday"]>>();
   const prior = previous && input.previous?.holiday;
   const continuation = prior && holidayIntent(prior.name + " " + text, received);
-  const known = prior && !continuation?.other && !continuation?.question && holiday.safeParse(prior).data;
+  const known = prior && continuation?.request && !continuation.other &&
+    holiday.safeParse({ ...prior, year: continuation.request.year ?? prior.year }).data;
   const location = holidayIntent(text, received);
   const localBreak = location?.request && !location.other && (location.hamburg || preferences.home === "Hamburg");
   const reads: Record<string, ReadTool> = {
