@@ -86,7 +86,8 @@ export async function familyDayAnswer(request: Request, ctx: ToolContext): Promi
   if ((appointments && (!appointments.data || appointments.error || appointments.data.length > 500))
       || (due && (!due.data || due.error))) return null;
   const events = (appointments?.data ?? [])
-    .filter((e) => eventOccursOn({ ...e, recurrence_exceptions: e.recurrence_exceptions ?? [] } as EventOccurrenceSource, date))
+    .map(e => ({ ...e, recurrence_exceptions: e.recurrence_exceptions ?? [] }))
+    .filter(e => eventOccursOn(e as EventOccurrenceSource, date))
     .sort((a, b) => (a.starts_time ?? "99").localeCompare(b.starts_time ?? "99"));
   const tasks = due?.data ?? [];
   if (events.length + tasks.length > (ctx.responseMode === "voice" ? 3 : 8)) return null;
@@ -94,7 +95,8 @@ export async function familyDayAnswer(request: Request, ctx: ToolContext): Promi
   const labels = await assignmentLabels(ctx, tasks);
   const spoken: string[] = [];
   const lines = events.map((e) => {
-    const startsToday = e.starts_on === date || e.starts_on === e.ends_on;
+    // A zero-duration copy only matches the first day of each occurrence.
+    const startsToday = eventOccursOn({ ...e, ends_on: e.starts_on } as EventOccurrenceSource, date);
     const time = e.all_day ? "Ganztägig" : e.starts_time && startsToday ? `${e.starts_time.slice(0, 5)} Uhr` : null;
     const title = plain(e.title);
     spoken.push(time ? `${title}, ${time === "Ganztägig" ? "ganztägig" : "um " + time}` : title);

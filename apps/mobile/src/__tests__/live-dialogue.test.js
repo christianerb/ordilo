@@ -97,15 +97,31 @@ it("does not interrupt saving or speak a ready answer twice", async () => {
   expect(mockChannel.send.mock.calls.map(([json]) => JSON.parse(json).content)).toEqual(["Um acht.", "Am Schultor."]);
 });
 
-it("keeps local small talk out of a delegated family question", async () => {
+it.each(["Guten Morgen!", "Guten Morgen", "Hallo Ordilo"])("keeps %s out of a delegated family question", async (greeting) => {
   const onTurn = jest.fn().mockResolvedValue("Keine Termine.");
   await act(async () => { tree = renderer.create(<Harness onTurn={onTurn} />); });
   await act(async () => {
     await live.current.start();
     event("started");
-    event("input_transcript.delta", {delta:"Guten Morgen!"});
+    event("input_transcript.delta", {delta:greeting});
     event("output_transcript.delta", {delta:"Hallo!"});
   });
   await delegate("Was steht heute an?", "plan");
   expect(onTurn.mock.calls[0][0]).toBe("Was steht heute an?");
+});
+
+it("keeps a delivered answer saving after the session closes", async () => {
+  let finish;
+  const onTurn = jest.fn((_question, emit) => {
+    emit({type:"text", content:"Um acht."});
+    emit({type:"answer_ready"});
+    return new Promise(resolve => { finish = resolve; });
+  });
+  await act(async () => { tree = renderer.create(<Harness onTurn={onTurn} />); });
+  await act(async () => { await live.current.start(); event("started"); });
+  await delegate("Wann geht es los?", "one");
+  await act(async () => { live.current.stop(); event("closed"); });
+  expect(onTurn.mock.calls[0][2].aborted).toBe(false);
+  await act(async () => { finish("Um acht."); });
+  expect(live.current.status).toBe("idle");
 });

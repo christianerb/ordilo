@@ -1973,6 +1973,18 @@ async function executeListDocuments(
 
 // ---------------------------------------------------------------------------
 
+function upcomingTasks<T extends { due_date: string | null }>(tasks: T[], days?: number) {
+  if (days === undefined || days <= 0) return tasks;
+  const now = new Date();
+  const today = familyDate(0, now);
+  const limit = familyDate(days, now);
+  return tasks.filter(t => t.due_date && t.due_date >= today && t.due_date <= limit);
+}
+
+function assignmentText(task: { id: string; assigned_to: string | null }, labels: Map<string, string>) {
+  return task.assigned_to ? labels.get(task.id) ?? "unbekannt" : "nicht zugewiesen";
+}
+
 async function executeListTasks(
   args: Record<string, unknown>,
   ctx: ToolContext,
@@ -1997,15 +2009,7 @@ async function executeListTasks(
     return JSON.stringify({ error: "Aufgaben konnten nicht geladen werden." });
   }
 
-  let tasks = data ?? [];
-
-  // Filter by upcoming days if requested.
-  if (upcomingDays !== undefined && upcomingDays > 0) {
-    const now = new Date();
-    const today = familyDate(0, now);
-    const limit = familyDate(upcomingDays, now);
-    tasks = tasks.filter((t) => t.due_date && t.due_date >= today && t.due_date <= limit);
-  }
+  const tasks = upcomingTasks(data ?? [], upcomingDays);
 
   if (tasks.length === 0) {
     return JSON.stringify({ tasks: [], message: "Keine Aufgaben gefunden." });
@@ -2045,7 +2049,7 @@ async function executeListTasks(
   const labels = await assignments;
   return JSON.stringify({
     tasks: tasks.map((t) => ({
-      zuständigkeit: t.assigned_to ? labels.get(t.id) ?? "unbekannt" : "nicht zugewiesen",
+      zuständigkeit: assignmentText(t, labels),
       document_id: t.document_id ?? undefined,
       id: t.id,
       titel: t.title,
@@ -2793,15 +2797,7 @@ async function executeGraphQuery(
       nullsFirst: false,
     });
 
-    let tasks = taskData ?? [];
-
-    // Filter by upcoming days if requested
-    if (upcomingDays !== undefined && upcomingDays > 0) {
-      const now = new Date();
-      const today = familyDate(0, now);
-      const limit = familyDate(upcomingDays, now);
-      tasks = tasks.filter((t) => t.due_date && t.due_date >= today && t.due_date <= limit);
-    }
+    const tasks = upcomingTasks(taskData ?? [], upcomingDays);
 
     const assignments = assignmentLabels(ctx, tasks).catch(() => new Map<string, string>());
     // Enrich with document titles
@@ -2821,7 +2817,7 @@ async function executeGraphQuery(
 
     const labels = await assignments;
     result.tasks = tasks.map((t) => ({
-      zuständigkeit: t.assigned_to ? labels.get(t.id) ?? "unbekannt" : "nicht zugewiesen",
+      zuständigkeit: assignmentText(t, labels),
       document_id: t.document_id ?? undefined,
       id: t.id,
       titel: t.title,

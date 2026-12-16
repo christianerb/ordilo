@@ -56,6 +56,15 @@ describe("family day shortcut", () => {
       expect(filters).toContainEqual(["tasks", ...filter]);
     }
   });
+  it("gives the start time only on the first day of each weekly trip", async () => {
+    const {ctx} = fixture({calendar_events:[{
+      ...event, starts_on: familyDate(-7), ends_on: familyDate(-6), recurrence: "weekly",
+    }]});
+    expect(await familyDayAnswer({scope:"calendar", day:"heute"},ctx)).toContain("08:00 Uhr");
+    const next = await familyDayAnswer({scope:"calendar", day:"morgen"},ctx);
+    expect(next).toContain("Klassenfahrt");
+    expect(next).not.toContain("08:00 Uhr");
+  });
   it("never promotes reassignment to acceptance and skips cancelled occurrences", async () => {
     const {ctx} = fixture({calendar_events:[{...event, recurrence_exceptions:[today]}],
       task_acceptances:[{...receipt, user_id:"old"}]});

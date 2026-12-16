@@ -196,7 +196,8 @@ export function useNativeLiveConversation({
     }
     providerSecondsRef.current = 0;
     generationRef.current += 1;
-    activeTurn.current?.abort();
+    // A delivered answer still needs message_saved and done after Live closes.
+    if (awaitingAnswerRef.current) activeTurn.current?.abort();
     activeTurn.current = null;
     pendingTurnRef.current = null;
     transcriptRef.current = "";
@@ -479,7 +480,9 @@ export function useNativeLiveConversation({
           }
         } else if (event.type === "session.output_transcript.delta") {
           // A short backchannel in the middle of a sentence is not a new turn.
-          receivedSpeech.current = /[.!?]$/.test(transcriptRef.current.trim());
+          const utterance = transcriptRef.current.trim();
+          receivedSpeech.current = /[.!?]$/.test(utterance) ||
+            /^(?:guten (?:morgen|tag|abend)|hallo|hey|hi|moin|servus|grüß dich|danke)(?:,? ordilo)?$/i.test(utterance);
           setStatus("speaking");
           if (speechSettleTimerRef.current) {
             clearTimeout(speechSettleTimerRef.current);
