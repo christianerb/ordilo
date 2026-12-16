@@ -1812,6 +1812,10 @@ export type Database = {
     };
     Views: Record<string, never>;
     Functions: {
+      mcp_proposal_source: {
+        Args: { proposal: string };
+        Returns: Record<string, unknown> | null;
+      };
       exchange_mcp_code: {
         Args: {
           code_digest: string; verifier_challenge: string; client_name: string; callback_uri: string;
