@@ -85,19 +85,36 @@ export async function familyDayAnswer(request: Request, ctx: ToolContext): Promi
   ]);
   if ((appointments && (!appointments.data || appointments.error || appointments.data.length > 500))
       || (due && (!due.data || due.error))) return null;
-  const events = (appointments?.data ?? [])
-    .map(e => ({ ...e, recurrence_exceptions: e.recurrence_exceptions ?? [] }))
-    .filter(e => eventOccursOn(e as EventOccurrenceSource, date))
-    .sort((a, b) => (a.starts_time ?? "99").localeCompare(b.starts_time ?? "99"));
+  const rows = appointments?.data ?? [];
+  const events: (typeof rows[number] & { startsToday: boolean })[] = [];
+  for (const row of rows) {
+    const event = { ...row, recurrence_exceptions: row.recurrence_exceptions ?? [] } as EventOccurrenceSource;
+    if (event.recurrence === "none") {
+      if (eventOccursOn(event, date)) events.push({ ...row, startsToday: event.starts_on === date });
+      continue;
+    }
+    // Search for actual starts, including the previous month/year. A skipped
+    // start cancels the entire occurrence. Leave long spans to the full tool.
+    const duration = (Date.parse(event.ends_on) - Date.parse(event.starts_on)) / 86_400_000;
+    if (!Number.isInteger(duration) || duration < 0 || duration > 31) return null;
+    const startOnly = { ...event, ends_on: event.starts_on };
+    for (let offset = 0; offset <= duration; offset++) {
+      const start = new Date(Date.parse(date) - offset * 86_400_000).toISOString().slice(0, 10);
+      if (start < event.starts_on) break;
+      if (eventOccursOn(startOnly, start)) {
+        events.push({ ...row, startsToday: offset === 0 });
+        break;
+      }
+    }
+  }
+  events.sort((a, b) => (a.starts_time ?? "99").localeCompare(b.starts_time ?? "99"));
   const tasks = due?.data ?? [];
   if (events.length + tasks.length > (ctx.responseMode === "voice" ? 3 : 8)) return null;
   const when = day[0].toUpperCase() + day.slice(1);
   const labels = await assignmentLabels(ctx, tasks);
   const spoken: string[] = [];
   const lines = events.map((e) => {
-    // A zero-duration copy only matches the first day of each occurrence.
-    const startsToday = eventOccursOn({ ...e, ends_on: e.starts_on } as EventOccurrenceSource, date);
-    const time = e.all_day ? "Ganztägig" : e.starts_time && startsToday ? `${e.starts_time.slice(0, 5)} Uhr` : null;
+    const time = e.all_day ? "Ganztägig" : e.starts_time && e.startsToday ? `${e.starts_time.slice(0, 5)} Uhr` : null;
     const title = plain(e.title);
     spoken.push(time ? `${title}, ${time === "Ganztägig" ? "ganztägig" : "um " + time}` : title);
     return [time, title].filter(Boolean).join(" · ");

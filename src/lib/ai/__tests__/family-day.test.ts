@@ -65,6 +65,25 @@ describe("family day shortcut", () => {
     expect(next).toContain("Klassenfahrt");
     expect(next).not.toContain("08:00 Uhr");
   });
+  it.each([
+    ["monthly", "2026-10-30", "2026-11-01", "2026-11-30", "2026-12-01"],
+    ["yearly", "2025-12-31", "2026-01-02", "2026-12-31", "2027-01-01"],
+  ])("includes ongoing %s trips across boundaries unless cancelled", async (recurrence, starts_on, ends_on, start, date) => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(date + "T12:00:00Z"));
+      const trip = { ...event, recurrence, starts_on, ends_on };
+      const request = {scope:"calendar", day:"heute"} as const;
+      const text = await familyDayAnswer(request, fixture({calendar_events:[trip]}).ctx);
+      expect(text).toContain("Klassenfahrt");
+      expect(text).not.toContain("08:00 Uhr");
+      const cancelled = { ...trip, recurrence_exceptions: [start] };
+      expect(await familyDayAnswer(request, fixture({calendar_events:[cancelled]}).ctx))
+        .not.toContain("Klassenfahrt");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("never promotes reassignment to acceptance and skips cancelled occurrences", async () => {
     const {ctx} = fixture({calendar_events:[{...event, recurrence_exceptions:[today]}],
       task_acceptances:[{...receipt, user_id:"old"}]});
