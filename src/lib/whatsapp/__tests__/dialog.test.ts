@@ -1,0 +1,67 @@
+// @vitest-environment node
+import { randomBytes, randomUUID } from "node:crypto";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { conversation, day, received, tomorrow } from "@/lib/ai/evals/agent-dialog";
+import { dialog } from "../dialog";
+import { understand } from "../intent";
+import { digest } from "../config";
+
+vi.mock("../intent", () => ({ understand: vi.fn() }));
+vi.mock("@/lib/ai/consent", () => ({ hasAiDataSharingConsent: async () => true }));
+
+const config = { phoneId: "123", number: "49123456789", version: "v27.0",
+  access: "", verify: "", secret: "", key: randomBytes(32).toString("hex") };
+const job = { id: 1, lease: randomUUID(), binding: randomUUID(), subject: digest(config, "sender", config.number),
+  received_at: received, event_key: digest(config, "inbound", "message") };
+const auth = { actor: randomUUID(), family: randomUUID(), scopes: ["tasks.read", "tasks.propose"] };
+const list = { action: "list" as const, match: null, title: null, due: null,
+  clearDue: false, from: tomorrow, through: tomorrow };
+const rpc = vi.fn();
+const client = { rpc } as unknown as Parameters<typeof dialog>[0];
+const text = (value: string) => dialog(client, config, job, auth, { command: "text", to: config.number, text: value });
+const calls = () => rpc.mock.calls.map(([name]) => name);
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.stubEnv("BILLING_ENTITLEMENTS_ENABLED", "0");
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP", "0");
+  rpc.mockImplementation(async (name, args) => {
+    if (name === "channel_tasks") return { data: { tasks: day, nextOffset: null } };
+    if (name === "wa_prepare") return { data: { ...args.command, title: null, due: null, expires: "2026-12-16T12:10:00Z" } };
+    if (name === "wa_decide") return { data: { state: args.decision === "confirm" ? "completed" : "rejected" } };
+    if (["wa_reserve", "wa_clarify", "wa_split"].includes(name)) return { data: {} };
+    throw new Error("Unexpected RPC " + name);
+  });
+});
+afterEach(() => { vi.unstubAllEnvs(); });
+
+it("lists only through the verified channel and never writes when reading", async () => {
+  vi.mocked(understand).mockResolvedValue([list]);
+  const reply = await text(conversation[0].text);
+  expect(reply?.text).toBe("• Schulformular ausfüllen · 17.12.2026\n• TÜV buchen · 17.12.2026");
+  expect(calls()).toEqual(["wa_reserve", "channel_tasks"]);
+  expect(rpc.mock.calls[1][1]).toMatchObject({ binding: job.binding, digest: job.subject, operation: "tasks.list" });
+});
+
+it.each(["confirm", "reject"])("requires an authentic button for %s", async decision => {
+  vi.mocked(understand).mockResolvedValue([{ ...list, action: "create", title: "Test", due: tomorrow }]);
+  const proposal = await text("Erstelle Test für morgen");
+  expect(calls()).toEqual(["wa_reserve", "wa_prepare"]);
+  await text("Ja");
+  const button = proposal!.buttons![decision === "confirm" ? 0 : 1].id;
+  const click = { command: "button" as const, to: config.number, text: "", context: "sent", button };
+  await dialog(client, config, job, auth, { ...click, button: button + "0" });
+  expect(calls()).not.toContain("wa_decide");
+  const result = await dialog(client, config, job, auth, click);
+  expect(result?.text).toContain(decision === "confirm" ? "Gespeichert" : "Abgebrochen");
+  expect(rpc.mock.calls.at(-1)?.[1]).toMatchObject({ decision, reply_to: digest(config, "sent", "sent") });
+  expect(understand).toHaveBeenCalledTimes(1);
+});
+
+it("reserves and splits a multi-request once without executing it", async () => {
+  vi.mocked(understand).mockResolvedValue([list, { ...list, action: "complete", match: "TÜV" }]);
+  expect(await text("Was ist morgen? TÜV ist erledigt.")).toBeNull();
+  expect(calls()).toEqual(["wa_reserve", "wa_split"]);
+  expect(rpc.mock.calls[1][1].parts).toHaveLength(2);
+  expect(JSON.stringify(rpc.mock.calls)).not.toContain("TÜV");
+});

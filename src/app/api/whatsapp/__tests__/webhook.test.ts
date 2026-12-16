@@ -117,3 +117,20 @@ it.each([
     log.mockRestore();
   }
 });
+
+it.each([
+  ["pair", "", "Verbindungen"],
+  ["stop", "Stopp", "getrennt"],
+  ["text", "Hilfe", "Offene Aufgaben"],
+])("keeps %s available without model or connection", async (command, text, expected) => {
+  const config = whatsappConfig()!;
+  const job = { id: 1, subject: digest(config, "sender", number), binding: command === "pair" ? id : null,
+    event_key: "test", phase: "inbox", lease: id, received_at: new Date().toISOString(),
+    payload: seal(config, "inbox:test", { command, text, to: number }) };
+  rpc.mockResolvedValueOnce({ data: job }).mockResolvedValueOnce({ data: null })
+    .mockResolvedValueOnce({ data: true }).mockResolvedValueOnce({ data: null });
+  await drainWhatsApp({ rpc } as never);
+  const output = open(config, "outbox:test", rpc.mock.calls[2][1].content);
+  expect(output).toMatchObject({ text: expect.stringContaining(expected), private: false });
+  expect(rpc.mock.calls.map(([name]) => name)).toEqual(["wa_claim_job", "wa_authority", "wa_finish", "wa_claim_job"]);
+});
