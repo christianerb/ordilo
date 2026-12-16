@@ -17,22 +17,35 @@ export function position(text: string) {
   return match && (match[2] ? Number(match[2]) : ordinal.indexOf(match[1].toLowerCase()) + 1);
 }
 
+function matchesSelection(task: Context["visible"][number], intent: Intent) {
+  const title = intent.match?.normalize("NFC").trim().toLocaleLowerCase("de");
+  return (!title || task.title.normalize("NFC").toLocaleLowerCase("de").includes(title)) &&
+    (!intent.from || !!task.due_date && task.due_date >= intent.from) &&
+    (!intent.through || !!task.due_date && task.due_date <= intent.through);
+}
+
 export function followUp(intent: Intent, refs: Context | undefined, text: string, quoted: boolean) {
   const explicit = position(text);
   const index = explicit ?? intent.position;
   if (explicit === 0 || (explicit && intent.position && explicit !== intent.position)) return null;
   if (quoted && !refs) return null;
+  const selection = refs?.question === "select" && intent.action === "clarify" &&
+    intent.purpose === "task" && (intent.match?.trim() || intent.from || intent.through);
+  if (index == null && selection && refs?.pending) {
+    const matches = refs.visible.filter(task => matchesSelection(task, intent));
+    if (refs.more || matches.length !== 1) return null;
+    return { intent: refs.pending, target: matches[0] };
+  }
   if (index != null || (quoted && !intent.match && ["complete", "update"].includes(intent.action))) {
     if (!refs) return null;
     const slot = index || (refs.visible.length === 1 && !refs.more ? 1 : 0);
     const target = refs.visible[slot - 1];
-    if (!target || intent.action === "create") return null;
+    if (!target || intent.action === "create" || !matchesSelection(target, intent)) return null;
     const next = refs.pending && intent.action === "clarify" && intent.purpose === "task" ? refs.pending : intent;
     return { intent: next, target };
   }
   if (quoted && refs && intent.match && ["complete", "update"].includes(intent.action)) {
-    const matches = refs.visible.filter(task =>
-      task.title.toLocaleLowerCase("de").includes(intent.match!.trim().toLocaleLowerCase("de")));
+    const matches = refs.visible.filter(task => matchesSelection(task, intent));
     if (matches.length !== 1 || refs.more) return null;
     return { intent, target: matches[0] };
   }

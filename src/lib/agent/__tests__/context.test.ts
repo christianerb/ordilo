@@ -52,3 +52,23 @@ it("keeps a pending choice as structured data only", () => {
   expect(followUp({ ...move, action: "clarify" }, { ...context, pending }, "die zweite", false))
     .toEqual({ intent: pending, target: day[1] });
 });
+
+it.each([{ match: "Schulformular" }, { from: "2026-12-18" }, { through: "2026-12-16" }])(
+  "asks instead of guessing when a position conflicts with %o", async conflict => {
+    const get = vi.fn();
+    const result = await runAgentTurn(input, { get, list: vi.fn(), plan: async () => [{ ...move, ...conflict }] });
+    expect(result.kind).toBe("clarify");
+    expect(get).not.toHaveBeenCalled();
+  });
+
+it.each([{ match: "TÜV" }, { from: tomorrow, through: tomorrow }])(
+  "refreshes a single selected match before reusing a pending request %o", async choice => {
+    const refs: Context = { ...context, visible: [{ ...day[0], due_date: null }, day[1]],
+      question: "select", pending: { ...move, position: null } };
+    const get = vi.fn(async () => ({ task: day[1] }));
+    const answer = { ...move, position: null, action: "clarify", due: null, ...choice };
+    const result = await runAgentTurn({ ...input, context: refs, text: "Den da" },
+      { get, list: vi.fn(), plan: async () => [answer] });
+    expect(get).toHaveBeenCalledWith({ id: day[1].id });
+    expect(result).toMatchObject({ kind: "propose", command: { id: day[1].id, values: { due_date: move.due } } });
+  });

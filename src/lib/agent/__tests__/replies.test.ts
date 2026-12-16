@@ -42,3 +42,11 @@ it("abandons a late plan without starting any reads", async () => {
     expect(list).not.toHaveBeenCalled();
   } finally { vi.useRealTimers(); }
 });
+
+it("keeps other wishes alongside a timed reminder", async () => {
+  const plan = vi.fn(async () => [{ ...task, purpose: "clock", action: "clarify" }, task]);
+  const result = await runAgentTurn({ ...input, text: "Erinnere mich um zwölf und zeig mir die Aufgaben." },
+    { plan, list: vi.fn(), get: vi.fn() });
+  expect(plan).toHaveBeenCalledOnce();
+  expect(result.kind).toBe("split");
+});

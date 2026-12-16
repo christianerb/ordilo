@@ -165,7 +165,8 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
 
     await ask("Offene Aufgaben");
     const expired = "sent-" + replies.length;
-    const db = createClient(url, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
+    // The internal queue is deliberately absent from the app database types.
+    const db = admin as unknown as typeof session;
     const row = await db.from("wa_jobs").update({ available_at: new Date(Date.now() - 31 * 60000).toISOString() })
       .eq("binding", binding.data).eq("sent_digest", digest(config, "sent", expired)).select("agent_context").single().throwOnError();
     expect(row.data.agent_context).toBeTruthy();

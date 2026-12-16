@@ -18,7 +18,9 @@ export async function planTurn(actor: string, input: Parameters<AgentServices["p
 Plane nur die aktuelle Nachricht zu offenen Familienaufgaben. previous dient nur als Kontext.
 previous enthält nur Listenhinweise. position ist die ausdrücklich genannte Listennummer (1 bis 8),
 0 für einen einzelnen Bezug wie "verschieb das", sonst null. "Die zweite auf Freitag" ist update mit position 2.
-Bei reiner Auswahl nach einer Rückfrage clarify mit purpose task und position. Bei "Was davon kann warten?"
+Bei reiner Auswahl nach einer Rückfrage clarify mit purpose task. Verwende position für eine Nummer,
+match für einen genannten Titel oder from und through für das bisherige Datum. Bei Kombination alle genannten
+Merkmale angeben. Ein neues Zieldatum gehört nur in due. Bei "Was davon kann warten?"
 priority mit position null. Für Folgefragen zur Liste wie "Und nächste Woche?" list mit inherit true und neuem
 Zeitraum Montag bis Sonntag. Sonst inherit false. Niemals eine Position raten.
 Pro Anliegen ein Eintrag in Reihenfolge, bei mehr als fünf ein leeres Array.
