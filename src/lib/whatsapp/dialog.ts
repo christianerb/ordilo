@@ -84,6 +84,9 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       text: msg.text, received: job.received_at, previous, part: msg.part, scopes: auth.scopes,
     }, {
       plan: input => understand(auth.actor, input.received, input.text, input.previous),
+      get: input => invokeChannelTask(client, {
+        provider: "whatsapp", binding: job.binding, digest: job.subject,
+      }, { action: "tasks.get", input }),
       list: input => invokeChannelTask(client, {
         provider: "whatsapp", binding: job.binding, digest: job.subject,
       }, { action: "tasks.list", input }),

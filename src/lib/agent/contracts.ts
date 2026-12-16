@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { externalTaskWriteSchema } from "@ordilo/action-contract";
+import { externalTaskWriteSchema, taskSummarySchema } from "@ordilo/action-contract";
 
 export const taskIntent = z.strictObject({
   action: z.enum(["list", "create", "update", "complete", "clarify"]),
@@ -9,11 +9,16 @@ export const taskIntent = z.strictObject({
 });
 export type Intent = z.infer<typeof taskIntent>;
 
+export const references = z.strictObject({
+  visible: z.array(taskSummarySchema).max(8), more: z.boolean(),
+  filter: taskIntent.pick({ from: true, through: true, match: true }),
+});
+
 // Only the channel can turn a proposal into a signed, confirmable action.
 export const turnResult = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("answer"), text: z.string().min(1) }),
+  z.strictObject({ kind: z.literal("answer"), refs: references.optional(), text: z.string().min(1) }),
   z.strictObject({ kind: z.literal("unsupported"), text: z.string().min(1) }),
-  z.strictObject({ kind: z.literal("clarify"), text: z.string().min(1) }),
+  z.strictObject({ kind: z.literal("clarify"), refs: references.optional(), text: z.string().min(1) }),
   z.strictObject({ kind: z.literal("propose"), command: externalTaskWriteSchema }),
   z.strictObject({ kind: z.literal("split"), requests: z.array(taskIntent).min(2).max(5) }),
 ]);

@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
-import { externalTaskWriteSchema, taskSummarySchema } from "@ordilo/action-contract";
+import { externalTaskWriteSchema } from "@ordilo/action-contract";
+import { taskTools, displayTitle, displayDate, type TaskReads } from "./tasks";
 import { taskCapabilities } from "./capabilities";
 import { taskIntent, turnResult, type AgentTurnResult, type Intent } from "./contracts";
 
@@ -11,9 +12,8 @@ export type TurnInput = {
   part?: Intent;
   scopes: readonly string[];
 };
-export type AgentServices = {
+export type AgentServices = TaskReads & {
   plan: (input: Pick<TurnInput, "text" | "received" | "previous">) => Promise<unknown>;
-  list: (input: { status: "open"; limit: number; from?: string; through?: string }) => Promise<unknown>;
 };
 
 export class PlanningError extends Error {}
@@ -45,18 +45,21 @@ async function resolve(intent: Intent, capabilities: ReturnType<typeof taskCapab
   let id: string | undefined;
   if (action !== "create") {
     if (action !== "list" && !match?.trim()) return clarify("Wie heißt die Aufgabe?");
-    const result = z.object({ tasks: taskSummarySchema.array(), nextOffset: z.number().nullish() })
-      .safeParse(await services.list({ status: "open", limit: 100, from: from ?? undefined, through: through ?? undefined }));
-    if (!result.success) return reply("Ich konnte die Aufgaben nicht lesen. Bitte prüfe die Verbindung und das Datum.");
-    const tasks = result.data.tasks.filter(t => !match || t.title.toLowerCase().includes(match.trim().toLowerCase()));
-    const lines = tasks.slice(0, 8).map(t => "• " + t.title.replace(/[\s\u202a-\u202e\u2066-\u2069]+/gu, " ").slice(0, 200) +
-      (t.due_date ? " · " + t.due_date.split("-").reverse().join(".") : ""));
-    if (tasks.length > 8 || result.data.nextOffset) lines.push("Bitte grenze das Datum weiter ein.");
-    if (action === "list") return reply(lines.join("\n") || "Keine passenden offenen Aufgaben gefunden.");
-    if (tasks.length !== 1 || result.data.nextOffset) {
-      return clarify(["Welche Aufgabe meinst du? Nenne bitte den genauen Titel oder das bisherige Datum.", ...lines].join("\n"));
+    const tools = taskTools(services, capabilities.read);
+    const filter = { match, from, through };
+    const result = await tools.search(filter);
+    if (!result) return reply("Ich konnte die Aufgaben nicht lesen. Bitte prüfe die Verbindung und das Datum.");
+    const refs = { ...result, filter };
+    const lines = result.visible.map((task, index) => (index + 1) + ". " + displayTitle(task.title) +
+      (task.due_date ? " · " + displayDate(task.due_date) : ""));
+    if (result.more) lines.push("Es gibt weitere Aufgaben. Bitte grenze das Datum ein.");
+    if (action === "list") return { ...reply(lines.join("\n") || "Keine passenden offenen Aufgaben gefunden."), refs };
+    if (result.visible.length !== 1 || result.more) {
+      return { ...clarify(["Welche Aufgabe meinst du? Nenne bitte den genauen Titel oder das bisherige Datum.", ...lines].join("\n")), refs };
     }
-    id = tasks[0].id;
+    const selected = await tools.current(result.visible[0]);
+    if (!selected) return clarify("Bitte prüfe die Aufgabe noch einmal. Sie könnte sich geändert haben.");
+    id = selected.id;
   }
   const values = { ...(title !== null && { title }), ...((due !== null || clearDue) && { due_date: due }) };
   const command = externalTaskWriteSchema.safeParse({
