@@ -12,6 +12,8 @@ import { whatsappPilot } from "@/lib/agent/capabilities";
 import { PlanningError, runAgentTurn } from "@/lib/agent/run";
 import type { Intent } from "@/lib/agent/contracts";
 import { proposalText, savedText } from "@/lib/agent/task-copy";
+import { memoryCommand } from "@/lib/agent/memory";
+import { memoryStore } from "./memory";
 import { directReply } from "@/lib/agent/replies";
 import { planTurn } from "@/lib/agent/plan";
 import { readContext } from "./context";
@@ -56,7 +58,8 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           provider: "whatsapp", binding: job.binding, digest: job.subject,
         }, { action: "tasks.get", input: { id: id.data } }).catch(() => null);
         const task = taskSummarySchema.safeParse(result?.task);
-        if (task.success && task.data.id === id.data) return reply(savedText(task.data, job.received_at));
+        if (task.success && task.data.id === id.data) return reply(savedText(task.data, job.received_at,
+          await memoryStore(client, config, job, auth).preferences()));
       }
       return reply("Alles klar, die Änderung ist gespeichert.");
     }
@@ -149,6 +152,11 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
   if (!intent) {
     if (!await hasAiDataSharingConsent(auth.actor, client)) {
       return reply("Für freie Texte braucht Ordilo deine KI-Einwilligung. „Offene Aufgaben“ und „Stopp“ gehen ohne KI.");
+    }
+    const memory = enabled && memoryCommand(msg.text);
+    if (memory) {
+      if (!auth.scopes.includes("tasks.read")) return reply("Bitte prüfe zuerst die Lesefreigabe in Ordilo.");
+      return memoryStore(client, config, job, auth).handle(memory, msg.to);
     }
     const local = enabled && directReply(msg.text);
     if (local) return reply(local);

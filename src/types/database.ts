@@ -1816,6 +1816,8 @@ export type Database = {
       wa_prepare: { Args: { job: number; claim: string; command: Record<string, unknown> }; Returns: Record<string, unknown> | null };
       wa_decide: { Args: { job: number; claim: string; source_key: string; reply_to: string; decision: string }; Returns: Record<string, unknown> | null };
       wa_revision_sources: { Args: { job: number; claim: string; reply_to?: string }; Returns: string[] };
+      wa_memory_read: { Args: { job: number; claim: string }; Returns: { revision: string | null; sealed: string | null } | null };
+      wa_memory_save: { Args: { job: number; claim: string; expected: string | null; sealed_value: string | null; content: string }; Returns: boolean };
       wa_revise: { Args: { job: number; claim: string; source_key: string; patch: Record<string, unknown>; reply_to?: string }; Returns: Record<string, unknown> | null };
       wa_agent_context: { Args: { job: number; claim: string; reply_to?: string }; Returns: { source: string; sealed: string } | null };
       wa_agent_outbox: { Args: { job: number; claim: string; content: string; sealed: string; actor: string; family: string }; Returns: boolean };

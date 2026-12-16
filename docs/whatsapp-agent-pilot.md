@@ -1,6 +1,6 @@
 # Ordilo-Agent auf WhatsApp
 
-Der Pilot bleibt standardmäßig aus. Zuerst Migration 0106 und 0107 nach 0105 anwenden und die neue Serverversion bereitstellen. Erst danach für die ausgewählte Testverbindung beide Servervariablen setzen.
+Der Pilot bleibt standardmäßig aus. Zuerst Migrationen 0106 bis 0108 nach 0105 anwenden und die neue Serverversion bereitstellen. Erst danach für die ausgewählte Testverbindung beide Servervariablen setzen.
 
 - `ORDILO_AGENT_WHATSAPP=1`
 - `ORDILO_AGENT_WHATSAPP_BINDINGS` enthält die freigegebenen Verbindungs-UUIDs, durch Kommas getrennt. Keine Telefonnummern oder Platzhalter verwenden.
@@ -16,4 +16,14 @@ Zum Abschalten den ersten Schalter entfernen und die Serverversion neu bereitste
 
 Der Server speichert die angezeigte Reihenfolge, Filter und gegebenenfalls eine offene Auswahl verschlüsselt am vorhandenen Job. Nur erfolgreich versandte Antworten mit Nachrichtendigest sind referenzierbar. Der Hintergrundjob räumt abgelaufene Einträge minütlich auf. Keine Nachrichten, Schlüssel oder Verbindungsdaten in Logs kopieren.
 
-Der lokale Test in `src/app/api/whatsapp/__tests__/local.test.ts` benötigt eine isolierte lokale Supabase-Instanz mit Migration 0107 und `ORDILO_WA_LOCAL=1`. Modell und Meta sind simuliert. Mit „doch Montag“ lässt sich ein einzelner offener Vorschlag korrigieren. Bei mehreren Vorschlägen direkt auf die passende Nachricht antworten. Erst der neue Button bestätigt die Änderung. Der alte Button wird schon beim Erstellen des Ersatzes ungültig.
+Der lokale Test in `src/app/api/whatsapp/__tests__/local.test.ts` benötigt eine isolierte lokale Supabase-Instanz mit Migration 0108 und `ORDILO_WA_LOCAL=1`. Modell und Meta sind simuliert. Mit „doch Montag“ lässt sich ein einzelner offener Vorschlag korrigieren. Bei mehreren Vorschlägen direkt auf die passende Nachricht antworten. Erst der neue Button bestätigt die Änderung. Der alte Button wird schon beim Erstellen des Ersatzes ungültig.
+
+## Persönliche Notizen und Antwortwünsche
+
+Mit aktiver KI-Einwilligung und Lesefreigabe gelten diese Befehle nur für die freigeschaltete WhatsApp-Verbindung.
+
+- „Merk dir: Die Schulmappe ist im Flur“ speichert eine von höchstens fünf Notizen mit je 160 Zeichen. Bitte keine Zugangsdaten senden. Der Filter erkennt nur einige typische Muster.
+- „Was hast du dir gemerkt?“ zeigt Notizen und Antwortwünsche. „Vergiss Die Schulmappe ist im Flur“ entfernt die passende Notiz. „Vergiss alles“ löscht auch die Antwortwünsche. Bereits gesendete Nachrichten bleiben im Chat.
+- „Antworte kurz“ und „Antworte wieder normal“ ändern die Bestätigung nach dem Speichern. „Ohne Emojis“ und „Mit Emojis“ steuern das Häkchen beim Abhaken. Titel bleiben unverändert.
+
+Diese Befehle laufen lokal im Server ohne Modellaufruf. Die Notizen werden nur auf Nachfrage angezeigt. Sie lösen keine Aktionen oder zeitgesteuerten Nachrichten aus. Die Daten bleiben verschlüsselt in `wa_memory` über das 30-Minuten-Fenster hinaus gespeichert. Widerruf, Rollenwechsel oder Trennung löschen sie. Das Abschalten des Piloten allein löscht sie nicht. Vor einem Schlüsselwechsel den Speicher leeren. Alte Daten lassen sich ohne alten Schlüssel nicht mehr lesen.

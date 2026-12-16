@@ -109,7 +109,7 @@ async function processJob(client: Backend, config: Config, job: Job) {
       if (digest(config, "sender", msg.to) !== job.subject) return finish("dead");
       const auth = await authority(client, job);
       const response = await reply(config, client, job, msg, auth);
-      if (!response) return; // A split has already checkpointed the entire batch.
+      if (!response) return; // A split or memory edit already checkpointed the job.
       const { refs, ...output } = response;
       const content = seal(config, "outbox:" + job.event_key, { to: msg.to, ...output });
       if (refs && auth && job.binding) {
@@ -127,6 +127,12 @@ async function processJob(client: Backend, config: Config, job: Job) {
         (output.private && !await authority(client, job)) ||
         Date.now() >= Date.parse(job.received_at) + 86400000 - 10000) return finish("dead");
     if (output.expires && Date.parse(output.expires) <= Date.now()) return finish("dead");
+    if (output.memoryRevision) {
+      if (!job.binding || !whatsappPilot(job.binding)) return finish("dead");
+      const { data, error } = await client.rpc("wa_memory_read", { job: job.id, claim: job.lease });
+      if (error) throw new Error("Memory check failed");
+      if (data?.revision !== output.memoryRevision) return finish("dead");
+    }
     const sent = await deliver(config, output.to, output, job.attempts);
     return sent ? finish("sent", sent) : finish("retry");
   } catch {

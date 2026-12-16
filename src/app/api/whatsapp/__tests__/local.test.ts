@@ -195,9 +195,18 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
     expect(replies.at(-1)?.text?.body).toContain("nicht mehr gültig");
     const due = async () => (await session.from("tasks").select("due_date").eq("id", task.data.id).single()).data?.due_date;
     expect(await due()).toBe("2027-01-07");
+    await ask("Merk dir: Die Schulmappe ist im Flur");
+    expect(replies.at(-1)?.text?.body).toContain("Hab ich mir gemerkt");
+    await ask("Antworte bitte kurz");
+    await ask("Was hast du dir gemerkt?");
+    expect(replies.at(-1)?.text?.body).toContain("Schulmappe");
     await clickProposal(monday);
+    expect(replies.at(-1)?.text?.body).toContain("ist eingetragen");
     expect(await due()).toBe("2027-01-11");
     expect(replies.at(-1)?.text?.body).toContain("11. Januar");
+    await ask("Vergiss alles");
+    await ask("Was hast du dir gemerkt?");
+    expect(replies.at(-1)?.text?.body).toContain("noch nichts");
   } finally {
     await admin.from("families").delete().eq("id", family);
     await admin.auth.admin.deleteUser(actor);

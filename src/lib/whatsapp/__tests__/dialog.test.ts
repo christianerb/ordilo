@@ -27,6 +27,8 @@ beforeEach(() => {
   vi.stubEnv("BILLING_ENTITLEMENTS_ENABLED", "0");
   vi.stubEnv("ORDILO_AGENT_WHATSAPP", "0");
   rpc.mockImplementation(async (name, args) => {
+    if (name === "wa_memory_read") return { data: { revision: null, sealed: null } };
+    if (name === "wa_memory_save") return { data: true };
     if (name === "wa_revision_sources") return { data: [] };
     if (name === "wa_agent_context") return { data: null };
     if (name === "channel_tasks") return { data: { tasks: day, nextOffset: null } };
@@ -110,4 +112,21 @@ it.each(["open", "done", "unavailable", "no-read"])("checks the saved result aft
   expect(result?.text).toContain(status === "done" ? "abgehakt" : status === "open" ? "TÜV buchen" : "gespeichert");
   expect(calls().filter(name => name === "wa_decide")).toHaveLength(1);
   expect(calls().includes("channel_tasks")).toBe(status !== "no-read");
+});
+
+it("keeps memory commands local and binds encrypted notes to a single connection", async () => {
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP", "1");
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", job.binding);
+  expect(await text("Merk dir: Schulmappe im Flur")).toBeNull();
+  expect(calls()).toEqual(["wa_memory_read", "wa_memory_save"]);
+  expect(JSON.stringify(rpc.mock.calls)).not.toContain("Schulmappe");
+  const data = { revision: randomUUID(), sealed: rpc.mock.calls[1][1].sealed_value };
+  rpc.mockResolvedValueOnce({ data });
+  const result = await text("Was hast du dir gemerkt?");
+  expect(result?.memoryRevision).toBe(data.revision);
+  expect(result?.text).toContain("Schulmappe im Flur");
+  rpc.mockResolvedValueOnce({ data });
+  await expect(dialog(client, config, job, { ...auth, actor: randomUUID() },
+    { command: "text", to: config.number, text: "Was hast du dir gemerkt?" })).rejects.toThrow();
+  expect(understand).not.toHaveBeenCalled();
 });

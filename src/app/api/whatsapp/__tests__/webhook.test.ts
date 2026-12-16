@@ -134,3 +134,22 @@ it.each([
   expect(output).toMatchObject({ text: expect.stringContaining(expected), private: false });
   expect(rpc.mock.calls.map(([name]) => name)).toEqual(["wa_claim_job", "wa_authority", "wa_finish", "wa_claim_job"]);
 });
+
+it("drops a queued note list when its revision has been erased", async () => {
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP", "1");
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", id);
+  const config = whatsappConfig()!;
+  const send = vi.fn();
+  vi.stubGlobal("fetch", send);
+  rpc.mockResolvedValueOnce({ data: {
+    id: 1, subject: digest(config, "sender", number), binding: id, event_key: "e", lease: id,
+    received_at: new Date().toISOString(), phase: "outbox",
+    payload: seal(config, "outbox:e", { to: number, text: "Notiz", private: true, memoryRevision: id }),
+  } }).mockResolvedValueOnce({ data: { actor: id, family: id, scopes: ["tasks.read"] } })
+    .mockResolvedValueOnce({ data: { revision: null, sealed: null } })
+    .mockResolvedValueOnce({ data: true }).mockResolvedValueOnce({ data: null });
+  await drainWhatsApp({ rpc } as never);
+  expect(send).not.toHaveBeenCalled();
+  expect(rpc.mock.calls[2][0]).toBe("wa_memory_read");
+  expect(rpc.mock.calls[3][1].outcome).toBe("dead");
+});
