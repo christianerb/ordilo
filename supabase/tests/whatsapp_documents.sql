@@ -3,6 +3,7 @@
 begin;
 do $$
 declare
+  other_family uuid:=gen_random_uuid();
   a uuid:=gen_random_uuid(); f uuid:=gen_random_uuid(); b uuid:=gen_random_uuid();
   h text:=repeat('b',64); g text[]:=array['tasks.read','tasks.propose'];
   n bigint; l uuid:=gen_random_uuid(); v uuid:=gen_random_uuid();
@@ -24,7 +25,7 @@ begin
   assert public.wa_file_context(n,l,'foreign') is null;
   assert public.wa_file_context(n,l,'offer')->>'offer'='sealed';
   assert not public.wa_file_edit(n,l,'cancel','first','foreign',null,null,null,null);
-  assert public.wa_file_edit(n,l,'save','first','offer',null,v,f||'/'||v||'/WhatsApp.pdf','application/pdf');
+  assert public.wa_file_edit(n,l,'save_metered','first','offer',null,v,f||'/'||v||'/WhatsApp.pdf','application/pdf');
   assert public.wa_file_context(n,l,'offer')->>'source'='second';
   assert not public.wa_file_edit(n,l,'save','first','offer',null,v,'invalid','application/pdf');
   assert (select count(*)=1 from public.processing_jobs where document_id=v and job_type='ocr');
@@ -34,6 +35,21 @@ begin
   assert public.wa_file_access(n,l,v);
   assert not public.wa_file_access(n,l,gen_random_uuid());
   assert public.wa_file_context(n,l,'saved')->>'document'=v::text;
+  insert into auth.users(id) values(other_family);
+  insert into public.families(id,created_by,name) values(other_family,other_family,'Other');
+  insert into public.family_memberships(family_id,user_id,role) values(other_family,a,'viewer');
+  update public.family_memberships set role='adult' where family_id=other_family and user_id=a;
+  assert found and public.wa_file_access(n,l,v);
+  assert public.wa_file_edit(n,l,'reference','second','saved',null,v,null,null);
+  update public.wa_jobs set phase='outbox' where id=n;
+  assert not public.wa_file_access(n,l,v);
+  update public.documents set status='analyzed' where id=v;
+  assert public.wa_file_access(n,l,v);
+  update public.documents set document_type='credentials' where id=v;
+  assert not public.wa_file_access(n,l,v);
+  update public.documents set document_type=null,corrections_text='updated' where id=v;
+  assert not public.wa_file_access(n,l,v);
+  update public.wa_jobs set phase='inbox' where id=n;
   update public.user_consents set ai_data_sharing='declined' where user_id=a;
   update public.user_consents set ai_data_sharing='granted' where user_id=a;
   assert not public.wa_file_access(n,l,v);

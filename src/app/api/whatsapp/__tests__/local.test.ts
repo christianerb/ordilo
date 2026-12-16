@@ -236,6 +236,11 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
       .eq("family_id", family).select("id").single().throwOnError();
     await ask("Wann geht es los?", saved);
     expect(replies.at(-1)?.text?.body).toContain("19 Uhr");
+    await ask("Merk dir: Ausflug", saved);
+    expect(replies.at(-1)?.text?.body).toContain("Hab ich mir gemerkt");
+    await ask("Vergiss alles", saved);
+    expect(replies.at(-1)?.text?.body).toContain("gelöscht");
+    await ask("Wann geht es los?", saved);
     await ask("Was steht da drin?");
     expect(replies.at(-1)?.text?.body).toContain("19 Uhr");
   } finally {

@@ -48,12 +48,16 @@ begin
     and grants=j.grants and id<job and phase='sent' and sent_digest=reply_to and file_offer is not null
     and received_at>now()-interval '24 hours' for update;
   if not found then return false; end if;
-  if kind='save' then
+  if kind in ('save','save_metered') then
     perform pg_advisory_xact_lock(hashtextextended(f::text,109));
     if (select count(*) from public.documents where family_id=f and created_at>=date_trunc('day',now() at time zone 'UTC') at time zone 'UTC')>=50
       then return false; end if;
+    if kind='save_metered' then
+      if (public.reserve_family_usage(f,'document_processing',1,'wa_'||source_key)->>'allowed')::boolean is not true
+        then return false; end if;
+    end if;
     insert into public.documents(id,family_id,uploaded_by,status,file_url,original_filename,mime_type,upload_key)
-      values(doc,f,actor,'uploaded',path,split_part(path,'/',3),mime,'wa_'||source_key);
+      values(doc,f,actor,'uploaded',path,split_part(path,'/',-1),mime,'wa_'||source_key);
     insert into public.processing_jobs(family_id,document_id,job_type,payload) values(f,doc,'ocr','{}');
     update public.wa_jobs set file_ref=doc where id=job;
   elsif kind is distinct from 'cancel' then return false;
@@ -71,7 +75,9 @@ returns boolean language sql stable security invoker set search_path='' as $$
     join public.wa_jobs s on s.binding=c.id and s.subject=j.subject and s.grants=j.grants and s.file_ref=doc
     join public.documents d on d.id=s.file_ref and d.family_id=c.family_id and d.uploaded_by=c.actor_id
     where j.id=job and public.wa_authority(job,claim) is not null and s.received_at>now()-interval '24 hours'
-      and (s.id=j.id or (s.id<j.id and s.phase='sent' and s.sent_digest is not null))
+      and (s.id=j.id or (s.id<j.id and s.phase='sent' and s.sent_digest is not null
+        and (j.phase='inbox' or (j.file_origin=s.id and d.status in ('confirmed','analyzed')
+          and d.document_type is distinct from 'credentials' and coalesce(d.corrections_text,'')=''))))
   );
 $$;
 
@@ -83,13 +89,15 @@ begin
       is not distinct from (new.actor_id,new.family_id,new.subject_digest,new.grants,new.activated_at,new.revoked_at)
       then return null; end if;
     update public.wa_jobs set file_offer=null,file_ref=null where binding=old.id and (file_offer is not null or file_ref is not null);
+  elsif tg_table_name='family_memberships' then
+    if tg_op='UPDATE' and (old.role,old.family_id,old.user_id) is not distinct from (new.role,new.family_id,new.user_id)
+      then return null; end if;
+    update public.wa_jobs j set file_offer=null,file_ref=null from public.channel_connections c
+      where c.id=j.binding and c.actor_id=old.user_id and c.family_id=old.family_id
+        and (file_offer is not null or file_ref is not null);
   else
-    if tg_op='UPDATE' then
-      if tg_table_name='family_memberships' then
-        if old.role is not distinct from new.role then return null; end if;
-      elsif old.ai_data_sharing is not distinct from new.ai_data_sharing then return null;
-      end if;
-    end if;
+    if tg_op='UPDATE' and (old.ai_data_sharing,old.user_id) is not distinct from (new.ai_data_sharing,new.user_id)
+      then return null; end if;
     update public.wa_jobs j set file_offer=null,file_ref=null from public.channel_connections c
       where c.id=j.binding and c.actor_id=old.user_id and (file_offer is not null or file_ref is not null);
   end if;
@@ -100,10 +108,10 @@ drop trigger if exists wa_file_binding_reset on public.channel_connections;
 create trigger wa_file_binding_reset after update of actor_id,family_id,subject_digest,grants,activated_at,revoked_at
   on public.channel_connections for each row execute function public.wa_reset_files();
 drop trigger if exists wa_file_member_reset on public.family_memberships;
-create trigger wa_file_member_reset after update of role or delete on public.family_memberships
+create trigger wa_file_member_reset after update of role,user_id,family_id or delete on public.family_memberships
   for each row execute function public.wa_reset_files();
 drop trigger if exists wa_file_consent_reset on public.user_consents;
-create trigger wa_file_consent_reset after update of ai_data_sharing or delete on public.user_consents
+create trigger wa_file_consent_reset after update of ai_data_sharing,user_id or delete on public.user_consents
   for each row execute function public.wa_reset_files();
 revoke all on function public.wa_reset_files(),public.wa_file_context(bigint,uuid,text),
   public.wa_file_access(bigint,uuid,uuid),public.wa_file_edit(bigint,uuid,text,text,text,text,uuid,text,text)

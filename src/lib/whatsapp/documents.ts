@@ -1,4 +1,5 @@
 import "server-only";
+import { memoryCommand } from "@/lib/agent/memory";
 import { whatsappPilot } from "@/lib/agent/capabilities";
 import { answerFromFile, passages } from "@/lib/agent/document-answer";
 import { hasAiDataSharingConsent } from "@/lib/ai/consent";
@@ -28,25 +29,20 @@ async function save(client: Client, config: Config, auth: Access, lease: Lease, 
   const doc = documentIdForUploadKey(auth.family, auth.actor, operationKey);
   const bytes = await downloadMedia(config, media);
   if (!bytes) return reply("Ich konnte die Datei nicht prüfen. Schick bitte ein PDF, JPG oder PNG mit höchstens 4 MB.");
-  const quota = { familyId: auth.family, metric: "document_processing" as const, operationKey };
-  const monthly = billingEntitlementsEnabled();
-  if (monthly && !(await reserveMonthlyUsage(quota, client)).allowed) return reply("Euer Monatslimit für Dokumente ist erreicht.");
-  const path = buildStoragePath(auth.family, doc, "WhatsApp." + extension[media.mime_type]);
+  // Give each upload attempt its own object. A delayed cleanup can never
+  // remove the object selected by a new worker after lease expiry.
+  const path = buildStoragePath(auth.family, doc, crypto.randomUUID(), "WhatsApp." + extension[media.mime_type]);
   const bucket = client.storage.from("documents");
   const upload = await bucket.upload(path, bytes, { contentType: media.mime_type, upsert: false });
-  if (upload.error && !("statusCode" in upload.error && String(upload.error.statusCode) === "409")) {
-    if (monthly) await releaseMonthlyUsage(quota, client);
-    throw new Error("Document upload failed");
-  }
+  if (upload.error) throw new Error("Document upload failed");
   const { data, error } = await client.rpc("wa_file_edit", {
-    ...lease, kind: "save", source_key: source, reply_to: context, doc, path, mime: media.mime_type, sealed: null,
+    ...lease, kind: billingEntitlementsEnabled() ? "save_metered" : "save", source_key: source, reply_to: context, doc, path, mime: media.mime_type, sealed: null,
   });
   // An ambiguous transport failure may have committed. Never remove a committed object.
   if (error) throw new Error("Document checkpoint failed");
   if (!data) {
-    if (!upload.error) await bucket.remove([path]);
-    if (monthly) await releaseMonthlyUsage(quota, client);
-    return reply("Die Datei wurde nicht abgelegt. Bitte prüfe die Freigabe und das Tageslimit.");
+    await bucket.remove([path]);
+    return reply("Die Datei wurde nicht abgelegt. Bitte prüfe die Freigabe und das Dokumentlimit.");
   }
   return saved(doc);
 }
@@ -79,6 +75,7 @@ async function question(client: Client, auth: Access, lease: Lease, event: strin
 }
 
 export async function fileDialog(client: Client, config: Config, job: Job, auth: Access, msg: Inbound): Promise<Reply | undefined> {
+  if (msg.command === "text" && memoryCommand(msg.text)) return;
   const lease = { job: job.id, claim: job.lease };
   const button = (action: string, source: string) => action + ":" + source + ":" + digest(config, "file", action + ":" + source);
   const label = (source: string) => JSON.stringify(["file", job.binding, auth.actor, auth.family, source]);
