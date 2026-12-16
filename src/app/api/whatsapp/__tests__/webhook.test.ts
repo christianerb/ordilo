@@ -82,3 +82,38 @@ it.each([true, false])("checks authority again immediately before sending, valid
   expect(send).toHaveBeenCalledTimes(allowed ? 1 : 0);
   expect(rpc.mock.calls.some(([, a]) => a.outcome === (allowed ? "sent" : "dead"))).toBe(true);
 });
+
+it.each([
+  ["rejected", 401, { error: { code: 190, error_subcode: 463, message: number } }, { code: 190, subcode: 463 }],
+  ["rejected", 429, { error: { code: number, error_subcode: Number(number) } }, {}],
+  ["rejected", 503, null, {}],
+  ["invalid_response", 200, { messages: [] }, {}],
+  ["timeout", null, null, {}],
+  ["network", null, null, {}],
+  ["accepted", 200, { messages: [{ id: number }] }, {}],
+  ["accepted", 200, { messages: [{ id: "" }] }, {}],
+] as const)("reports only safe delivery diagnostics for %s (%s)", async (reason, status, body, codes) => {
+  const log = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const config = whatsappConfig()!;
+    const event = "test-event";
+    const job = {
+      id: 1, subject: digest(config, "sender", number), binding: null, event_key: event,
+      lease: id, received_at: new Date().toISOString(), phase: "outbox", attempts: 2,
+      payload: seal(config, "outbox:" + event, { to: number, text: secret, private: false }),
+    };
+    rpc.mockResolvedValueOnce({ data: job }).mockResolvedValueOnce({ data: true }).mockResolvedValueOnce({ data: null });
+    vi.stubGlobal("fetch", async () => {
+      if (!status) throw reason === "timeout" ? new DOMException(secret, "TimeoutError") : new Error(secret);
+      return body ? Response.json(body, { status }) : new Response(secret, { status });
+    });
+    await drainWhatsApp({ rpc } as never);
+    const sent = reason === "accepted";
+    expect(rpc.mock.calls[1][1].outcome).toBe(sent ? "sent" : "retry");
+    expect(JSON.stringify(log.mock.calls)).not.toContain(number);
+    expect(JSON.stringify(log.mock.calls)).not.toContain(secret);
+    expect(log.mock.calls).toEqual(sent ? [] : [["whatsapp.delivery_failed", { reason, status, attempt: 2, ...codes }]]);
+  } finally {
+    log.mockRestore();
+  }
+});
