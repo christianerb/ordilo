@@ -13,11 +13,21 @@ vi.mock("@/lib/analytics/api-usage", () => ({
   meteredOpenAIFetch: async (_url: string, init: RequestInit) => {
     const request = JSON.parse(String(init.body));
     expect(request.store).toBe(false);
-    const multiple = JSON.parse(request.input).text === "Zwei Aufgaben";
+    const message = JSON.parse(request.input);
     const first = { clearDue: false,
       action: "create", title: "TÜV", due: "2027-01-01", match: null, from: null, through: null,
     };
-    const text = JSON.stringify({ requests: multiple ? [first, { ...first, title: "Post" }] : [first] });
+    const post = { ...first, title: "Post" };
+    const complete = { ...first, action: "complete", title: null, due: null, match: "TÜV" };
+    let requests: Record<string, unknown>[] = [first];
+    if (message.text === "Zwei Aufgaben") requests = [first, post];
+    if (message.text === "TÜV und Post") requests = [complete, post];
+    if (message.text === "Post und TÜV") requests = [post, complete];
+    if (message.text === "Den am Montag") {
+      expect(JSON.parse(message.previous)).toEqual(complete);
+      requests = [{ ...complete, from: "2027-01-04", through: "2027-01-04" }];
+    }
+    const text = JSON.stringify({ requests });
     return Response.json({ object: "response", output: [{ type: "message", content: [{ type: "output_text", text }] }] });
   },
 }));
@@ -102,6 +112,17 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
     }
     await send({ type: "text", text: { body: "Offene Aufgaben" } });
     expect(replies.at(-1)?.text?.body).toBe("• Post · 01.01.2027\n• TÜV · 04.01.2027");
+    await admin.from("tasks").insert({ family_id: family, title: "TÜV", confirmed: true, due_date: "2027-02-02" }).throwOnError();
+    for (const [index, body] of ["TÜV und Post", "Post und TÜV"].entries()) {
+      const start = replies.length;
+      await send({ type: "text", text: { body } });
+      expect(replies[start + index].text?.body).toContain("Welche Aufgabe");
+      expect(replies[start + 1 - index].interactive?.action.buttons[0].reply).toBeDefined();
+      await send({ type: "text", text: { body: "Den am Montag" },
+        ...(index === 0 && { context: { id: "sent-" + (start + 1) } }) });
+      expect(replies).toHaveLength(start + 3);
+      expect(replies.at(-1)?.interactive?.action.buttons[0].reply).toMatchObject({ title: "Erledigen" });
+    }
   } finally {
     await admin.from("families").delete().eq("id", family);
     await admin.auth.admin.deleteUser(actor);

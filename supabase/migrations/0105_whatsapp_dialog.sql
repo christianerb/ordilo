@@ -1,12 +1,13 @@
+alter table public.wa_jobs add column if not exists batch_id bigint;
 alter table public.wa_jobs add column if not exists proposal_id uuid references public.action_proposals on delete cascade;
 alter table public.wa_jobs add column if not exists reserved boolean not null default false;
 alter table public.wa_jobs add column if not exists followup text;
 create index if not exists wa_previous on public.wa_jobs(binding,id desc);
 
 -- One model attempt per event, including after a lost lease.
-create or replace function public.wa_reserve(job bigint,claim uuid,budget int)
+create or replace function public.wa_reserve(job bigint,claim uuid,budget int,reply_to text default null)
 returns jsonb language plpgsql security invoker set search_path='' as $$
-declare a jsonb; j public.wa_jobs; previous public.wa_jobs;
+declare a jsonb; j public.wa_jobs; previous public.wa_jobs; last_job bigint; candidates bigint[];
 begin
   select * into j from public.wa_jobs where id=job and lease=claim and phase='inbox' for update;
   a:=public.wa_authority(job,claim);
@@ -17,9 +18,17 @@ begin
       where public.chat_usage.message_count<budget;
   if not found then return '{"limited":true}'; end if;
   update public.wa_jobs set reserved=true where id=job;
-  select * into previous from public.wa_jobs where binding=j.binding and id<job order by id desc limit 1;
-  if previous.phase='sent' and previous.grants=j.grants and previous.subject=j.subject
-     and previous.received_at>now()-interval '10 minutes' and previous.followup is not null then
+  -- Prefer an explicit reply. Without one only infer a single question
+  -- from the last inbound event, including any of its split siblings.
+  select max(id) into last_job from public.wa_jobs
+    where binding=j.binding and id<job and batch_id is null;
+  select array_agg(id) into candidates from public.wa_jobs
+    where binding=j.binding and subject=j.subject and grants=j.grants and phase='sent'
+      and received_at>now()-interval '10 minutes' and followup is not null
+      and case when reply_to is null then coalesce(batch_id,id)=last_job else sent_digest=reply_to end;
+  if cardinality(candidates)=1 then
+    select * into previous from public.wa_jobs where id=candidates[1];
+    update public.wa_jobs set followup=null where id=previous.id;
     return jsonb_build_object('context',previous.followup,'source',previous.event_key);
   end if;
   return '{}';
@@ -86,14 +95,13 @@ begin
   return r;
 end;
 $$;
-revoke all on function public.wa_reserve(bigint,uuid,int),public.wa_clarify(bigint,uuid,text),
+revoke all on function public.wa_reserve(bigint,uuid,int,text),public.wa_clarify(bigint,uuid,text),
   public.wa_prepare(bigint,uuid,jsonb),public.wa_decide(bigint,uuid,text,text,text) from public,anon,authenticated;
-grant execute on function public.wa_reserve(bigint,uuid,int),public.wa_clarify(bigint,uuid,text),
+grant execute on function public.wa_reserve(bigint,uuid,int,text),public.wa_clarify(bigint,uuid,text),
   public.wa_prepare(bigint,uuid,jsonb),public.wa_decide(bigint,uuid,text,text,text) to service_role;
 
 -- Fan out a single metered model result into separately confirmed jobs.
 -- Keep siblings together even if another message arrived during inference.
-alter table public.wa_jobs add column if not exists batch_id bigint;
 create or replace function public.wa_split(job bigint,claim uuid,parts jsonb)
 returns boolean language plpgsql security invoker set search_path='' as $$
 declare j public.wa_jobs;

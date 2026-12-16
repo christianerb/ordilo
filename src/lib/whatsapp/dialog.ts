@@ -64,7 +64,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
   if (msg.command !== "text") return reply("Bitte schreib eine kurze Nachricht zu einer Aufgabe.");
   if (/^(ja|ok|nein|abbrechen|bestätigen)[.!]?$/i.test(msg.text)) return reply("Bitte tippe auf den Button unter dem Vorschlag.");
   async function clarify(text: string) {
-    await client.rpc("wa_clarify", { ...lease, sealed: seal(config, "question:" + job.event_key, msg.text) });
+    await client.rpc("wa_clarify", { ...lease, sealed: seal(config, "question:" + job.event_key, msg.part ? JSON.stringify(msg.part) : msg.text) });
     return reply(text);
   }
   let intent = msg.part;
@@ -72,7 +72,9 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     if (!await hasAiDataSharingConsent(auth.actor, client)) {
       return reply("Für freie Texte braucht Ordilo deine KI-Einwilligung. „Offene Aufgaben“ und „Stopp“ gehen ohne KI.");
     }
-    const { data, error } = await client.rpc("wa_reserve", { ...lease, budget: DAILY_MESSAGE_LIMIT });
+    const { data, error } = await client.rpc("wa_reserve", { ...lease, budget: DAILY_MESSAGE_LIMIT,
+      reply_to: msg.context ? digest(config, "sent", msg.context) : undefined,
+    });
     if (error) throw new Error("Budget unavailable");
     if (data?.limited) return reply("Euer KI-Limit für heute ist erreicht. „Offene Aufgaben“ geht weiter.");
     if (!data) return reply("Bitte sende deine Frage noch einmal.");
