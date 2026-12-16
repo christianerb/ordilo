@@ -32,7 +32,7 @@ Before rollout run the following with a Meta test device and synthetic data.
 
 ## Dokumente über WhatsApp
 
-Der Dokumentenpilot bleibt standardmäßig aus. Erst Migration 0109 nach 0108 anwenden. Nur nach Freigabe der Testverbindung deren UUID zusätzlich in `ORDILO_WHATSAPP_DOCUMENT_BINDINGS` eintragen. Beide Schalter des [Agentenpiloten](whatsapp-agent-pilot.md) müssen aktiv sein. Die Freigabe gilt pro Verbindung, die Bestätigung pro Datei. Für das bestehende Familienarchiv gibt es darüber keinen Zugriff.
+Der Dokumentenpilot bleibt standardmäßig aus. Erst Migration 0109 nach 0108 anwenden. Nur nach Freigabe der Testverbindung deren UUID zusätzlich in `ORDILO_WHATSAPP_DOCUMENT_BINDINGS` eintragen. Alternativ gilt ab 0110 die zusätzliche Einzelfreigabe für Dokumente und Ferien über das Server-Secret `ORDILO_WHATSAPP_PILOT_RECIPIENT`. Beide Schalter des [Agentenpiloten](whatsapp-agent-pilot.md) müssen aktiv sein. Die Freigabe gilt pro Verbindung, die Bestätigung pro Datei. Für das bestehende Familienarchiv gibt es darüber keinen Zugriff.
 
 1. Im Einzelchat eine unkritische PDF-, JPG- oder PNG-Datei bis 4 MB senden. Ordilo bietet die Ablage an. Die Bildunterschrift löst keine Aktion aus.
 2. Abbrechen und prüfen, dass nichts abgelegt wurde. Erneut senden und „Ja, ablegen“ wählen. Erst jetzt lädt der Server die Datei und prüft Signatur, Größe und SHA-256. Der Upload geht in den Familienposteingang. Das Speichern und der OCR-Auftrag erfolgen in einer Datenbanktransaktion. Die Datei selbst liegt im privaten Storage. Der reguläre Hintergrunddienst übernimmt die Verarbeitung.

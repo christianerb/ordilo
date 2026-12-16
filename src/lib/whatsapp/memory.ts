@@ -1,4 +1,5 @@
 import "server-only";
+import { knownHamburg } from "@/lib/agent/school-holidays";
 import { editMemory, memorySchema, type MemoryCommand, type Memory } from "@/lib/agent/memory";
 import type { createClient } from "@/lib/supabase/admin";
 import { open, seal, type Config } from "./config";
@@ -39,5 +40,9 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     if (error || !data) throw new Error("Memory checkpoint failed");
     return null;
   }
-  return { preferences, handle };
+  async function hamburg() {
+    try { return knownHamburg(decode((await load()).sealed).notes); }
+    catch { return false; }
+  }
+  return { preferences, handle, hamburg };
 }

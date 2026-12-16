@@ -17,3 +17,10 @@ export function whatsappPilot(binding: string) {
   return process.env.ORDILO_AGENT_WHATSAPP === "1" && z.uuid().safeParse(binding).success &&
     !!process.env.ORDILO_AGENT_WHATSAPP_BINDINGS?.split(",").some(id => id.trim() === binding);
 }
+
+// A single verified recipient within the existing binding allowlist.
+// Never use this as a substitute for checking current channel authority.
+export function extendedPilot(binding: string, recipient: string) {
+  return whatsappPilot(binding) && /^[1-9]\d{6,14}$/.test(recipient) &&
+    process.env.ORDILO_WHATSAPP_PILOT_RECIPIENT === recipient;
+}
