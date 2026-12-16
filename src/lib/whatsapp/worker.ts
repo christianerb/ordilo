@@ -8,7 +8,7 @@ import { inbound, replySchema, type Inbound, type Reply } from "./messages";
 
 type Backend = ReturnType<typeof createClient>;
 const jobSchema = z.object({
-  proposal_id: z.uuid().nullish(), id: z.number(), event_key: z.string(), subject: z.string(), binding: z.uuid().nullable(),
+  attempts: z.number().int().positive().optional(), proposal_id: z.uuid().nullish(), id: z.number(), event_key: z.string(), subject: z.string(), binding: z.uuid().nullable(),
   received_at: z.string(), payload: z.string(), phase: z.enum(["inbox", "outbox"]), lease: z.uuid(),
 });
 type Job = z.infer<typeof jobSchema>;
@@ -46,21 +46,48 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
   return { text: lines.join("\n") || "Ihr habt keine offenen Aufgaben.", private: true };
 }
 
-async function deliver(config: Config, to: string, response: Reply) {
-  const result = await fetch(`https://graph.facebook.com/${config.version}/${config.phoneId}/messages`, {
-    method: "POST", redirect: "error", signal: AbortSignal.timeout(8000),
-    headers: { Authorization: "Bearer " + config.access, "Content-Type": "application/json" },
-    body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to,
-      ...(response.buttons ? {
-        type: "interactive", interactive: {
-          type: "button", body: { text: response.text },
-          action: { buttons: response.buttons.map(reply => ({ type: "reply", reply })) },
-        },
-      } : { type: "text", text: { body: response.text, preview_url: false } }) }),
-  });
-  if (!result.ok) throw new Error("Delivery failed");
-  const data = z.object({ messages: z.array(z.object({ id: z.string() })).min(1) }).parse(await result.json());
-  return digest(config, "sent", data.messages[0].id);
+// Graph errors can echo the recipient, message or credentials. Only allow numeric codes.
+const graphCode = z.number().int().nonnegative().max(9999999).optional().catch(undefined);
+const graphFailure = z.object({ error: z.object({ code: graphCode, error_subcode: graphCode }) });
+const graphSuccess = z.object({ messages: z.array(z.object({ id: z.string().min(1) })).min(1) });
+
+async function deliver(config: Config, to: string, response: Reply, attempt?: number) {
+  let status: number | null = null;
+  try {
+    const result = await fetch(`https://graph.facebook.com/${config.version}/${config.phoneId}/messages`, {
+      method: "POST", redirect: "error", signal: AbortSignal.timeout(8000),
+      headers: { Authorization: "Bearer " + config.access, "Content-Type": "application/json" },
+      body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to,
+        ...(response.buttons ? {
+          type: "interactive", interactive: {
+            type: "button", body: { text: response.text },
+            action: { buttons: response.buttons.map(reply => ({ type: "reply", reply })) },
+          },
+        } : { type: "text", text: { body: response.text, preview_url: false } }) }),
+    });
+    status = result.status;
+    const body: unknown = await result.json().catch((err: unknown) => {
+      if (err instanceof SyntaxError) return null;
+      throw err;
+    });
+    if (!result.ok) {
+      const error = graphFailure.safeParse(body).data?.error;
+      console.warn("whatsapp.delivery_failed", {
+        reason: "rejected", status, attempt, code: error?.code, subcode: error?.error_subcode,
+      });
+      return null;
+    }
+    const data = graphSuccess.safeParse(body);
+    if (!data.success) {
+      console.warn("whatsapp.delivery_failed", { reason: "invalid_response", status, attempt });
+      return null;
+    }
+    return digest(config, "sent", data.data.messages[0].id);
+  } catch (err) {
+    const reason = err instanceof Error && err.name === "TimeoutError" ? "timeout" : "network";
+    console.warn("whatsapp.delivery_failed", { reason, status, attempt });
+    return null;
+  }
 }
 
 async function processJob(client: Backend, config: Config, job: Job) {
@@ -82,7 +109,8 @@ async function processJob(client: Backend, config: Config, job: Job) {
         (output.private && !await authority(client, job)) ||
         Date.now() >= Date.parse(job.received_at) + 86400000 - 10000) return finish("dead");
     if (output.expires && Date.parse(output.expires) <= Date.now()) return finish("dead");
-    return finish("sent", await deliver(config, output.to, output));
+    const sent = await deliver(config, output.to, output, job.attempts);
+    return sent ? finish("sent", sent) : finish("retry");
   } catch {
     return finish("retry");
   }
