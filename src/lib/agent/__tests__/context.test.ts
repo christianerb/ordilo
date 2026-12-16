@@ -1,0 +1,54 @@
+import { expect, it, vi } from "vitest";
+import { conversation, day, received, tomorrow } from "@/lib/ai/evals/agent-dialog";
+import { runAgentTurn } from "../run";
+import { followUp, hint, type Context } from "../context";
+import type { Intent } from "../contracts";
+
+const context = { visible: day, more: false, filter: { match: null, from: tomorrow, through: tomorrow } };
+const scopes = ["tasks.read", "tasks.propose"];
+const move: Intent = { action: "update", position: 2, purpose: "task", due: conversation[2].due,
+  title: null, clearDue: false, match: null, from: null, through: null };
+const input = { text: conversation[2].text, received, context, scopes };
+const plan = async () => [move];
+
+it("retains the shown order through a priority question and refreshes only the selected task", async () => {
+  const list = vi.fn(async () => ({ tasks: [...day].reverse(), nextOffset: null }));
+  const get = vi.fn(async () => ({ task: day[1] }));
+  const question = await runAgentTurn({ ...input, text: conversation[1].text }, { list, get,
+    plan: async () => [{ ...move, action: "clarify", purpose: "priority", position: null }] });
+  if (question.kind !== "clarify") throw Error("Expected question");
+  const next = await runAgentTurn({ ...input, context: question.refs }, { list, get, plan });
+  expect(next).toMatchObject({ kind: "propose", command: { id: conversation[2].target, values: { due_date: move.due } } });
+  expect(get).toHaveBeenCalledWith({ id: day[1].id });
+  expect(list).not.toHaveBeenCalled();
+  expect(hint(question.refs)).toEqual({ count: 2, more: false, from: tomorrow, through: tomorrow, question: "priority" });
+});
+
+it("refuses a missing quote or lost read permission before planning", async () => {
+  const services = { list: vi.fn(), get: vi.fn(), plan: vi.fn() };
+  for (const change of [{ context: undefined }, { scopes: ["tasks.propose"] }]) {
+    expect((await runAgentTurn({ ...input, ...change, quoted: true }, services)).kind).toBe("clarify");
+  }
+  expect(services.plan).not.toHaveBeenCalled();
+});
+
+it("inherits a search term without carrying over old dates", () => {
+  const filtered: Context = { ...context, filter: { ...context.filter, match: "Schule" } };
+  const filter = { ...move, position: null, action: "list" as const, inherit: true, from: "2026-12-21", through: "2026-12-27" };
+  expect(followUp(filter, filtered, "Und nächste Woche?", false)?.intent)
+    .toMatchObject({ from: filter.from, through: filter.through, match: "Schule" });
+});
+
+it("resolves neither a conflicting position nor a date as a selection", () => {
+  expect(followUp(move, context, "Die erste auf Freitag", false)).toBeNull();
+  expect(followUp({ ...move, position: 0 }, context, "Verschieb das", true)).toBeNull();
+  const named = { ...move, position: null, match: "TÜV" };
+  expect(followUp(named, context, "TÜV auf den 18. Dezember", false)).toEqual({ intent: named });
+  expect(followUp(named, { ...context, visible: [day[0]] }, "TÜV verschieben", true)).toBeNull();
+});
+
+it("keeps a pending choice as structured data only", () => {
+  const pending = { ...move, position: null };
+  expect(followUp({ ...move, action: "clarify" }, { ...context, pending }, "die zweite", false))
+    .toEqual({ intent: pending, target: day[1] });
+});

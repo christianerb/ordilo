@@ -27,6 +27,14 @@ vi.mock("@/lib/analytics/api-usage", () => ({
       expect(JSON.parse(message.previous)).toEqual(complete);
       requests = [{ ...complete, from: "2027-01-04", through: "2027-01-04" }];
     }
+    if (request.text.format.name === "ordilo_plan") {
+      expect(request.input).not.toContain("TÜV");
+      expect(message.previous.count).toBe(3);
+      const priority = message.text === "Was davon kann warten?";
+      requests = [{ ...first, title: null, action: priority ? "clarify" : "update",
+        tone: "compact", purpose: priority ? "priority" : "task", position: priority ? null : 2,
+        inherit: false, due: priority ? null : "2027-01-08" }];
+    }
     const text = JSON.stringify({ requests });
     return Response.json({ object: "response", output: [{ type: "message", content: [{ type: "output_text", text }] }] });
   },
@@ -123,6 +131,48 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
       expect(replies).toHaveLength(start + 3);
       expect(replies.at(-1)?.interactive?.action.buttons[0].reply).toMatchObject({ title: "Erledigen" });
     }
+
+    vi.stubEnv("ORDILO_AGENT_WHATSAPP", "1");
+    vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", binding.data);
+    const ask = (body: string, id?: string) => send({ type: "text", text: { body }, ...(id && { context: { id } }) });
+    await ask("Offene Aufgaben");
+    const quote = "sent-" + replies.length;
+    expect(replies.at(-1)?.text?.body).toContain("2. TÜV · 04.01.2027");
+    await ask("Was davon kann warten?");
+    expect(replies.at(-1)?.text?.body).toContain("Fristen");
+    await ask("Die zweite auf Freitag");
+    expect(replies.at(-1)?.interactive?.action.buttons[0].reply).toMatchObject({ title: "Verschieben" });
+    expect((await session.from("tasks").select("due_date").eq("id", task.data.id).single()).data?.due_date).toBe("2027-01-04");
+    await ask("Die zweite auf Freitag", "foreign");
+    expect(replies.at(-1)?.text?.body).toContain("Welche Aufgabe");
+    await ask("Die zweite auf Freitag", quote);
+    expect(replies.at(-1)?.interactive?.action.buttons[0].reply).toMatchObject({ title: "Verschieben" });
+    await session.from("tasks").update({ due_date: "2027-01-07" }).eq("id", task.data.id).throwOnError();
+    await ask("Die zweite auf Freitag", quote);
+    expect(replies.at(-1)?.text?.body).toContain("geändert");
+    // The original list is still the sixth most recent delivered answer.
+    await ask("Die zweite auf Freitag", quote);
+    expect(replies.at(-1)?.text?.body).toContain("geändert");
+    await ask("Die zweite auf Freitag", quote);
+    expect(replies.at(-1)?.text?.body).toContain("Welche Aufgabe");
+    await ask("Offene Aufgaben");
+    const latest = "sent-" + replies.length;
+    for (const ai_data_sharing of ["declined", "granted"] as const) {
+      await session.from("user_consents").update({ ai_data_sharing }).eq("user_id", actor).throwOnError();
+    }
+    await ask("Die zweite auf Freitag", latest);
+    expect(replies.at(-1)?.text?.body).toContain("Welche Aufgabe");
+
+    await ask("Offene Aufgaben");
+    const expired = "sent-" + replies.length;
+    const db = createClient(url, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
+    const row = await db.from("wa_jobs").update({ available_at: new Date(Date.now() - 31 * 60000).toISOString() })
+      .eq("binding", binding.data).eq("sent_digest", digest(config, "sent", expired)).select("agent_context").single().throwOnError();
+    expect(row.data.agent_context).toBeTruthy();
+    expect(row.data.agent_context).not.toContain("TÜV");
+    await ask("Offene Aufgaben");
+    await ask("Die zweite auf Freitag", expired);
+    expect(replies.at(-1)?.text?.body).toContain("Welche Aufgabe");
   } finally {
     await admin.from("families").delete().eq("id", family);
     await admin.auth.admin.deleteUser(actor);
