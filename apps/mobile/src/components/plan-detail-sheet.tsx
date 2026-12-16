@@ -13,8 +13,11 @@ import {
   Undo2,
   Users,
 } from "lucide-react-native";
+import Animated, { useReducedMotion } from "react-native-reanimated";
+import { durations } from "@/src/theme/motion";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
+import { taskHandoffLabel, type TaskAcceptance } from "@/src/lib/task-handoffs";
 import { AvatarStack } from "./person";
 import { OrdiloFormSheet } from "./sheet";
 import { OrdiloButton } from "./ui";
@@ -40,6 +43,8 @@ import type { FamilyMemberOption } from "@/src/lib/tasks";
  * two stacked modals fight each other on iOS.
  */
 export type PlanDetailAction =
+  | { type: "packing" }
+  | { type: "take" }
   /** Tick a task off, or re-open a finished one. */
   | { type: "toggle-done" }
   /** Open the create/edit form for this entry. */
@@ -66,6 +71,10 @@ export type PlanDetailAction =
  * öffnen; jetzt führt jede Zeile im Plan an denselben Ort.
  */
 export function PlanDetailSheet({
+  related = [],
+  highlight,
+  canTake,
+  handoffs,
   entry,
   members,
   onAction,
@@ -74,6 +83,10 @@ export function PlanDetailSheet({
   todayStr,
   visible,
 }: {
+  related?: { documentId: string; title: string }[];
+  highlight?: boolean;
+  canTake?: boolean;
+  handoffs?: TaskAcceptance[];
   entry: PlanEntry | null;
   members: FamilyMemberOption[];
   onAction: (action: PlanDetailAction) => void;
@@ -83,6 +96,7 @@ export function PlanDetailSheet({
   todayStr: string;
   visible: boolean;
 }) {
+  const reduceMotion = useReducedMotion();
   const isTask = entry?.kind === "task";
   const done = isTask && entry.task.status === "done";
 
@@ -101,7 +115,11 @@ export function PlanDetailSheet({
             showsVerticalScrollIndicator={false}
             style={styles.bodyScroll}
           >
-            <View style={styles.hero}>
+            <Animated.View style={[styles.hero, {
+              backgroundColor: highlight ? colors.washSageSoft : "transparent",
+              transitionProperty: "backgroundColor",
+              transitionDuration: reduceMotion ? 0 : durations.base,
+            }]}>
               <View
                 style={[
                   styles.heroTile,
@@ -131,10 +149,10 @@ export function PlanDetailSheet({
                 </Text>
                 <PlanDetailStatus entry={entry} todayStr={todayStr} />
               </View>
-            </View>
+            </Animated.View>
 
             <View style={styles.facts}>
-              {buildFacts(entry, members, onAction).map((fact, index) => (
+              {buildFacts(entry, members, onAction, handoffs).map((fact, index) => (
                 <FactRow
                   first={index === 0}
                   icon={fact.icon}
@@ -146,7 +164,19 @@ export function PlanDetailSheet({
                 />
               ))}
               <DocumentFact entry={entry} onAction={onAction} />
+              {related.map((link) => (
+                <FactRow key={link.documentId} label="Passender Brief?" value={link.title} icon={FileText}
+                  onPress={() => onAction({ type: "open-document", documentId: link.documentId })} />
+              ))}
+              {entry.kind === "event" && (entry.event.document_id || related.length > 0) ? (
+                <OrdiloButton title="Was müssen wir mitnehmen?" variant="ghost"
+                  onPress={() => onAction({ type: "packing" })} />
+              ) : null}
             </View>
+            {canTake ? (
+              <OrdiloButton title="Ich übernehme das" variant="ghost"
+                onPress={() => onAction({ type: "take" })} />
+            ) : null}
           </ScrollView>
 
           <View style={styles.footer}>
@@ -308,6 +338,7 @@ function buildFacts(
   entry: PlanEntry,
   members: FamilyMemberOption[],
   onAction: (action: PlanDetailAction) => void,
+  handoffs?: TaskAcceptance[],
 ): FactDescriptor[] {
   const facts: FactDescriptor[] = [
     {
@@ -352,6 +383,13 @@ function buildFacts(
     });
   }
 
+  const handoff = entry.kind === "task" && handoffs
+    ? taskHandoffLabel(
+        entry.task.assigned_to,
+        handoffs.find((a) => a.task_id === entry.id)?.member_id,
+        members.find((m) => m.id === entry.task.assigned_to)?.name,
+      )
+    : null;
   const ids = planEntryMemberIds(entry);
   const faces = members
     .filter((member) => ids.includes(member.id))
@@ -363,7 +401,7 @@ function buildFacts(
       entry.kind === "task" ? () => onAction({ type: "assign" }) : undefined,
     trailing:
       faces.length > 0 ? <AvatarStack people={faces} size={26} /> : undefined,
-    value: formatPlanEntryPeople(entry, members) ?? "Noch niemand zugeteilt",
+    value: handoff ?? formatPlanEntryPeople(entry, members) ?? "Noch niemand zugeteilt",
   });
 
   const note = entry.kind === "task" ? entry.task.description : entry.event.note;
@@ -476,6 +514,7 @@ const styles = StyleSheet.create({
     paddingTop: spacing.sm,
   },
   hero: {
+    borderRadius: radii.md,
     alignItems: "center",
     flexDirection: "row",
     gap: spacing.sm + 4,

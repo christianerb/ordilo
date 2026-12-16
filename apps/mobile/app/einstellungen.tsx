@@ -45,7 +45,7 @@ import {
   deleteFamilyAccount,
   shareAccountDataExport,
 } from "@/src/lib/account";
-import type { Connection, Scope } from "../../../packages/action-contract/src/connections";
+import { connectionListSchema, type Connection, type Scope } from "../../../packages/action-contract/src/connections";
 import { apiJson, getApiUrl } from "@/src/lib/api";
 import { useAiConsent } from "@/src/lib/ai-consent-context";
 import { useAppLock } from "@/src/lib/app-lock";
@@ -636,13 +636,13 @@ function Connections({ familyId }: { familyId: string }) {
   async function load(id?: string, scopes?: Scope[]) {
     setBusy(true);
     try {
-      const response = await apiJson<{ connections: Connection[]; whatsappEnabled?: boolean }>(
+      const response = connectionListSchema.parse(await apiJson<unknown>(
         id ? "/api/connections" : "/api/connections?familyId=" + encodeURIComponent(familyId),
         id ? {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ familyId, id, operation: scopes ? "allow" : "revoke", scopes }),
         } : {},
-      );
+      ));
       setEnabled(Boolean(response.whatsappEnabled));
       setItems(response.connections);
     } catch {
