@@ -690,7 +690,9 @@ function Permissions({ item, busy, save }: {
         <SettingsToggleRow key={scope} disabled={busy} value={checked.includes(scope)}
           icon={<ShieldCheck color={colors.harborBlue} size={20} />}
           title={scope === "tasks.read" ? "Aufgaben lesen" : "Änderungen vorschlagen"}
-          description={scope === "tasks.read" ? "Titel, Fristen und Status eurer Aufgaben" : "Du bestätigst jede Änderung in Ordilo."}
+          description={scope === "tasks.read" ? "Titel, Fristen und Status eurer Aufgaben" : item.channel === "whatsapp"
+            ? "Aufgaben und Änderungen vorschlagen. Du bestätigst direkt per Button in WhatsApp."
+            : "Aufgaben und Änderungen vorschlagen. Du bestätigst in Ordilo."}
           onToggle={on => setChecked(on ? [...checked, scope] : checked.filter(s => s !== scope))}
         />
       ))}

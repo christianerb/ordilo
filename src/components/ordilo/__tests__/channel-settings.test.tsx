@@ -22,3 +22,13 @@ it("requires explicit grants and offers revocation", async () => {
   expect(JSON.parse(fetcher.mock.calls[1][1].body).scopes).toEqual(["tasks.read"]);
   expect(JSON.parse(fetcher.mock.calls[2][1].body).operation).toBe("revoke");
 });
+
+it("discloses that WhatsApp buttons can confirm changes", async () => {
+  const id = "660e8400-e29b-41d4-a716-446655440001";
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ connections: [{
+    id, channel: "whatsapp", label: "Test", requested: ["tasks.propose"], active: false, grants: [],
+  }] })));
+  render(<ChannelSettings familyId={id} />);
+  fireEvent.click(screen.getByText("Verbindungen anzeigen"));
+  expect(await screen.findByText(/direkt per Button in WhatsApp/)).toBeInTheDocument();
+});

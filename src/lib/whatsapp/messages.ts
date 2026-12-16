@@ -18,12 +18,24 @@ const change = z.object({
   messages: z.array(z.unknown()), group_id: z.unknown().optional(),
 });
 
+export const taskIntent = z.strictObject({
+  action: z.enum(["list", "create", "update", "complete", "clarify"]),
+  match: z.string().nullable(), title: z.string().nullable(),
+  due: z.string().nullable(), clearDue: z.boolean(),
+  from: z.string().nullable(), through: z.string().nullable(),
+});
+
 export const inbound = z.object({
   to: z.string(), text: z.string(), command: z.enum(["pair", "stop", "text", "button", "other"]),
-  button: z.string().optional(), context: z.string().optional(),
+  part: taskIntent.optional(), button: z.string().optional(), context: z.string().optional(),
 });
 export type Inbound = z.infer<typeof inbound>;
-export type Reply = { text: string; private: boolean };
+export const replySchema = z.object({
+  text: z.string(), private: z.boolean(),
+  buttons: z.array(z.object({ id: z.string(), title: z.string() })).optional(),
+  expires: z.string().optional(),
+});
+export type Reply = z.infer<typeof replySchema>;
 
 export function parseMessages(config: Config, body: unknown) {
   const data = envelope.safeParse(body);

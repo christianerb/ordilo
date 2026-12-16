@@ -1,0 +1,133 @@
+import "server-only";
+import { z } from "zod";
+import { externalTaskWriteSchema, taskSummarySchema } from "@ordilo/action-contract";
+import type { createClient } from "@/lib/supabase/admin";
+import { hasAiDataSharingConsent } from "@/lib/ai/consent";
+import { billingEntitlementsEnabled, reserveMonthlyUsage, releaseMonthlyUsage } from "@/lib/billing/quota";
+import { DAILY_MESSAGE_LIMIT } from "@/lib/ai/rate-limit";
+import { invokeChannelTask } from "@/lib/channels/tasks";
+import { digest, equals, open, seal, type Config } from "./config";
+import type { Inbound, Reply } from "./messages";
+import { understand } from "./intent";
+
+type Job = {
+  id: number; lease: string; event_key: string; subject: string; binding: string;
+  received_at: string; proposal_id?: string | null;
+};
+const preview = z.object({
+  action: z.enum(["tasks.create", "tasks.update", "tasks.complete"]),
+  values: z.object({ title: z.string().optional(), due_date: z.iso.date().nullish() }),
+  title: z.string().nullable(), due: z.iso.date().nullable(), expires: z.string(),
+});
+const labels = { "tasks.create": "Anlegen", "tasks.update": "Ändern", "tasks.complete": "Erledigen" };
+const clean = (title: string) => title.replace(/[\s\u202a-\u202e\u2066-\u2069]+/gu, " ").slice(0, 200);
+const date = (day?: string | null) => day ? " · " + day.split("-").reverse().join(".") : "";
+const reply = (text: string): Reply => ({ private: true, text });
+const stale = reply("Diese Auswahl ist nicht mehr gültig. Bitte frag noch einmal.");
+
+export async function dialog(client: ReturnType<typeof createClient>, config: Config, job: Job,
+  auth: { actor: string; family: string; scopes: string[] }, msg: Inbound): Promise<Reply | null> {
+  const lease = { job: job.id, claim: job.lease };
+  const propose = auth.scopes.includes("tasks.propose");
+  const button = (decision: string, key: string) => {
+    const value = decision + ":" + key;
+    return value + ":" + digest(config, "button", value);
+  };
+  if (msg.command === "button") {
+    const match = /^(confirm|reject):([a-f0-9]{64}):[a-f0-9]{64}$/.exec(msg.button ?? "");
+    if (!match || !msg.context || !propose || !equals(msg.button!, button(match[1], match[2]))) return stale;
+    const { data, error } = await client.rpc("wa_decide", {
+      ...lease, source_key: match[2], reply_to: digest(config, "sent", msg.context), decision: match[1],
+    });
+    if (error) throw new Error("Decision failed");
+    if (data?.state === "completed") return reply("Gespeichert. Du siehst die Änderung in Ordilo.");
+    if (data?.state === "rejected") return reply("Abgebrochen.");
+    return stale;
+  }
+  async function prepare(command: Record<string, unknown>) {
+    const { data, error } = await client.rpc("wa_prepare", { ...lease, command });
+    if (error) throw new Error("Proposal failed");
+    if (!data) return stale;
+    const p = preview.parse(data);
+    const label = labels[p.action];
+    const lines = [label + "?"];
+    if (p.title) lines.push("„" + clean(p.title) + "“" + date(p.due));
+    if (p.values.title) lines.push("Titel „" + clean(p.values.title) + "“");
+    if (p.values.due_date === null) lines.push("Frist entfernen");
+    if (p.values.due_date) lines.push("Fällig am " + p.values.due_date.split("-").reverse().join("."));
+    return { ...reply(lines.join("\n")), expires: p.expires, buttons: [
+      { id: button("confirm", job.event_key), title: label },
+      { id: button("reject", job.event_key), title: "Abbrechen" },
+    ] };
+  }
+  if (job.proposal_id) return prepare({});
+  if (msg.command !== "text") return reply("Bitte schreib eine kurze Nachricht zu einer Aufgabe.");
+  if (/^(ja|ok|nein|abbrechen|bestätigen)[.!]?$/i.test(msg.text)) return reply("Bitte tippe auf den Button unter dem Vorschlag.");
+  async function clarify(text: string) {
+    await client.rpc("wa_clarify", { ...lease, sealed: seal(config, "question:" + job.event_key, msg.part ? JSON.stringify(msg.part) : msg.text) });
+    return reply(text);
+  }
+  let intent = msg.part;
+  if (!intent) {
+    if (!await hasAiDataSharingConsent(auth.actor, client)) {
+      return reply("Für freie Texte braucht Ordilo deine KI-Einwilligung. „Offene Aufgaben“ und „Stopp“ gehen ohne KI.");
+    }
+    const { data, error } = await client.rpc("wa_reserve", { ...lease, budget: DAILY_MESSAGE_LIMIT,
+      reply_to: msg.context ? digest(config, "sent", msg.context) : undefined,
+    });
+    if (error) throw new Error("Budget unavailable");
+    if (data?.limited) return reply("Euer KI-Limit für heute ist erreicht. „Offene Aufgaben“ geht weiter.");
+    if (!data) return reply("Bitte sende deine Frage noch einmal.");
+    const previous = typeof data.context === "string"
+      ? z.string().parse(open(config, "question:" + data.source, data.context)) : undefined;
+    const quota = { familyId: auth.family, metric: "chat_answer" as const, operationKey: "wa:" + job.event_key };
+    const monthly = billingEntitlementsEnabled();
+    if (monthly) {
+      const reservation = await reserveMonthlyUsage(quota, client);
+      if (!reservation.allowed) return reply("Euer Monatslimit für Fragen ist erreicht.");
+      if (reservation.duplicate) return reply("Diese Nachricht wurde schon verarbeitet.");
+    }
+    const requests = await understand(auth.actor, job.received_at, msg.text, previous).catch(() => null);
+    if (!requests && monthly) await releaseMonthlyUsage(quota, client);
+    if (!requests) return reply("Ich konnte deine Nachricht gerade nicht verstehen. Bitte versuch es später noch einmal.");
+    if (!requests.length || requests.length > 5) return reply("Bitte schick höchstens fünf Wünsche auf einmal.");
+    if (requests.length > 1) {
+      const parts = requests.map((part, index) => {
+        const key = digest(config, "part", job.event_key + ":" + index);
+        return { key, payload: seal(config, "inbox:" + key, { ...msg, part }) };
+      });
+      const split = await client.rpc("wa_split", { ...lease, parts });
+      if (split.error || !split.data) throw new Error("Split failed");
+      return null;
+    }
+    intent = requests[0];
+  }
+  const { action, match, title, due, from, through, clearDue } = intent;
+  if (clearDue && (due !== null || action !== "update")) return clarify("Welche Frist möchtest du entfernen?");
+  if (action === "clarify") return clarify("Welche Aufgabe meinst du und was soll ich damit machen?");
+  if (action !== "list" && !propose) return reply("Bitte erlaube in Ordilo zuerst Vorschläge für Aufgaben.");
+  let id: string | undefined;
+  if (action !== "create") {
+    if (!auth.scopes.includes("tasks.read")) return reply("Bitte erlaube in Ordilo das Lesen von Aufgaben.");
+    if (action !== "list" && !match?.trim()) return clarify("Wie heißt die Aufgabe?");
+    const result = await invokeChannelTask(client, {
+      provider: "whatsapp", binding: job.binding, digest: job.subject,
+    }, { action: "tasks.list", input: { status: "open", limit: 100, from: from ?? undefined, through: through ?? undefined } });
+    if (result.error) return reply("Ich konnte die Aufgaben nicht lesen. Bitte prüfe die Verbindung und das Datum.");
+    const tasks = taskSummarySchema.array().parse(result.tasks)
+      .filter(t => !match || t.title.toLowerCase().includes(match.trim().toLowerCase()));
+    const lines = tasks.slice(0, 8).map(t => "• " + clean(t.title) + date(t.due_date));
+    if (tasks.length > 8 || result.nextOffset) lines.push("Bitte grenze das Datum weiter ein.");
+    if (action === "list") return reply(lines.join("\n") || "Keine passenden offenen Aufgaben gefunden.");
+    if (tasks.length !== 1 || result.nextOffset) {
+      return clarify(["Welche Aufgabe meinst du? Nenne bitte den genauen Titel oder das bisherige Datum.", ...lines].join("\n"));
+    }
+    id = tasks[0].id;
+  }
+  const values = { ...(title !== null && { title }), ...((due !== null || clearDue) && { due_date: due }) };
+  const command = externalTaskWriteSchema.safeParse({
+    action: "tasks." + action, ...(id && { id }), ...(action !== "complete" && { values }),
+  });
+  if (!command.success) return clarify("Welchen Titel oder welches Datum soll ich verwenden?");
+  return prepare(command.data);
+}
