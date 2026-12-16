@@ -1,4 +1,5 @@
 import "server-only";
+import { evidenceText } from "./voice";
 import { z } from "zod";
 import { chatClient } from "@/lib/ai/chat-client";
 import { CHAT_MODEL } from "@/lib/ai/models";
@@ -33,6 +34,5 @@ export async function answerFromFile(actor: string, question: string, choices: R
     }));
   const { passage } = selection.parse(JSON.parse(result.output_text));
   const match = passage === null ? undefined : choices[passage];
-  return match ? (match.page ? "Auf Seite " + match.page : "In deiner Datei") + " steht „" + match.text + "“."
-    : "Dazu finde ich in dieser Datei keine eindeutige Stelle.";
+  return evidenceText(match);
 }
