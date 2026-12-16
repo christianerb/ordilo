@@ -142,6 +142,11 @@ async function processJob(client: Backend, config: Config, job: Job) {
         Date.now() >= Date.parse(job.received_at) + 86400000 - 10000) return finish("dead");
     if (output.expires && Date.parse(output.expires) <= Date.now()) return finish("dead");
     if (output.deferred && (!job.binding || !conversationalPilot(job.binding, output.to))) return finish("dead");
+    if (output.statusFile) {
+      const status = await client.rpc("wa_file_status_allowed", { job: job.id, claim: job.lease, doc: output.statusFile });
+      if (status.error) throw Error("File status check failed");
+      if (!status.data) return finish("dead");
+    }
     if (output.fileRef) {
       if (!job.binding || !extendedPilot(job.binding, output.to)) return finish("dead");
       const { data, error } = await client.rpc("wa_file_access", { job: job.id, claim: job.lease, doc: output.fileRef });

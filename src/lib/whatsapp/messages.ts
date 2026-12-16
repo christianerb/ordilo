@@ -33,6 +33,7 @@ export const replySchema = z.object({
   text: z.string(), private: z.boolean(),
   buttons: z.array(z.object({ id: z.string(), title: z.string() })).optional(),
   fileRef: z.uuid().optional(),
+  statusFile: z.uuid().optional(),
   deferred: z.boolean().optional(),
   memoryRevision: z.uuid().optional(),
   expires: z.string().optional(),

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it } from "vitest";
-import { approvedSource, browserTool } from "../browser";
+import { boundedHtml, approvedSource, browserTool } from "../browser";
 
 const hosts = ["www.hamburg.de"];
 it("only accepts exact public hosts and plain paths", () => {
@@ -25,7 +25,7 @@ it.skipIf(process.env.ORDILO_BROWSER_LOCAL !== "1")("renders details without scr
   const server = createServer((request, response) => {
     requests.push(request.url ?? "");
     if (request.url === "/redirect") return response.writeHead(302, { location: "/next" }).end();
-    response.writeHead(200, { "content-type": "text/html" });
+    response.setHeader("content-type", "text/html");
     response.end('<main><details><summary>Eintritt</summary>Sieben Euro</details><script>fetch("/script")</script><img src="/picture"></main>');
   });
   const browser = await chromium.launch({ channel: "chrome" });
@@ -43,3 +43,12 @@ it.skipIf(process.env.ORDILO_BROWSER_LOCAL !== "1")("renders details without scr
     await browser.close();
   }
 }, 15000);
+
+it("rejects unknown, compressed and oversized transfers before reading the body", () => {
+  const html = { "content-type": "text/html", "content-length": "2000000" };
+  expect(boundedHtml(html)).toBe(true);
+  expect(boundedHtml({ ...html, "content-length": "2000001" })).toBe(false);
+  expect(boundedHtml({ ...html, "content-encoding": "gzip" })).toBe(false);
+  expect(boundedHtml({ ...html, "transfer-encoding": "chunked" })).toBe(false);
+  expect(boundedHtml({ "content-type": "text/html" })).toBe(false);
+});
