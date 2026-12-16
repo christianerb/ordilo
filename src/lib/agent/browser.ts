@@ -14,6 +14,13 @@ export function approvedSource(url: string, hosts: string[]) {
     !/\b(login|logout|auth|oauth|account|admin|delete|unsubscribe)\b/i.test(parsed.pathname);
 }
 
+export function boundedHtml(headers: Record<string, string>) {
+  const size = headers["content-length"];
+  return /^text\/html\b/i.test(headers["content-type"] ?? "") &&
+    !headers["transfer-encoding"] && (!headers["content-encoding"] || headers["content-encoding"] === "identity") &&
+    /^\d{1,7}$/.test(size ?? "") && Number(size) > 0 && Number(size) <= 2000000;
+}
+
 // Render one public page in a disposable context. No user browser, persistent
 // profile, scripts, redirects, cookies from Ordilo, or secondary network loads.
 export async function inspectPage(browser: Browser, url: string, signal: AbortSignal) {
@@ -30,12 +37,13 @@ export async function inspectPage(browser: Browser, url: string, signal: AbortSi
       if (used || request.method() !== "GET" || request.url() !== url || !request.isNavigationRequest()) return route.abort();
       used = true;
       try {
-        const response = await route.fetch({ maxRedirects: 0, timeout: 3500 });
-        if (response.status() !== 200 || !/^text\/html\b/i.test(response.headers()["content-type"] ?? "")) return await route.abort();
-        const body = await response.body();
-        if (body.length > 2000000) return await route.abort();
-        await route.fulfill({ contentType: "text/html; charset=utf-8", body,
-          headers: { "content-security-policy": "default-src 'none'; form-action 'none'; base-uri 'none'" } });
+        const response = await route.fetch({ maxRedirects: 0, timeout: 3500, headers: { "accept-encoding": "identity" } });
+        if (response.status() !== 200 || !boundedHtml(response.headers())) return await route.abort();
+        // Keep the response on the Playwright server; never copy an unbounded body over WSS.
+        await route.fulfill({ response, headers: {
+          "content-type": "text/html; charset=utf-8",
+          "content-security-policy": "default-src 'none'; form-action 'none'; base-uri 'none'",
+        } });
       } catch { await route.abort().catch(() => undefined); }
     });
     await page.goto(url, { waitUntil: "domcontentloaded" });

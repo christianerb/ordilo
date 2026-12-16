@@ -8,9 +8,14 @@ const request = z.strictObject({ keywords: z.array(z.string()).min(1).max(10) })
 const terms = (value: string) => value.normalize("NFC").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 const publicWords = new Set(terms("Ferien Hamburg Flug Direktflug Reise Familienhotel Öffnungszeiten Preise Fahrplan Ausflug Veranstaltungen Deutschland offizielle Seite"));
 
+export function protectedNames(actor: string, members: { name: string; linked_user_id: string | null }[]) {
+  if (!members.some(m => m.linked_user_id === actor && m.name.trim())) throw Error("Speaker unavailable");
+  return members.map(m => m.name.trim()).filter(Boolean);
+}
+
 export function publicQuery(message: string, keywords: string[], names: string[]) {
   // Search never gets model-authored prose, prior turns, document text or raw identifiers.
-  if (/@|https?:|www\.|\d{5}|passwort|kennwort|zugang|geheim|diagnos|therapie|vertrag|versicherung|konto|gehalt|\bpin\b/iu.test(message)) return;
+  if (!names.length || /@|https?:|www\.|\d{5}|passwort|kennwort|zugang|geheim|diagnos|therapie|vertrag|versicherung|konto|gehalt|\bpin\b/iu.test(message)) return;
   const cleanMessage = sanitizeWebSearchQuery(message, names);
   if (!cleanMessage.ok) return;
   const allowed = new Set(terms(cleanMessage.query));

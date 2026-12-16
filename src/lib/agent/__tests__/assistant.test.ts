@@ -35,3 +35,13 @@ it("chains public dates and private deadline counts without sending task titles,
   expect(await converse({ actor: "actor-id", profile, reads, received,
     text: "Setz Mallorca auf die Liste", previous: result?.refs?.exchange })).toBeUndefined();
 });
+
+it.each(["Wann sind Herbstferien?", "Wann sind Herbstferien in Bayern?"])("does not offer Hamburg for %s", async text => {
+  vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+    expect(input.reads.hamburgSchoolBreak).toBeUndefined();
+    return { kind: "answer", text: "Wo?" };
+  });
+  await converse({ actor: "actor", received, text, reads, profile: { ...profile, preferences: {
+    ...profile.preferences, home: text.includes("Bayern") ? "Hamburg" : undefined,
+  } } });
+});
