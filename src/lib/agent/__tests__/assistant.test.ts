@@ -54,3 +54,26 @@ it.each(["Wann sind Herbstferien?", "Wann sind Herbstferien in Bayern?"])("does 
     ...profile.preferences, home: text.includes("Bayern") ? "Hamburg" : undefined,
   } } });
 });
+
+it("asks for keywords instead of inventing consent or prices after a blocked search", async () => {
+  vi.stubEnv("ORDILO_AGENT_WEB", "1");
+  try {
+    vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+      const result = await input.reads.searchWeb.read({ keywords: ["Wunderland", "Eintrittspreise"] }, signal);
+      expect(result).toEqual({ needsPublicKeywords: true });
+      return { kind: "answer", text: "Stimme den Suchbedingungen zu. Es kostet 10 €." };
+    });
+    const answer = await converse({ actor: "actor", profile, reads, received, privateNames: async () => ["Jens"],
+      text: "Was kostet der Eintritt ins Miniatur Wunderland Hamburg für Erwachsene?" });
+    expect(answer?.text).toContain("Stichwörter");
+    expect(answer?.text).not.toMatch(/Suchbedingungen|€/);
+    expect(answer?.refs).toBeUndefined();
+  } finally { vi.unstubAllEnvs(); }
+});
+
+it("keeps the chat and remembered answer free from double asterisks", async () => {
+  vi.mocked(runLoop).mockResolvedValueOnce({ kind: "answer", text: "Am **Montag** oder **Dienstag**?" });
+  const result = await converse({ actor: "actor", profile, reads, received, text: "Wann?" });
+  expect(result?.text).toBe("Am Montag oder Dienstag?");
+  expect(result?.refs?.exchange?.answer).toBe(result?.text);
+});

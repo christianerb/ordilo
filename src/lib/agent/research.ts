@@ -30,14 +30,14 @@ export function publicQuery(message: string, keywords: string[], names: string[]
 export function webTool(message: string, privateNames: () => Promise<string[]>, sources: Set<string>): ReadTool {
   let used = false;
   return {
-    description: "Öffentlich recherchieren, nur allgemeine Stichworte aus der aktuellen Nachricht. Keine Namen oder persönlichen Angaben. Einmal pro Nachricht.",
+    description: "Öffentlich recherchieren. Kopiere wenige öffentliche Wörter exakt aus der aktuellen Nachricht, auch bei gebeugten Wörtern. Keine Synonyme, Personennamen oder persönlichen Angaben. Einmal pro Nachricht.",
     input: request,
     async read(args, signal) {
       if (used) return { unavailable: true };
       used = true;
       const names = await privateNames();
       const query = publicQuery(message, request.parse(args).keywords, names);
-      if (!query) return { askForPublicTerms: true };
+      if (!query) return { needsPublicKeywords: true };
       signal.throwIfAborted();
       const result = await searchPublicWeb(query, names, signal);
       const urls = result.sources.map(s => s.url).filter(isSafePublicSourceUrl)
