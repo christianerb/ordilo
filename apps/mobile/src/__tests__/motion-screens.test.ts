@@ -91,7 +91,7 @@ describe("native motion wiring", () => {
     const member = source("app/familie/[id].tsx");
 
     expect(family).toContain("Eure Familie");
-    expect(family).toContain("Alles Wichtige. Für jeden von euch.");
+    expect(family).toContain("Für Kinder reicht ein Profil.");
     expect(family).toContain("router.push(`/familie/${member.id}`)");
     expect(family).toContain("Für euch gemeinsam");
     expect(member).toContain("Alles für {member.name}");
@@ -172,7 +172,7 @@ describe("native motion wiring", () => {
     const family = source("app/familie.tsx");
     const access = source("src/components/family-access-panel.tsx");
 
-    expect(onboarding).not.toContain('title="Familie ergänzen"');
+    expect(onboarding).not.toContain("createFamilyInvite");
     expect(family).not.toContain('title="Einladen & Zugriff"');
     expect(family).toContain('"Person einladen"');
     expect(family).toContain("<FamilyAccessPanel");
@@ -328,10 +328,10 @@ describe("native motion wiring", () => {
     const onboarding = source("app/onboarding.tsx");
     const login = source("app/(auth)/login.tsx");
 
-    for (const key of ["family-name", "add-member", "ready"]) {
+    for (const key of ["family-name", "ready"]) {
       expect(onboarding).toContain(`key="${key}"`);
     }
-    expect(onboarding).toContain("stepEntering(stepDirection, reduceMotion)");
+    expect(onboarding).toContain('stepEntering("forward", reduceMotion)');
     expect(login).toContain('key={codeSent ? "code" : "email"}');
     expect(login).toContain("stepEntering(formDirection, reduceMotion)");
     expect(login).toContain("pendingLoginChecked");
@@ -355,12 +355,11 @@ describe("native motion wiring", () => {
     const login = source("app/(auth)/login.tsx");
 
     expect(layout).toContain('router.replace("/(auth)/einstieg")');
-    expect(einstieg).toContain("Deine Familie. Gut organisiert.");
+    expect(einstieg).toContain("<FirstValueExample featured");
     expect(einstieg).toContain('router.push("/(auth)/login")');
-    expect(einstieg).toContain("const largeText = fontScale > 1.3");
-    expect(einstieg).toContain("{largeText ? primaryAction : null}");
-    expect(einstieg).toContain("{largeText ? null : primaryAction}");
-    expect(einstieg).toContain("{largeText ? null : (");
+    expect(einstieg).toContain('title="Beispiel ansehen"');
+    expect(einstieg).toContain('<Modal');
+    expect(einstieg).toContain('title="Loslegen"');
     // The login screen offers the way back to the intro.
     expect(login).toContain("Zurück zur Übersicht");
     expect(login).toContain('router.replace("/(auth)/einstieg")');

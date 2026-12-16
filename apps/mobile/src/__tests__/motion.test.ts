@@ -1,5 +1,6 @@
 import {
   durations,
+  planItemEntering,
   cssEaseOut,
   contentEntering,
   feedbackEntering,
@@ -18,10 +19,12 @@ jest.mock("react-native-reanimated", () => {
     const builder: {
       name: string;
       duration?: jest.Mock;
+      delay?: jest.Mock;
       easing?: jest.Mock;
       reduceMotion?: jest.Mock;
       withInitialValues?: jest.Mock;
     } = { name };
+    builder.delay = jest.fn(() => builder);
     builder.duration = jest.fn(() => builder);
     builder.easing = jest.fn(() => builder);
     builder.reduceMotion = jest.fn(() => builder);
@@ -31,6 +34,7 @@ jest.mock("react-native-reanimated", () => {
 
   return {
     cubicBezier: jest.fn((...points: number[]) => ({ points })),
+    ZoomIn: makeMockBuilder("zoom"),
     FadeIn: makeMockBuilder("fade"),
     FadeInDown: makeMockBuilder("down"),
     FadeInLeft: makeMockBuilder("left"),
@@ -49,6 +53,20 @@ jest.mock("react-native-reanimated", () => {
  * These tests pin the pure contract without touching Reanimated.
  */
 describe("motion tokens", () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it("settles the demo rows and checks within 250ms, with no stagger under Reduce Motion", () => {
+    for (const checked of [false, true]) {
+      const row = planItemEntering(2, false, checked) as unknown as {name: string; duration: jest.Mock; delay: jest.Mock};
+      expect(row.name).toBe(checked ? "zoom" : "down");
+      expect(row.duration).toHaveBeenLastCalledWith(180);
+      expect(row.delay).toHaveBeenLastCalledWith(70);
+      const reduced = planItemEntering(2, true, checked) as unknown as {name: string; delay: jest.Mock};
+      expect(reduced.name).toBe("fade");
+      expect(reduced.delay).not.toHaveBeenCalled();
+    }
+  });
+
   it("uses the same strong ease-out curve for native CSS transitions", () => {
     expect(cssEaseOut).toEqual({ points: [0.23, 1, 0.32, 1] });
   });

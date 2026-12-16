@@ -6,6 +6,16 @@ import { DocumentNextStep } from "../components/document-next-step";
 import { FIRST_VALUE_EXAMPLE as example } from "@ordilo/document-contract";
 import { recordFirstValueEvent } from "../lib/first-value";
 
+jest.mock("lucide-react-native", () => ({
+  Camera: "Camera", CalendarDays: "CalendarDays", Wallet: "Wallet", ClipboardList: "ClipboardList", Check: "Check",
+}));
+jest.mock("react-native-reanimated", () => ({
+  __esModule: true, default: { View: "View", Text: "Text" }, useReducedMotion: () => false,
+}));
+jest.mock("../theme/motion", () => ({
+  planItemEntering: jest.fn(), listLayout: jest.fn(), stateEntering: () => ({ delay: jest.fn() }),
+}));
+jest.mock("../lib/feedback", () => ({ select: jest.fn() }));
 const mockReplace = jest.fn();
 jest.mock("expo-router", () => ({ useRouter: () => ({ replace: mockReplace }) }));
 jest.mock("../components/ui", () => ({ OrdiloButton: "OrdiloButton" }));
@@ -18,15 +28,36 @@ describe("native first value", () => {
   it("shows the prepared answer and source only after an explicit question", async () => {
     let tree;
     await act(async () => { tree = renderer.create(<FirstValueExample />); });
-    await act(async () => tree.root.findByProps({ title: "Ohne eigenen Brief ausprobieren" }).props.onPress());
+    await act(async () => tree.root.findByProps({ title: "Beispiel ausprobieren" }).props.onPress());
     expect(JSON.stringify(tree.toJSON())).toContain(example.notice);
+    expect(JSON.stringify(tree.toJSON())).toContain(example.letter);
+    await act(async () => tree.root.findByProps({ title: "Was ist wichtig?" }).props.onPress());
+    expect(JSON.stringify(tree.toJSON())).toContain("12 € überweisen");
+    expect(JSON.stringify(tree.toJSON())).toContain("Bis zum 5. Juni");
     await act(async () => tree.root.findByProps({ title: example.question }).props.onPress());
     expect(JSON.stringify(tree.toJSON())).toContain(example.answer);
     expect(JSON.stringify(tree.toJSON())).toContain(example.quote);
-    expect(JSON.stringify(tree.toJSON())).toContain(example.letter);
+    await act(async () => tree.root.findByProps({ title: "In den Beispielplan" }).props.onPress());
+    expect(JSON.stringify(tree.toJSON())).toContain("Im Beispielplan");
     expect(recordFirstValueEvent).not.toHaveBeenCalled();
     await act(async () => tree.root.findByProps({ title: "Beispiel schließen" }).props.onPress());
     expect(JSON.stringify(tree.toJSON())).not.toContain(example.answer);
+    await act(async () => tree.unmount());
+  });
+
+  it("keeps the signed-out example separate from the login action until the plan", async () => {
+    const start = jest.fn();
+    let tree;
+    await act(async () => { tree = renderer.create(<FirstValueExample featured onContinue={start} />); });
+    const buttons = () => tree.root.findAllByType("OrdiloButton").map(button => button.props.title);
+    expect(buttons()).toEqual(["Was ist wichtig?"]);
+    act(() => tree.root.findByProps({ title: "Was ist wichtig?" }).props.onPress());
+    expect(buttons()).toEqual(["In den Beispielplan"]);
+    act(() => tree.root.findByProps({ title: "In den Beispielplan" }).props.onPress());
+    expect(start).not.toHaveBeenCalled();
+    act(() => tree.root.findByProps({ title: "Loslegen" }).props.onPress());
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(recordFirstValueEvent).not.toHaveBeenCalled();
     await act(async () => tree.unmount());
   });
 

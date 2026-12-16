@@ -8,25 +8,19 @@ appId: com.ordilo.app
     optional: true
 - openLink: "ordilo://beispiel"
 - scrollUntilVisible:
-    element: "Ohne eigenen Brief ausprobieren"
+    element: "Beispiel ausprobieren"
     visibilityPercentage: 30
     centerElement: true
-- tapOn: "Ohne eigenen Brief ausprobieren"
+- tapOn: "Beispiel ausprobieren"
 - scrollUntilVisible:
-    element: "Vorbereitetes Beispiel. Es wird nichts gespeichert."
-    visibilityPercentage: 30
+    element: 'Was ist wichtig\?'
     centerElement: true
-- assertVisible: "Vorbereitetes Beispiel. Es wird nichts gespeichert."
+- tapOn: 'Was ist wichtig\?'
 - scrollUntilVisible:
     element: 'Was muss ich mitgeben\?'
     visibilityPercentage: 30
     centerElement: true
 - tapOn: 'Was muss ich mitgeben\?'
-- scrollUntilVisible:
-    element: "Eine Trinkflasche und eine Regenjacke."
-    visibilityPercentage: 30
-    centerElement: true
-- assertVisible: "Eine Trinkflasche und eine Regenjacke."
 - scrollUntilVisible:
     element: "Die Fundstelle im Beispielbrief"
     visibilityPercentage: 30

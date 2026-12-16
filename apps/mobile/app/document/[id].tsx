@@ -53,6 +53,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated from "react-native-reanimated";
 
 import { ConfirmDialog } from "@/src/components/confirm-dialog";
+import { FirstFamilyInvite } from "@/src/components/first-family-invite";
 import { DocumentNextStep } from "@/src/components/document-next-step";
 import { recordFirstValueEvent } from "@/src/lib/first-value";
 import { CreateChoiceSheet } from "@/src/components/create-choice-sheet";
@@ -610,17 +611,18 @@ export default function DocumentReviewScreen() {
             </>
           ) : (
             <>
-              <OrdiloButton
-                onPress={() => router.replace("/(tabs)")}
-                size="lg"
-                title="Fertig"
-              />
               <DocumentNextStep
                 documentId={id}
                 title={document.title ?? "Dokument"}
                 eventsCreated={confirmed.eventsCreated}
                 tasksKept={confirmed.tasksKept}
-                variant="outline"
+              />
+              {family?.isOwner ? <FirstFamilyInvite key={id} documentId={id} familyId={family.id} /> : null}
+              <OrdiloButton
+                onPress={() => router.replace("/(tabs)")}
+                size="lg"
+                variant="ghost"
+                title="Fertig"
               />
             </>
           )}

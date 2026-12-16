@@ -105,8 +105,16 @@ export async function createFamily(
   return { success: true, data: family };
 }
 
+export async function renameFamily(familyId: string, name: string): Promise<ActionResult<null>> {
+  const parsed = validateFamilyName(name);
+  if (!parsed.success) return parsed;
+  const { error } = await getSupabase().from("families")
+    .update({ name: parsed.data.name }).eq("id", familyId).select("id").single();
+  return error ? { success: false, error: FRIENDLY_ERROR } : { success: true, data: null };
+}
+
 /**
- * Add a family member during onboarding.
+ * Create a profile without granting account access.
  *
  * With `is_self`, the member is linked to the account unless another
  * member already is. When a role is given it is mirrored into
@@ -139,15 +147,17 @@ export async function addMember(
 
   let linkedUserId: string | null = null;
   if (input.is_self) {
-    const { data: existingLink } = await supabase
+    const { data: existingLink, error: linkError } = await supabase
       .from("family_members")
       .select("id")
       .eq("family_id", familyId)
       .eq("linked_user_id", user.id)
       .maybeSingle();
-    if (!existingLink) {
-      linkedUserId = user.id;
+    if (linkError) return { success: false, error: FRIENDLY_ERROR };
+    if (existingLink) {
+      return { success: false, error: "Du hast schon ein Profil. Öffne es in eurer Familie." };
     }
+    linkedUserId = user.id;
   }
 
   const { data: member, error: insertError } = await supabase
@@ -179,13 +189,6 @@ export async function addMember(
       return { success: false, error: FRIENDLY_ERROR };
     }
   }
-
-  await recordProductEvent(supabase, {
-    userId: user.id,
-    familyId,
-    eventName: "onboarding_step_completed",
-    properties: { step: input.is_self ? "self_member_added" : "member_added" },
-  });
 
   return { success: true, data: member as MemberRow };
 }
@@ -251,7 +254,7 @@ async function saveRoleRelation(
  */
 export async function completeOnboarding(
   familyId: string,
-  startsFirstScan = false,
+  entry: "scan" | "import" | "browse" = "browse",
 ): Promise<ActionResult<null>> {
   const supabase = getSupabase();
   const {
@@ -307,7 +310,7 @@ export async function completeOnboarding(
       userId: user.id,
       familyId,
       eventName: "onboarding_entry_selected",
-      properties: { entry: startsFirstScan ? "scan" : "browse" },
+      properties: { entry },
     }),
   ]);
 
