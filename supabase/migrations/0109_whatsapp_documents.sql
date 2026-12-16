@@ -4,6 +4,39 @@ alter table public.wa_jobs add column if not exists file_ref uuid references pub
 
 alter table public.wa_jobs add column if not exists file_origin bigint references public.wa_jobs(id) on delete set null;
 
+-- The ledger survives expired jobs and connection deletion. Only a
+-- successful commit can retire a path before the cleanup worker sees it.
+create table if not exists public.wa_upload_attempts (
+  object_path text primary key,
+  owner_job bigint not null,
+  owner_lease uuid not null,
+  expired boolean not null default false,
+  cleanup_after timestamptz not null default now()+interval '15 minutes'
+);
+alter table public.wa_upload_attempts enable row level security;
+alter table public.wa_upload_attempts force row level security;
+revoke all on public.wa_upload_attempts from public,anon,authenticated;
+grant select,insert,update,delete on public.wa_upload_attempts to service_role;
+
+create or replace function public.wa_expired_uploads()
+returns text[] language sql security invoker set search_path='' as $$
+  with candidates as (
+    select object_path from public.wa_upload_attempts a
+      where cleanup_after<=now() and not exists(select from public.documents d where d.file_url=a.object_path)
+      order by cleanup_after limit 20 for update skip locked
+  ), claimed as (
+    update public.wa_upload_attempts a set expired=true,cleanup_after=now()+interval '15 minutes'
+      from candidates c where c.object_path=a.object_path returning a.object_path
+  ) select array(select object_path from claimed);
+$$;
+
+create or replace function public.wa_removed_uploads(paths text[])
+returns void language sql security invoker set search_path='' as $$
+  delete from public.wa_upload_attempts where expired and object_path=any(paths);
+$$;
+revoke all on function public.wa_expired_uploads(),public.wa_removed_uploads(text[]) from public,anon,authenticated;
+grant execute on function public.wa_expired_uploads(),public.wa_removed_uploads(text[]) to service_role;
+
 create or replace function public.wa_file_context(job bigint,claim uuid,reply_to text default null)
 returns jsonb language sql stable security invoker set search_path='' as $$
   select jsonb_build_object('source',s.event_key,'offer',s.file_offer,'document',s.file_ref)
@@ -48,7 +81,17 @@ begin
     and grants=j.grants and id<job and phase='sent' and sent_digest=reply_to and file_offer is not null
     and received_at>now()-interval '24 hours' for update;
   if not found then return false; end if;
+  if kind='stage' then
+    if path is null or doc is null or split_part(path,'/',1)<>f::text or split_part(path,'/',2)<>doc::text
+      or path !~ '^[a-f0-9-]{36}/[a-f0-9-]{36}/[a-f0-9-]{36}/WhatsApp[.](pdf|jpg|png)$'
+      then return false; end if;
+    insert into public.wa_upload_attempts(object_path,owner_job,owner_lease) values(path,job,claim);
+    return true;
+  end if;
   if kind in ('save','save_metered') then
+    perform 1 from public.wa_upload_attempts where object_path=path and owner_job=job and owner_lease=claim
+      and not expired and cleanup_after>now() for update;
+    if not found then return false; end if;
     perform pg_advisory_xact_lock(hashtextextended(f::text,109));
     if (select count(*) from public.documents where family_id=f and created_at>=date_trunc('day',now() at time zone 'UTC') at time zone 'UTC')>=50
       then return false; end if;
@@ -59,6 +102,7 @@ begin
     insert into public.documents(id,family_id,uploaded_by,status,file_url,original_filename,mime_type,upload_key)
       values(doc,f,actor,'uploaded',path,split_part(path,'/',-1),mime,'wa_'||source_key);
     insert into public.processing_jobs(family_id,document_id,job_type,payload) values(f,doc,'ocr','{}');
+    delete from public.wa_upload_attempts where object_path=path;
     update public.wa_jobs set file_ref=doc where id=job;
   elsif kind is distinct from 'cancel' then return false;
   end if;

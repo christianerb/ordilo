@@ -3,6 +3,7 @@
 begin;
 do $$
 declare
+  failed_path text; saved_path text;
   other_family uuid:=gen_random_uuid();
   a uuid:=gen_random_uuid(); f uuid:=gen_random_uuid(); b uuid:=gen_random_uuid();
   h text:=repeat('b',64); g text[]:=array['tasks.read','tasks.propose'];
@@ -25,7 +26,24 @@ begin
   assert public.wa_file_context(n,l,'foreign') is null;
   assert public.wa_file_context(n,l,'offer')->>'offer'='sealed';
   assert not public.wa_file_edit(n,l,'cancel','first','foreign',null,null,null,null);
-  assert public.wa_file_edit(n,l,'save_metered','first','offer',null,v,f||'/'||v||'/WhatsApp.pdf','application/pdf');
+  failed_path:=f||'/'||v||'/'||gen_random_uuid()||'/WhatsApp.pdf';
+  saved_path:=f||'/'||v||'/'||gen_random_uuid()||'/WhatsApp.pdf';
+  assert public.wa_file_edit(n,l,'stage','first','offer',null,v,failed_path,'application/pdf');
+  begin
+    assert public.wa_file_edit(n,l,'save','first','offer',null,v,failed_path,'application/pdf');
+    raise exception 'rollback fixture' using errcode='Z0001';
+  exception when sqlstate 'Z0001' then null;
+  end;
+  assert public.wa_file_edit(n,l,'stage','first','offer',null,v,saved_path,'application/pdf');
+  assert public.wa_file_edit(n,l,'save_metered','first','offer',null,v,saved_path,'application/pdf');
+  update public.wa_upload_attempts set cleanup_after=now() where owner_job=n;
+  assert public.wa_expired_uploads()=array[failed_path];
+  assert public.wa_expired_uploads()='{}'::text[];
+  update public.wa_upload_attempts set cleanup_after=now() where owner_job=n;
+  assert public.wa_expired_uploads()=array[failed_path];
+  perform public.wa_removed_uploads(array[failed_path]);
+  assert not exists(select from public.wa_upload_attempts where owner_job=n);
+  assert (select file_url=saved_path from public.documents where id=v);
   assert public.wa_file_context(n,l,'offer')->>'source'='second';
   assert not public.wa_file_edit(n,l,'save','first','offer',null,v,'invalid','application/pdf');
   assert (select count(*)=1 from public.processing_jobs where document_id=v and job_type='ocr');

@@ -46,3 +46,16 @@ it("omits credential and link lines from answer choices", () => {
   expect(passages([{ page_number: 3, ocr_markdown: "PIN: 9988\nhttps://example.org\nStart um 19 Uhr." }], "Wann?"))
     .toEqual([{ page: 3, text: "Start um 19 Uhr." }]);
 });
+
+it("acknowledges abandoned uploads only after successful storage cleanup", async () => {
+  const { cleanUploads } = await import("../upload-cleanup");
+  const paths = ["example"];
+  const rpc = vi.fn().mockResolvedValue({ data: paths });
+  const remove = vi.fn().mockResolvedValueOnce({ error: new Error("offline") }).mockResolvedValueOnce({ error: null });
+  const client = { rpc, storage: { from: () => ({ remove }) } } as unknown as Parameters<typeof cleanUploads>[0];
+  await cleanUploads(client);
+  expect(rpc).toHaveBeenCalledTimes(1);
+  await cleanUploads(client);
+  expect(remove).toHaveBeenCalledTimes(2);
+  expect(rpc).toHaveBeenLastCalledWith("wa_removed_uploads", { paths });
+});

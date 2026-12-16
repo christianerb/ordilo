@@ -53,6 +53,10 @@ export async function POST(request: Request): Promise<Response> {
   try {
     const adminClient = createAdminClient();
     const summary = await runPendingJobs(adminClient, limit);
+    after(async () => {
+      const { cleanUploads } = await import("@/lib/whatsapp/upload-cleanup");
+      await cleanUploads(adminClient).catch(() => undefined);
+    });
     if (process.env.WHATSAPP_PHONE_NUMBER_ID) {
       after(async () => {
         const { drainWhatsApp } = await import("@/lib/whatsapp/worker");

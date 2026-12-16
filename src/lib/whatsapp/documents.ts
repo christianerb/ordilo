@@ -32,6 +32,11 @@ async function save(client: Client, config: Config, auth: Access, lease: Lease, 
   // Give each upload attempt its own object. A delayed cleanup can never
   // remove the object selected by a new worker after lease expiry.
   const path = buildStoragePath(auth.family, doc, crypto.randomUUID(), "WhatsApp." + extension[media.mime_type]);
+  const stage = await client.rpc("wa_file_edit", {
+    ...lease, kind: "stage", source_key: source, reply_to: context, doc, path, mime: media.mime_type, sealed: null,
+  });
+  if (stage.error) throw new Error("Cannot stage file");
+  if (!stage.data) return expired;
   const bucket = client.storage.from("documents");
   const upload = await bucket.upload(path, bytes, { contentType: media.mime_type, upsert: false });
   if (upload.error) throw new Error("Document upload failed");
@@ -41,7 +46,6 @@ async function save(client: Client, config: Config, auth: Access, lease: Lease, 
   // An ambiguous transport failure may have committed. Never remove a committed object.
   if (error) throw new Error("Document checkpoint failed");
   if (!data) {
-    await bucket.remove([path]);
     return reply("Die Datei wurde nicht abgelegt. Bitte prüfe die Freigabe und das Dokumentlimit.");
   }
   return saved(doc);

@@ -1816,6 +1816,8 @@ export type Database = {
       wa_prepare: { Args: { job: number; claim: string; command: Record<string, unknown> }; Returns: Record<string, unknown> | null };
       wa_decide: { Args: { job: number; claim: string; source_key: string; reply_to: string; decision: string }; Returns: Record<string, unknown> | null };
       wa_revision_sources: { Args: { job: number; claim: string; reply_to?: string }; Returns: string[] };
+      wa_expired_uploads: { Args: Record<string, never>; Returns: string[] };
+      wa_removed_uploads: { Args: { paths: string[] }; Returns: undefined };
       wa_file_context: { Args: { job: number; claim: string; reply_to?: string }; Returns: { source: string; offer: string | null; document: string | null } | null };
       wa_file_access: { Args: { job: number; claim: string; doc: string }; Returns: boolean };
       wa_file_edit: { Args: { job: number; claim: string; kind: string; source_key: string | null; reply_to: string | null; sealed: string | null; doc: string | null; path: string | null; mime: string | null }; Returns: boolean };
