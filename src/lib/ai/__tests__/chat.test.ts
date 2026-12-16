@@ -218,7 +218,7 @@ function makeToolContext(
   const chainable = {
     select: () => chainable,
     eq: () => chainable,
-    order: () => chainable,
+    order: () => chainable, range: () => chainable,
     limit: () => chainable,
     in: () => chainable,
     maybeSingle: () =>
@@ -272,7 +272,7 @@ function makeNamedMemberDocumentContext(extraTitles: string[] = []): ToolContext
 
   const builder = (result: { data: unknown; error: null; count?: number }) => {
     const chain: Record<string, unknown> = {};
-    for (const method of ["select", "eq", "order", "limit", "ilike", "in"]) {
+    for (const method of ["select", "eq", "order", "range", "limit", "ilike", "in"]) {
       chain[method] = vi.fn().mockReturnValue(chain);
     }
     chain.then = (resolve: (value: unknown) => void) =>

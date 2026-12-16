@@ -40,7 +40,7 @@ function context(otherDocuments: Array<{ id: string; title: string }> = [], read
       table === "document_pages" && readable ? [{ page_number: 2, ocr_markdown: "Bedingungen. ".repeat(80) + "\n\n" + document.text }] : [];
     const chain = {
       lte: vi.fn(() => chain), or: vi.fn(() => chain),
-      select: vi.fn(() => chain), eq: vi.fn(() => chain), in: vi.fn(() => chain), order: vi.fn(() => chain), limit: vi.fn(() => chain),
+      select: vi.fn(() => chain), eq: vi.fn(() => chain), in: vi.fn(() => chain), order: vi.fn(() => chain), range: vi.fn(() => chain), limit: vi.fn(() => chain),
       maybeSingle: vi.fn(async () => ({ data: rows[0] ?? null, error: null })),
       then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data: table === "documents" && emptyDocumentLists ? [] : rows, error: null, count: rows.length }).then(resolve),
     };
