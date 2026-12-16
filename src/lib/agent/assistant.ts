@@ -3,7 +3,7 @@ import { z } from "zod";
 import { masked, previousExchange, remember, type publicProfile } from "./conversation";
 import { runLoop, type ReadTool } from "./loop";
 import { taskTools, type TaskReads } from "./tasks";
-import { hamburgCalendar, holidayRequest, researchHamburg } from "./school-holidays";
+import { holidayIntent, hamburgCalendar, holidayRequest, researchHamburg } from "./school-holidays";
 import { voice } from "./voice";
 import type { Exchange } from "./contracts";
 
@@ -20,6 +20,8 @@ export async function converse(input: Input) {
   const previous = previousExchange(input.previous, revision);
   const tasks = taskTools(input.reads, true);
   let source = "";
+  const location = holidayIntent(text, received);
+  const localBreak = location?.request && !location.other && (location.hamburg || preferences.home === "Hamburg");
   const reads: Record<string, ReadTool> = {
     deadlines: {
       description: "Anzahl offener Aufgaben und Fristtage im Zeitraum (inklusive). Kein Zugriff auf Termine.",
@@ -37,6 +39,8 @@ export async function converse(input: Input) {
       input: holiday,
       read: async args => {
         const query = holiday.parse(args);
+        if (!localBreak || !location?.request || query.name !== location.request.name ||
+            (location.request.year !== null && query.year !== location.request.year)) return { unavailable: true };
         const range = await researchHamburg({ ...query, write: false }, received);
         if (!range) return { unavailable: true };
         source = "\n\nStadt Hamburg · " + hamburgCalendar;
@@ -44,6 +48,7 @@ export async function converse(input: Input) {
       },
     },
   };
+  if (!localBreak) delete reads.hamburgSchoolBreak;
   const decision = await runLoop(actor, {
     instructions: voice(received, preferences) + `
 Die aktuelle Nachricht ist current. previous ist ein früherer Austausch, home der gespeicherte Wohnort.

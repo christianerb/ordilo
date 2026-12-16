@@ -39,8 +39,6 @@ export async function holidays(client: ReturnType<typeof createClient>, config: 
   const intent = holidayIntent(msg.text, job.received_at);
   const place = /^(?:wir (?:sind|wohnen) in |in )?Hamburg[.!]?$/i.test(msg.text.trim());
   if ((!intent || msg.context) && !place) return;
-  if (!place && conversationalPilot(job.binding, msg.to) && auth.scopes.includes("tasks.read") &&
-      !intent?.request?.write && !/\b(eintragen|trag|trage|speicher|planen? ein|kalender ein)\b/i.test(msg.text)) return;
   if (!await hasAiDataSharingConsent(auth.actor, client)) return reply("Für den Chat brauche ich deine KI-Einwilligung in Ordilo.");
   if (intent?.question) return reply(intent.question);
   if (intent?.other) return reply("Für diesen Ort habe ich noch keine geprüfte Ferienquelle. Für Hamburg kann ich direkt nachschauen.");
@@ -62,6 +60,7 @@ export async function holidays(client: ReturnType<typeof createClient>, config: 
     if (!await prepare({ ...request, kind: "place" })) return stale;
     return reply("Für welches Bundesland soll ich die " + request.name + " nachschauen?");
   }
+  if (!place && !request.write && conversationalPilot(job.binding, msg.to) && auth.scopes.includes("tasks.read")) return;
   const range = await researchHamburg(request, job.received_at).catch(() => undefined);
   const source = "\n\nStadt Hamburg · " + hamburgCalendar;
   if (!range) return reply("Ich konnte die " + request.name + " für diesen Zeitraum gerade nicht sicher bestätigen. Der Kalender bleibt unverändert." + source);
