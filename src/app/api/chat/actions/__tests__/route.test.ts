@@ -385,3 +385,20 @@ describe("POST /api/chat/actions", () => {
     );
   });
 });
+
+it("rejects a task outside the current membership before claiming the action", async () => {
+  vi.mocked(createClient).mockResolvedValue({
+    from: () => ({
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      maybeSingle: async () => ({ data: null, error: null }),
+    }),
+  } as never);
+  const response = await POST(request({
+    family_id: FAMILY_ID, action_id: "other-family", tool_name: "add_task",
+    args: { title: "TÜV" },
+  }));
+  expect(response.status).toBe(403);
+  expect(ledger.insert).not.toHaveBeenCalled();
+  expect(executeTool).not.toHaveBeenCalled();
+});

@@ -2851,3 +2851,14 @@ describe("answer metadata tools", () => {
     expect(ctx.client.from).not.toHaveBeenCalled();
   });
 });
+
+describe("task patch semantics", () => {
+  it("clears only explicitly empty fields and leaves the status to the database", async () => {
+    const { ctx, getUpdate } = makeUpdateTaskCtx({ task: { id: "task-1", title: "TÜV" } });
+    await executeTool("update_task", {
+      task_id: "task-1", description: " ", due_date: "", assigned_to: "ignored",
+      assignee_name: "", confirmed: true,
+    }, ctx);
+    expect(getUpdate()).toEqual({ description: null, due_date: null, assigned_to: null });
+  });
+});

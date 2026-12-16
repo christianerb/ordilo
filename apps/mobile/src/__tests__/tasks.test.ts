@@ -256,3 +256,12 @@ describe("formatPlanHeaderSubtitle", () => {
     ).toBe("Nichts offen");
   });
 });
+
+it("keeps an existing overdue series editable but requires its start date", () => {
+  const input = { title: " TÜV ", recurrence: "yearly" as const, dueDate: "2025-01-01" };
+  expect(validateTaskInput(input, "2026-01-01").success).toBe(false);
+  expect(validateTaskInput(input, "2026-01-01", true)).toMatchObject({
+    success: true, data: { title: "TÜV", recurrence: "yearly", dueDate: "2025-01-01" },
+  });
+  expect(validateTaskInput({ ...input, dueDate: "" }, "2026-01-01", true).success).toBe(false);
+});
