@@ -3,6 +3,7 @@ import React from "react";
 import renderer, { act } from "react-test-renderer";
 import { Text } from "react-native";
 
+import { matchLetter } from "../lib/letter-plan";
 import { PlanDetailSheet } from "../components/plan-detail-sheet";
 import { ActionCardView } from "../components/chat";
 
@@ -301,4 +302,28 @@ describe("a confirmed chat action leads somewhere", () => {
     expect(buttons(tree)).not.toContain("Termin öffnen");
     await act(async () => tree.unmount());
   });
+});
+
+it("offers an explicit handoff and distinguishes a proposed assignment from an acceptance", async () => {
+  let tree;
+  const onAction = jest.fn();
+  const sheet = (accepted) => (
+    <PlanDetailSheet entry={taskEntry} members={members} visible canTake={!accepted}
+      handoffs={accepted ? [{ task_id: taskEntry.id, member_id: "m-karina" }] : []}
+      onAction={onAction} onClose={() => {}} todayStr={TODAY} />
+  );
+  await act(async () => { tree = renderer.create(sheet(false)); });
+  expect(texts(tree)).toContain("Für Karina vorgesehen");
+  await act(async () => tree.root.findByProps({ title: "Ich übernehme das" }).props.onPress());
+  expect(onAction).toHaveBeenCalledWith({ type: "take" });
+  await act(async () => tree.update(sheet(true)));
+  expect(texts(tree)).toContain("Karina hat übernommen");
+  expect(buttons(tree)).not.toContain("Ich übernehme das");
+  await act(async () => tree.unmount());
+});
+
+it("requires a specific shared subject even for letters with a matching date", () => {
+  expect(matchLetter("Schwimmkurs Emma", "Infos zum Schwimmkurs")).toBe(true);
+  expect(matchLetter("Termin Schule", "Termin Klasse 3")).toBe(false);
+  expect(matchLetter("Zahnarzt", "Schulkonzert")).toBe(false);
 });

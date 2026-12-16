@@ -15,7 +15,8 @@ export async function resolveTaskMember(ctx: ActionContext, name: string) {
   // Treat wildcard characters literally. maybeSingle also rejects ambiguous names.
   const { data, error } = await ctx.client.from("family_members").select("id, name")
     .eq("family_id", ctx.familyId).ilike("name", name.replace(/[\\%_]/g, "\\$&")).maybeSingle();
-  return error ? null : data;
+  // PostgREST also expands an asterisk in ilike patterns.
+  return error || data?.name?.toLowerCase() !== name.toLowerCase() ? null : data;
 }
 
 export async function findTask(ctx: ActionContext, id: string) {

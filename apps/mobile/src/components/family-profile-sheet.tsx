@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { getSupabase } from "@/src/lib/supabase";
 import { ROLE_CHIPS } from "@/src/lib/onboarding";
 import { addMember, renameFamily } from "@/src/lib/onboarding-actions";
 import { colors, radii, spacing, typography } from "@/src/theme/tokens";
@@ -17,11 +18,15 @@ import { OrdiloButton } from "./ui";
 export type ProfileMode = "rename" | "self" | "person";
 
 export function FamilyProfileSheet({
+  requiredProfile,
+  members = [],
   mode,
   family,
   onClose,
   onSaved,
 }: {
+  requiredProfile?: string | null;
+  members?: { id: string; name: string; linked_user_id?: string | null }[];
   mode: ProfileMode;
   family: { id: string; name: string };
   onClose: () => void;
@@ -34,11 +39,22 @@ export function FamilyProfileSheet({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [selected, setSelected] = useState<string | null>(requiredProfile ?? null);
+  const profiles = mode === "self" ? members.filter((m) => m.linked_user_id === null && (!requiredProfile || m.id === requiredProfile)) : [];
+
   async function save() {
     if (busy) return;
     setBusy(true);
     setError(null);
     try {
+      if (mode === "self" && selected) {
+        const { error } = await getSupabase().rpc("link_my_family_profile", {
+          p_family_id: family.id, p_member_id: selected,
+        });
+        if (error) setError("Das Profil konnte nicht verbunden werden. Bitte aktualisiere eure Familie.");
+        else onSaved();
+        return;
+      }
       const result =
         mode === "rename"
           ? await renameFamily(family.id, name)
@@ -80,7 +96,21 @@ export function FamilyProfileSheet({
       }
     >
       <OrdiloFormBody>
-        <OrdiloFormField label={mode === "rename" ? "Familienname" : "Vorname"}>
+        {requiredProfile ? (
+          <Text style={styles.label}>Bist du {profiles[0]?.name}? Verbinde dieses Profil mit deinem Konto, um die Aufgabe zu übernehmen.</Text>
+        ) : profiles.length > 0 ? (
+          <View style={styles.roles}>
+            {profiles.map((person) => (
+              <Pressable key={person.id} accessibilityRole="button" disabled={busy}
+                accessibilityState={{ selected: selected === person.id }}
+                style={[styles.chip, selected === person.id && styles.selected]}
+                onPress={() => setSelected(selected === person.id ? null : person.id)}>
+                <Text style={styles.label}>Ich bin {person.name}</Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
+        {!selected ? <OrdiloFormField label={mode === "rename" ? "Familienname" : "Vorname"}>
           <OrdiloFormInput
             accessibilityLabel={mode === "rename" ? "Familienname" : "Vorname"}
             maxLength={100}
@@ -89,7 +119,7 @@ export function FamilyProfileSheet({
             value={name}
             onChangeText={setName}
           />
-        </OrdiloFormField>
+        </OrdiloFormField> : null}
         {mode === "person" ? (
           <View style={styles.roles}>
             {ROLE_CHIPS.map((option) => (
@@ -113,7 +143,7 @@ export function FamilyProfileSheet({
           <OrdiloButton
             size="lg"
             disabled={busy}
-            title={busy ? "Wird gespeichert …" : "Speichern"}
+            title={busy ? "Wird gespeichert …" : selected ? "Profil mit mir verbinden" : "Speichern"}
             onPress={() => void save()}
           />
         }

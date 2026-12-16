@@ -933,3 +933,36 @@ export function getChatActionContent(action: {
       };
   }
 }
+
+// Only authenticated proposal reads can revive persisted task buttons.
+// Limit concurrent reads when a conversation contains many older cards.
+export async function restoreTaskCards(
+  messages: { actions?: { id: string; state: string }[] }[],
+  read: (proposal: string) => Promise<unknown>,
+) {
+  const cards = messages.flatMap(m => m.actions ?? []).filter(a => a.id.startsWith("task-v2:"));
+  for (let i = 0; i < cards.length; i += 4) {
+    await Promise.all(cards.slice(i, i + 4).map(async card => {
+      card.state = "dismissed";
+      try {
+        const result = await read(card.id.slice(8));
+        if (result && typeof result === "object" && "state" in result) {
+          if (result.state === "pending") card.state = "ready";
+          if (result.state === "completed") card.state = "confirmed";
+        }
+      } catch {
+        // Keep history readable without allowing unverified confirmations.
+      }
+    }));
+  }
+}
+
+export async function retireTaskCard(id: string, reject: (id: string, decision: "reject") => Promise<{ state: string }>) {
+  if (!id.startsWith("task-v2:")) return true;
+  try {
+    const { state } = await reject(id, "reject");
+    return state === "rejected" || state === "expired";
+  } catch {
+    return false;
+  }
+}

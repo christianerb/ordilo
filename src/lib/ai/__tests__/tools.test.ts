@@ -1669,6 +1669,17 @@ describe("update_task confirmation gate", () => {
     expect(getUpdate()).toEqual({ assigned_to: MEMBER_ID });
   });
 
+  it("does not accept a wildcard match as a literal member name", async () => {
+    const { ctx, getUpdate } = makeUpdateTaskCtx({
+      task: { id: TASK_ID, title: "Test" }, member: { id: MEMBER_ID, name: "Emma" },
+    });
+    const result = await executeTool("update_task", {
+      task_id: TASK_ID, assignee_name: "E*", confirmed: true,
+    }, ctx);
+    expect(JSON.parse(result).error).toContain("E*");
+    expect(getUpdate()).toBeNull();
+  });
+
   it("returns error for an unknown assignee instead of clearing it", async () => {
     const { ctx, getUpdate } = makeUpdateTaskCtx({
       task: { id: TASK_ID, title: "Test" },
@@ -2879,4 +2890,17 @@ it("issues a server-owned proposal only for a v2 task preview", async () => {
   const result = await executeTool("add_task", args, { ...ctx, taskProposals: true });
   expect(JSON.parse(result).action_id).toBe("task-v2:" + TASK_ID);
   expect(rpc).toHaveBeenCalledWith("task_proposal", expect.objectContaining({ operation: "create", family: ctx.familyId }));
+});
+
+it("retires a preview if the locked task was renamed during lookup", async () => {
+  const { ctx } = makeUpdateTaskCtx({ task: { id: TASK_ID, title: "Alt" } });
+  const rpc = vi.fn().mockResolvedValueOnce({ data: {
+    state: "pending", proposalId: "task-v2:" + TASK_ID, action: "tasks.update",
+    id: TASK_ID, expiresAt: "2030-01-01T10:00:00Z", values: { title: "Neu" },
+    before: { title: "Anders", due_date: null, assigned_to: null, description: null, recurrence: "none", status: "open" },
+  } }).mockResolvedValueOnce({ data: { state: "rejected" } });
+  Object.assign(ctx.client, { rpc });
+  const answer = await executeTool("update_task", { task_id: TASK_ID, title: "Neu" }, { ...ctx, taskProposals: true });
+  expect(JSON.parse(answer).error).toContain("geändert");
+  expect(rpc).toHaveBeenLastCalledWith("task_proposal", { operation: "reject", proposal: TASK_ID });
 });
