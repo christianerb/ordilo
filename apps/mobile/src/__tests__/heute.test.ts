@@ -12,6 +12,7 @@ import {
   getUpcomingEntries,
   getHeuteBriefing,
   getUpcomingAgenda,
+  tomorrowBrief,
   groupDocumentPeople,
   formatDaySummary,
   mergeJournalDocuments,
@@ -436,5 +437,22 @@ describe("Heute mutations", () => {
     expect(formatDaySummary({ todayEvents: 2, todayTasks: 1, reviewDocuments: 3 })).toBe(
       "Heute: 2 Termine, 1 Aufgabe und 3 neue Dokumente",
     );
+  });
+});
+
+describe("tomorrow's briefing", () => {
+  it("counts the entire next local day across New Year and skips completed tasks", () => {
+    const now = new Date(2026, 11, 31, 18);
+    const date = "2027-01-01";
+    const events = getEventOccurrences([EVENT({
+      title: "Winterausflug", startsOn: date, endsOn: date, attendeeNames: ["Emma"],
+    })], now);
+    const tasks = Array.from({ length: 7 }, (_, i) => TASK({ id: String(i), dueDate: date }));
+    tasks.push(TASK({ dueDate: date, status: "done" }));
+    const result = tomorrowBrief(tasks, events, now);
+    expect(result.summary).toBe("Morgen habt ihr 1 Termin und 7 Aufgaben.");
+    expect(result.question).toContain("Was muss Emma am 01.01.2027 für „Winterausflug“ mitnehmen?");
+    expect(tomorrowBrief(tasks, events, new Date(2026, 11, 31, 17, 59)).summary).toBeNull();
+    expect(tomorrowBrief([], [], now)).toMatchObject({ question: null, summary: null });
   });
 });

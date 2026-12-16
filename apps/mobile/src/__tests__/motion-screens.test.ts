@@ -229,6 +229,12 @@ describe("native motion wiring", () => {
     expect(bar).not.toContain("withRepeat");
   });
 
+  it("passes the same handoff receipts through the calendar and list", () => {
+    const plan = source("app/(tabs)/plan.tsx");
+    expect(plan).toMatch(/<CalendarView\s+accepted=\{accepted\}/);
+    expect(plan.match(/<PlanRow\s+(?:acceptBusy=\{acceptBusy\}\s+)?accepted=\{accepted\}/g)).toHaveLength(2);
+  });
+
   it("lets plan rows arrive, depart, and settle instead of teleporting", () => {
     const plan = source("app/(tabs)/plan.tsx");
     const motion = source("src/theme/motion.ts");
@@ -434,8 +440,9 @@ describe("native motion wiring", () => {
     expect(source("src/components/ordilo-tab-bar.tsx")).not.toContain(
       'params: { auto: "1" }',
     );
-    // Explicit „scannen“ CTAs still open the camera directly.
-    expect(source("app/(tabs)/index.tsx")).toContain('params: { auto: "1" }');
+    // Home offers all import sources and never replays the demo.
+    expect(source("app/(tabs)/index.tsx")).toContain('router.push("/scan")');
+    expect(source("app/(tabs)/index.tsx")).not.toContain("FirstValueExample");
     // The dock wave is rebuilt from the measured bar width so its corner
     // radii stay round on every phone (no stretched 360pt viewBox).
     expect(source("src/components/ordilo-tab-bar.tsx")).toContain(

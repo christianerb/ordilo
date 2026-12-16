@@ -1,5 +1,8 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useSession } from "@/src/lib/session";
+import { relatedLetters, type LetterLink } from "@/src/lib/letter-plan";
+import { packingQuestion } from "@/src/lib/heute";
+import { FamilyProfileSheet } from "@/src/components/family-profile-sheet";
 import { loadTaskHandoffs, acceptTaskHandoff, taskHandoffLabel, type TaskAcceptance } from "@/src/lib/task-handoffs";
 import {
   AlertCircle,
@@ -209,7 +212,8 @@ interface UndoState {
  */
 export default function PlanScreen() {
   const router = useRouter();
-  const { create, tab, task, event, person } = useLocalSearchParams<{
+  const { create, tab, task, event, person, saved } = useLocalSearchParams<{
+    saved?: string;
     tab?: string;
     /** Deep link: open this task's detail sheet (used by chat actions). */
     task?: string;
@@ -229,6 +233,7 @@ export default function PlanScreen() {
   const { session } = useSession();
   const [accepted, setAccepted] = useState<TaskAcceptance[]>([]);
   const [ownMemberIds, setOwnMemberIds] = useState<string[]>([]);
+  const [profileTask, setProfileTask] = useState<PlannerTask | null>(null);
   const [acceptBusy, setAcceptBusy] = useState<string | null>(null);
   const [tasks, setTasks] = useState<PlannerTask[]>([]);
   const [events, setEvents] = useState<PlannerEvent[]>([]);
@@ -249,6 +254,15 @@ export default function PlanScreen() {
   const [view, setView] = useState<PlanViewId>("list");
   const [personFilter, setPersonFilter] = useState<string | null>(null);
   const [detailEntry, setDetailEntry] = useState<PlanEntry | null>(null);
+  const [suggestions, setSuggestions] = useState<{ entry: PlanEntry; familyId: string; links: LetterLink[] } | null>(null);
+  useEffect(() => {
+    if (!detailEntry || !family) return;
+    const controller = new AbortController();
+    void relatedLetters(family.id, detailEntry, controller.signal).then((links) => {
+      if (!controller.signal.aborted) setSuggestions({ entry: detailEntry, familyId: family.id, links });
+    }).catch(() => { /* An optional suggestion never blocks the plan. */ });
+    return () => controller.abort();
+  }, [detailEntry, family]);
   const [detailOpen, setDetailOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<PlannerEvent | null>(null);
   const [eventDelete, setEventDelete] = useState<
@@ -259,6 +273,7 @@ export default function PlanScreen() {
   /** Runs once the detail sheet has finished closing (see PlanDetailAction). */
   const pendingDetailRef = useRef<(() => void) | null>(null);
   /** A deep link ("?event=…") waiting for its row to arrive from the server. */
+  const savedRef = useRef(false);
   const focusRef = useRef<{ kind: "task" | "event"; id: string } | null>(null);
   /** The "?person=…" context, preselected in quick entry and create forms. */
   const [personContext, setPersonContext] = useState<string | null>(null);
@@ -288,14 +303,15 @@ export default function PlanScreen() {
     paramsConsumedRef.current = true;
     setView(requested ?? (focusEvent ? "calendar" : "list"));
     setPersonFilter(null);
+    savedRef.current = saved === "1";
     if (focusTask) focusRef.current = { kind: "task", id: focusTask };
     if (focusEvent) focusRef.current = { kind: "event", id: focusEvent };
     // A fresh deep link replaces the context wholesale — including
     // clearing it when the new link names no person.
     setPersonContext(contextPerson);
     if (createKind) setCreateRequest(createKind);
-    router.setParams({ tab: undefined, task: undefined, event: undefined, person: undefined, create: undefined });
-  }, [create, event, person, router, tab, task]));
+    router.setParams({ saved: undefined, tab: undefined, task: undefined, event: undefined, person: undefined, create: undefined });
+  }, [create, event, person, router, saved, tab, task]));
   const [assignTask, setAssignTask] = useState<PlannerTask | null>(null);
   const [quickTitle, setQuickTitle] = useState("");
   const [quickBusy, setQuickBusy] = useState(false);
@@ -422,9 +438,18 @@ export default function PlanScreen() {
       await acceptTaskHandoff(task.id);
       await load({ silent: true });
       void success();
-    } catch (caught) { setError(caught instanceof Error ? caught.message : FRIENDLY_ERROR); void fail(); }
+    } catch (caught) {
+      await load({ silent: true });
+      setError(caught instanceof Error ? caught.message : FRIENDLY_ERROR);
+      void fail();
+    }
     finally { setAcceptBusy(null); }
   }, [acceptBusy, load]);
+
+  const takeTask = useCallback((item: PlannerTask) => {
+    if (!ownMemberIds.length) setProfileTask(item);
+    else void acceptHandoff(item);
+  }, [acceptHandoff, ownMemberIds]);
 
   /** Dismissed rows stay in the query result (shared OR filter) but never in the list — same rule as the web. */
   const visibleTasks = useMemo(
@@ -681,7 +706,7 @@ export default function PlanScreen() {
       }
       void success();
       const name = members.find((member) => member.id === memberId)?.name;
-      showUndo(name ? `${name} kümmert sich` : "Niemand zugeteilt", async () => {
+      showUndo(name ? `Für ${name} vorgesehen` : "Niemand zugeteilt", async () => {
         replaceTask(task);
         const undoOk = await patchTask(task.id, { assigned_to: previous });
         if (!undoOk) {
@@ -908,9 +933,15 @@ export default function PlanScreen() {
     }
   }, [eventDelete, showUndo]);
 
+  // A push can open a cached row before the focus refresh returns.
+  const currentDetail = useMemo(() => {
+    if (detailEntry?.kind !== "task") return detailEntry;
+    const latest = tasks.find((item) => item.id === detailEntry.id);
+    return latest ? { ...detailEntry, task: latest, date: latest.due_date } : detailEntry;
+  }, [detailEntry, tasks]);
   const handleDetailAction = useCallback(
     (action: PlanDetailAction) => {
-      const entry = detailEntry;
+      const entry = currentDetail;
       if (!entry) return;
       switch (action.type) {
         case "toggle-done":
@@ -920,6 +951,9 @@ export default function PlanScreen() {
         case "reschedule":
           if (entry.kind !== "task") return;
           runAfterDetail(() => setRescheduleTask(entry.task));
+          return;
+        case "take":
+          if (entry.kind === "task") runAfterDetail(() => takeTask(entry.task));
           return;
         case "assign":
           if (entry.kind !== "task") return;
@@ -961,6 +995,13 @@ export default function PlanScreen() {
             });
           });
           return;
+        case "packing":
+          if (entry.kind === "event") {
+            const names = members.filter((member) => entry.event.attendee_ids.includes(member.id)).map((m) => m.name);
+            const q = packingQuestion(entry.event.title, entry.date, names);
+            runAfterDetail(() => router.push({ pathname: "/suche", params: { q } }));
+          }
+          return;
         case "open-document":
           runAfterDetail(() =>
             router.push(`/document/${action.documentId}`),
@@ -968,7 +1009,7 @@ export default function PlanScreen() {
           return;
       }
     },
-    [detailEntry, dismiss, openEdit, router, runAfterDetail, toggleDone],
+    [currentDetail, dismiss, members, openEdit, router, runAfterDetail, takeTask, toggleDone],
   );
 
   /**
@@ -983,6 +1024,7 @@ export default function PlanScreen() {
       const match = tasks.find((item) => item.id === request.id);
       if (!match) return;
       focusRef.current = null;
+      if (savedRef.current) markJustCreated(match.id);
       openDetail({
         kind: "task",
         id: match.id,
@@ -1000,8 +1042,9 @@ export default function PlanScreen() {
     const occursOn = new Date(`${day}T12:00:00`);
     setSelectedDate(occursOn);
     setActiveMonth(monthStart(occursOn));
+    if (savedRef.current) markJustCreated(match.id);
     openDetail(planEntryForEvent(match, day));
-  }, [events, openDetail, tasks, todayStr]);
+  }, [events, markJustCreated, openDetail, tasks, todayStr, task, event]);
 
   const headerSubtitle =
     loading && tasks.length === 0
@@ -1102,6 +1145,7 @@ export default function PlanScreen() {
     <Screen>
       {view === "calendar" ? (
         <CalendarView
+          accepted={accepted}
           activeMonth={activeMonth}
           createdEntryId={justCreatedId}
           entries={dayEntries}
@@ -1313,7 +1357,7 @@ export default function PlanScreen() {
                         members={members}
                         onAcceptHandoff={
                           entry.kind === "task"
-                            ? () => void acceptHandoff(entry.task)
+                            ? () => takeTask(entry.task)
                             : undefined
                         }
                         onAssign={setAssignTask}
@@ -1380,8 +1424,24 @@ export default function PlanScreen() {
         visible={eventFormOpen}
       />
 
+      {profileTask && family ? (
+        <FamilyProfileSheet requiredProfile={profileTask.assigned_to} family={family} members={members} mode="self"
+          onClose={() => setProfileTask(null)}
+          onSaved={() => {
+            setProfileTask(null);
+            void acceptHandoff(profileTask);
+          }}
+        />
+      ) : null}
       <PlanDetailSheet
-        entry={detailEntry}
+        canTake={currentDetail?.kind === "task" && currentDetail.task.status === "open" &&
+          currentDetail.task.confirmed && (!currentDetail.task.assigned_to ||
+            (!ownMemberIds.length && members.some((member) => member.id === currentDetail.task.assigned_to && member.linked_user_id === null)) ||
+            (ownMemberIds.includes(currentDetail.task.assigned_to) && !accepted.some((a) => a.task_id === currentDetail.id)))}
+        highlight={!!detailEntry && justCreatedId === detailEntry.id}
+        related={suggestions?.entry === detailEntry && suggestions.familyId === family?.id ? suggestions.links : []}
+        handoffs={accepted}
+        entry={currentDetail}
         members={members}
         onAction={handleDetailAction}
         onClose={() => setDetailOpen(false)}
@@ -1582,6 +1642,7 @@ function QuickTaskEntry({
  * urgency, so neither view hides a kind of thing the other one shows.
  */
 function CalendarView({
+  accepted,
   activeMonth,
   createdEntryId,
   entries,
@@ -1599,6 +1660,7 @@ function CalendarView({
   tasks,
   todayStr,
 }: {
+  accepted: TaskAcceptance[];
   activeMonth: Date;
   /** A freshly created entry animates its arrival in the day list. */
   createdEntryId?: string | null;
@@ -1781,6 +1843,7 @@ function CalendarView({
         <View style={styles.eventList}>
           {entries.map((entry) => (
             <PlanRow
+              accepted={accepted}
               entry={entry}
               entryMotion={
                 entry.id === createdEntryId ? entryArrival : undefined
@@ -1823,7 +1886,7 @@ function PlanRow({
   todayStr,
 }: {
   acceptBusy?: string | null;
-  accepted?: TaskAcceptance[];
+  accepted: TaskAcceptance[];
   entry: PlanEntry;
   /** Set on the one freshly created row — never on an ordinary visit. */
   entryMotion?: BaseAnimationBuilder;
@@ -1961,7 +2024,7 @@ function SwipeableTaskRow({
   todayStr,
 }: {
   acceptBusy?: string | null;
-  accepted?: TaskAcceptance[];
+  accepted: TaskAcceptance[];
   entryMotion?: BaseAnimationBuilder;
   exitMotion?: BaseAnimationBuilder;
   members: FamilyMemberOption[];
@@ -2077,7 +2140,7 @@ function TaskRow({
   todayStr,
 }: {
   acceptBusy?: string | null;
-  accepted?: TaskAcceptance[];
+  accepted: TaskAcceptance[];
   members: FamilyMemberOption[];
   onAcceptHandoff?: () => void;
   onAssign: () => void;
@@ -2099,14 +2162,10 @@ function TaskRow({
   const dueLabel = showDay ? formatPlanEntryWhen(entry, todayStr) : null;
   const assignee = members.find((member) => member.id === task.assigned_to) ?? null;
 
-  // Assigned, but not yet accepted — the dashed ring below says so on
-  // its own; a separate "Für X vorgesehen" line would just repeat it in
-  // words. Undefined `accepted` (the calendar day list never loads it)
-  // keeps every avatar solid, exactly as before this existed.
   const assignedTo = task.assigned_to;
-  const acceptedBy = accepted?.find((a) => a.task_id === task.id)?.member_id;
+  const acceptedBy = accepted.find((a) => a.task_id === task.id)?.member_id;
   const pending =
-    accepted !== undefined && !done && assignedTo !== null && assignedTo !== acceptedBy;
+    !done && assignedTo !== null && assignedTo !== acceptedBy;
   const canAccept =
     pending &&
     assignedTo !== null &&
@@ -2146,6 +2205,7 @@ function TaskRow({
             {task.description}
           </Text>
         ) : null}
+        {!done && handoffStatus ? <Text style={styles.taskNote}>{handoffStatus}</Text> : null}
         {dueLabel ? (
           <Text style={[styles.taskDue, overdue ? styles.taskDueOverdue : null]}>
             {dueLabel}
