@@ -14,6 +14,9 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),
+      "@ordilo/action-contract": fileURLToPath(
+        new URL("./packages/action-contract/src/tasks.ts", import.meta.url),
+      ),
       "@ordilo/chat-contract": fileURLToPath(
         new URL("./packages/chat-contract/src/index.ts", import.meta.url),
       ),

@@ -1,3 +1,5 @@
+import { listTaskRows } from "@/lib/actions/tasks/read";
+import { berlinDay } from "@/lib/berlin-date";
 import type OpenAI from "openai";
 import type { Database } from "@/types/database";
 import {
@@ -1976,39 +1978,17 @@ async function executeListTasks(
   args: Record<string, unknown>,
   ctx: ToolContext,
 ): Promise<string> {
-  const status = String(args.status ?? "open");
-  const upcomingDays = args.upcoming_days as number | undefined;
-
-  let query = ctx.client
-    .from("tasks")
-    .select("id, title, due_date, status, confirmed, document_id")
-    .eq("family_id", ctx.familyId)
-    .eq("confirmed", true);
-
-  if (status !== "all") {
-    query = query.eq("status", status);
-  }
-
-  query = query.order("due_date", { ascending: true, nullsFirst: false });
-
-  const { data, error } = await query;
-  if (error) {
-    return JSON.stringify({ error: "Aufgaben konnten nicht geladen werden." });
-  }
-
-  let tasks = data ?? [];
-
-  // Filter by upcoming days if requested.
-  if (upcomingDays !== undefined && upcomingDays > 0) {
-    const now = new Date();
-    const limit = new Date();
-    limit.setDate(now.getDate() + upcomingDays);
-    tasks = tasks.filter((t) => {
-      if (!t.due_date) return false;
-      const due = new Date(t.due_date);
-      return due >= now && due <= limit;
-    });
-  }
+  const days = args.upcoming_days;
+  const from = berlinDay();
+  const through = typeof days === "number" && Number.isInteger(days) && days > 0 && days <= 36500
+    ? new Date(Date.parse(from) + days * 86400000).toISOString().slice(0, 10)
+    : undefined;
+  const result = await listTaskRows(ctx, {
+    status: args.status ?? "open", limit: 100,
+    ...(through ? { from, through } : {}),
+  });
+  if (!result.tasks) return JSON.stringify({ error: "Aufgaben konnten nicht geladen werden." });
+  const { tasks } = result;
 
   if (tasks.length === 0) {
     return JSON.stringify({ tasks: [], message: "Keine Aufgaben gefunden." });
@@ -2045,6 +2025,7 @@ async function executeListTasks(
   }
 
   return JSON.stringify({
+    ...(result.nextOffset ? { weitere_aufgaben: true } : {}),
     tasks: tasks.map((t) => ({
       id: t.id,
       titel: t.title,

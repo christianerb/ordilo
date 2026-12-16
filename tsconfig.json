@@ -21,6 +21,7 @@
     ],
     "paths": {
       "@/*": ["./src/*"],
+      "@ordilo/action-contract": ["./packages/action-contract/src/tasks.ts"],
       "@ordilo/chat-contract": ["./packages/chat-contract/src/index.ts"]
     }
   },
