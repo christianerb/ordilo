@@ -1,6 +1,6 @@
 # Ordilo-Agent auf WhatsApp
 
-Der Pilot bleibt standardmäßig aus. Zuerst Migration 0106 nach 0105 anwenden und die neue Serverversion bereitstellen. Erst danach für die ausgewählte Testverbindung beide Servervariablen setzen.
+Der Pilot bleibt standardmäßig aus. Zuerst Migration 0106 und 0107 nach 0105 anwenden und die neue Serverversion bereitstellen. Erst danach für die ausgewählte Testverbindung beide Servervariablen setzen.
 
 - `ORDILO_AGENT_WHATSAPP=1`
 - `ORDILO_AGENT_WHATSAPP_BINDINGS` enthält die freigegebenen Verbindungs-UUIDs, durch Kommas getrennt. Keine Telefonnummern oder Platzhalter verwenden.
@@ -16,4 +16,4 @@ Zum Abschalten den ersten Schalter entfernen und die Serverversion neu bereitste
 
 Der Server speichert die angezeigte Reihenfolge, Filter und gegebenenfalls eine offene Auswahl verschlüsselt am vorhandenen Job. Nur erfolgreich versandte Antworten mit Nachrichtendigest sind referenzierbar. Der Hintergrundjob räumt abgelaufene Einträge minütlich auf. Keine Nachrichten, Schlüssel oder Verbindungsdaten in Logs kopieren.
 
-Der lokale Test in `src/app/api/whatsapp/__tests__/local.test.ts` benötigt eine isolierte lokale Supabase-Instanz mit Migration 0106 und `ORDILO_WA_LOCAL=1`. Modell und Meta sind simuliert. Eine Korrektur eines bereits versandten Vorschlags ist erst für den nächsten Schritt vorgesehen.
+Der lokale Test in `src/app/api/whatsapp/__tests__/local.test.ts` benötigt eine isolierte lokale Supabase-Instanz mit Migration 0107 und `ORDILO_WA_LOCAL=1`. Modell und Meta sind simuliert. Mit „doch Montag“ lässt sich ein einzelner offener Vorschlag korrigieren. Bei mehreren Vorschlägen direkt auf die passende Nachricht antworten. Erst der neue Button bestätigt die Änderung. Der alte Button wird schon beim Erstellen des Ersatzes ungültig.

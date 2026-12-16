@@ -11,7 +11,7 @@ export const plannedIntent = taskIntent.extend({
   position: z.number().int().min(0).max(8).nullable().optional(),
   inherit: z.boolean().optional(),
   tone: z.enum(["compact", "agenda"]).optional(),
-  purpose: z.enum(["task", "thanks", "hello", "priority", "why", "clock", "unsupported"]).optional(),
+  purpose: z.enum(["task", "revision", "thanks", "hello", "priority", "why", "clock", "unsupported"]).optional(),
 });
 export type Intent = z.infer<typeof plannedIntent>;
 
@@ -22,12 +22,18 @@ export const references = z.strictObject({
   filter: taskIntent.pick({ from: true, through: true, match: true }),
 });
 
+export const revisionPatch = z.strictObject({
+  title: z.string().trim().min(1).max(200).optional(),
+  due_date: z.iso.date().nullable().optional(),
+}).refine(value => value.title !== undefined || value.due_date !== undefined);
+
 // Only the channel can turn a proposal into a signed, confirmable action.
 export const turnResult = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("answer"), refs: references.optional(), text: z.string().min(1) }),
   z.strictObject({ kind: z.literal("unsupported"), text: z.string().min(1) }),
   z.strictObject({ kind: z.literal("clarify"), refs: references.optional(), text: z.string().min(1) }),
   z.strictObject({ kind: z.literal("propose"), command: externalTaskWriteSchema }),
+  z.strictObject({ kind: z.literal("revise"), patch: revisionPatch }),
   z.strictObject({ kind: z.literal("split"), requests: z.array(plannedIntent).min(2).max(5) }),
 ]);
 export type AgentTurnResult = z.infer<typeof turnResult>;

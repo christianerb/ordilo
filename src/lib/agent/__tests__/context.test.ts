@@ -72,3 +72,27 @@ it.each([{ match: "TÜV" }, { from: tomorrow, through: tomorrow }])(
     expect(get).toHaveBeenCalledWith({ id: day[1].id });
     expect(result).toMatchObject({ kind: "propose", command: { id: day[1].id, values: { due_date: move.due } } });
   });
+
+it("revises only a single pending preview and never invents a target", async () => {
+  const request = { ...move, purpose: "revision", position: null, due: conversation[3].due };
+  const services = { plan: vi.fn(async () => [request]), get: vi.fn(), list: vi.fn() };
+  const turn = { ...input, context: undefined, text: conversation[3].text };
+  expect(await runAgentTurn({ ...turn, pendingCount: 1 }, services))
+    .toEqual({ kind: "revise", patch: { due_date: "2026-12-21" } });
+  for (const pendingCount of [0, 2]) {
+    expect((await runAgentTurn({ ...turn, pendingCount }, services)).kind).toBe("clarify");
+  }
+  expect(services.get).not.toHaveBeenCalled();
+  expect(services.list).not.toHaveBeenCalled();
+});
+
+it("rejects ambiguous, invalid and unauthorized proposal changes", async () => {
+  const revision = { ...move, purpose: "revision", position: null };
+  for (const requests of [[{ ...revision, match: "other" }], [revision, move],
+    [{ ...revision, due: "2026-02-31" }], [{ ...revision, clearDue: true }]]) {
+    expect((await runAgentTurn({ ...input, pendingCount: 1 }, { plan: async () => requests, get: vi.fn(), list: vi.fn() })).kind)
+      .toBe("clarify");
+  }
+  expect((await runAgentTurn({ ...input, pendingCount: 1, scopes: ["tasks.read"] },
+    { plan: async () => [revision], get: vi.fn(), list: vi.fn() })).kind).toBe("clarify");
+});

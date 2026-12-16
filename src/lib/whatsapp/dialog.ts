@@ -69,6 +69,9 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     const { data, error } = await client.rpc("wa_prepare", { ...lease, command });
     if (error) throw new Error("Proposal failed");
     if (!data) return stale;
+    return renderProposal(data);
+  }
+  function renderProposal(data: unknown) {
     const p = preview.parse(data);
     const move = enabled && p.action === "tasks.update" && p.values.due_date && !p.values.title && p.title;
     const label = move ? "Verschieben" : labels[p.action];
@@ -102,13 +105,16 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     return null;
   }
   async function pilot() {
-    const history = auth.scopes.includes("tasks.read") ? await client.rpc("wa_agent_context", {
-      ...lease, reply_to: msg.context ? digest(config, "sent", msg.context) : undefined,
-    }) : null;
-    if (history?.error) throw new PlanningError("Context unavailable");
+    const source = { ...lease, reply_to: msg.context ? digest(config, "sent", msg.context) : undefined };
+    const [history, pending] = await Promise.all([
+      auth.scopes.includes("tasks.read") ? client.rpc("wa_agent_context", source) : null,
+      propose && !msg.part ? client.rpc("wa_revision_sources", source) : null,
+    ]);
+    const sources = pending?.data ?? [];
+    if (history?.error || pending?.error) throw new PlanningError("Context unavailable");
     const context = history?.data ? readContext(config, job.binding, auth, history.data) : undefined;
     const result = await runAgentTurn({
-      text: msg.text, received: job.received_at, context, quoted: !!msg.context, part: msg.part, scopes: auth.scopes,
+      pendingCount: sources.length, text: msg.text, received: job.received_at, context, quoted: !!msg.context, part: msg.part, scopes: auth.scopes,
     }, {
       plan: input => planTurn(auth.actor, input),
       get: input => invokeChannelTask(client, {
@@ -119,6 +125,14 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       }, { action: "tasks.list", input }),
     });
     switch (result.kind) {
+      case "revise": {
+        if (sources.length !== 1 || !propose) return stale;
+        const { data, error } = await client.rpc("wa_revise", {
+          ...source, source_key: sources[0], patch: result.patch,
+        });
+        if (error) throw new Error("Revision failed");
+        return data ? renderProposal(data) : reply("Ich konnte den Vorschlag nicht ändern. Bitte prüfe ihn noch einmal.");
+      }
       case "split": return splitRequests(result.requests);
       case "clarify":
       case "answer": return { ...reply(result.text), refs: result.refs };
