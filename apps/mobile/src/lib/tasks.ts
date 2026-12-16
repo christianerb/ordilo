@@ -51,6 +51,7 @@ export interface PlannerTask {
 
 /** A family member a task can belong to. */
 export interface FamilyMemberOption {
+  linked_user_id?: string | null;
   id: string;
   name: string;
   role: string | null;
@@ -492,7 +493,7 @@ export async function fetchFamilyMembers(
   const [{ data, error }, photoUrls] = await Promise.all([
     getSupabase()
       .from("family_members")
-      .select("id, name, role, avatar_color")
+      .select("id, name, role, avatar_color, linked_user_id")
       .eq("family_id", familyId)
       .order("created_at", { ascending: true }),
     fetchMemberPhotoUrls(familyId),

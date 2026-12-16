@@ -13,7 +13,7 @@ export async function loadTaskHandoffs(familyId: string, userId: string): Promis
 }
 
 export async function acceptTaskHandoff(taskId: string): Promise<void> {
-  const { error } = await getSupabase().rpc("accept_family_task", { p_task_id: taskId });
+  const { error } = await getSupabase().rpc("take_family_task", { p_task_id: taskId });
   if (error) throw new Error("Die Aufgabe konnte nicht übernommen werden. Bitte aktualisiere euren Plan und versuch es nochmal.");
 }
 

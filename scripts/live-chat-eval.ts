@@ -41,18 +41,31 @@ type Case = {
 const base = process.env.ORDILO_EVAL_BASE_URL ?? "http://localhost:3000";
 const familyId = process.env.ORDILO_EVAL_FAMILY_ID;
 const token = process.env.ORDILO_EVAL_TOKEN;
-const casesFiles = process.argv.slice(2);
-if (!familyId || !token || casesFiles.length === 0) {
-  console.error("Set ORDILO_EVAL_FAMILY_ID and ORDILO_EVAL_TOKEN for a test family; pass one or more cases JSON files. This run creates test conversations and consumes the normal chat allowance.");
+const args = process.argv.slice(2);
+const voice = args.includes("--voice");
+const validate = args.includes("--validate");
+const suite = args.includes("--family-100");
+const casesFiles = suite
+  ? ["cases", "edge-cases", "experience-cases"].map(name => `docs/quality/chat-${name}.json`)
+  : args.filter(arg => !["--voice", "--validate"].includes(arg));
+if ((!validate && (!familyId || !token)) || casesFiles.length === 0) {
+  console.error("Set ORDILO_EVAL_FAMILY_ID and ORDILO_EVAL_TOKEN for a test family; pass cases JSON files or --family-100. Live runs consume the normal chat allowance.");
   process.exit(2);
 }
 const loaded = await Promise.all(casesFiles.map(async (file) => JSON.parse(await readFile(file, "utf8")) as Case[]));
-const cases: Case[] = loaded.flat();
-if (!Array.isArray(cases) || !cases.length || cases.some((item) => !item.id || !item.question || !Array.isArray(item.facts))) throw new Error("Invalid evaluation cases");
+// Keep whole conversations. The first 38 experience cases end after action-relative-date.
+const cases: Case[] = suite ? [...loaded[0], ...loaded[1], ...loaded[2].slice(0, 38)] : loaded.flat();
+if (suite && cases.length !== 100) throw new Error("Expected 100 family questions");
+if (!cases.length || cases.some((item) => !item.id || !item.question || !Array.isArray(item.facts))) throw new Error("Invalid evaluation cases");
 const seenIds = new Set<string>();
 for (const item of cases) {
   if (seenIds.has(item.id)) throw new Error(`Duplicate case id: ${item.id}`);
+  if (suite && item.followUpTo && !seenIds.has(item.followUpTo)) throw new Error(`Missing parent: ${item.followUpTo}`);
   seenIds.add(item.id);
+}
+if (validate) {
+  console.log(`Validated ${cases.length} questions, ${cases.filter(item => item.followUpTo).length} follow-ups. No network calls.`);
+  process.exit(0);
 }
 const conversations = new Map<string, string>();
 /** Sentences already used in a conversation, for the cross-turn repetition check. */
@@ -70,7 +83,7 @@ for (const test of cases) {
     const response = await fetch(new URL("/api/chat", base), {
       method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(55_000),
-      body: JSON.stringify({ family_id: familyId, message: test.question, history: [], capabilities: ["web_source_urls"],
+      body: JSON.stringify({ family_id: familyId, mode: voice ? "voice" : "text", message: test.question, history: [], capabilities: ["web_source_urls"],
         conversation_id: test.followUpTo ? conversations.get(test.followUpTo) : undefined }),
     });
     if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
@@ -109,6 +122,8 @@ for (const test of cases) {
     }
     receive(buffer + decoder.decode());
     if (!done) failures.push("incomplete");
+    if (voice && ready === null) failures.push("voice:not-ready");
+    if (voice && /https?:\/\/|\*\*|^\s*[-•]\s/m.test(answer)) failures.push("voice:format");
     if (!saved) failures.push("not_saved");
     if (!(test.expectedStates ?? [test.expectedState]).includes(state)) failures.push("state");
     // A fact may live in the answer text or in an answer card's fields —
@@ -142,7 +157,7 @@ for (const test of cases) {
       question: test.question,
       expectedState: (test.expectedStates ?? [test.expectedState])[0] as ChatResponseState,
       requiredFacts: [],
-      maxWords: test.maxWords ?? 140,
+      maxWords: Math.min(test.maxWords ?? 140, voice ? 65 : 140),
       referenceAnswer: "",
       ...(test.minWords !== undefined || test.expectedCardType || test.expectsConfirmation
         ? { minWords: test.minWords ?? 1 }
@@ -184,7 +199,13 @@ const firstAnswers = results.map((item) => item.firstAnswerMs).filter((value): v
 const percentile = (values: number[], p: number) => values.length ? values[Math.ceil(values.length * p) - 1] : null;
 const progressTimes = results.flatMap(item => item.firstProgressMs === null ? [] : [item.firstProgressMs]).sort((a, b) => a - b);
 const readyTimes = results.flatMap(item => item.readyMs === null ? [] : [item.readyMs]).sort((a, b) => a - b);
+const budget = (item: Case) => item.followUpTo ? 1000 : item.sourceTitles?.length ? 3000 : 1500;
 const report = JSON.stringify({
+  mode: voice ? "voice-backend" : "text",
+  latencyTargetMisses: results.flatMap((result, index) => {
+    const ms = voice ? result.readyMs : result.firstAnswerMs;
+    return ms === null || ms > budget(cases[index]) ? [result.id] : [];
+  }),
   firstProgressP50Ms: percentile(progressTimes, 0.5),
   firstProgressP95Ms: percentile(progressTimes, 0.95),
   readyP50Ms: percentile(readyTimes, 0.5),
