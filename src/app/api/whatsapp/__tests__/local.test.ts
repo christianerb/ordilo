@@ -1,0 +1,99 @@
+// @vitest-environment node
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
+import { createClient } from "@supabase/supabase-js";
+import { expect, it, vi } from "vitest";
+import { POST } from "../webhook/route";
+import { digest, whatsappConfig } from "@/lib/whatsapp/config";
+import { drainWhatsApp } from "@/lib/whatsapp/worker";
+import { createClient as adminClient } from "@/lib/supabase/admin";
+
+vi.mock("next/server", () => ({ after: vi.fn() }));
+vi.mock("@/lib/analytics/api-usage", () => ({
+  withUsageScope: (_scope: unknown, run: () => unknown) => run(),
+  meteredOpenAIFetch: async (_url: string, init: RequestInit) => {
+    const request = JSON.parse(String(init.body));
+    expect(request.store).toBe(false);
+    expect(JSON.parse(request.input)).toEqual({ text: "Erinnere mich Freitag an den TÜV" });
+    const text = JSON.stringify({
+      action: "create", title: "TÜV", due: "2027-01-01", match: null, from: null, through: null,
+    });
+    return Response.json({ object: "response", output: [{ type: "message", content: [{ type: "output_text", text }] }] });
+  },
+}));
+
+it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disposable local Supabase", async () => {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+  expect(url).toMatch(/^http:\/\/(localhost|127\.0\.0\.1):\d+$/);
+  const number = "49123456789";
+  for (const key of ["APP_SECRET", "VERIFY_TOKEN", "ACCESS_TOKEN", "DATA_KEY"]) {
+    vi.stubEnv("WHATSAPP_" + key, randomBytes(32).toString("hex"));
+  }
+  vi.stubEnv("WHATSAPP_NUMBER", number);
+  vi.stubEnv("WHATSAPP_PHONE_NUMBER_ID", "123");
+  vi.stubEnv("WHATSAPP_GRAPH_VERSION", "v23.0");
+  vi.stubEnv("OPENAI_API_KEY", randomUUID());
+  vi.stubEnv("BILLING_ENTITLEMENTS_ENABLED", "0");
+  const config = whatsappConfig()!;
+  const local = fetch;
+  const replies: { interactive?: { action: { buttons: { reply: { id: string } }[] } }; text?: { body: string } }[] = [];
+  vi.stubGlobal("fetch", (input: string, init?: RequestInit) => {
+    if (String(input).startsWith(url + "/")) return local(input, init);
+    if (!String(input).startsWith("https://graph.facebook.com/")) throw new Error("Unexpected request");
+    replies.push(JSON.parse(String(init?.body)));
+    return Response.json({ messages: [{ id: "sent-" + replies.length }] });
+  });
+  const admin = adminClient();
+  const session = createClient(url, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, { auth: { persistSession: false } });
+  const login = { email: randomUUID() + "@example.com", password: randomUUID() };
+  const { data: { user }, error } = await admin.auth.admin.createUser({ ...login, email_confirm: true });
+  expect(error).toBeNull();
+  const actor = user!.id, family = randomUUID();
+  async function send(content: object, id = randomUUID()) {
+    const body = JSON.stringify({ object: "whatsapp_business_account", entry: [{ changes: [{
+      field: "messages", value: { messaging_product: "whatsapp", metadata: { phone_number_id: config.phoneId },
+        messages: [{ from: number, id, timestamp: String(Math.floor(Date.now() / 1000)), ...content }] },
+    }] }] });
+    const signature = "sha256=" + createHmac("sha256", config.secret).update(body).digest("hex");
+    expect((await POST(new Request(url, { method: "POST", body, headers: { "x-hub-signature-256": signature } }))).status).toBe(200);
+    await drainWhatsApp(admin);
+  }
+  try {
+    await admin.from("families").insert({ id: family, name: "Test", created_by: actor }).throwOnError();
+    await session.auth.signInWithPassword(login);
+    await session.from("user_consents").upsert({ user_id: actor, ai_data_sharing: "granted" }).throwOnError();
+    const binding = await admin.rpc("stage_channel", { actor, family, provider: "whatsapp",
+      digest: digest(config, "sender", number), display_name: "Test", scopes: ["tasks.read", "tasks.propose"] }).throwOnError();
+    await session.rpc("manage_channels", { family, operation: "allow", connection_id: binding.data, scopes: ["tasks.read", "tasks.propose"] }).throwOnError();
+    for (const index of [1, 0]) {
+      await send({ type: "text", text: { body: "Erinnere mich Freitag an den TÜV" } });
+      const button = replies.at(-1)?.interactive?.action.buttons[index].reply;
+      expect(button).toBeDefined();
+      const click = { type: "interactive", context: { id: "sent-" + replies.length },
+        interactive: { type: "button_reply", button_reply: button } };
+      const event = randomUUID();
+      await send(click, event);
+      await send(click, event);
+      expect(replies.at(-1)?.text?.body).toContain(index ? "Abgebrochen" : "Gespeichert");
+    }
+    await send({ type: "text", text: { body: "Offene Aufgaben" } });
+    expect(replies).toHaveLength(5);
+    expect(replies.at(-1)?.text?.body).toBe("• TÜV · 01.01.2027");
+
+    const subject = randomBytes(32).toString("hex");
+    const mcp = await admin.rpc("stage_channel", { actor, family, provider: "mcp",
+      digest: subject, display_name: "Test", scopes: ["tasks.read"] }).throwOnError();
+    await session.rpc("manage_channels", { family, operation: "allow", connection_id: mcp.data, scopes: ["tasks.read"] }).throwOnError();
+    const read = await admin.rpc("channel_tasks", { binding: mcp.data, provider: "mcp",
+      digest: subject, operation: "tasks.list", input: { status: "open" } }).throwOnError();
+    expect(read.data.tasks).toEqual([expect.objectContaining({ title: "TÜV", due_date: "2027-01-01" })]);
+    const task = await session.from("tasks").select("id").eq("family_id", family).single().throwOnError();
+    await session.from("tasks").update({ due_date: "2027-01-04" }).eq("id", task.data.id).throwOnError();
+    await send({ type: "text", text: { body: "Offene Aufgaben" } });
+    expect(replies.at(-1)?.text?.body).toBe("• TÜV · 04.01.2027");
+  } finally {
+    await admin.from("families").delete().eq("id", family);
+    await admin.auth.admin.deleteUser(actor);
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+}, 20000);

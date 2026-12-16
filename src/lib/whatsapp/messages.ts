@@ -23,7 +23,12 @@ export const inbound = z.object({
   button: z.string().optional(), context: z.string().optional(),
 });
 export type Inbound = z.infer<typeof inbound>;
-export type Reply = { text: string; private: boolean };
+export const replySchema = z.object({
+  text: z.string(), private: z.boolean(),
+  buttons: z.array(z.object({ id: z.string(), title: z.string() })).optional(),
+  expires: z.string().optional(),
+});
+export type Reply = z.infer<typeof replySchema>;
 
 export function parseMessages(config: Config, body: unknown) {
   const data = envelope.safeParse(body);
