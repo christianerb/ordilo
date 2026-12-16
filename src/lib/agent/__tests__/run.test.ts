@@ -21,6 +21,6 @@ it.each(["confirm", "execute", "tasks.dismiss", "tasks.reopen"])("refuses model 
   const list = vi.fn();
   expect(turnResult.safeParse({ kind: action }).success).toBe(false);
   await expect(runAgentTurn({ received, text: "Test", scopes: ["tasks.propose"] },
-    { plan: async () => [{ action }], list })).rejects.toBeInstanceOf(PlanningError);
+    { plan: async () => [{ action }], get: vi.fn(), list })).rejects.toBeInstanceOf(PlanningError);
   expect(list).not.toHaveBeenCalled();
 });

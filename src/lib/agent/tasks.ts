@@ -1,0 +1,57 @@
+import "server-only";
+import { z } from "zod";
+import { taskSummarySchema, type TaskSummary } from "@ordilo/action-contract";
+import { taskReads } from "@/lib/actions/registry";
+import type { Intent } from "./contracts";
+
+export type TaskReads = {
+  list: (input: z.output<typeof taskReads["tasks.list"]["input"]>) => Promise<unknown>;
+  get: (input: { id: string }) => Promise<unknown>;
+};
+
+const page = z.object({
+  tasks: taskSummarySchema.array().max(100),
+  nextOffset: z.number().int().positive().nullable(),
+});
+const normalize = (value: string) => value.normalize("NFC").trim().toLocaleLowerCase("de");
+export const displayTitle = (title: string) =>
+  title.replace(/[\s\u202a-\u202e\u2066-\u2069]+/gu, " ").trim().slice(0, 200);
+export const displayDate = (day: string) => day.split("-").reverse().join(".");
+
+// The caller supplies only already-authorized reads. No model-generated ID is accepted.
+export function taskTools(reads: TaskReads, allowed: boolean) {
+  let remaining = 3;
+  async function search(filter: Pick<Intent, "from" | "through" | "match">, reserveGet = false) {
+    const matches: TaskSummary[] = [];
+    let offset = 0;
+    while (allowed && remaining > 0) {
+      const query = taskReads["tasks.list"].input.safeParse({ status: "open", limit: 100, offset,
+        from: filter.from ?? undefined, through: filter.through ?? undefined });
+      if (!query.success) return null;
+      remaining--;
+      const result = page.safeParse(await reads.list(query.data));
+      if (!result.success) return null;
+      for (const task of result.data.tasks) {
+        if (task.status !== "open" || (filter.match && !normalize(task.title).includes(normalize(filter.match)))) continue;
+        matches.push(task);
+      }
+      const next = result.data.nextOffset;
+      if (next === null || matches.length > 8 || remaining === (reserveGet ? 1 : 0)) {
+        return { visible: matches.slice(0, 8), more: next !== null || matches.length > 8 };
+      }
+      if (next !== offset + query.data.limit) return null;
+      offset = next;
+    }
+    return null;
+  }
+
+  async function current(previous: TaskSummary) {
+    if (!allowed || remaining === 0) return null;
+    remaining--;
+    const result = z.object({ task: taskSummarySchema }).safeParse(await reads.get({ id: previous.id }));
+    const task = result.data?.task;
+    return task?.status === "open" && task.id === previous.id && task.title === previous.title &&
+      task.due_date === previous.due_date ? task : null;
+  }
+  return { search, current };
+}
