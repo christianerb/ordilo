@@ -14,10 +14,20 @@ begin
   assert not has_function_privilege('authenticated','public.wa_holiday(bigint,uuid,text,jsonb,text,text)','execute');
   insert into public.user_consents(user_id,ai_data_sharing) values(a,'granted')
     on conflict(user_id) do update set ai_data_sharing='granted';
+  insert into public.wa_jobs(event_key,subject,binding,received_at,available_at,lease,grants)
+    values('place',h,b,now(),now()+interval '60 seconds',l,g) returning id into n;
+  assert public.wa_holiday(n,l,'prepare','{"kind":"place","name":"Herbstferien","write":true,"year":null}') is not null;
+  update public.wa_jobs set phase='sent',sent_digest='town' where id=n;
   for i in 1..4 loop
     insert into public.wa_jobs(event_key,subject,binding,received_at,available_at,lease,grants)
       values('offer'||i,h,b,now(),now()+interval '60 seconds',l,g) returning id into n;
+    if i=1 then
+      assert public.wa_holiday(n,l,'place',null,null,'foreign') is null;
+      assert public.wa_holiday(n,l,'place',null,null,'town')->>'name'='Herbstferien';
+    end if;
     assert public.wa_holiday(n,l,'prepare',offer)=offer;
+    update public.family_memberships set role=role where user_id=a and family_id=f;
+    update public.user_consents set ai_data_sharing=ai_data_sharing where user_id=a;
     update public.wa_jobs set phase='sent',sent_digest='sent'||i where id=n;
     insert into public.wa_jobs(event_key,subject,binding,received_at,available_at,lease,grants)
       values('click'||i,h,b,now(),now()+interval '60 seconds',l,g) returning id into n;

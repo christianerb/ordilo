@@ -24,7 +24,8 @@ export function holidayIntent(text: string, received: string) {
       /dieses jahr|diesem jahr/i.test(text) ? year : null,
     write: /\b(?:trag(?:e|en)?|eintragen|einplanen|plan|plane|hinzufügen|kalender ein|leg|lege|speicher|speichere)\b/i.test(text),
   });
-  const city = /\b(?:in|für|aus)\s+(?!die\b|den\b|uns\b|unser\w*\b|mich\b|das\b|dies\w*\b|nächst\w*\b)(\p{L}+)/iu.exec(text)?.[1]?.toLowerCase();
+  const withoutCalendar = text.replace(/\b(?:in|für) (?:meinen|unseren|den|meinem|unserem|dem) (?:familien)?kalender\b/giu, " ");
+  const city = /\b(?:in|für|aus)\s+(?!die\b|den\b|uns\b|unser\w*\b|mich\b|das\b|dies\w*\b|nächst\w*\b)(\p{L}+)/iu.exec(withoutCalendar)?.[1]?.toLowerCase();
   const other = (city && city !== "hamburg") || /\b(?:Bayern|Berlin|Bremen|Hessen|Sachsen|NRW|Brandenburg|Niedersachsen|Thüringen|Saarland|Schleswig|Westfalen|Pfalz|Mecklenburg|Württemberg|Lübeck|München|Köln)\b/i.test(text);
   return { request, hamburg: !other && /\bHamburg(?:er)?\b/i.test(text), other: !!other };
 }

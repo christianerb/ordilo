@@ -11,6 +11,8 @@ it("separates questions from calendar requests and honors explicit places", () =
   expect(holidayIntent("Trag die Herbstferien für 2028 ein", received)?.request?.year).toBe(2028);
   expect(holidayIntent("Wann sind die Herbstferien in bremen?", received)?.other).toBe(true);
   expect(holidayIntent("Sommerferien und Herbstferien", received)?.question).toBeTruthy();
+  expect(holidayIntent("Trag die Herbstferien in meinen Kalender ein", received)?.other).toBe(false);
+  expect(holidayIntent("Trag die Herbstferien in meinen Kalender für Bremen ein", received)?.other).toBe(true);
   expect(holidayIntent("Meine Aufgaben", received)).toBeUndefined();
 });
 it("requires explicit, unambiguous remembered location", () => {
@@ -37,6 +39,7 @@ it("requires both the selected binding and the verified recipient", () => {
   const binding = "660e8400-e29b-41d4-a716-446655440001";
   vi.stubEnv("ORDILO_AGENT_WHATSAPP", "1");
   vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", binding);
+  vi.stubEnv("ORDILO_WHATSAPP_DOCUMENT_BINDINGS", binding);
   vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", "49123456789");
   try {
     expect(extendedPilot(binding, "49123456789")).toBe(true);

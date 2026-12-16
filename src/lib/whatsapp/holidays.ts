@@ -35,16 +35,17 @@ export async function holidays(client: ReturnType<typeof createClient>, config: 
     if (data?.result === "cancelled") return reply("Alles klar, ich lasse den Kalender so.");
     return stale;
   }
-  if (msg.command !== "text" || msg.context || memoryCommand(msg.text)) return;
+  if (msg.command !== "text" || memoryCommand(msg.text)) return;
   const intent = holidayIntent(msg.text, job.received_at);
   const place = /^(?:wir (?:sind|wohnen) in |in )?Hamburg[.!]?$/i.test(msg.text.trim());
-  if (!intent && !place) return;
+  if ((!intent || msg.context) && !place) return;
   if (!await hasAiDataSharingConsent(auth.actor, client)) return reply("Für den Chat brauche ich deine KI-Einwilligung in Ordilo.");
   if (intent?.question) return reply(intent.question);
   if (intent?.other) return reply("Für diesen Ort habe ich noch keine geprüfte Ferienquelle. Für Hamburg kann ich direkt nachschauen.");
   let request = intent?.request;
   if (place) {
-    const { data, error } = await client.rpc("wa_holiday", { ...lease, operation: "place" });
+    const { data, error } = await client.rpc("wa_holiday", { ...lease, operation: "place",
+      reply_to: msg.context ? digest(config, "sent", msg.context) : undefined });
     if (error) throw new Error("Cannot read holiday context");
     if (!data) return;
     request = holidayRequest.parse({ name: data.name, write: data.write, year: data.year });

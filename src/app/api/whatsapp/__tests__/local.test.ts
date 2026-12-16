@@ -249,7 +249,7 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
 
     await ask("Wann sind die Herbstferien 2027?");
     expect(replies.at(-1)?.text?.body).toContain("Bundesland");
-    await ask("Hamburg");
+    await ask("Hamburg", "sent-" + replies.length);
     expect(replies.at(-1)?.text?.body).toContain("22. Oktober 2027");
     await ask("Merk dir: Wir sind in Hamburg");
     await ask("Hey, trag bei uns mal bitte die ganzen Schulherbstferien ein");

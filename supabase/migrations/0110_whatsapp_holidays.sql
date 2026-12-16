@@ -27,7 +27,9 @@ begin
   select * into s from public.wa_jobs where binding=j.binding and subject=j.subject and grants=j.grants and id<job
     and phase='sent' and sent_digest is not null and holiday_offer is not null
     and received_at>now()-interval '15 minutes'
-    and (case when operation='place' then holiday_offer->>'kind'='place' and id=(select max(id) from public.wa_jobs where binding=j.binding and id<job)
+    and (case when operation='place' then holiday_offer->>'kind'='place' and
+        (case when reply_to is null then id=(select max(id) from public.wa_jobs where binding=j.binding and id<job)
+          else sent_digest=reply_to end)
       else event_key=source_key and sent_digest=reply_to and holiday_offer->>'kind'='confirm' end)
     order by id desc limit 1 for update;
   if not found then return null; end if;
@@ -60,11 +62,18 @@ create or replace function public.wa_reset_holiday()
 returns trigger language plpgsql security definer set search_path='' as $$
 begin
   if tg_table_name='channel_connections' then
+    if (old.actor_id,old.family_id,old.subject_digest,old.grants,old.activated_at,old.revoked_at)
+      is not distinct from (new.actor_id,new.family_id,new.subject_digest,new.grants,new.activated_at,new.revoked_at)
+      then return null; end if;
     update public.wa_jobs set holiday_offer=null where binding=old.id and holiday_offer is not null;
   elsif tg_table_name='family_memberships' then
+    if tg_op='UPDATE' and (old.role,old.family_id,old.user_id) is not distinct from (new.role,new.family_id,new.user_id)
+      then return null; end if;
     update public.wa_jobs j set holiday_offer=null from public.channel_connections c
       where c.id=j.binding and c.actor_id=old.user_id and c.family_id=old.family_id and j.holiday_offer is not null;
   else
+    if tg_op='UPDATE' and (old.ai_data_sharing,old.user_id) is not distinct from (new.ai_data_sharing,new.user_id)
+      then return null; end if;
     update public.wa_jobs j set holiday_offer=null from public.channel_connections c
       where c.id=j.binding and c.actor_id=old.user_id and j.holiday_offer is not null;
   end if;
