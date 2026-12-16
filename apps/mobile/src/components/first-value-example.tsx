@@ -14,11 +14,22 @@ import { colors, radii, spacing, typography } from "@/src/theme/tokens";
 const items = [
   {
     icon: CalendarDays,
+    tint: colors.washBlue,
     title: "Emmas Ausflug in den Tierpark",
     detail: "12. Juni · 8 Uhr am Schultor",
   },
-  { icon: Wallet, title: "12 € überweisen", detail: "Bis zum 5. Juni" },
-  { icon: ClipboardList, title: "Für Emma einpacken", detail: example.answer },
+  {
+    icon: Wallet,
+    tint: colors.washApricot,
+    title: "12 € überweisen",
+    detail: "Bis zum 5. Juni",
+  },
+  {
+    icon: ClipboardList,
+    tint: colors.washSage,
+    title: "Für Emma einpacken",
+    detail: example.answer,
+  },
 ];
 
 /** The example plan exists only while this view is mounted. */
@@ -64,16 +75,25 @@ export function FirstValueExample({
           </>
         ) : (
           <>
-            {items.map(({ icon: Icon, title, detail }) => (
+            {items.map(({ icon: Icon, title, detail, tint }) => (
               <View
                 key={title}
                 style={featured ? styles.resultRow : styles.row}
               >
-                {planned ? (
-                  <Check size={19} color={colors.harborBlue} />
-                ) : (
-                  <Icon size={19} color={colors.harborBlue} />
-                )}
+                <View
+                  style={
+                    featured && [
+                      styles.icon,
+                      { backgroundColor: planned ? colors.washSage : tint },
+                    ]
+                  }
+                >
+                  {planned ? (
+                    <Check size={19} color={colors.harborBlue} />
+                  ) : (
+                    <Icon size={19} color={colors.harborBlue} />
+                  )}
+                </View>
                 <View style={styles.copy}>
                   <Text style={styles.item}>{title}</Text>
                   <Text style={styles.note}>{detail}</Text>
@@ -142,6 +162,13 @@ export function FirstValueExample({
 }
 
 const styles = StyleSheet.create({
+  icon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   demo: { flexGrow: 1, alignSelf: "stretch" },
   reading: {
     flexGrow: 1,
@@ -149,7 +176,7 @@ const styles = StyleSheet.create({
     gap: spacing.lg,
     paddingVertical: spacing.xl,
   },
-  heading: { ...typography.largeTitle, color: colors.graphite },
+  heading: { ...typography.largeTitle, color: colors.harborBlueDarker },
   inline: { gap: 10 },
   resultRow: { flexDirection: "row", alignItems: "center", gap: spacing.md },
   paper: {

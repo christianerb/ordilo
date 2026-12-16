@@ -14,7 +14,7 @@ import {
 import Animated, { useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { OrdiloCharacter } from "@/src/components/ordilo-character";
+import { PaperWash, FamilyArt } from "@/src/components/onboarding-art";
 import { OrdiloButton, Screen } from "@/src/components/ui";
 import { useFamily } from "@/src/lib/family-context";
 import { completeOnboarding, createFamily } from "@/src/lib/onboarding-actions";
@@ -88,6 +88,7 @@ export default function OnboardingScreen() {
   ) : null;
   return (
     <Screen>
+      <PaperWash />
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : undefined}
         style={styles.flex}
@@ -106,9 +107,7 @@ export default function OnboardingScreen() {
               exiting={stepExiting()}
               style={styles.step}
             >
-              <View style={styles.mascot}>
-                <OrdiloCharacter size={72} animated={false} />
-              </View>
+              <FamilyArt />
               <Text style={styles.title} accessibilityRole="header">
                 Wie heißt eure Familie?
               </Text>
@@ -148,9 +147,7 @@ export default function OnboardingScreen() {
               exiting={stepExiting()}
               style={styles.step}
             >
-              <View style={styles.mascot}>
-                <OrdiloCharacter size={72} animated={false} />
-              </View>
+              <FamilyArt letter />
               <Text
                 style={[styles.title, styles.center]}
                 accessibilityRole="header"
@@ -195,9 +192,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
     paddingTop: spacing.md,
   },
-  mascot: { alignItems: "center", height: 72 },
   step: { alignSelf: "stretch", gap: 12 },
-  title: { ...typography.largeTitle, color: colors.graphite },
+  title: { ...typography.largeTitle, color: colors.harborBlueDarker },
   body: { ...typography.body, color: colors.mistDark },
   hint: { ...typography.timestamp, color: colors.mistDark },
   field: { gap: spacing.sm, paddingVertical: spacing.sm },

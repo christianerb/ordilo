@@ -32,8 +32,8 @@ jest.mock("../components/ui", () => ({
 jest.mock("../components/first-value-example", () => ({
   FirstValueExample: "Example",
 }));
-jest.mock("../components/ordilo-character", () => ({
-  OrdiloCharacter: "Character",
+jest.mock("../components/onboarding-art", () => ({
+  FamilyArt: "FamilyArt", PaperWash: "PaperWash",
 }));
 jest.mock("../lib/family-context", () => ({ useFamily: () => mockFamily }));
 jest.mock("../lib/feedback", () => ({ success: jest.fn() }));

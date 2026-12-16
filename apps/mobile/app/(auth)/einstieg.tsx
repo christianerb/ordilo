@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { BrushStroke, PaperWash } from "@/src/components/onboarding-art";
 import { AuthHeroIllustration } from "@/src/components/auth-hero-illustration";
 import { FirstValueExample } from "@/src/components/first-value-example";
 import { OrdiloButton, Screen } from "@/src/components/ui";
@@ -31,6 +32,7 @@ export default function IntroScreen() {
   };
   return (
     <Screen>
+      <PaperWash />
       <ScrollView contentContainerStyle={[styles.page, bottom]}>
         <View style={styles.header}>
           <Text style={styles.brand}>Ordilo</Text>
@@ -52,6 +54,7 @@ export default function IntroScreen() {
           <Text accessibilityRole="header" style={styles.title}>
             Ein Brief weniger im Kopf.
           </Text>
+          <BrushStroke />
           <Text style={styles.body}>
             Ordilo macht aus euren Briefen Termine und Aufgaben für die ganze
             Familie.
@@ -72,6 +75,7 @@ export default function IntroScreen() {
       >
         {demo ? (
           <Screen>
+            <PaperWash />
             <ScrollView contentContainerStyle={[styles.page, bottom]}>
               <View style={styles.header}>
                 <Text style={styles.note}>Beispiel</Text>
@@ -118,7 +122,7 @@ const styles = StyleSheet.create({
   title: {
     ...typography.largeTitle,
     textAlign: "center",
-    color: colors.graphite,
+    color: colors.harborBlueDarker,
     maxWidth: 220,
   },
   body: {
