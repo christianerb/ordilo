@@ -17,6 +17,9 @@ import { memoryStore } from "./memory";
 import { directReply } from "@/lib/agent/replies";
 import { planTurn } from "@/lib/agent/plan";
 import { readContext } from "./context";
+import { busyDays } from "@/lib/agent/availability";
+import { holidays } from "./holidays";
+import { offerReminder } from "./reminders";
 import { understand } from "./intent";
 
 type Job = {
@@ -125,12 +128,14 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         provider: "whatsapp", binding: job.binding, digest: job.subject,
       }, { action: "tasks.list", input }),
     };
-    if (conversational && !msg.part && !sources.length && (!context || context.exchange) &&
-        (!msg.context || context?.exchange)) {
+    if (conversational && !msg.part && (!msg.context || context?.exchange)) {
       try {
         const { converse } = await import("@/lib/agent/assistant");
         const answer = await converse({
           actor: auth.actor, received: job.received_at, text: msg.text, reads,
+          pendingTasks: sources.length, listedTasks: context?.visible.length,
+          calendar: process.env.ORDILO_AGENT_CALENDAR_BINDING === job.binding
+            ? (from, through) => busyDays(client, auth.family, from, through) : undefined,
           privateNames: async () => {
             const names = await client.from("family_members").select("name").eq("family_id", auth.family);
             if (names.error || !names.data) throw Error("Privacy filter unavailable");
@@ -138,6 +143,10 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           },
           previous: context?.exchange, profile: await memoryStore(client, config, job, auth).profile(),
         });
+        if (answer?.holidayOffer) {
+          return await holidays(client, config, { ...job, binding: job.binding }, auth, msg, answer.holidayOffer) ?? stale;
+        }
+        if (answer?.reminderOffer) return offerReminder(client, config, job, msg.to, answer.reminderOffer);
         if (answer) return answer;
       } catch {
         throw new PlanningError("Conversation unavailable");

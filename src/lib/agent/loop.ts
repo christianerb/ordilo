@@ -8,6 +8,9 @@ import { withUsageScope, meteredOpenAIFetch } from "@/lib/analytics/api-usage";
 const finish = z.strictObject({
   text: z.string().trim().min(1).max(1500),
 });
+const reminder = z.strictObject({
+  at: z.iso.datetime({ offset: true }), text: z.string().trim().min(1).max(180).regex(/^[^\p{Cc}\p{Cf}]+$/u),
+});
 const handoff = z.strictObject({});
 export type ReadTool = {
   description: string;
@@ -17,19 +20,25 @@ export type ReadTool = {
 export type LoopInput = {
   instructions: string;
   message: string;
+  allowReminder?: boolean;
+  allowHolidayProposal?: boolean;
   reads: Record<string, ReadTool>;
 };
-export type Decision = { kind: "answer"; text: string } | { kind: "tasks" };
+export type Decision = { kind: "answer"; text: string } | { kind: "tasks" } | { kind: "holidayProposal" } | { kind: "reminder"; reminder: z.infer<typeof reminder> };
 
 // Only trusted server code registers tools. No user or model input selects
 // credentials, an actor, a channel, or a destination for a write.
 export async function decide(model: LanguageModel, input: LoopInput, signal: AbortSignal): Promise<Decision> {
+  let publicData = false;
+  let readCount = 0;
   const reads = Object.fromEntries(Object.entries(input.reads).map(([name, spec]) => {
-    if (!/^[a-z][A-Za-z0-9_]{0,40}$/.test(name) || ["finish", "tasks"].includes(name)) throw Error("Invalid tool");
+    if (!/^[a-z][A-Za-z0-9_]{0,40}$/.test(name) || ["finish", "tasks", "reminder", "holidayProposal"].includes(name)) throw Error("Invalid tool");
     return [name, tool({
       description: spec.description, inputSchema: spec.input,
       execute: async args => {
         signal.throwIfAborted();
+        if (++readCount > 3 || (publicData && name !== "openSource")) return { unavailable: true };
+        if (name === "searchWeb" || name === "openSource") publicData = true;
         try { return await spec.read(spec.input.parse(args), signal); }
         catch { return { unavailable: true }; }
       },
@@ -42,6 +51,14 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
     stopWhen: [isStepCount(4), ({ steps }) => steps.some(s => s.toolCalls.length !== 1)],
     tools: {
       ...reads,
+      ...(input.allowHolidayProposal ? { holidayProposal: tool({
+        description: "Den zuletzt recherchierten Hamburger Ferienzeitraum zum Eintragen vorschlagen. Nur auf ausdrücklichen Wunsch.",
+        inputSchema: handoff,
+      }) } : {}),
+      ...(input.allowReminder ? { reminder: tool({
+        description: "Einmalige Erinnerung zur Bestätigung vorschlagen. at ist ISO-Zeit mit korrektem UTC-Offset. text ist der Inhalt.",
+        inputSchema: reminder,
+      }) } : {}),
       finish: tool({ description: "Antwort oder Rückfrage an den Nutzer senden.", inputSchema: finish }),
       tasks: tool({ description: "Aktuelle Nachricht an Ordilos Aufgabenplanung übergeben. Keine Ausführung.", inputSchema: handoff }),
     },
@@ -50,7 +67,14 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
   signal.throwIfAborted();
   const call = result.steps.at(-1)?.toolCalls[0];
   if (result.steps.some(s => s.toolCalls.length !== 1) || !call || call.invalid) throw Error("Ambiguous agent decision");
-  if (call.toolName === "tasks") {
+  if (call.toolName === "holidayProposal" && input.allowHolidayProposal && result.steps.length === 1) {
+    handoff.parse(call.input);
+    return { kind: "holidayProposal" };
+  }
+  if (call.toolName === "reminder" && input.allowReminder && result.steps.length === 1) {
+    return { kind: "reminder", reminder: reminder.parse(call.input) };
+  }
+  if (call.toolName === "tasks" && result.steps.length === 1) {
     handoff.parse(call.input);
     return { kind: "tasks" };
   }

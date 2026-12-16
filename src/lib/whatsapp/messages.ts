@@ -34,6 +34,8 @@ export const replySchema = z.object({
   buttons: z.array(z.object({ id: z.string(), title: z.string() })).optional(),
   fileRef: z.uuid().optional(),
   deferred: z.boolean().optional(),
+  reminder: z.boolean().optional(),
+  conversational: z.boolean().optional(), calendarRead: z.boolean().optional(),
   memoryRevision: z.uuid().optional(),
   expires: z.string().optional(),
 });

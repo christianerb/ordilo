@@ -37,3 +37,32 @@ Der Pilot benötigt Migration 0110, die bestehende Pilotfreigabe und eine einzel
 „Trag bei uns mal bitte die ganzen Schulherbstferien ein“ liefert den Vorschlag mit beiden Grenztagen und dem Quellenlink. Erst „Eintragen“ am zugestellten Vorschlag schreibt einen ganztägigen Kalendereintrag mit inklusivem Enddatum. „Abbrechen“ schreibt keinen Termin. Ein Vorschlag läuft nach 15 Minuten ab. Ein identischer Zeitraum mit dem Titel „Herbstferien“ oder „Herbstferien Hamburg“ wird beim Bestätigen erkannt. Keine automatische Wiederholung für andere Jahre.
 
 Der Pilot unterstützt einzelne veröffentlichte Hamburger Herbst-, Weihnachts-, Frühjahrs-, Mai- und Sommerferien. Bei fehlenden oder widersprüchlichen Daten bleibt der Kalender unverändert. Andere Länder, bewegliche schulinterne freie Tage und allgemeine Webrecherche sind noch offen.
+
+## Gesprächspilot mit AI SDK
+
+Der Gesprächspilot ist separat schaltbar. Vor dem Einschalten die Migrationen 0111 und 0112 in Reihenfolge anwenden und die gesamte Serie bereitstellen. Die bisherige Freigabe der Einzelverbindung, gültige Rechte, KI-Einwilligung und ein funktionierender Meta-Versand bleiben erforderlich.
+
+| Servervariable | Wirkung |
+| --- | --- |
+| `ORDILO_AGENT_LOOP=1` | Gesprächsführung, Ferienrecherche, Aufgaben, Rückmeldung zu einer offenen Dokumentfrage und bestätigte Einmalerinnerungen |
+| `ORDILO_AGENT_CALENDAR_BINDING` | Optional nach Freigabe die genaue Verbindungs-ID setzen. Ordilo darf für bis zu 56 Tage die belegten Tage im Familienkalender prüfen. Titel, Orte und Teilnehmer bleiben außen vor. |
+| `ORDILO_AGENT_WEB=1` | Öffentliche Websuche über eine separate Modellanfrage mit Quellen. Pro Nachricht höchstens eine Suche. |
+| `ORDILO_BROWSER_WS` | Optionaler geschützter WSS-Endpunkt eines isolierten Playwright-Chromium-Servers passend zu playwright-core 1.61.1. Kein Benutzerprofil verwenden. |
+| `ORDILO_BROWSER_HOSTS` | Kommagetrennte exakte öffentliche Hosts. Ohne Liste und Endpunkt bleibt der Browser aus. |
+
+Den Browserdienst in einem eigenen Netz ohne Zugriff auf interne Dienste, lokale Adressen und Cloud-Metadaten betreiben. Ausgehenden Verkehr auf freigegebene Hosts begrenzen und Ressourcenlimits am Dienst setzen. Eine zitierte HTML-Seite kann pro Anfrage aufgerufen werden. Der Browser öffnet aufklappbare Texte und liest den Hauptinhalt. Skripte, Weiterleitungen, Formulare, Logins und Buchungen sind nicht vorgesehen.
+
+Die Gesprächsschleife läuft bis zu vier Modellschritte mit einem Abbruchsignal nach 18 Sekunden. Das Modell sieht die aktuelle maskierte Nachricht, höchstens einen kurzen vorherigen Austausch, Stilwünsche, gegebenenfalls Hamburg, die Anzahlen offener Vorschläge und gelisteter Aufgaben sowie die angefragten Ergebnisse. Gesprächsbezüge nutzen den vorhandenen verschlüsselten 30-Minuten-Speicher. Bei Kalenderabfragen wird von der Antwort nur der öffentliche Ferienzeitraum übernommen. Ein Wechsel der Notizversion entwertet den Bezug. „Vergiss alles“ löscht die persönlichen Notizen. Freie Notizen, Aufgabenlisten und das Dokumentarchiv werden der Gesprächsschleife nicht mitgegeben.
+
+Die Websuche bekommt nur geprüfte Stichwörter aus der aktuellen Nachricht und einem kleinen öffentlichen Wortschatz. Der Filter für private Angaben kann freie Texte nie vollständig erkennen. Nach Webinhalten sind weitere private Lesezugriffe und Übergaben für Änderungen im selben Durchlauf blockiert. Die direkte Ferienquelle bleibt für Kalendervorschläge maßgeblich.
+
+### Abnahme in einer isolierten Umgebung
+
+1. „Wir müssen langsam die Herbstferien planen.“ Bei bekannter Stadt und Kalenderfreigabe Zeitraum, Quelle und belegte Tage prüfen. „Trag die bitte ein“ muss erneut nachschlagen und vor dem Schreiben eine Bestätigung verlangen.
+2. PDF bestätigen und vor Abschluss der Analyse auf die Ablagebestätigung antworten. Ohne erneute Frage muss nach der Analyse die belegte Antwort folgen. Kein Versand bei entzogenem Dateizugriff.
+3. „Erinnere mich in einer Stunde an Koffer packen.“ Datum und Uhrzeit prüfen und per Button bestätigen. Die Vorschau gilt höchstens 15 Minuten. Der Auftrag gilt für die nächsten 23 Stunden. Die Zustellung kann einige Minuten später erfolgen. Nach 30 Minuten Verspätung entfällt sie. Für zeitkritische Alarme ungeeignet.
+4. „Schau mal nach Familienhotels auf Mallorca.“ Aktuelle Quellen überprüfen. Bei fehlender Webfreigabe darf Ordilo keine Livepreise erfinden.
+
+Der minütliche Datenbankjob stellt fällige Aufträge in die vorhandene Versandwarteschlange. Der externe Job Runner verarbeitet sie. Das ursprüngliche 24-Stunden-Fenster verlängert sich dadurch nicht. Zum Abschalten `ORDILO_AGENT_LOOP` entfernen und neu bereitstellen. Bereits bestätigte normale Aufgaben- und Kalenderaktionen bleiben erhalten.
+
+Die Tests `supabase/tests/whatsapp_documents.sql` und `supabase/tests/whatsapp_reminders.sql` brauchen eine isolierte, vollständig migrierte Datenbank. Der signierte lokale Test nutzt `ORDILO_WA_LOCAL=1` und simuliert externe Dienste. Der separate Test mit `ORDILO_BROWSER_LOCAL=1` benötigt lokal installiertes Chrome und öffnet nur eine Testseite auf Loopback.
