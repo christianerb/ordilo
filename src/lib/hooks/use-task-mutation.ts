@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useRef } from "react";
+import { submitTask } from "@/lib/actions/client";
 import { createClient } from "@/lib/supabase/client";
 import { recordProductEvent } from "@/lib/analytics/product-events";
 
@@ -166,10 +167,7 @@ export function useTaskMutation(options: UseTaskMutationOptions): {
       opts.onOptimisticToggle(taskId, newStatus);
 
       try {
-        const { error } = await supabase
-          .from("tasks")
-          .update({ status: newStatus })
-          .eq("id", taskId);
+        const { error } = await submitTask({ status: newStatus }, taskId);
 
         if (error) {
           opts.onRevertToggle(taskId, newStatus);
@@ -206,10 +204,7 @@ export function useTaskMutation(options: UseTaskMutationOptions): {
       opts.onOptimisticDismiss(taskId);
 
       try {
-        const { error } = await supabase
-          .from("tasks")
-          .update({ status: "dismissed" })
-          .eq("id", taskId);
+        const { error } = await submitTask({ status: "dismissed" }, taskId);
 
         if (error) {
           opts.onRevertDismiss(taskId);
@@ -224,7 +219,7 @@ export function useTaskMutation(options: UseTaskMutationOptions): {
         return false;
       }
     },
-    [supabase],
+    [],
   );
 
   const patch = useCallback(
@@ -237,10 +232,7 @@ export function useTaskMutation(options: UseTaskMutationOptions): {
       opts.onOptimisticPatch?.(taskId, withLocalCompletionGuess(updates));
 
       try {
-        const { error } = await supabase
-          .from("tasks")
-          .update(updates)
-          .eq("id", taskId);
+        const { error } = await submitTask(updates, taskId);
 
         if (error) {
           opts.onRevertPatch?.(taskId, previous);
@@ -255,7 +247,7 @@ export function useTaskMutation(options: UseTaskMutationOptions): {
         return false;
       }
     },
-    [supabase],
+    [],
   );
 
   return { toggleDone, dismiss, patch };

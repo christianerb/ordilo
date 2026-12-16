@@ -23,6 +23,9 @@ vi.mock("next/navigation", () => ({
 // (used by ScanProvider, which HomeClient now reads scan state from) —
 // resolving to no family short-circuits the provider's document fetch.
 const mockUpdate = vi.fn();
+vi.mock("@/lib/actions/client", () => ({
+  submitTask: (values: object, id: string) => mockUpdate(values).eq("id", id),
+}));
 const mockEq = vi.fn();
 vi.mock("@/lib/supabase/client", () => ({
   createClient: () => ({

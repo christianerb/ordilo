@@ -1799,6 +1799,13 @@ export type Database = {
     };
     Views: Record<string, never>;
     Functions: {
+      submit_task_form: {
+        Args: {
+          request_key: string; family: string | null; target: string | null;
+          kind: string; patch: Record<string, unknown>; labels: string[] | null; completed: string | null;
+        };
+        Returns: Record<string, unknown>;
+      };
       task_proposal: {
         Args: {
           operation: "create" | "get" | "revise" | "confirm" | "reject";

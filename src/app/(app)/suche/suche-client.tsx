@@ -1,5 +1,6 @@
 "use client";
 
+import { submitTask } from "@/lib/actions/client";
 import {
   useState,
   useCallback,
@@ -478,7 +479,7 @@ export function SucheClient({
         const res = await fetch("/api/chat", {
           method: "POST",
           signal: chatAbort.signal,
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", "x-ordilo-task-cards": "2" },
           body: JSON.stringify({
             message: messageForModel,
             display_message: query,
@@ -821,39 +822,52 @@ export function SucheClient({
       if (!proposal) return;
 
       try {
-        const response = await fetch("/api/chat/actions", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            family_id: familyId,
-            action_id: proposal.id,
-            tool_name: proposal.toolName,
-            args: proposal.args,
-          }),
-        });
-        const body = await response.json().catch(() => ({}));
-        if (!response.ok) {
-          throw new Error(
-            typeof body.error === "string"
-              ? body.error
-              : "Das hat nicht geklappt. Bitte nochmal versuchen.",
-          );
-        }
+        let body: { result?: { task_id?: string }; error?: unknown } = {};
+        if (action.id.startsWith("task-v2:")) {
+          if (mode === "undo") {
+            const result = await submitTask({ status: "open" }, String(proposal.args.task_id), undefined, action.id.slice(8));
+            if (result.error) throw new Error("Rückgängig machen hat nicht geklappt.");
+          } else {
+            const result = await decideTask(action.id, "confirm");
+            if (result.state !== "completed") throw new Error("Bitte lass dir einen neuen Vorschlag machen.");
+            body = { result: { task_id: result.taskId } };
+          }
+        } else {
+          const response = await fetch("/api/chat/actions", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              family_id: familyId,
+              action_id: proposal.id,
+              tool_name: proposal.toolName,
+              args: proposal.args,
+            }),
+          });
+          body = await response.json().catch(() => ({}));
+          if (!response.ok) {
+            throw new Error(
+              typeof body.error === "string"
+                ? body.error
+                : "Das hat nicht geklappt. Bitte nochmal versuchen.",
+            );
+          }
 
+        }
+        const targetResult = body.result;
         updateAction(messageId, action.id, (current) => {
           if (mode === "undo") return { ...current, state: "undone" };
 
           const taskId =
             current.toolName === "mark_task_done" &&
-            typeof body.result?.task_id === "string"
-              ? body.result.task_id
+            typeof targetResult?.task_id === "string"
+              ? targetResult.task_id
               : null;
           return {
             ...current,
             state: "confirmed",
             // What was created, so the card can link straight to it.
             target:
-              getChatActionTarget(current.toolName, body.result) ?? undefined,
+              getChatActionTarget(current.toolName, targetResult) ?? undefined,
             undo: taskId
               ? {
                   id: `${current.id}-undo`,
@@ -933,6 +947,16 @@ export function SucheClient({
 
   const handleActionDismiss = useCallback(
     (messageId: string, actionId: string) => {
+      if (actionId.startsWith("task-v2:")) {
+        void decideTask(actionId, "reject").then(result => {
+          if (result.state === "rejected" || result.state === "expired") {
+            updateAction(messageId, actionId, current => ({ ...current, state: "dismissed" }));
+          }
+        }).catch(() => updateAction(messageId, actionId, current => ({
+          ...current, state: "error", error: "Ablehnen hat nicht geklappt.",
+        })));
+        return;
+      }
       updateAction(messageId, actionId, (action) => ({
         ...action,
         state: "dismissed",
@@ -1425,4 +1449,14 @@ function EmptyState({
       </div>
     </div>
   );
+}
+
+async function decideTask(id: string, decision: "confirm" | "reject") {
+  const response = await fetch(`/api/actions/proposals/${encodeURIComponent(id)}/decision`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decision }),
+  });
+  if (!response.ok) throw new Error(response.status === 409
+    ? "Die Aufgabe hat sich geändert. Bitte frag noch einmal."
+    : "Das hat nicht geklappt. Bitte versuch es noch einmal.");
+  return response.json() as Promise<{ state: string; taskId?: string }>;
 }

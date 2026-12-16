@@ -26,7 +26,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { DateInput } from "@/components/ordilo/date-input";
-import { createClient } from "@/lib/supabase/client";
+import { submitTask } from "@/lib/actions/client";
 import { formatGermanDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { TaskCardData, AssigneeOption } from "@/components/ordilo/task-card";
@@ -74,7 +74,6 @@ export function TaskDetailSheet({
   members = [],
   memberPhotoUrls = {},
 }: TaskDetailSheetProps) {
-  const supabase = createClient();
   const { openDocument } = useDocumentViewer();
   const sheetTitleRef = useRef<HTMLHeadingElement>(null);
   // Form state is initialized from the task prop on mount. The parent
@@ -128,33 +127,10 @@ export function TaskDetailSheet({
     setSaving(true);
     setError(null);
     try {
-      const { error: updateError } = await supabase
-        .from("tasks")
-        .update({
-          title: title.trim() || task.title,
-          description: description.trim() || null,
-          due_date: dueDate || null,
-          tags,
-          assigned_to: assignedTo || null,
-          recurrence,
-        })
-        .eq("id", task.id);
-
-      // A finished row is history, but the series it carried lives on the
-      // open continuation the database trigger spawned from it. A rhythm
-      // change must reach that row — otherwise the series keeps spawning
-      // with the old rule while the sheet claims otherwise.
-      if (
-        !updateError &&
-        task.status === "done" &&
-        recurrence !== ((task.recurrence as TaskRecurrence) ?? "none")
-      ) {
-        await supabase
-          .from("tasks")
-          .update({ recurrence })
-          .eq("recurrence_parent_id", task.id)
-          .eq("status", "open");
-      }
+      const { error: updateError } = await submitTask({
+        title: title.trim() || task.title, description: description.trim() || null,
+        due_date: dueDate || null, tags, assigned_to: assignedTo || null, recurrence,
+      }, task.id);
 
       if (updateError) {
         setError("Speichern hat nicht geklappt.");
@@ -168,7 +144,7 @@ export function TaskDetailSheet({
     } finally {
       setSaving(false);
     }
-  }, [task, title, description, dueDate, tags, assignedTo, recurrence, supabase, onSaved, onOpenChange, minDueDate]);
+  }, [task, title, description, dueDate, tags, assignedTo, recurrence, onSaved, onOpenChange, minDueDate]);
 
   /**
    * Closing with unsaved edits asks first.

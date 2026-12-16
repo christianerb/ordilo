@@ -12,6 +12,9 @@ vi.mock("next/navigation", () => ({
 
 // Mock @/lib/supabase/client — backs useTaskMutation's `tasks` updates.
 const mockUpdate = vi.fn();
+vi.mock("@/lib/actions/client", () => ({
+  submitTask: (values: object, id: string) => mockUpdate(values).eq("id", id),
+}));
 const mockEq = vi.fn();
 vi.mock("@/lib/supabase/client", () => ({
   createClient: () => ({

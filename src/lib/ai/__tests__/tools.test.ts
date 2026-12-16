@@ -2865,3 +2865,18 @@ describe("task patch semantics", () => {
     expect(getUpdate()).toEqual({ description: null, due_date: null, assigned_to: null });
   });
 });
+
+it("issues a server-owned proposal only for a v2 task preview", async () => {
+  const rpc = vi.fn().mockResolvedValue({ data: {
+    state: "pending", proposalId: "task-v2:" + TASK_ID, action: "tasks.create",
+    id: null, expiresAt: "2030-01-01T10:00:00Z", before: null, values: { title: "Test" },
+  } });
+  const ctx = makeCtx();
+  Object.assign(ctx.client, { rpc });
+  const args = { title: "Test", confirmed: false };
+  expect(JSON.parse(await executeTool("add_task", args, ctx))).not.toHaveProperty("action_id");
+  expect(rpc).not.toHaveBeenCalled();
+  const result = await executeTool("add_task", args, { ...ctx, taskProposals: true });
+  expect(JSON.parse(result).action_id).toBe("task-v2:" + TASK_ID);
+  expect(rpc).toHaveBeenCalledWith("task_proposal", expect.objectContaining({ operation: "create", family: ctx.familyId }));
+});

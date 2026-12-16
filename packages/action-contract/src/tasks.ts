@@ -76,3 +76,15 @@ export const proposalResultSchema = z.discriminatedUnion("state", [
   z.strictObject({ state: z.enum(["rejected", "expired", "replaced", "conflict"]) }),
 ]);
 export type ProposalResult = z.infer<typeof proposalResultSchema>;
+
+export const taskFormSchema = z.strictObject({
+  requestKey: z.uuid(),
+  familyId: z.uuid().optional(),
+  id: z.uuid().optional(),
+  values: z.strictObject({
+    ...fields,
+    status: taskSummarySchema.shape.status,
+    completed_at: z.iso.datetime({ offset: true }).nullable(),
+    tags: z.array(z.string().max(200)).max(100),
+  }).partial(),
+}).refine(form => form.id || form.familyId);

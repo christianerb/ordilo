@@ -1,6 +1,6 @@
 # Task actions v2
 
-The existing mobile and web chat cards continue to use v1. New session-authenticated consumers can use the following proposal protocol after migration 0099. The version number 0098 is reserved for the pending family task migration. Apply migrations in order.
+Web and mobile negotiate task proposals with the x-ordilo-task-cards header set to 2. Existing cards and clients without that header continue to use v1. New session-authenticated consumers can use the following proposal protocol after migration 0099. The version number 0098 is reserved for the pending family task migration. Apply migrations in order.
 
 | Request | Input |
 | --- | --- |
@@ -20,6 +20,6 @@ Example request body
 }
 ```
 
-The shared contract is in `packages/action-contract/src/tasks.ts`. Internal previews include private task fields. Never forward them directly to external channels. MCP and WhatsApp connections and direct plan form submission are separate rollout steps.
+The shared contract is in `packages/action-contract/src/tasks.ts`. Internal previews include private task fields. Never forward them directly to external channels. Explicit planner edits use POST /api/actions/tasks after migration 0100. Send a stable requestKey UUID, familyId for creation or id for editing, and values. The same key with a different payload yields a conflict.
 
 Run `psql -f supabase/tests/task_actions.sql` and `bash supabase/tests/task_actions_concurrency.sh` against a disposable migrated local Supabase project with PGHOST, PGPORT, PGUSER and PGDATABASE set. The concurrency test creates and removes temporary fixtures in committed transactions.

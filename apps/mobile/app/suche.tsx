@@ -79,6 +79,7 @@ import {
   CHAT_ERROR_MESSAGE,
   CHAT_RATE_LIMIT_MESSAGE,
   confirmChatAction,
+  decideTask,
   getChatActionRoute,
   getChatActionTarget,
   getActionContent,
@@ -1393,16 +1394,18 @@ function SucheScreenContent({ consentSheet }: { consentSheet: ReactNode }) {
                                   onConfirm={() =>
                                     void confirmAction(message.id, action)
                                   }
-                                  onDismiss={() =>
-                                    updateAction(
-                                      message.id,
-                                      action.id,
-                                      (current) => ({
-                                        ...current,
-                                        state: "dismissed",
-                                      }),
-                                    )
-                                  }
+                                  onDismiss={async () => {
+                                    if (action.id.startsWith("task-v2:")) {
+                                      try {
+                                        const result = await decideTask(action.id, "reject");
+                                        if (!["expired", "rejected"].includes(result.state)) return;
+                                      } catch {
+                                        Alert.alert("Ablehnen hat nicht geklappt.");
+                                        return;
+                                      }
+                                    }
+                                    updateAction(message.id, action.id, current => ({ ...current, state: "dismissed" }));
+                                  }}
                                   onOpenTarget={
                                     action.target
                                       ? () => openActionTarget(action)

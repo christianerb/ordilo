@@ -529,6 +529,7 @@ async function streamChatRequest(
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${token}`,
+      "x-ordilo-task-cards": "2",
       "x-ordilo-platform": getProductPlatform(),
     },
     body: JSON.stringify({
@@ -624,6 +625,15 @@ export async function confirmChatAction(
   familyId: string,
   action: { id: string; toolName: ChatActionToolName; args: Record<string, unknown> },
 ): Promise<ChatActionResponse> {
+  if (action.id.startsWith("task-v2:")) {
+    if (action.id.endsWith("-undo")) {
+      const { submitTask } = await import("./tasks");
+      await submitTask({ id: String(action.args.task_id), values: { status: "open" } }, action.id.slice(8, -5));
+      return { success: true };
+    }
+    const result = await decideTask(action.id, "confirm");
+    return { success: result.state === "completed", result: { task_id: result.taskId } };
+  }
   return apiJson<ChatActionResponse>("/api/chat/actions", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -654,5 +664,11 @@ export async function sendChatFeedback(input: {
       ...(input.comment?.trim() ? { comment: input.comment.trim() } : {}),
       ...(input.repairRequested ? { repair_requested: true } : {}),
     }),
+  });
+}
+
+export function decideTask(id: string, decision: "confirm" | "reject") {
+  return apiJson<{ state: string; taskId?: string }>(`/api/actions/proposals/${encodeURIComponent(id)}/decision`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decision }),
   });
 }
