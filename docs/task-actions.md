@@ -23,3 +23,15 @@ Example request body
 The shared contract is in `packages/action-contract/src/tasks.ts`. Internal previews include private task fields. Never forward them directly to external channels. Explicit planner edits use POST /api/actions/tasks after migration 0100. Send a stable requestKey UUID, familyId for creation or id for editing, and values. The same key with a different payload yields a conflict.
 
 Run `psql -f supabase/tests/task_actions.sql` and `bash supabase/tests/task_actions_concurrency.sh` against a disposable migrated local Supabase project with PGHOST, PGPORT, PGUSER and PGDATABASE set. The concurrency test creates and removes temporary fixtures in committed transactions.
+
+## Channel permissions (0101)
+
+The adapter in `src/lib/channels/tasks.ts` runs only behind a trusted API route with an injected backend client. No public webhook or MCP transport is enabled yet.
+
+1. Authenticate the Ordilo user, verify the provider account and bind the selected family. Derive a keyed SHA-256 digest of the verified subject using a server-only key. For MCP, include the client and grant identity in the subject. Never accept a digest or actor ID from an incoming tool call.
+2. Stage a pending connection using `stageConnection`. Supply a recognizable label, such as a verified client name or masked number, and the requested scopes. An unapproved request expires in ten minutes.
+3. In the web family settings or mobile settings open **Verbindungen**. Explicitly select permissions and approve. A pending connection has no rights. Only the account that owns the connection can change its grants. Updating permissions invalidates pending proposals.
+4. Bind subsequent authenticated calls to the stored provider, subject digest and connection ID. Use `invokeChannelTask` for tasks.list, tasks.get, tasks.create, tasks.update, tasks.complete or proposal_status. Only the four task fields (ID, title, due date and status) in the public projection may leave Ordilo. Do not send internal proposal previews. Check the binding again before delayed delivery.
+5. The adapter can only propose writes. Show the proposal in the authenticated Ordilo session and submit its decision there. A disconnected account cannot read, propose or complete pending changes. Revocation is permanent for that binding. Reconnect via a fresh verified request.
+
+Run `psql -f supabase/tests/channel_connections.sql` on a disposable migrated local database. The test rolls back the synthetic accounts and checks cross-family isolation, grants, revocation and membership deletion. Repeat the earlier task SQL tests after applying this migration.

@@ -1,0 +1,24 @@
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { it, vi, expect, afterEach } from "vitest";
+import { ChannelSettings } from "../channel-settings";
+
+afterEach(() => vi.unstubAllGlobals());
+
+it("requires explicit grants and offers revocation", async () => {
+  const id = "660e8400-e29b-41d4-a716-446655440001";
+  const item = { id, channel: "mcp", label: "Test", requested: ["tasks.read", "tasks.propose"] };
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(Response.json({ connections: [{ ...item, active: false, grants: [] }] }))
+    .mockResolvedValueOnce(Response.json({ connections: [{ ...item, active: true, grants: ["tasks.read"] }] }))
+    .mockResolvedValueOnce(Response.json({ connections: [] }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<ChannelSettings familyId={id} />);
+  fireEvent.click(screen.getByText("Verbindungen anzeigen"));
+  expect(await screen.findByText("Freigeben")).toBeDisabled();
+  fireEvent.click(screen.getByLabelText(/Titel, Fristen/));
+  fireEvent.click(screen.getByText("Freigeben"));
+  fireEvent.click(await screen.findByText("Trennen"));
+  await waitFor(() => expect(screen.getByText("Du hast noch keine Verbindung.")).toBeInTheDocument());
+  expect(JSON.parse(fetcher.mock.calls[1][1].body).scopes).toEqual(["tasks.read"]);
+  expect(JSON.parse(fetcher.mock.calls[2][1].body).operation).toBe("revoke");
+});

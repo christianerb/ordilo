@@ -1799,6 +1799,18 @@ export type Database = {
     };
     Views: Record<string, never>;
     Functions: {
+      manage_channels: {
+        Args: { family: string; operation?: string; connection_id?: string; scopes?: string[] };
+        Returns: Record<string, unknown>;
+      };
+      stage_channel: {
+        Args: { actor: string; family: string; provider: string; digest: string; display_name: string; scopes: string[] };
+        Returns: string;
+      };
+      channel_tasks: {
+        Args: { binding: string; provider: string; digest: string; operation: string; input: Record<string, unknown> };
+        Returns: Record<string, unknown>;
+      };
       submit_task_form: {
         Args: {
           request_key: string; family: string | null; target: string | null;

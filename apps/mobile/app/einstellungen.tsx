@@ -45,7 +45,8 @@ import {
   deleteFamilyAccount,
   shareAccountDataExport,
 } from "@/src/lib/account";
-import { getApiUrl } from "@/src/lib/api";
+import type { Connection, Scope } from "../../../packages/action-contract/src/connections";
+import { apiJson, getApiUrl } from "@/src/lib/api";
 import { useAiConsent } from "@/src/lib/ai-consent-context";
 import { useAppLock } from "@/src/lib/app-lock";
 import { useBilling } from "@/src/lib/billing";
@@ -377,6 +378,7 @@ export default function EinstellungenScreen() {
           />
         </SettingsSection>
 
+        {family && <Connections key={family.id} familyId={family.id} />}
         <SettingsSection title="Konto">
           <View style={styles.accountRow}>
             <View style={styles.rowIcon}>
@@ -612,6 +614,76 @@ const NOTIFICATION_CATEGORY_ROWS: {
     icon: <Users color={colors.harborBlue} size={20} strokeWidth={1.75} />,
   },
 ];
+
+function Connections({ familyId }: { familyId: string }) {
+  const [items, setItems] = useState<Connection[]>();
+  const [busy, setBusy] = useState(false);
+  async function load(id?: string, scopes?: Scope[]) {
+    setBusy(true);
+    try {
+      const response = await apiJson<{ connections: Connection[] }>(
+        id ? "/api/connections" : "/api/connections?familyId=" + encodeURIComponent(familyId),
+        id ? {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ familyId, id, operation: scopes ? "allow" : "revoke", scopes }),
+        } : {},
+      );
+      setItems(response.connections);
+    } catch {
+      Alert.alert("Das hat nicht geklappt", "Bitte lade die Liste neu.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <SettingsSection title="Verbindungen">
+      <SettingsLinkRow
+        icon={<ArrowLeftRight color={colors.harborBlue} size={20} />}
+        title={items ? "Aktualisieren" : "Verbindungen anzeigen"}
+        description={items?.length === 0 ? "Du hast noch keine Verbindung." : "Zugriff auf eure Aufgaben verwalten"}
+        disabled={busy}
+        onPress={() => void load()}
+      />
+      {items?.map(item => (
+        <Permissions key={item.id + item.grants.join()} item={item} busy={busy} save={load} />
+      ))}
+    </SettingsSection>
+  );
+}
+
+function Permissions({ item, busy, save }: {
+  item: Connection; busy: boolean; save: (id: string, scopes?: Scope[]) => Promise<void>;
+}) {
+  const [checked, setChecked] = useState(item.grants);
+  const unchanged = checked.length === item.grants.length && checked.every(s => item.grants.includes(s));
+  return (
+    <View>
+      <SettingsDivider />
+      <View style={styles.row}>
+        <View style={styles.rowText}>
+          <Text style={[typography.title, styles.rowTitle]}>{item.channel === "whatsapp" ? "WhatsApp" : "MCP"} · {item.label}</Text>
+          <Text style={[typography.timestamp, styles.rowDescription]}>
+            {item.active ? "Verbunden" : "Gib nur Dienste frei, die du selbst angefragt hast."}
+          </Text>
+        </View>
+      </View>
+      {item.requested.map(scope => (
+        <SettingsToggleRow key={scope} disabled={busy} value={checked.includes(scope)}
+          icon={<ShieldCheck color={colors.harborBlue} size={20} />}
+          title={scope === "tasks.read" ? "Aufgaben lesen" : "Änderungen vorschlagen"}
+          description={scope === "tasks.read" ? "Titel, Fristen und Status eurer Aufgaben" : "Du bestätigst jede Änderung in Ordilo."}
+          onToggle={on => setChecked(on ? [...checked, scope] : checked.filter(s => s !== scope))}
+        />
+      ))}
+      <SettingsLinkRow title={item.active ? "Speichern" : "Freigeben"}
+        disabled={busy || !checked.length || unchanged} icon={<ShieldCheck color={colors.harborBlue} size={20} />}
+        onPress={() => void save(item.id, checked)} />
+      <SettingsLinkRow title={item.active ? "Trennen" : "Ablehnen"}
+        disabled={busy} icon={<Trash2 color={colors.harborBlue} size={20} />}
+        onPress={() => void save(item.id)} />
+    </View>
+  );
+}
 
 function SettingsSection({
   children,
