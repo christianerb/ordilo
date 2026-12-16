@@ -1,4 +1,4 @@
-import { taskIntent } from "@/lib/agent/contracts";
+import { plannedIntent } from "@/lib/agent/contracts";
 import { z } from "zod";
 import { digest, seal, type Config } from "./config";
 
@@ -21,7 +21,7 @@ const change = z.object({
 
 export const inbound = z.object({
   to: z.string(), text: z.string(), command: z.enum(["pair", "stop", "text", "button", "other"]),
-  part: taskIntent.optional(), button: z.string().optional(), context: z.string().optional(),
+  part: plannedIntent.optional(), button: z.string().optional(), context: z.string().optional(),
 });
 export type Inbound = z.infer<typeof inbound>;
 export const replySchema = z.object({

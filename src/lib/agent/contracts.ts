@@ -7,7 +7,11 @@ export const taskIntent = z.strictObject({
   due: z.string().nullable(), clearDue: z.boolean(),
   from: z.string().nullable(), through: z.string().nullable(),
 });
-export type Intent = z.infer<typeof taskIntent>;
+export const plannedIntent = taskIntent.extend({
+  tone: z.enum(["compact", "agenda"]).optional(),
+  purpose: z.enum(["task", "thanks", "hello", "priority", "why", "clock", "unsupported"]).optional(),
+});
+export type Intent = z.infer<typeof plannedIntent>;
 
 export const references = z.strictObject({
   visible: z.array(taskSummarySchema).max(8), more: z.boolean(),
@@ -20,6 +24,6 @@ export const turnResult = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("unsupported"), text: z.string().min(1) }),
   z.strictObject({ kind: z.literal("clarify"), refs: references.optional(), text: z.string().min(1) }),
   z.strictObject({ kind: z.literal("propose"), command: externalTaskWriteSchema }),
-  z.strictObject({ kind: z.literal("split"), requests: z.array(taskIntent).min(2).max(5) }),
+  z.strictObject({ kind: z.literal("split"), requests: z.array(plannedIntent).min(2).max(5) }),
 ]);
 export type AgentTurnResult = z.infer<typeof turnResult>;
