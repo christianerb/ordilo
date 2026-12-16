@@ -25,6 +25,7 @@ const change = z.object({
 export const inbound = z.object({
   to: z.string(), text: z.string(), command: z.enum(["pair", "stop", "text", "button", "other"]),
   media: attachment.optional(),
+  afterFile: z.uuid().optional(),
   part: plannedIntent.optional(), button: z.string().optional(), context: z.string().optional(),
 });
 export type Inbound = z.infer<typeof inbound>;
@@ -32,6 +33,8 @@ export const replySchema = z.object({
   text: z.string(), private: z.boolean(),
   buttons: z.array(z.object({ id: z.string(), title: z.string() })).optional(),
   fileRef: z.uuid().optional(),
+  statusFile: z.uuid().optional(),
+  deferred: z.boolean().optional(),
   memoryRevision: z.uuid().optional(),
   expires: z.string().optional(),
 });

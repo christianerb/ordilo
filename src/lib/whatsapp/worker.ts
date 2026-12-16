@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { taskSummarySchema, scopesSchema } from "@ordilo/action-contract";
 import type { createClient } from "@/lib/supabase/admin";
-import { extendedPilot, whatsappPilot } from "@/lib/agent/capabilities";
+import { conversationalPilot, extendedPilot, whatsappPilot } from "@/lib/agent/capabilities";
 import { holidays } from "./holidays";
 import { fileDialog } from "./documents";
 import { renderList } from "@/lib/agent/replies";
@@ -37,7 +37,7 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
   if (!auth || !job.binding) return info("Öffne in Ordilo die Einstellungen und verbinde WhatsApp unter „Verbindungen“.");
   if (extendedPilot(job.binding, msg.to) && !msg.part) {
     const response = await fileDialog(client, config, { ...job, binding: job.binding }, auth, msg);
-    if (response) return response;
+    if (response !== undefined) return response;
   }
   const holiday = await holidays(client, config, { ...job, binding: job.binding }, auth, msg);
   if (holiday) return holiday;
@@ -116,6 +116,12 @@ async function processJob(client: Backend, config: Config, job: Job) {
       const msg = inbound.parse(payload);
       if (digest(config, "sender", msg.to) !== job.subject) return finish("dead");
       const auth = await authority(client, job);
+      if (msg.afterFile) {
+        if (!job.binding || !auth || !conversationalPilot(job.binding, msg.to)) return finish("dead");
+        const access = await client.rpc("wa_file_access", { job: job.id, claim: job.lease, doc: msg.afterFile });
+        if (access.error) throw Error("Follow-up check failed");
+        if (!access.data) return finish("dead");
+      }
       const response = await reply(config, client, job, msg, auth);
       if (!response) return; // A split or memory edit already checkpointed the job.
       const { refs, ...output } = response;
@@ -135,6 +141,12 @@ async function processJob(client: Backend, config: Config, job: Job) {
         (output.private && !await authority(client, job)) ||
         Date.now() >= Date.parse(job.received_at) + 86400000 - 10000) return finish("dead");
     if (output.expires && Date.parse(output.expires) <= Date.now()) return finish("dead");
+    if (output.deferred && (!job.binding || !conversationalPilot(job.binding, output.to))) return finish("dead");
+    if (output.statusFile) {
+      const status = await client.rpc("wa_file_status_allowed", { job: job.id, claim: job.lease, doc: output.statusFile });
+      if (status.error) throw Error("File status check failed");
+      if (!status.data) return finish("dead");
+    }
     if (output.fileRef) {
       if (!job.binding || !extendedPilot(job.binding, output.to)) return finish("dead");
       const { data, error } = await client.rpc("wa_file_access", { job: job.id, claim: job.lease, doc: output.fileRef });

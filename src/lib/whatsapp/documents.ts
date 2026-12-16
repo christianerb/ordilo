@@ -1,4 +1,5 @@
 import "server-only";
+import { conversationalPilot } from "@/lib/agent/capabilities";
 import { memoryCommand } from "@/lib/agent/memory";
 import { answerFromFile, passages } from "@/lib/agent/document-answer";
 import { hasAiDataSharingConsent } from "@/lib/ai/consent";
@@ -46,14 +47,25 @@ async function save(client: Client, config: Config, auth: Access, lease: Lease, 
   return saved(doc);
 }
 
-async function question(client: Client, auth: Access, lease: Lease, event: string, doc: string, text: string) {
+export async function waitForFile(client: Client, config: Config, job: Job, msg: Inbound, doc: string, notice: string) {
+  const next = digest(config, "after-file", job.event_key);
+  const { data, error } = await client.rpc("wa_wait_for_file", {
+    job: job.id, claim: job.lease, doc, next_key: next,
+    sealed: seal(config, "inbox:" + next, { command: "other", text: msg.text, to: msg.to, afterFile: doc }),
+    acknowledgement: seal(config, "outbox:" + job.event_key, { ...reply(notice), to: msg.to, deferred: true, statusFile: doc }),
+  });
+  if (error) throw Error("File follow-up checkpoint failed");
+  return data ? null : expired;
+}
+
+async function question(client: Client, auth: Access, lease: Lease, event: string, doc: string, text: string, defer?: () => Promise<Reply | null>) {
   const access = await client.rpc("wa_file_access", { ...lease, doc });
   if (!access.data || access.error) return expired;
   const { data, error } = await client.from("documents").select("status,document_type,ocr_text,corrections_text")
     .eq("family_id", auth.family).eq("uploaded_by", auth.actor).eq("id", doc).maybeSingle();
   if (error || !data) return expired;
   if (data.status === "failed") return reply("Ich konnte diese Datei nicht einlesen.");
-  if (!["analyzed", "confirmed"].includes(data.status)) return reply("Ich lese die Datei noch ein. Antworte gleich noch mal auf die Ablagebestätigung.");
+  if (!["analyzed", "confirmed"].includes(data.status)) return defer ? defer() : reply("Ich lese die Datei noch ein. Antworte gleich noch mal auf die Ablagebestätigung.");
   if (data.document_type === "credentials" || data.corrections_text) return reply("Diese Datei kann ich hier nicht zuverlässig zitieren.");
   const pages = await client.from("document_pages").select("page_number,ocr_markdown")
     .eq("document_id", doc).order("page_number").limit(100);
@@ -73,9 +85,13 @@ async function question(client: Client, auth: Access, lease: Lease, event: strin
   }
 }
 
-export async function fileDialog(client: Client, config: Config, job: Job, auth: Access, msg: Inbound): Promise<Reply | undefined> {
+export async function fileDialog(client: Client, config: Config, job: Job, auth: Access, msg: Inbound): Promise<Reply | null | undefined> {
   if (msg.command === "text" && memoryCommand(msg.text)) return;
   const lease = { job: job.id, claim: job.lease };
+  if (msg.afterFile) {
+    const result = await question(client, auth, lease, job.event_key, msg.afterFile, msg.text);
+    return result && { ...result, deferred: true, statusFile: msg.afterFile };
+  }
   const button = (action: string, source: string) => action + ":" + source + ":" + digest(config, "file", action + ":" + source);
   const label = (source: string) => JSON.stringify(["file", job.binding, auth.actor, auth.family, source]);
   if (msg.media) {
@@ -115,7 +131,10 @@ export async function fileDialog(client: Client, config: Config, job: Job, auth:
       doc: data.document, path: null, mime: null, sealed: null,
     });
     if (!link.data) return expired;
-    return question(client, auth, lease, job.event_key, data.document, msg.text);
+    const doc = data.document;
+    return question(client, auth, lease, job.event_key, doc, msg.text,
+      conversationalPilot(job.binding, msg.to) ? () => waitForFile(client, config, job, msg, doc,
+        "Ich lese das Dokument noch ein. Sobald es fertig ist, antworte ich dir hier auf deine Frage.") : undefined);
   }
   if (!action) return reply("Tippe bitte unter meiner Frage auf „Ja, ablegen“ oder „Abbrechen“.");
   if (!context || !data.offer || !equals(msg.button!, button(action, data.source))) return expired;
