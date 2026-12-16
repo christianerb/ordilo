@@ -1,0 +1,38 @@
+import { berlinDay } from "@/lib/berlin-date";
+import { displayTitle, displayDate } from "./tasks";
+import type { Intent, references } from "./contracts";
+import type { z } from "zod";
+
+export const smallTalk = {
+  thanks: "Gerne!",
+  hello: "Hi! Was möchtest du heute angehen?",
+  priority: "Ich weiß nicht, welche Fristen fest sind. Was würdest du gern verschieben?",
+  why: "Ich sehe Titel, Status und Datum. Warum die Aufgabe eingetragen wurde, weiß ich nicht.",
+  clock: "Zu einer Uhrzeit kann ich dich hier noch nicht erinnern. Soll ich eine Aufgabe mit Datum vorschlagen?",
+  unsupported: "Hier kann ich dir bei offenen Aufgaben helfen. Was möchtest du dazu wissen?",
+};
+
+export function directReply(text: string) {
+  if (/^(danke( schön)?|vielen dank|dankeschön)[!. ]*$/i.test(text.trim())) return smallTalk.thanks;
+  if (/^(hi|hallo|hey|moin)[!. ]*$/i.test(text.trim())) return smallTalk.hello;
+  if (/erinner|weck|benachrichtig/i.test(text) &&
+    /\b(uhr|mittags|abends|morgens)\b|\d+:\d\d|\bum\s+(?:\d|halb|viertel|eins|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf)/i.test(text)) return smallTalk.clock;
+}
+
+export function renderList(refs: z.infer<typeof references>, received: string, tone: Intent["tone"]) {
+  const { visible, filter, more } = refs;
+  const today = berlinDay(new Date(received));
+  const next = new Date(today);
+  next.setUTCDate(next.getUTCDate() + 1);
+  const day = filter.from && filter.from === filter.through ? filter.from : null;
+  const when = day === today ? "Heute" : day === next.toISOString().slice(0, 10) ? "Morgen" :
+    day ? "Am " + displayDate(day) : "";
+  const lines = visible.map((task, index) => (index + 1) + ". " + displayTitle(task.title) +
+    (task.due_date && task.due_date !== day ? " · " + displayDate(task.due_date) : ""));
+  if (more) lines.push("Es gibt weitere Aufgaben. Für welchen Zeitraum soll ich nachsehen?");
+  if (!lines.length) return when && !filter.match ? when + " ist nichts offen." : "Dazu finde ich keine offenen Aufgaben.";
+  if (when) lines.unshift(when + " " + (more || filter.match ? "passt dazu" :
+    visible.length === 1 ? "steht eine Aufgabe an" : "stehen " + visible.length + " Aufgaben an") + ":");
+  else if (tone === "agenda") lines.unshift("Das steht noch an:");
+  return lines.join("\n");
+}

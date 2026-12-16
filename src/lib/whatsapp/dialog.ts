@@ -11,6 +11,7 @@ import type { Inbound, Reply } from "./messages";
 import { whatsappPilot } from "@/lib/agent/capabilities";
 import { PlanningError, runAgentTurn } from "@/lib/agent/run";
 import type { Intent } from "@/lib/agent/contracts";
+import { planTurn } from "@/lib/agent/plan";
 import { understand } from "./intent";
 
 type Job = {
@@ -30,6 +31,7 @@ const stale = reply("Diese Auswahl ist nicht mehr gültig. Bitte frag noch einma
 
 export async function dialog(client: ReturnType<typeof createClient>, config: Config, job: Job,
   auth: { actor: string; family: string; scopes: string[] }, msg: Inbound): Promise<Reply | null> {
+  const enabled = whatsappPilot(job.binding);
   const lease = { job: job.id, claim: job.lease };
   const propose = auth.scopes.includes("tasks.propose");
   const button = (decision: string, key: string) => {
@@ -52,13 +54,16 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     if (error) throw new Error("Proposal failed");
     if (!data) return stale;
     const p = preview.parse(data);
-    const label = labels[p.action];
+    const move = enabled && p.action === "tasks.update" && p.values.due_date && !p.values.title && p.title;
+    const label = move ? "Verschieben" : labels[p.action];
     const lines = [label + "?"];
     if (p.title) lines.push("„" + clean(p.title) + "“" + date(p.due));
     if (p.values.title) lines.push("Titel „" + clean(p.values.title) + "“");
     if (p.values.due_date === null) lines.push("Frist entfernen");
     if (p.values.due_date) lines.push("Fällig am " + p.values.due_date.split("-").reverse().join("."));
-    return { ...reply(lines.join("\n")), expires: p.expires, buttons: [
+    const text = move ? "„" + clean(move) + "“" + (p.due ? " vom " + p.due.split("-").reverse().join(".") : "") +
+      " auf den " + p.values.due_date!.split("-").reverse().join(".") + " verschieben?" : lines.join("\n");
+    return { ...reply(text), expires: p.expires, buttons: [
       { id: button("confirm", job.event_key), title: label },
       { id: button("reject", job.event_key), title: "Abbrechen" },
     ] };
@@ -83,7 +88,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     const result = await runAgentTurn({
       text: msg.text, received: job.received_at, previous, part: msg.part, scopes: auth.scopes,
     }, {
-      plan: input => understand(auth.actor, input.received, input.text, input.previous),
+      plan: input => planTurn(auth.actor, input),
       get: input => invokeChannelTask(client, {
         provider: "whatsapp", binding: job.binding, digest: job.subject,
       }, { action: "tasks.get", input }),
@@ -98,7 +103,6 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       default: return reply(result.text);
     }
   }
-  const enabled = whatsappPilot(job.binding);
   let intent = msg.part;
   if (intent && enabled) return pilot();
   if (!intent) {

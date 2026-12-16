@@ -1,5 +1,5 @@
 import { dayRequest, familyDayAnswer } from "./family-day";
-import { meteredOpenAIFetch } from "@/lib/analytics/api-usage";
+import { chatClient } from "./chat-client";
 import OpenAI from "openai";
 import { compareScannedDate, comparableEvidence, misattributesDocument, normalizeEvidence, normalizeFactText, pastDateStatedAsFuture, readableQuote, unsupportedRelativeDay } from "./document-evidence";
 import { citedFollowUp, documentInventoryRequest, documentListQuestion, documentPrefetchQuery, documentTopicListRequest, isPureActionRequest } from "./document-intent";
@@ -670,7 +670,7 @@ function getOpenAIClient(): OpenAI {
       "OPENAI_NOT_CONFIGURED",
     );
   }
-  return new OpenAI({ apiKey, fetch: meteredOpenAIFetch, timeout: 25_000, maxRetries: 0 });
+  return chatClient(25_000, apiKey);
 }
 
 // ---------------------------------------------------------------------------

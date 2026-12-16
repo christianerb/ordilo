@@ -6,6 +6,7 @@ import { dialog } from "../dialog";
 import { understand } from "../intent";
 import { digest } from "../config";
 
+vi.mock("@/lib/agent/plan", () => ({ planTurn: (actor: string, input: { received: string; text: string }) => understand(actor, input.received, input.text) }));
 vi.mock("../intent", () => ({ understand: vi.fn() }));
 vi.mock("@/lib/ai/consent", () => ({ hasAiDataSharingConsent: async () => true }));
 
