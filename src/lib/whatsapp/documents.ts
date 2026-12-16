@@ -1,0 +1,135 @@
+import "server-only";
+import { memoryCommand } from "@/lib/agent/memory";
+import { whatsappPilot } from "@/lib/agent/capabilities";
+import { answerFromFile, passages } from "@/lib/agent/document-answer";
+import { hasAiDataSharingConsent } from "@/lib/ai/consent";
+import { DAILY_MESSAGE_LIMIT } from "@/lib/ai/rate-limit";
+import { buildStoragePath, documentIdForUploadKey } from "@/lib/api/storage";
+import { billingEntitlementsEnabled, reserveMonthlyUsage, releaseMonthlyUsage } from "@/lib/billing/quota";
+import type { createClient } from "@/lib/supabase/admin";
+import { digest, equals, open, seal, type Config } from "./config";
+import type { Inbound, Reply } from "./messages";
+import { attachment, downloadMedia, extension, type Attachment } from "./media";
+
+type Client = ReturnType<typeof createClient>;
+type Job = { id: number; lease: string; event_key: string; binding: string; received_at: string };
+type Access = { actor: string; family: string };
+type Lease = { job: number; claim: string };
+const reply = (text: string): Reply => ({ private: true, text });
+const expired = reply("Diese Auswahl ist abgelaufen. Schick mir die Datei bitte noch einmal.");
+const consent = reply("Für die Texterkennung brauche ich deine KI-Einwilligung in Ordilo.");
+const saved = (fileRef: string) => ({ ...reply("Die Datei ist in Ordilo angekommen. Ich lese sie jetzt ein. Antworte direkt auf diese Nachricht, wenn du eine Frage dazu hast."), fileRef });
+
+export function filesEnabled(binding: string) {
+  return whatsappPilot(binding) && !!process.env.ORDILO_WHATSAPP_DOCUMENT_BINDINGS?.split(",").some(id => id.trim() === binding);
+}
+
+async function save(client: Client, config: Config, auth: Access, lease: Lease, source: string, context: string, media: Attachment) {
+  const operationKey = "wa_" + source;
+  const doc = documentIdForUploadKey(auth.family, auth.actor, operationKey);
+  const bytes = await downloadMedia(config, media);
+  if (!bytes) return reply("Ich konnte die Datei nicht prüfen. Schick bitte ein PDF, JPG oder PNG mit höchstens 4 MB.");
+  // Give each upload attempt its own object. A delayed cleanup can never
+  // remove the object selected by a new worker after lease expiry.
+  const path = buildStoragePath(auth.family, doc, crypto.randomUUID(), "WhatsApp." + extension[media.mime_type]);
+  const stage = await client.rpc("wa_file_edit", {
+    ...lease, kind: "stage", source_key: source, reply_to: context, doc, path, mime: media.mime_type, sealed: null,
+  });
+  if (stage.error) throw new Error("Cannot stage file");
+  if (!stage.data) return expired;
+  const bucket = client.storage.from("documents");
+  const upload = await bucket.upload(path, bytes, { contentType: media.mime_type, upsert: false });
+  if (upload.error) throw new Error("Document upload failed");
+  const { data, error } = await client.rpc("wa_file_edit", {
+    ...lease, kind: billingEntitlementsEnabled() ? "save_metered" : "save", source_key: source, reply_to: context, doc, path, mime: media.mime_type, sealed: null,
+  });
+  // An ambiguous transport failure may have committed. Never remove a committed object.
+  if (error) throw new Error("Document checkpoint failed");
+  if (!data) {
+    return reply("Die Datei wurde nicht abgelegt. Bitte prüfe die Freigabe und das Dokumentlimit.");
+  }
+  return saved(doc);
+}
+
+async function question(client: Client, auth: Access, lease: Lease, event: string, doc: string, text: string) {
+  const access = await client.rpc("wa_file_access", { ...lease, doc });
+  if (!access.data || access.error) return expired;
+  const { data, error } = await client.from("documents").select("status,document_type,ocr_text,corrections_text")
+    .eq("family_id", auth.family).eq("uploaded_by", auth.actor).eq("id", doc).maybeSingle();
+  if (error || !data) return expired;
+  if (data.status === "failed") return reply("Ich konnte diese Datei nicht einlesen.");
+  if (!["analyzed", "confirmed"].includes(data.status)) return reply("Ich lese die Datei noch ein. Antworte gleich noch mal auf die Ablagebestätigung.");
+  if (data.document_type === "credentials" || data.corrections_text) return reply("Diese Datei kann ich hier nicht zuverlässig zitieren.");
+  const pages = await client.from("document_pages").select("page_number,ocr_markdown")
+    .eq("document_id", doc).order("page_number").limit(100);
+  if (pages.error) throw new Error("Cannot read pages");
+  const choices = passages(pages.data.length ? pages.data : [{ page_number: null, ocr_markdown: data.ocr_text }], text);
+  if (!choices.length) return reply("Ich finde in dieser Datei keine lesbare Textstelle.");
+  const budget = await client.rpc("wa_reserve", { ...lease, budget: DAILY_MESSAGE_LIMIT });
+  if (budget.error || !budget.data || budget.data.limited) return reply("Ich kann gerade keine weitere Frage beantworten.");
+  const quota = { familyId: auth.family, metric: "chat_answer" as const, operationKey: "wa:" + event };
+  const monthly = billingEntitlementsEnabled();
+  if (monthly && !(await reserveMonthlyUsage(quota, client)).allowed) return reply("Euer Monatslimit für Fragen ist erreicht.");
+  try {
+    return { ...reply(await answerFromFile(auth.actor, text, choices)), fileRef: doc };
+  } catch {
+    if (monthly) await releaseMonthlyUsage(quota, client);
+    return reply("Ich konnte die Stelle gerade nicht nachschlagen. Bitte versuch es noch einmal.");
+  }
+}
+
+export async function fileDialog(client: Client, config: Config, job: Job, auth: Access, msg: Inbound): Promise<Reply | undefined> {
+  if (msg.command === "text" && memoryCommand(msg.text)) return;
+  const lease = { job: job.id, claim: job.lease };
+  const button = (action: string, source: string) => action + ":" + source + ":" + digest(config, "file", action + ":" + source);
+  const label = (source: string) => JSON.stringify(["file", job.binding, auth.actor, auth.family, source]);
+  if (msg.media) {
+    if (!await hasAiDataSharingConsent(auth.actor, client)) return consent;
+    const { data, error } = await client.rpc("wa_file_edit", {
+      ...lease, kind: "offer", source_key: null, reply_to: null, doc: null, path: null, mime: null,
+      sealed: seal(config, label(job.event_key), msg.media),
+    });
+    if (error) throw new Error("Cannot prepare file");
+    if (!data) return expired;
+    return {
+      ...reply("Soll ich " + (msg.media.mime_type === "application/pdf" ? "das PDF" : "das Bild") +
+        " für deine Familie in Ordilo ablegen und mit KI auslesen? Danach kannst du mir hier Fragen dazu stellen."),
+      buttons: [{ id: button("store", job.event_key), title: "Ja, ablegen" },
+        { id: button("discard", job.event_key), title: "Abbrechen" }],
+    };
+  }
+  const action = msg.command === "button" && /^(store|discard):/.exec(msg.button ?? "")?.[1];
+  const wants = msg.command === "text" && /^(leg(e)? (das|es) (mal )?(an|ab)|speicher(e)? (das|es))[.!]?$/i.test(msg.text);
+  const asksAboutFile = /\b(dokument|datei|brief|pdf|schreiben|darin|da drin)\b/iu.test(msg.text) &&
+    /^(wer|was|wieso|wann|wo|wie|bis|ab|welch|steht|ist|gibt)|\?$/iu.test(msg.text);
+  if (!action && (msg.command !== "text" || (!msg.context && !wants && !asksAboutFile))) return;
+  if (action && !msg.context) return expired;
+  const context = msg.context ? digest(config, "sent", msg.context) : undefined;
+  const { data, error } = await client.rpc("wa_file_context", { ...lease, reply_to: context });
+  if (error) throw new Error("Cannot load file context");
+  if (!data) {
+    if (action) return expired;
+    if (wants || asksAboutFile) return reply("Schick mir die Datei oder antworte direkt auf meine Ablagebestätigung aus den letzten 24 Stunden.");
+    return;
+  }
+  if (action === "store" && data.source === job.event_key && data.document) return saved(data.document);
+  if (!action && data.document) {
+    if (wants) return reply("Diese Datei ist schon in Ordilo.");
+    const link = await client.rpc("wa_file_edit", {
+      ...lease, kind: "reference", source_key: data.source, reply_to: context ?? null,
+      doc: data.document, path: null, mime: null, sealed: null,
+    });
+    if (!link.data) return expired;
+    return question(client, auth, lease, job.event_key, data.document, msg.text);
+  }
+  if (!action) return reply("Tippe bitte unter meiner Frage auf „Ja, ablegen“ oder „Abbrechen“.");
+  if (!context || !data.offer || !equals(msg.button!, button(action, data.source))) return expired;
+  if (action === "discard") {
+    const result = await client.rpc("wa_file_edit", {
+      ...lease, kind: "cancel", source_key: data.source, reply_to: context, sealed: null, path: null, doc: null, mime: null,
+    });
+    return result.data ? reply("Alles klar, ich lege die Datei nicht ab.") : expired;
+  }
+  const media = attachment.parse(open(config, label(data.source), data.offer));
+  return save(client, config, auth, lease, data.source, context, media);
+}

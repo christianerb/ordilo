@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { createHmac, randomBytes, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { expect, it, vi } from "vitest";
 import { POST } from "../webhook/route";
@@ -38,7 +38,7 @@ vi.mock("@/lib/analytics/api-usage", () => ({
         tone: "compact", purpose: priority ? "priority" : "task", position: priority ? null : 2,
         inherit: false, due: priority ? null : "2027-01-08" }];
     }
-    const text = JSON.stringify({ requests });
+    const text = JSON.stringify(request.text.format.name === "passage" ? { passage: 0 } : { requests });
     return Response.json({ object: "response", output: [{ type: "message", content: [{ type: "output_text", text }] }] });
   },
 }));
@@ -57,8 +57,18 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
   vi.stubEnv("BILLING_ENTITLEMENTS_ENABLED", "0");
   const config = whatsappConfig()!;
   const local = fetch;
+  const bytes = Buffer.from("%PDF-1.7\nexample");
+  const media = { id: "98765", sha256: createHash("sha256").update(bytes).digest("base64"), mime_type: "application/pdf" };
+  const download = "https://lookaside.fbsbx.com/whatsapp_business/attachments/test";
+  let downloads = 0;
   const replies: { interactive?: { action: { buttons: { reply: { id: string } }[] } }; text?: { body: string } }[] = [];
   vi.stubGlobal("fetch", (input: string, init?: RequestInit) => {
+    if (String(input) === download) {
+      downloads++;
+      return new Response(bytes);
+    }
+    if (String(input).includes("/98765?phone_number_id=")) return Response.json({ ...media, url: download, file_size: bytes.length });
+    if (String(input).startsWith(url + "/storage/v1/object/documents/")) return Response.json({ Key: "test" });
     if (String(input).startsWith(url + "/")) return local(input, init);
     if (!String(input).startsWith("https://graph.facebook.com/")) throw new Error("Unexpected request");
     replies.push(JSON.parse(String(init?.body)));
@@ -207,6 +217,32 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
     await ask("Vergiss alles");
     await ask("Was hast du dir gemerkt?");
     expect(replies.at(-1)?.text?.body).toContain("noch nichts");
+
+    vi.stubEnv("ORDILO_WHATSAPP_DOCUMENT_BINDINGS", binding.data);
+    await send({ type: "document", document: { ...media, caption: "Leg das mal an" } });
+    const offer = replies.length;
+    expect(downloads).toBe(0);
+    await ask("Leg das mal an");
+    expect(replies.at(-1)?.text?.body).toContain("Ja, ablegen");
+    await clickProposal(offer);
+    const saved = "sent-" + replies.length;
+    expect(replies.at(-1)?.text?.body).toContain("angekommen");
+    expect(downloads).toBe(1);
+    await clickProposal(offer);
+    expect(downloads).toBe(1);
+    await ask("Wann geht es los?", saved);
+    expect(replies.at(-1)?.text?.body).toContain("noch ein");
+    await admin.from("documents").update({ status: "analyzed", ocr_text: "Der Elternabend beginnt um 19 Uhr." })
+      .eq("family_id", family).select("id").single().throwOnError();
+    await ask("Wann geht es los?", saved);
+    expect(replies.at(-1)?.text?.body).toContain("19 Uhr");
+    await ask("Merk dir: Ausflug", saved);
+    expect(replies.at(-1)?.text?.body).toContain("Hab ich mir gemerkt");
+    await ask("Vergiss alles", saved);
+    expect(replies.at(-1)?.text?.body).toContain("gelöscht");
+    await ask("Wann geht es los?", saved);
+    await ask("Was steht da drin?");
+    expect(replies.at(-1)?.text?.body).toContain("19 Uhr");
   } finally {
     await admin.from("families").delete().eq("id", family);
     await admin.auth.admin.deleteUser(actor);

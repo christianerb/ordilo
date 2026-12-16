@@ -3,6 +3,7 @@ import { z } from "zod";
 import { taskSummarySchema, scopesSchema } from "@ordilo/action-contract";
 import type { createClient } from "@/lib/supabase/admin";
 import { whatsappPilot } from "@/lib/agent/capabilities";
+import { filesEnabled, fileDialog } from "./documents";
 import { renderList } from "@/lib/agent/replies";
 import { storeContext } from "./context";
 import { invokeChannelTask } from "@/lib/channels/tasks";
@@ -33,6 +34,10 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
     return info("Öffne in Ordilo die Verbindungen und aktualisiere die Liste. Prüfe deine Nummer und gib den Zugriff frei.");
   }
   if (!auth || !job.binding) return info("Öffne in Ordilo die Einstellungen und verbinde WhatsApp unter „Verbindungen“.");
+  if (filesEnabled(job.binding) && !msg.part) {
+    const response = await fileDialog(client, config, { ...job, binding: job.binding }, auth, msg);
+    if (response) return response;
+  }
   if (!/^offene aufgaben[?!.]?$/i.test(msg.text)) {
     const { dialog } = await import("./dialog");
     return dialog(client, config, { ...job, binding: job.binding }, auth, msg);
@@ -127,6 +132,12 @@ async function processJob(client: Backend, config: Config, job: Job) {
         (output.private && !await authority(client, job)) ||
         Date.now() >= Date.parse(job.received_at) + 86400000 - 10000) return finish("dead");
     if (output.expires && Date.parse(output.expires) <= Date.now()) return finish("dead");
+    if (output.fileRef) {
+      if (!job.binding || !filesEnabled(job.binding)) return finish("dead");
+      const { data, error } = await client.rpc("wa_file_access", { job: job.id, claim: job.lease, doc: output.fileRef });
+      if (error) throw new Error("File check failed");
+      if (!data) return finish("dead");
+    }
     if (output.memoryRevision) {
       if (!job.binding || !whatsappPilot(job.binding)) return finish("dead");
       const { data, error } = await client.rpc("wa_memory_read", { job: job.id, claim: job.lease });

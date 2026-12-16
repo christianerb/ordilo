@@ -2,7 +2,10 @@ import { plannedIntent } from "@/lib/agent/contracts";
 import { z } from "zod";
 import { digest, seal, type Config } from "./config";
 
+import { attachment } from "./media";
+
 const message = z.object({
+  image: z.unknown().optional(), document: z.unknown().optional(),
   from: z.string().regex(/^[1-9]\d{6,14}$/), id: z.string().min(1).max(512),
   timestamp: z.string().regex(/^\d{10}$/), type: z.string(),
   text: z.object({ body: z.string() }).optional(),
@@ -21,12 +24,14 @@ const change = z.object({
 
 export const inbound = z.object({
   to: z.string(), text: z.string(), command: z.enum(["pair", "stop", "text", "button", "other"]),
+  media: attachment.optional(),
   part: plannedIntent.optional(), button: z.string().optional(), context: z.string().optional(),
 });
 export type Inbound = z.infer<typeof inbound>;
 export const replySchema = z.object({
   text: z.string(), private: z.boolean(),
   buttons: z.array(z.object({ id: z.string(), title: z.string() })).optional(),
+  fileRef: z.uuid().optional(),
   memoryRevision: z.uuid().optional(),
   expires: z.string().optional(),
 });
@@ -51,6 +56,7 @@ export function parseMessages(config: Config, body: unknown) {
         : button ? "button" : text && text.length <= 1500 ? "text" : "other";
       const event_id = digest(config, "inbound", msg.id);
       const input: Inbound = {
+        media: msg.type === "image" || msg.type === "document" ? attachment.safeParse(msg[msg.type]).data : undefined,
         to: msg.from, command, text: command === "text" ? text : "", button,
         context: msg.context?.id,
       };
