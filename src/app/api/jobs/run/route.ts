@@ -54,6 +54,10 @@ export async function POST(request: Request): Promise<Response> {
     const adminClient = createAdminClient();
     const summary = await runPendingJobs(adminClient, limit);
     after(async () => {
+      if (process.env.WHATSAPP_PHONE_NUMBER_ID) {
+        const { drainWhatsApp } = await import("@/lib/whatsapp/worker");
+        await drainWhatsApp(adminClient).catch(() => undefined);
+      }
       await deliverPushNotifications(adminClient);
       await deliverInboundEmailNotifications(
         process.env.APP_BASE_URL ?? new URL(request.url).origin,

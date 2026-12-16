@@ -1812,6 +1812,14 @@ export type Database = {
     };
     Views: Record<string, never>;
     Functions: {
+      wa_request_link: { Args: { f: string; code_digest: string }; Returns: boolean };
+      wa_enqueue: {
+        Args: { event_id: string; sender: string; received: string; sealed: string; command: string; code_digest: string | null; masked: string };
+        Returns: boolean;
+      };
+      wa_claim_job: { Args: Record<string, never>; Returns: Record<string, unknown> | null };
+      wa_authority: { Args: { job: number; claim: string }; Returns: Record<string, unknown> | null };
+      wa_finish: { Args: { job: number; claim: string; outcome: string; content?: string }; Returns: boolean };
       mcp_proposal_source: {
         Args: { proposal: string };
         Returns: Record<string, unknown> | null;

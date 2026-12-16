@@ -1,3 +1,4 @@
+import { whatsappConfig } from "@/lib/whatsapp/config";
 import { z } from "zod";
 import { connectionChange, connectionListSchema } from "@ordilo/action-contract";
 import { requireUser } from "@/lib/auth/require-user";
@@ -16,7 +17,7 @@ async function manage(args: Database["public"]["Functions"]["manage_channels"]["
   if (data.error) return failure(data.error === "NOT_FOUND" ? 404 : data.error === "CONFLICT" ? 409 : 400);
   const parsed = connectionListSchema.safeParse(data);
   if (!parsed.success) return failure(500);
-  return Response.json(parsed.data, { headers: { "Cache-Control": "private, no-store" } });
+  return Response.json({ ...parsed.data, whatsappEnabled: Boolean(whatsappConfig()) }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
 export async function GET(request: Request) {

@@ -5,9 +5,28 @@ import { Button } from "@/components/ui/button";
 import { connectionListSchema, type Connection, type Scope } from "@ordilo/action-contract";
 
 export function ChannelSettings({ familyId }: { familyId: string }) {
+  const [enabled, setEnabled] = useState(false);
   const [items, setItems] = useState<Connection[]>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
+
+  async function connect() {
+    setBusy(true);
+    setError(false);
+    try {
+      const result = await fetch("/api/whatsapp/link", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ familyId }),
+      });
+      if (!result.ok) throw new Error();
+      const { url } = await result.json();
+      if (typeof url !== "string" || !url.startsWith("https://wa.me/")) throw new Error();
+      window.location.assign(url);
+    } catch {
+      setError(true);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function load(id?: string, scopes?: Scope[]) {
     setBusy(true);
@@ -18,7 +37,9 @@ export function ChannelSettings({ familyId }: { familyId: string }) {
         body: JSON.stringify({ familyId, id, operation: scopes ? "allow" : "revoke", scopes }),
       }) : await fetch("/api/connections?familyId=" + encodeURIComponent(familyId), { cache: "no-store" });
       if (!response.ok) throw new Error();
-      setItems(connectionListSchema.parse(await response.json()).connections);
+      const data = connectionListSchema.parse(await response.json());
+      setEnabled(Boolean(data.whatsappEnabled));
+      setItems(data.connections);
     } catch {
       setError(true);
     } finally {
@@ -33,6 +54,12 @@ export function ChannelSettings({ familyId }: { familyId: string }) {
       <Button variant="outline" disabled={busy} onClick={() => void load()}>
         {busy ? "Bitte warten …" : items ? "Aktualisieren" : "Verbindungen anzeigen"}
       </Button>
+      {enabled && (
+        <div className="space-y-2">
+          <p className="text-sm text-muted-foreground">Sende den vorbereiteten Text innerhalb von 10 Minuten. Aktualisiere danach hier die Liste und prüfe deine Nummer. Teile den Code mit niemandem.</p>
+          <Button disabled={busy} onClick={() => void connect()}>WhatsApp verbinden</Button>
+        </div>
+      )}
       {error && <p role="alert">Das hat nicht geklappt. Bitte lade die Liste neu.</p>}
       {items?.length === 0 && <p role="status">Du hast noch keine Verbindung.</p>}
       {items?.map(item => (
