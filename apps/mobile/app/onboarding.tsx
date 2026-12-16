@@ -3,6 +3,7 @@ import { useRouter } from "expo-router";
 import { useState } from "react";
 import {
   ActivityIndicator,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -41,6 +42,7 @@ export default function OnboardingScreen() {
 
   async function create() {
     if (busy) return;
+    Keyboard.dismiss();
     setBusy(true);
     setError(null);
     try {
@@ -94,6 +96,7 @@ export default function OnboardingScreen() {
         style={styles.flex}
       >
         <ScrollView
+          keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={[
             styles.content,

@@ -1,7 +1,8 @@
 import { useRouter } from "expo-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -9,6 +10,7 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
+import { useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { BrushStroke, PaperWash } from "@/src/components/onboarding-art";
@@ -22,11 +24,22 @@ export default function IntroScreen() {
   const insets = useSafeAreaInsets();
   const { width, height, fontScale } = useWindowDimensions();
   const [demo, setDemo] = useState(false);
+  const reduceMotion = useReducedMotion();
+  const sheet = Platform.OS === "ios" && !reduceMotion;
+  const loginAfterDismiss = useRef(false);
   const close = () => setDemo(false);
-  const goToLogin = () => {
+  const goToLogin = () => router.push("/(auth)/login");
+  function finishDemo() {
+    // UIKit must finish dismissing the presented controller before a push.
+    loginAfterDismiss.current = Platform.OS === "ios" || Platform.OS === "web";
     close();
-    router.push("/(auth)/login");
-  };
+    if (!loginAfterDismiss.current) goToLogin();
+  }
+  function didDismiss() {
+    if (!loginAfterDismiss.current) return;
+    loginAfterDismiss.current = false;
+    goToLogin();
+  }
   const bottom = {
     paddingBottom: Math.max(spacing.lg, insets.bottom + spacing.sm),
   };
@@ -71,26 +84,27 @@ export default function IntroScreen() {
       <Modal
         visible={demo}
         onRequestClose={close}
-        presentationStyle="pageSheet"
+        presentationStyle={sheet ? "pageSheet" : "fullScreen"}
+        animationType={reduceMotion ? "fade" : "slide"}
+        allowSwipeDismissal={sheet}
+        onDismiss={didDismiss}
       >
-        {demo ? (
-          <Screen>
-            <PaperWash />
-            <ScrollView contentContainerStyle={[styles.page, bottom]}>
-              <View style={styles.header}>
-                <Text style={styles.note}>Beispiel</Text>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={close}
-                  style={styles.link}
-                >
-                  <Text style={styles.linkText}>Schließen</Text>
-                </Pressable>
-              </View>
-              <FirstValueExample featured onContinue={goToLogin} />
-            </ScrollView>
-          </Screen>
-        ) : null}
+        <Screen>
+          <PaperWash />
+          <ScrollView contentContainerStyle={[styles.page, bottom]}>
+            <View style={styles.header}>
+              <Text style={styles.note}>Beispiel</Text>
+              <Pressable
+                accessibilityRole="button"
+                onPress={close}
+                style={styles.link}
+              >
+                <Text style={styles.linkText}>Schließen</Text>
+              </Pressable>
+            </View>
+            <FirstValueExample featured onContinue={finishDemo} />
+          </ScrollView>
+        </Screen>
       </Modal>
     </Screen>
   );

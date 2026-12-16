@@ -6,8 +6,15 @@ import {
   Wallet,
 } from "lucide-react-native";
 import { useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Platform, StyleSheet, Text, View } from "react-native";
 
+import Animated, { useReducedMotion } from "react-native-reanimated";
+import { select } from "@/src/lib/feedback";
+import {
+  listLayout,
+  planItemEntering,
+  stateEntering,
+} from "@/src/theme/motion";
 import { OrdiloButton } from "@/src/components/ui";
 import { colors, radii, spacing, typography } from "@/src/theme/tokens";
 
@@ -43,6 +50,9 @@ export function FirstValueExample({
   const [stage, setStage] = useState<"closed" | "letter" | "result" | "plan">(
     featured ? "letter" : "closed",
   );
+  const reduceMotion = useReducedMotion();
+  // Web layout animations inside a modal can detach rows from the flex flow.
+  const native = Platform.OS !== "web";
   const [answered, setAnswered] = useState(false);
   if (stage === "closed") {
     return (
@@ -57,7 +67,9 @@ export function FirstValueExample({
   return (
     <View style={featured ? styles.demo : styles.paper}>
       <View style={featured ? styles.reading : styles.inline}>
-        <Text
+        <Animated.Text
+          key={stage}
+          entering={!native || stage === "letter" ? undefined : stateEntering()}
           accessibilityRole="header"
           accessibilityLiveRegion="polite"
           style={featured ? styles.heading : styles.title}
@@ -67,7 +79,7 @@ export function FirstValueExample({
             : planned
               ? "Im Beispielplan"
               : "Emmas Klassenausflug"}
-        </Text>
+        </Animated.Text>
         {stage === "letter" ? (
           <>
             <Text style={styles.body}>{example.letter}</Text>
@@ -75,8 +87,12 @@ export function FirstValueExample({
           </>
         ) : (
           <>
-            {items.map(({ icon: Icon, title, detail, tint }) => (
-              <View
+            {items.map(({ icon: Icon, title, detail, tint }, index) => (
+              <Animated.View
+                entering={
+                  native ? planItemEntering(index, reduceMotion) : undefined
+                }
+                layout={reduceMotion || !native ? undefined : listLayout()}
                 key={title}
                 style={featured ? styles.resultRow : styles.row}
               >
@@ -89,7 +105,15 @@ export function FirstValueExample({
                   }
                 >
                   {planned ? (
-                    <Check size={19} color={colors.harborBlue} />
+                    <Animated.View
+                      entering={
+                        native
+                          ? planItemEntering(index, reduceMotion, true)
+                          : undefined
+                      }
+                    >
+                      <Check size={19} color={colors.harborBlue} />
+                    </Animated.View>
                   ) : (
                     <Icon size={19} color={colors.harborBlue} />
                   )}
@@ -98,12 +122,23 @@ export function FirstValueExample({
                   <Text style={styles.item}>{title}</Text>
                   <Text style={styles.note}>{detail}</Text>
                 </View>
-              </View>
+              </Animated.View>
             ))}
             {planned ? (
-              <Text style={styles.body}>
-                Ihr seht beide den Termin und könnt die Aufgaben aufteilen.
-              </Text>
+              <Animated.View
+                entering={
+                  !native
+                    ? undefined
+                    : reduceMotion
+                      ? stateEntering()
+                      : stateEntering().delay(95)
+                }
+                style={styles.followUp}
+              >
+                <Text style={styles.body}>
+                  Ihr seht beide den Termin und könnt die Aufgaben aufteilen.
+                </Text>
+              </Animated.View>
             ) : null}
             {!featured || planned ? (
               <>
@@ -138,7 +173,10 @@ export function FirstValueExample({
         <OrdiloButton
           size="lg"
           title="In den Beispielplan"
-          onPress={() => setStage("plan")}
+          onPress={() => {
+            select();
+            setStage("plan");
+          }}
         />
       ) : onContinue ? (
         <OrdiloButton
@@ -169,6 +207,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  followUp: { alignSelf: "stretch" },
   demo: { flexGrow: 1, alignSelf: "stretch" },
   reading: {
     flexGrow: 1,

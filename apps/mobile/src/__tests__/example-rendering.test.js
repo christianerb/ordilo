@@ -7,6 +7,13 @@ import ExampleScreen from "../../app/beispiel";
 jest.mock("lucide-react-native", () => ({
   Camera: "Camera", CalendarDays: "CalendarDays", Wallet: "Wallet", ClipboardList: "ClipboardList", Check: "Check",
 }));
+jest.mock("react-native-reanimated", () => ({
+  __esModule: true, default: { View: "View", Text: "Text" }, useReducedMotion: () => false,
+}));
+jest.mock("../theme/motion", () => ({
+  planItemEntering: jest.fn(), listLayout: jest.fn(), stateEntering: () => ({ delay: jest.fn() }),
+}));
+jest.mock("../lib/feedback", () => ({ select: jest.fn() }));
 const mockReplace = jest.fn();
 jest.mock("expo-router", () => ({ useRouter: () => ({ replace: mockReplace }) }));
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));

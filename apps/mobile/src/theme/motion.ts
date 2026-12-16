@@ -139,3 +139,12 @@ export function completionEntering(
     })
     .easing(EASE_OUT);
 }
+
+// Three short beats, all settled within 250ms. No delayed text for reduced motion.
+export function planItemEntering(index: number, reduceMotion: boolean, checked = false) {
+  if (reduceMotion) return stateEntering();
+  const entry = checked
+    ? ZoomIn.withInitialValues({ transform: [{ scale: 0.8 }] })
+    : FadeInDown.withInitialValues({ opacity: 0, transform: [{ translateY: 8 }] });
+  return entry.duration(180).delay(Math.min(index, 2) * 35).easing(EASE_OUT).reduceMotion(REDUCE_MOTION);
+}
