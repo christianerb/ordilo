@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { createHash, randomBytes } from "node:crypto";
 
-export const scopes = ["tasks.read"];
+export const scopes = ["tasks.read", "tasks.propose"];
 export const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
 export const randomCredential = () => randomBytes(32).toString("base64url");
 export const noStore = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" };

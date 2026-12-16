@@ -41,7 +41,9 @@ async function authorize(request: Request) {
       <form method="post">
         <input type="hidden" name="actor" value="${escapeHtml(user.id)}">
         <input type="hidden" name="family" value="${escapeHtml(family.id)}">
-        <button name="choice" value="allow">Lesen erlauben</button><button name="choice" value="deny">Ablehnen</button>
+        ${requested.includes("tasks.propose") ? `<label><input type="checkbox" name="propose" value="yes">
+          Auch neue Aufgaben und Änderungen vorschlagen. Du prüfst jeden Vorschlag in Ordilo, bevor etwas gespeichert wird.</label>` : ""}
+        <button name="choice" value="allow">Zugriff erlauben</button><button name="choice" value="deny">Ablehnen</button>
       </form>`);
   }
   if (request.headers.get("origin") !== settings.origin ||
@@ -58,7 +60,7 @@ async function authorize(request: Request) {
     const { error } = await backend().from("mcp_grants").insert({
       actor_id: user.id, family_id: family.id, code_hash: sha256(code), challenge: q.code_challenge,
       client_id: client.id, redirect_uri: client.redirect, resource: settings.resource,
-      label: client.name, scopes: requested,
+      label: client.name, scopes: form.get("propose") === "yes" ? requested : ["tasks.read"],
     });
     if (error) return screen("Verbindung fehlgeschlagen", "<p>Bitte versuche es erneut.</p>", 503);
     callback.searchParams.set("code", code);

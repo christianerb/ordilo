@@ -26,11 +26,18 @@ begin
   assert not ((r#>'{tasks,0}') ?| array['assigned_to','description','document_id','family_id']);
   assert public.channel_tasks(k,'mcp',h,'tasks.create','{"values":{"title":"B"}}')->>'error'='FORBIDDEN';
   perform public.manage_channels(f,'allow',k,array['tasks.read','tasks.propose']);
+  insert into public.mcp_grants(code_hash,challenge,client_id,redirect_uri,resource,actor_id,family_id,label,scopes,binding)
+    values(repeat('5',64),repeat('x',43),'test','https://test.invalid/callback','https://test.invalid/api/mcp',
+      a,f,'Test',array['tasks.read','tasks.propose'],k);
   assert public.channel_tasks(k,'mcp',h,'tasks.update',jsonb_build_object('id',t,'values','{"description":"X"}'::jsonb))->>'error'='INVALID_INPUT';
   r:=public.channel_tasks(k,'mcp',h,'tasks.complete',jsonb_build_object('id',t));
   p:=split_part(r->>'proposalId',':',2)::uuid;
   assert (select status='open' from public.tasks where id=t);
+  assert public.mcp_proposal_source(p)->>'client'='Test';
+  assert (select expires_at<=valid_until from public.action_proposals join public.mcp_grants
+    on binding=connection_id where id=p);
   perform set_config('request.jwt.claim.sub',b::text,true);
+  assert public.mcp_proposal_source(p) is null;
   assert public.task_proposal('confirm',p)->>'error'='NOT_FOUND';
   perform set_config('request.jwt.claim.sub',a::text,true);
   assert public.task_proposal('confirm',p)->>'state'='completed';

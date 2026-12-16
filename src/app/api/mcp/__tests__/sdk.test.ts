@@ -84,6 +84,7 @@ it("connects the official SDK through discovery, PKCE, consent and stateless too
   expect((await decision("deny")).headers.get("location")).toContain("access_denied");
   expect(insert).not.toHaveBeenCalled();
   const location = new URL((await decision("allow")).headers.get("location")!);
+  expect(insert.mock.calls[0][0].scopes).toEqual(["tasks.read"]);
   expect(location.searchParams.get("state")).toBe("state");
   await transport.finishAuth(location.searchParams.get("code")!);
   const connected = new Client({ name: "local-test", version: "1" });

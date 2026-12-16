@@ -24,3 +24,18 @@ The read scope `tasks.read` enables `tasks_list` (status, from, through, limit a
 Use a disposable local Supabase stack with Auth, PostgREST and all migrations. Set the usual local Supabase variables, the local origin and the test registration above in both shells. Run the Next server on port 49188 and `node scripts/mcp-local.mjs` in the second shell. The script creates a temporary test account and family, exercises OAuth through the official SDK, verifies field minimization and revocation, then removes the fixtures. It rejects non-local URLs. Run `psql -f supabase/tests/mcp_oauth.sql` on the same local database for the transactional checks.
 
 Reference: [MCP authorization](https://modelcontextprotocol.io/specification/latest/basic/authorization).
+
+## Task proposals
+
+Apply 0103 after 0102 before enabling the proposal tools. Request `tasks.read tasks.propose`. The user must explicitly tick the additional permission during consent. The client must respect the granted scope returned by the token endpoint. Reading remains available if the user leaves that permission unchecked.
+
+| Tool | Example arguments |
+| --- | --- |
+| `tasks_propose_create` | `{"title":"TÜV","due_date":"2027-01-15"}` |
+| `tasks_propose_update` | `{"id":"<task UUID>","values":{"due_date":null}}` |
+| `tasks_propose_complete` | `{"id":"<task UUID>"}` |
+| `proposal_status` | `{"proposalId":"task-v2:<proposal UUID>"}` |
+
+Display the returned reviewUrl to the user. Opening the link never executes a task. Only the linked user can approve or decline in an authenticated Ordilo browser session. Proposals expire after at most 15 minutes or at token expiry, whichever comes first. Only report success for `completed`. A conflicting change requires a new proposal. Never retry a proposal creation as a status check. There is no MCP tool for confirmation, deletion or unrestricted updates.
+
+The local smoke test exercises the three proposal operations, repeated decisions, rejection, status polling and revocation. Include `supabase/tests/channel_connections.sql` when testing 0103.
