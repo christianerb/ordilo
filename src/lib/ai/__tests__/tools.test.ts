@@ -55,6 +55,9 @@ import { searchPublicWeb } from "@/lib/ai/web-search";
 // Helpers
 // ---------------------------------------------------------------------------
 
+const TASK_ID = "660e8400-e29b-41d4-a716-446655440001";
+const MEMBER_ID = "660e8400-e29b-41d4-a716-446655440002";
+
 function makeCtx(overrides: Partial<ToolContext> = {}): ToolContext {
   const chainable: Record<string, ReturnType<typeof vi.fn>> = {};
   for (const m of ["select", "eq", "order", "update", "insert", "in", "limit", "not", "or", "gte", "lte"]) {
@@ -251,29 +254,29 @@ describe("mark_task_done confirmation gate", () => {
   });
 
   it("returns needs_confirmation when confirmed is false", async () => {
-    const ctx = makeCtxWithTask({ id: "task-1", title: "Müll rausbringen" });
-    const result = await executeTool("mark_task_done", { task_id: "task-1" }, ctx);
+    const ctx = makeCtxWithTask({ id: TASK_ID, title: "Müll rausbringen" });
+    const result = await executeTool("mark_task_done", { task_id: TASK_ID }, ctx);
     const parsed = JSON.parse(result);
 
     expect(parsed.needs_confirmation).toBe(true);
-    expect(parsed.task_id).toBe("task-1");
+    expect(parsed.task_id).toBe(TASK_ID);
     expect(parsed.task_title).toBe("Müll rausbringen");
     expect(parsed.message).toContain("Müll rausbringen");
   });
 
   it("returns needs_confirmation when confirmed is missing", async () => {
-    const ctx = makeCtxWithTask({ id: "task-1", title: "Rechnung bezahlen" });
-    const result = await executeTool("mark_task_done", { task_id: "task-1" }, ctx);
+    const ctx = makeCtxWithTask({ id: TASK_ID, title: "Rechnung bezahlen" });
+    const result = await executeTool("mark_task_done", { task_id: TASK_ID }, ctx);
     const parsed = JSON.parse(result);
 
     expect(parsed.needs_confirmation).toBe(true);
   });
 
   it("returns needs_confirmation when confirmed is explicitly false", async () => {
-    const ctx = makeCtxWithTask({ id: "task-1", title: "Termin" });
+    const ctx = makeCtxWithTask({ id: TASK_ID, title: "Termin" });
     const result = await executeTool(
       "mark_task_done",
-      { task_id: "task-1", confirmed: false },
+      { task_id: TASK_ID, confirmed: false },
       ctx,
     );
     const parsed = JSON.parse(result);
@@ -282,17 +285,17 @@ describe("mark_task_done confirmation gate", () => {
   });
 
   it("executes the update when confirmed is true", async () => {
-    const ctx = makeCtxWithTask({ id: "task-1", title: "Erledigt" });
+    const ctx = makeCtxWithTask({ id: TASK_ID, title: "Erledigt" });
     const result = await executeTool(
       "mark_task_done",
-      { task_id: "task-1", confirmed: true },
+      { task_id: TASK_ID, confirmed: true },
       ctx,
     );
     const parsed = JSON.parse(result);
 
     expect(parsed.needs_confirmation).toBeUndefined();
     expect(parsed.success).toBe(true);
-    expect(parsed.task_id).toBe("task-1");
+    expect(parsed.task_id).toBe(TASK_ID);
     expect(parsed.titel).toBe("Erledigt");
   });
 
@@ -318,12 +321,12 @@ describe("mark_task_done confirmation gate", () => {
 
   it("returns error on update failure", async () => {
     const ctx = makeCtxWithTask(
-      { id: "task-1", title: "Test" },
+      { id: TASK_ID, title: "Test" },
       new Error("RLS denied"),
     );
     const result = await executeTool(
       "mark_task_done",
-      { task_id: "task-1", confirmed: true },
+      { task_id: TASK_ID, confirmed: true },
       ctx,
     );
     const parsed = JSON.parse(result);
@@ -744,7 +747,7 @@ describe("add_task confirmation gate", () => {
 
   it("resolves assignee_name to a family member id before inserting", async () => {
     const ctx = makeAddTaskCtx({
-      member: { id: "member-5" },
+      member: { id: MEMBER_ID },
       insertedTask: { id: "task-9", title: "Kita-Ausflug" },
     });
     await executeTool(
@@ -1559,11 +1562,11 @@ describe("update_task confirmation gate", () => {
 
   it("returns needs_confirmation with the planned changes when unconfirmed", async () => {
     const { ctx, getUpdate } = makeUpdateTaskCtx({
-      task: { id: "task-1", title: "Steuererklaerung" },
+      task: { id: TASK_ID, title: "Steuererklaerung" },
     });
     const result = await executeTool(
       "update_task",
-      { task_id: "task-1", due_date: "2026-09-01" },
+      { task_id: TASK_ID, due_date: "2026-09-01" },
       ctx,
     );
     const parsed = JSON.parse(result);
@@ -1596,11 +1599,11 @@ describe("update_task confirmation gate", () => {
 
   it("returns error when no field to change is given", async () => {
     const { ctx } = makeUpdateTaskCtx({
-      task: { id: "task-1", title: "Test" },
+      task: { id: TASK_ID, title: "Test" },
     });
     const result = await executeTool(
       "update_task",
-      { task_id: "task-1", confirmed: true },
+      { task_id: TASK_ID, confirmed: true },
       ctx,
     );
     const parsed = JSON.parse(result);
@@ -1610,11 +1613,11 @@ describe("update_task confirmation gate", () => {
 
   it("applies only the provided fields when confirmed", async () => {
     const { ctx, getUpdate } = makeUpdateTaskCtx({
-      task: { id: "task-1", title: "Steuererklaerung" },
+      task: { id: TASK_ID, title: "Steuererklaerung" },
     });
     const result = await executeTool(
       "update_task",
-      { task_id: "task-1", due_date: "2026-09-01", confirmed: true },
+      { task_id: TASK_ID, due_date: "2026-09-01", confirmed: true },
       ctx,
     );
     const parsed = JSON.parse(result);
@@ -1625,11 +1628,11 @@ describe("update_task confirmation gate", () => {
 
   it("clears the due date when due_date is an empty string", async () => {
     const { ctx, getUpdate } = makeUpdateTaskCtx({
-      task: { id: "task-1", title: "Test" },
+      task: { id: TASK_ID, title: "Test" },
     });
     await executeTool(
       "update_task",
-      { task_id: "task-1", due_date: "", confirmed: true },
+      { task_id: TASK_ID, due_date: "", confirmed: true },
       ctx,
     );
 
@@ -1638,11 +1641,11 @@ describe("update_task confirmation gate", () => {
 
   it("reopens a done task via status 'open'", async () => {
     const { ctx, getUpdate } = makeUpdateTaskCtx({
-      task: { id: "task-1", title: "Test", status: "done" },
+      task: { id: TASK_ID, title: "Test", status: "done" },
     });
     const result = await executeTool(
       "update_task",
-      { task_id: "task-1", status: "open", confirmed: true },
+      { task_id: TASK_ID, status: "open", confirmed: true },
       ctx,
     );
     const parsed = JSON.parse(result);
@@ -1654,26 +1657,26 @@ describe("update_task confirmation gate", () => {
 
   it("resolves assignee_name to the member id", async () => {
     const { ctx, getUpdate } = makeUpdateTaskCtx({
-      task: { id: "task-1", title: "Test" },
-      member: { id: "member-5", name: "Emma" },
+      task: { id: TASK_ID, title: "Test" },
+      member: { id: MEMBER_ID, name: "Emma" },
     });
     await executeTool(
       "update_task",
-      { task_id: "task-1", assignee_name: "Emma", confirmed: true },
+      { task_id: TASK_ID, assignee_name: "Emma", confirmed: true },
       ctx,
     );
 
-    expect(getUpdate()).toEqual({ assigned_to: "member-5" });
+    expect(getUpdate()).toEqual({ assigned_to: MEMBER_ID });
   });
 
   it("returns error for an unknown assignee instead of clearing it", async () => {
     const { ctx, getUpdate } = makeUpdateTaskCtx({
-      task: { id: "task-1", title: "Test" },
+      task: { id: TASK_ID, title: "Test" },
       member: null,
     });
     const result = await executeTool(
       "update_task",
-      { task_id: "task-1", assignee_name: "Unbekannt", confirmed: true },
+      { task_id: TASK_ID, assignee_name: "Unbekannt", confirmed: true },
       ctx,
     );
     const parsed = JSON.parse(result);
@@ -1684,12 +1687,12 @@ describe("update_task confirmation gate", () => {
 
   it("returns error on update failure", async () => {
     const { ctx } = makeUpdateTaskCtx({
-      task: { id: "task-1", title: "Test" },
+      task: { id: TASK_ID, title: "Test" },
       updateError: { message: "RLS denied" },
     });
     const result = await executeTool(
       "update_task",
-      { task_id: "task-1", title: "Neuer Titel", confirmed: true },
+      { task_id: TASK_ID, title: "Neuer Titel", confirmed: true },
       ctx,
     );
     const parsed = JSON.parse(result);
@@ -2854,9 +2857,9 @@ describe("answer metadata tools", () => {
 
 describe("task patch semantics", () => {
   it("clears only explicitly empty fields and leaves the status to the database", async () => {
-    const { ctx, getUpdate } = makeUpdateTaskCtx({ task: { id: "task-1", title: "TÜV" } });
+    const { ctx, getUpdate } = makeUpdateTaskCtx({ task: { id: TASK_ID, title: "TÜV" } });
     await executeTool("update_task", {
-      task_id: "task-1", description: " ", due_date: "", assigned_to: "ignored",
+      task_id: TASK_ID, description: " ", due_date: "", assigned_to: "ignored",
       assignee_name: "", confirmed: true,
     }, ctx);
     expect(getUpdate()).toEqual({ description: null, due_date: null, assigned_to: null });

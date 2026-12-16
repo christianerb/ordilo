@@ -1,3 +1,5 @@
+import { prepareTaskWrite } from "@/lib/actions/policy";
+import { findTask, resolveTaskMember, applyChatTask } from "@/lib/actions/tasks/write";
 import { listTaskRows } from "@/lib/actions/tasks/read";
 import { berlinDay } from "@/lib/berlin-date";
 import type OpenAI from "openai";
@@ -2102,8 +2104,16 @@ async function executeAddTask(
   const assigneeName =
     typeof args.assignee_name === "string" ? args.assignee_name.trim() : "";
 
-  const confirmed = args.confirmed === true;
-  if (!confirmed) {
+  const member = assigneeName ? await resolveTaskMember(ctx, assigneeName) : null;
+  if (assigneeName && !member) {
+    return JSON.stringify({ error: "Bitte wähle eine eindeutige Person aus deiner Familie." });
+  }
+  const { command } = prepareTaskWrite({ channel: "chat" }, {
+    action: "tasks.create",
+    values: { title, description, due_date: dueDate, assigned_to: member?.id ?? null },
+  });
+  if (!command) return JSON.stringify({ error: "Bitte prüfe die Aufgabe und das Datum." });
+  if (args.confirmed !== true) {
     return JSON.stringify({
       needs_confirmation: true,
       task_title: title,
@@ -2112,32 +2122,7 @@ async function executeAddTask(
     });
   }
 
-  let assignedTo: string | null = null;
-  if (assigneeName) {
-    const { data: member } = await ctx.client
-      .from("family_members")
-      .select("id")
-      .eq("family_id", ctx.familyId)
-      .ilike("name", assigneeName)
-      .maybeSingle();
-    assignedTo = member?.id ?? null;
-  }
-
-  const { data: task, error } = await ctx.client
-    .from("tasks")
-    .insert({
-      family_id: ctx.familyId,
-      title,
-      description,
-      due_date: dueDate,
-      status: "open",
-      confidence: 1.0,
-      confirmed: true,
-      tags: [],
-      assigned_to: assignedTo,
-    })
-    .select("id, title")
-    .single();
+  const { data: task, error } = await applyChatTask(ctx, command);
 
   if (error || !task) {
     return JSON.stringify({ error: "Aufgabe konnte nicht angelegt werden." });
@@ -2537,21 +2522,13 @@ async function executeMarkTaskDone(
 
   // Fetch the task first (needed for both the confirmation request and the
   // success message).
-  const { data: task, error: fetchError } = await ctx.client
-    .from("tasks")
-    .select("id, title")
-    .eq("id", taskId)
-    .eq("family_id", ctx.familyId)
-    .maybeSingle();
-
-  if (fetchError || !task) {
+  const task = await findTask(ctx, taskId);
+  if (!task) {
     return JSON.stringify({ error: "Aufgabe nicht gefunden." });
   }
 
-  // Confirmation gate: if the user has not explicitly confirmed, return a
-  // confirmation request instead of executing the update. The model should
-  // ask the user to confirm, then call mark_task_done again with
-  // confirmed: true.
+  const { command } = prepareTaskWrite({ channel: "chat" }, { action: "tasks.complete", id: task.id });
+  if (!command) return JSON.stringify({ error: "Aufgabe nicht gefunden." });
   if (!confirmed) {
     return JSON.stringify({
       needs_confirmation: true,
@@ -2561,17 +2538,8 @@ async function executeMarkTaskDone(
     } as unknown as ConfirmationRequest);
   }
 
-  // Confirmed — execute the update. `completed_at` is deliberately absent:
-  // a database trigger (migration 0063) stamps it on the transition to
-  // done, which is what keeps this writer in step with the Aufgaben list
-  // without it having to know the list exists.
-  const { error: updateError } = await ctx.client
-    .from("tasks")
-    .update({ status: "done" })
-    .eq("id", taskId)
-    .eq("family_id", ctx.familyId);
-
-  if (updateError) {
+  const { error: updateError, count } = await applyChatTask(ctx, command);
+  if (updateError || count === 0) {
     return JSON.stringify({ error: "Aufgabe konnte nicht aktualisiert werden." });
   }
 
@@ -3198,14 +3166,8 @@ async function executeUpdateTask(
     return JSON.stringify({ error: "Keine Aufgaben-ID angegeben." });
   }
 
-  const { data: task, error: fetchError } = await ctx.client
-    .from("tasks")
-    .select("id, title, status")
-    .eq("id", taskId)
-    .eq("family_id", ctx.familyId)
-    .maybeSingle();
-
-  if (fetchError || !task) {
+  const task = await findTask(ctx, taskId);
+  if (!task) {
     return JSON.stringify({ error: "Aufgabe nicht gefunden." });
   }
 
@@ -3243,12 +3205,7 @@ async function executeUpdateTask(
   if (typeof args.assignee_name === "string") {
     const assigneeName = args.assignee_name.trim();
     if (assigneeName) {
-      const { data: member } = await ctx.client
-        .from("family_members")
-        .select("id, name")
-        .eq("family_id", ctx.familyId)
-        .ilike("name", assigneeName)
-        .maybeSingle();
+      const member = await resolveTaskMember(ctx, assigneeName);
       if (!member) {
         return JSON.stringify({
           error: `Kein Familienmitglied namens '${assigneeName}' gefunden.`,
@@ -3270,6 +3227,10 @@ async function executeUpdateTask(
     });
   }
 
+  const { command } = prepareTaskWrite({ channel: "chat" }, {
+    action: "tasks.update", id: task.id, values: updates,
+  });
+  if (!command) return JSON.stringify({ error: "Bitte prüfe die Aufgabe und das Datum." });
   const confirmed = args.confirmed === true;
   if (!confirmed) {
     return JSON.stringify({
@@ -3281,16 +3242,8 @@ async function executeUpdateTask(
     });
   }
 
-  // `completed_at` is maintained by a database trigger (migration 0063),
-  // so changing `status` here both stamps a completion and clears one on
-  // reopening, with no bookkeeping in this tool.
-  const { error: updateError } = await ctx.client
-    .from("tasks")
-    .update(updates)
-    .eq("id", task.id)
-    .eq("family_id", ctx.familyId);
-
-  if (updateError) {
+  const { error: updateError, count } = await applyChatTask(ctx, command);
+  if (updateError || count === 0) {
     return JSON.stringify({
       error: "Aufgabe konnte nicht aktualisiert werden.",
     });
