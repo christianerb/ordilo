@@ -411,6 +411,7 @@ async function handleChat(request: Request): Promise<Response> {
 
   // 10. Build tool context with speaker identity
   const toolContext: ToolContext = {
+    taskProposals: request.headers.get("x-ordilo-task-cards") === "2",
     signal: AbortSignal.any([request.signal, AbortSignal.timeout(45_000)]),
     client: serverClient,
     familyId,

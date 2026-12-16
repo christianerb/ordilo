@@ -8,13 +8,8 @@ import { getSupabase } from "./supabase";
 /**
  * Planner tasks ("Familienplaner") for the native app.
  *
- * Fachliche Referenz ist die Web-App: die puren Helfer (Sektionen,
- * Termin-Presets, Fälligkeits-Labels, Sortierung, Erledigt-Fenster) sind
- * 1:1 aus src/lib/task-utils.ts portiert, die Schreiblogik aus
- * src/lib/hooks/use-task-mutation.ts und task-create-sheet.tsx. Der
- * native Client schreibt mit dem Publishable Key direkt gegen Supabase —
- * RLS bleibt die Autorität. Ein Datenbank-Trigger stempelt
- * `completed_at` passend zum Status, wie auf der Web-Seite.
+ * The native planner shares the web app's task API. The database trigger
+ * maintains completed_at when the status changes.
  */
 
 export const FRIENDLY_ERROR =
@@ -522,28 +517,29 @@ export async function createTask(
     return { success: false, error: validation.error };
   }
 
-  const { data, error } = await getSupabase()
-    .from("tasks")
-    .insert({
-      family_id: familyId,
-      document_id: null,
-      title: validation.data.title,
-      description: validation.data.description || null,
-      due_date: validation.data.dueDate || null,
-      status: "open",
-      confidence: 1.0,
-      confirmed: true,
-      tags: [],
-      assigned_to: validation.data.assignedTo || null,
-      recurrence: validation.data.recurrence,
-    })
-    .select(plannerTaskSelect)
-    .single();
-
-  if (error || !data) {
+  const { title, description, dueDate, assignedTo, recurrence } = validation.data;
+  try {
+    const { task } = await submitTask({ familyId, values: {
+      title, description: description || null, due_date: dueDate || null,
+      assigned_to: assignedTo || null, recurrence,
+    } });
+    return { success: true, task };
+  } catch {
     return { success: false, error: FRIENDLY_ERROR };
   }
-  return { success: true, task: data as PlannerTask };
+}
+
+export async function submitTask(input: { familyId?: string; id?: string; values: object }, key?: string) {
+  const { randomUUID } = await import("expo-crypto");
+  const { apiJson, ApiError } = await import("./api");
+  const body = JSON.stringify({ ...input, requestKey: key ?? randomUUID() });
+  const send = () => apiJson<{ task: PlannerTask }>("/api/actions/tasks", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body,
+  });
+  return send().catch(error => {
+    if (!(error instanceof ApiError) || error.status !== 0) throw error;
+    return send();
+  });
 }
 
 /**
@@ -556,11 +552,8 @@ export async function patchTask(
   updates: TaskPatch,
 ): Promise<boolean> {
   try {
-    const { error } = await getSupabase()
-      .from("tasks")
-      .update(updates)
-      .eq("id", taskId);
-    return !error;
+    await submitTask({ id: taskId, values: updates });
+    return true;
   } catch {
     return false;
   }
@@ -593,25 +586,4 @@ export async function fetchRecurrenceSpawn(
 
   if (error || !data) return null;
   return data as PlannerTask;
-}
-
-/**
- * Carry a rhythm change from a finished row to the live continuation the
- * trigger spawned from it. The completed row is history, but the series
- * it carried lives on that open row — editing the rhythm on the history
- * entry must reach it, or the series keeps spawning with the old rule.
- * Best effort: the edit of the finished row itself already succeeded.
- */
-export async function updateOpenRecurrenceContinuation(
-  completedTaskId: string,
-  recurrence: TaskRecurrence,
-): Promise<void> {
-  const { error } = await getSupabase()
-    .from("tasks")
-    .update({ recurrence })
-    .eq("recurrence_parent_id", completedTaskId)
-    .eq("status", "open");
-  if (error) {
-    console.warn("recurrence continuation update failed", error);
-  }
 }

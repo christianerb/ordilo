@@ -118,7 +118,6 @@ import {
   formatTaskDayHint,
   parseQuickTaskTitle,
   fetchRecurrenceSpawn,
-  updateOpenRecurrenceContinuation,
   patchTask,
   resolveKnownMemberId,
   resolveSchedulePreset,
@@ -768,18 +767,6 @@ export default function PlanScreen() {
         if (!ok) {
           replaceTask(previous);
           return { success: false, error: "Speichern hat nicht geklappt." };
-        }
-        // A finished row is history; the series it carried lives on the
-        // open continuation the trigger spawned. A rhythm change must
-        // reach that row, or the series keeps spawning with the old rule.
-        if (
-          editingTask.status === "done" &&
-          values.recurrence !== editingTask.recurrence
-        ) {
-          await updateOpenRecurrenceContinuation(
-            editingTask.id,
-            values.recurrence,
-          );
         }
         void success();
         return { success: true };

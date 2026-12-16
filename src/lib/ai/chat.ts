@@ -2028,7 +2028,7 @@ export async function streamAgenticAnswer(
                       // Stable proposal id, minted here so the live card,
                       // the persisted message and a restored card after a
                       // reload all share one idempotency key.
-                      action_id: crypto.randomUUID(),
+                      action_id: parsed.action_id ?? crypto.randomUUID(),
                     });
                     if (typeof parsed.message === "string" && parsed.message) {
                       pendingConfirmationMessage = parsed.message;

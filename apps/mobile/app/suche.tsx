@@ -79,6 +79,7 @@ import {
   CHAT_ERROR_MESSAGE,
   CHAT_RATE_LIMIT_MESSAGE,
   confirmChatAction,
+  decideTask,
   getChatActionRoute,
   getChatActionTarget,
   getActionContent,
@@ -99,7 +100,7 @@ import {
   loadConversationMessages,
   type ConversationSummary,
 } from "@/src/lib/conversations";
-import { buildPersonalChatStarters } from "@ordilo/chat-contract";
+import { buildPersonalChatStarters, retireTaskCard } from "@ordilo/chat-contract";
 import { AiConsentProvider, useAiConsent } from "@/src/lib/ai-consent-context";
 import { notePositiveMoment } from "@/src/lib/app-review";
 import { useBilling } from "@/src/lib/billing";
@@ -911,12 +912,19 @@ function SucheScreenContent({ consentSheet }: { consentSheet: ReactNode }) {
   }, []);
 
   const adjustAction = useCallback(
-    (action: ChatAction) => {
+    async (messageId: string, action: ChatAction) => {
+      if (action.id.startsWith("task-v2:")) {
+        if (!await retireTaskCard(action.id, decideTask)) {
+          Alert.alert("Bitte lade den Chat neu.");
+          return;
+        }
+        updateAction(messageId, action.id, a => ({ ...a, state: "dismissed" }));
+      }
       const content = getActionContent(action);
       setInput(`Vorschlag von Ordilo: ${content.title} — bitte ändere: `);
       inputRef.current?.focus();
     },
-    [],
+    [updateAction],
   );
 
   const openDocument = useCallback(
@@ -1395,20 +1403,22 @@ function SucheScreenContent({ consentSheet }: { consentSheet: ReactNode }) {
                                 <ActionCardView
                                   action={action}
                                   key={action.id}
-                                  onAdjust={() => adjustAction(action)}
+                                  onAdjust={() => void adjustAction(message.id, action)}
                                   onConfirm={() =>
                                     void confirmAction(message.id, action)
                                   }
-                                  onDismiss={() =>
-                                    updateAction(
-                                      message.id,
-                                      action.id,
-                                      (current) => ({
-                                        ...current,
-                                        state: "dismissed",
-                                      }),
-                                    )
-                                  }
+                                  onDismiss={async () => {
+                                    if (action.id.startsWith("task-v2:")) {
+                                      try {
+                                        const result = await decideTask(action.id, "reject");
+                                        if (!["expired", "rejected"].includes(result.state)) return;
+                                      } catch {
+                                        Alert.alert("Ablehnen hat nicht geklappt.");
+                                        return;
+                                      }
+                                    }
+                                    updateAction(message.id, action.id, current => ({ ...current, state: "dismissed" }));
+                                  }}
                                   onOpenTarget={
                                     action.target
                                       ? () => openActionTarget(action)

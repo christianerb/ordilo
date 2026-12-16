@@ -10,6 +10,7 @@ import {
 } from "@/components/ordilo/ordilo-drawer";
 import { Button } from "@/components/ui/button";
 import { DateInput } from "@/components/ordilo/date-input";
+import { submitTask } from "@/lib/actions/client";
 import { createClient } from "@/lib/supabase/client";
 import { recordProductEvent } from "@/lib/analytics/product-events";
 import type { AssigneeOption } from "@/components/ordilo/task-card";
@@ -94,19 +95,10 @@ export function TaskCreateSheet({
     setError(null);
 
     try {
-      const { error: insertError } = await supabase.from("tasks").insert({
-        family_id: familyId,
-        document_id: null,
-        title: title.trim(),
-        description: description.trim() || null,
-        due_date: dueDate || null,
-        status: "open",
-        confidence: 1.0,
-        confirmed: true,
-        tags: [],
-        assigned_to: assignedTo || null,
-        recurrence,
-      });
+      const { error: insertError } = await submitTask({
+        title: title.trim(), description: description.trim() || null,
+        due_date: dueDate || null, assigned_to: assignedTo || null, recurrence,
+      }, undefined, familyId);
 
       if (insertError) {
         setError("Speichern hat nicht geklappt.");

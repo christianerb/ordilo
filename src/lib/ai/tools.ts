@@ -1,3 +1,6 @@
+import { executeProposal } from "@/lib/actions/execute";
+import { proposalInput } from "@/lib/actions/proposals";
+import type { TaskWrite } from "@ordilo/action-contract";
 import { prepareTaskWrite } from "@/lib/actions/policy";
 import { findTask, resolveTaskMember, applyChatTask } from "@/lib/actions/tasks/write";
 import { listTaskRows } from "@/lib/actions/tasks/read";
@@ -72,6 +75,7 @@ type ServerClient = Awaited<
  * currently talking to the assistant (for speaker-aware tool behavior).
  */
 export interface ToolContext {
+  taskProposals?: boolean;
   client: ServerClient;
   familyId: string;
   sources: ChatSource[];
@@ -2107,6 +2111,19 @@ async function executeListFamilyMembers(ctx: ToolContext): Promise<string> {
 // add_task (with confirmation gate)
 // ---------------------------------------------------------------------------
 
+async function taskPreview(ctx: ToolContext, command: TaskWrite, preview: Record<string, unknown>) {
+  if (!ctx.taskProposals) return JSON.stringify(preview);
+  const { data } = await executeProposal(ctx.client, {
+    operation: "create", family: ctx.familyId, ...proposalInput(command),
+  });
+  if (data?.state !== "pending") return JSON.stringify({ error: "Bitte prüfe die Aufgabe noch einmal." });
+  if ("id" in command && (data.id !== command.id || data.before?.title !== preview.task_title)) {
+    await executeProposal(ctx.client, { operation: "reject", proposal: data.proposalId.slice(8) });
+    return JSON.stringify({ error: "Die Aufgabe hat sich geändert. Bitte suche sie noch einmal." });
+  }
+  return JSON.stringify({ ...preview, action_id: data.proposalId });
+}
+
 async function executeAddTask(
   args: Record<string, unknown>,
   ctx: ToolContext,
@@ -2135,7 +2152,7 @@ async function executeAddTask(
   });
   if (!command) return JSON.stringify({ error: "Bitte prüfe die Aufgabe und das Datum." });
   if (args.confirmed !== true) {
-    return JSON.stringify({
+    return taskPreview(ctx, command, {
       needs_confirmation: true,
       task_title: title,
       due_date: dueDate,
@@ -2555,12 +2572,12 @@ async function executeMarkTaskDone(
   const { command } = prepareTaskWrite({ channel: "chat" }, { action: "tasks.complete", id: task.id });
   if (!command) return JSON.stringify({ error: "Aufgabe nicht gefunden." });
   if (!confirmed) {
-    return JSON.stringify({
+    return taskPreview(ctx, command, {
       needs_confirmation: true,
       task_id: task.id,
       task_title: task.title,
       message: `Bitte bestätige: Soll die Aufgabe '${task.title}' als erledigt markiert werden?`,
-    } as unknown as ConfirmationRequest);
+    });
   }
 
   const { error: updateError, count } = await applyChatTask(ctx, command);
@@ -3250,7 +3267,7 @@ async function executeUpdateTask(
   if (!command) return JSON.stringify({ error: "Bitte prüfe die Aufgabe und das Datum." });
   const confirmed = args.confirmed === true;
   if (!confirmed) {
-    return JSON.stringify({
+    return taskPreview(ctx, command, {
       needs_confirmation: true,
       task_id: task.id,
       task_title: task.title,
