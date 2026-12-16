@@ -2,6 +2,9 @@ import "server-only";
 import { z } from "zod";
 import { taskSummarySchema, scopesSchema } from "@ordilo/action-contract";
 import type { createClient } from "@/lib/supabase/admin";
+import { whatsappPilot } from "@/lib/agent/capabilities";
+import { renderList } from "@/lib/agent/replies";
+import { storeContext } from "./context";
 import { invokeChannelTask } from "@/lib/channels/tasks";
 import { digest, open, seal, whatsappConfig, type Config } from "./config";
 import { inbound, replySchema, type Inbound, type Reply } from "./messages";
@@ -40,6 +43,10 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
   }, { action: "tasks.list", input: { status: "open", limit: 8 } });
   if (result.error) throw new Error("Read failed");
   const tasks = taskSummarySchema.array().parse(result.tasks);
+  if (whatsappPilot(job.binding)) {
+    const refs = { visible: tasks, more: !!result.nextOffset, filter: { match: null, from: null, through: null } };
+    return { text: renderList(refs, job.received_at, "compact"), private: true, refs };
+  }
   const lines = tasks.map(t => "• " + t.title.replace(/\s+/g, " ").slice(0, 200) +
     (t.due_date ? " · " + t.due_date.split("-").reverse().join(".") : ""));
   if (result.nextOffset) lines.push("Weitere Aufgaben findest du in Ordilo.");
@@ -100,9 +107,20 @@ async function processJob(client: Backend, config: Config, job: Job) {
     if (job.phase === "inbox") {
       const msg = inbound.parse(payload);
       if (digest(config, "sender", msg.to) !== job.subject) return finish("dead");
-      const response = await reply(config, client, job, msg, await authority(client, job));
+      const auth = await authority(client, job);
+      const response = await reply(config, client, job, msg, auth);
       if (!response) return; // A split has already checkpointed the entire batch.
-      return finish("outbox", seal(config, "outbox:" + job.event_key, { to: msg.to, ...response }));
+      const { refs, ...output } = response;
+      const content = seal(config, "outbox:" + job.event_key, { to: msg.to, ...output });
+      if (refs && auth && job.binding) {
+        const { data, error } = await client.rpc("wa_agent_outbox", {
+          job: job.id, claim: job.lease, actor: auth.actor, family: auth.family, content,
+          sealed: storeContext(config, job.binding, job.event_key, auth, refs),
+        });
+        if (error || !data) throw new Error("Context checkpoint failed");
+        return;
+      }
+      return finish("outbox", content);
     }
     const output = outbound.parse(payload);
     if (digest(config, "sender", output.to) !== job.subject ||

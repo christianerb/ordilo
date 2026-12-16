@@ -29,7 +29,7 @@ export const replySchema = z.object({
   buttons: z.array(z.object({ id: z.string(), title: z.string() })).optional(),
   expires: z.string().optional(),
 });
-export type Reply = z.infer<typeof replySchema>;
+export type Reply = z.infer<typeof replySchema> & { refs?: import("@/lib/agent/context").Context };
 
 export function parseMessages(config: Config, body: unknown) {
   const data = envelope.safeParse(body);

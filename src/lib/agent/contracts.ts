@@ -8,12 +8,16 @@ export const taskIntent = z.strictObject({
   from: z.string().nullable(), through: z.string().nullable(),
 });
 export const plannedIntent = taskIntent.extend({
+  position: z.number().int().min(0).max(8).nullable().optional(),
+  inherit: z.boolean().optional(),
   tone: z.enum(["compact", "agenda"]).optional(),
   purpose: z.enum(["task", "thanks", "hello", "priority", "why", "clock", "unsupported"]).optional(),
 });
 export type Intent = z.infer<typeof plannedIntent>;
 
 export const references = z.strictObject({
+  question: z.enum(["priority", "select"]).optional(),
+  pending: plannedIntent.optional(),
   visible: z.array(taskSummarySchema).max(8), more: z.boolean(),
   filter: taskIntent.pick({ from: true, through: true, match: true }),
 });

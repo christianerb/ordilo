@@ -27,6 +27,7 @@ beforeEach(() => {
   vi.stubEnv("BILLING_ENTITLEMENTS_ENABLED", "0");
   vi.stubEnv("ORDILO_AGENT_WHATSAPP", "0");
   rpc.mockImplementation(async (name, args) => {
+    if (name === "wa_agent_context") return { data: null };
     if (name === "channel_tasks") return { data: { tasks: day, nextOffset: null } };
     if (name === "wa_prepare") return { data: { ...args.command, title: null, due: null, expires: "2026-12-16T12:10:00Z" } };
     if (name === "wa_decide") return { data: { state: args.decision === "confirm" ? "completed" : "rejected" } };
@@ -73,9 +74,21 @@ it("uses the pilot for an allowed binding with one reservation and no model fall
   vi.mocked(understand).mockResolvedValue([{ ...list, action: "create", title: "Test", due: tomorrow }]);
   const proposal = await text("Test morgen");
   expect(proposal?.buttons?.[0].title).toBe("Anlegen");
-  expect(calls()).toEqual(["wa_reserve", "wa_prepare"]);
+  expect(calls()).toEqual(["wa_reserve", "wa_agent_context", "wa_prepare"]);
   vi.mocked(understand).mockRejectedValueOnce(new Error("offline"));
   expect((await text("Test"))?.text).toContain("später");
   expect(understand).toHaveBeenCalledTimes(2);
-  expect(calls()).toEqual(["wa_reserve", "wa_prepare", "wa_reserve"]);
+  expect(calls()).toEqual(["wa_reserve", "wa_agent_context", "wa_prepare", "wa_reserve", "wa_agent_context"]);
+});
+
+it("authenticates conversation snapshots against the entire access boundary", async () => {
+  const { readContext, storeContext } = await import("../context");
+  const refs = { visible: day, more: false, filter: { from: tomorrow, through: tomorrow, match: null } };
+  const data = { source: job.event_key, sealed: storeContext(config, job.binding, job.event_key, auth, refs) };
+  expect(readContext(config, job.binding, auth, data)).toEqual(refs);
+  for (const change of [{ actor: randomUUID() }, { family: randomUUID() }, { scopes: ["tasks.read"] }]) {
+    expect(readContext(config, job.binding, { ...auth, ...change }, data)).toBeUndefined();
+  }
+  expect(readContext(config, randomUUID(), auth, data)).toBeUndefined();
+  expect(readContext(config, job.binding, auth, { ...data, source: randomUUID() })).toBeUndefined();
 });

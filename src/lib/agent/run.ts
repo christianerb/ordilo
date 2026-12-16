@@ -3,18 +3,20 @@ import { z } from "zod";
 import { externalTaskWriteSchema } from "@ordilo/action-contract";
 import { taskTools, type TaskReads } from "./tasks";
 import { smallTalk, directReply, renderList } from "./replies";
+import { followUp, hint, type Context } from "./context";
 import { taskCapabilities } from "./capabilities";
 import { plannedIntent, turnResult, type AgentTurnResult, type Intent } from "./contracts";
 
 export type TurnInput = {
   text: string;
   received: string;
-  previous?: string;
+  context?: Context;
+  quoted?: boolean;
   part?: Intent;
   scopes: readonly string[];
 };
 export type AgentServices = TaskReads & {
-  plan: (input: Pick<TurnInput, "text" | "received" | "previous">) => Promise<unknown>;
+  plan: (input: Pick<TurnInput, "text" | "received"> & { previous?: ReturnType<typeof hint> }) => Promise<unknown>;
 };
 
 export class PlanningError extends Error {}
@@ -39,7 +41,11 @@ export async function runAgentTurn(input: TurnInput, services: AgentServices): P
 }
 
 async function processTurn(input: TurnInput, services: AgentServices): Promise<AgentTurnResult> {
-  const { text, received, previous, part } = input;
+  const { text, received, part } = input;
+  const capabilities = taskCapabilities(input.scopes);
+  const refs = capabilities.read ? input.context : undefined;
+  if (input.quoted && !refs) return clarify(missing);
+  const previous = hint(refs);
   let requests: Intent[];
   try {
     requests = z.array(plannedIntent).parse(part ? [part] : await services.plan({ text, received, previous }));
@@ -50,14 +56,20 @@ async function processTurn(input: TurnInput, services: AgentServices): Promise<A
     return { kind: "unsupported", text: "Bitte schick höchstens fünf Wünsche auf einmal." };
   }
   if (requests.length > 1) return turnResult.parse({ kind: "split", requests });
-  return turnResult.parse(await resolve(requests[0], taskCapabilities(input.scopes), services, received));
+  const intent = requests[0];
+  if (intent.purpose === "priority") {
+    return turnResult.parse({ ...clarify(smallTalk.priority), refs: refs && { ...refs, question: "priority" } });
+  }
+  const next = followUp(intent, refs, part ? "" : text, !!input.quoted);
+  if (!next) return clarify(missing);
+  return turnResult.parse(await resolve(next.intent, capabilities, services, received, next.target));
 }
 
+const missing = "Welche Aufgabe meinst du? Bitte nenne den Titel oder frag noch einmal nach der Liste.";
 const clarify = (text: string) => ({ kind: "clarify" as const, text });
 const reply = (text: string) => ({ kind: "answer" as const, text });
 
-async function resolve(intent: Intent, capabilities: ReturnType<typeof taskCapabilities>, services: AgentServices, received: string) {
-  if (intent.purpose === "priority") return clarify(smallTalk.priority);
+async function resolve(intent: Intent, capabilities: ReturnType<typeof taskCapabilities>, services: AgentServices, received: string, target?: Context["visible"][number]) {
   if (intent.purpose && intent.purpose !== "task") return reply(smallTalk[intent.purpose]);
   const { action, match, title, due, from, through, clearDue } = intent;
   if (clearDue && (due !== null || action !== "update")) return clarify("Welche Frist möchtest du entfernen?");
@@ -65,7 +77,15 @@ async function resolve(intent: Intent, capabilities: ReturnType<typeof taskCapab
   if (action !== "create" && !capabilities.read) return reply("Bitte erlaube in Ordilo das Lesen von Aufgaben.");
   if (action !== "list" && !capabilities[action]) return reply("Bitte erlaube in Ordilo zuerst Vorschläge für Aufgaben.");
   let id: string | undefined;
-  if (action !== "create") {
+  if (target) {
+    const current = await taskTools(services, capabilities.read).current(target);
+    if (!current) return clarify("Die Aufgabe hat sich geändert oder ist nicht mehr offen. Soll ich die Liste neu laden?");
+    if (action === "list") {
+      const refs = { visible: [current], more: false, filter: { match: null, from: null, through: null } };
+      return { ...reply(renderList(refs, received, intent.tone)), refs };
+    }
+    id = current.id;
+  } else if (action !== "create") {
     if (action !== "list" && !match?.trim()) return clarify("Wie heißt die Aufgabe?");
     const tools = taskTools(services, capabilities.read);
     const filter = { match, from, through };
@@ -75,7 +95,8 @@ async function resolve(intent: Intent, capabilities: ReturnType<typeof taskCapab
     const list = renderList(refs, received, intent.tone);
     if (action === "list") return { ...reply(list), refs };
     if (result.visible.length !== 1 || result.more) {
-      return { ...clarify(["Welche Aufgabe meinst du? Nenne bitte den genauen Titel oder das bisherige Datum.", list].join("\n")), refs };
+      return { ...clarify(["Welche Aufgabe meinst du? Nenne bitte den genauen Titel oder das bisherige Datum.", list].join("\n")),
+        refs: { ...refs, question: "select", pending: intent } };
     }
     const selected = await tools.current(result.visible[0]);
     if (!selected) return clarify("Bitte prüfe die Aufgabe noch einmal. Sie könnte sich geändert haben.");

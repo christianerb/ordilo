@@ -11,7 +11,9 @@ import type { Inbound, Reply } from "./messages";
 import { whatsappPilot } from "@/lib/agent/capabilities";
 import { PlanningError, runAgentTurn } from "@/lib/agent/run";
 import type { Intent } from "@/lib/agent/contracts";
+import { directReply } from "@/lib/agent/replies";
 import { planTurn } from "@/lib/agent/plan";
+import { readContext } from "./context";
 import { understand } from "./intent";
 
 type Job = {
@@ -84,9 +86,14 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     if (split.error || !split.data) throw new Error("Split failed");
     return null;
   }
-  async function pilot(previous?: string) {
+  async function pilot() {
+    const history = auth.scopes.includes("tasks.read") ? await client.rpc("wa_agent_context", {
+      ...lease, reply_to: msg.context ? digest(config, "sent", msg.context) : undefined,
+    }) : null;
+    if (history?.error) throw new PlanningError("Context unavailable");
+    const context = history?.data ? readContext(config, job.binding, auth, history.data) : undefined;
     const result = await runAgentTurn({
-      text: msg.text, received: job.received_at, previous, part: msg.part, scopes: auth.scopes,
+      text: msg.text, received: job.received_at, context, quoted: !!msg.context, part: msg.part, scopes: auth.scopes,
     }, {
       plan: input => planTurn(auth.actor, input),
       get: input => invokeChannelTask(client, {
@@ -98,24 +105,31 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     });
     switch (result.kind) {
       case "split": return splitRequests(result.requests);
-      case "clarify": return clarify(result.text);
+      case "clarify":
+      case "answer": return { ...reply(result.text), refs: result.refs };
       case "propose": return prepare(result.command);
       default: return reply(result.text);
     }
   }
   let intent = msg.part;
-  if (intent && enabled) return pilot();
+  if (intent && enabled) {
+    if (!await hasAiDataSharingConsent(auth.actor, client)) return stale;
+    return pilot();
+  }
+  if (intent && intent.purpose) return stale;
   if (!intent) {
     if (!await hasAiDataSharingConsent(auth.actor, client)) {
       return reply("Für freie Texte braucht Ordilo deine KI-Einwilligung. „Offene Aufgaben“ und „Stopp“ gehen ohne KI.");
     }
+    const local = enabled && directReply(msg.text);
+    if (local) return reply(local);
     const { data, error } = await client.rpc("wa_reserve", { ...lease, budget: DAILY_MESSAGE_LIMIT,
       reply_to: msg.context ? digest(config, "sent", msg.context) : undefined,
     });
     if (error) throw new Error("Budget unavailable");
     if (data?.limited) return reply("Euer KI-Limit für heute ist erreicht. „Offene Aufgaben“ geht weiter.");
     if (!data) return reply("Bitte sende deine Frage noch einmal.");
-    const previous = typeof data.context === "string"
+    const previous = !enabled && typeof data.context === "string"
       ? z.string().parse(open(config, "question:" + data.source, data.context)) : undefined;
     const quota = { familyId: auth.family, metric: "chat_answer" as const, operationKey: "wa:" + job.event_key };
     const monthly = billingEntitlementsEnabled();
@@ -126,7 +140,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     }
     if (enabled) {
       try {
-        return await pilot(previous);
+        return await pilot();
       } catch (error) {
         if (!(error instanceof PlanningError)) throw error;
         if (monthly) await releaseMonthlyUsage(quota, client);
