@@ -1,6 +1,5 @@
 import "server-only";
 import { memoryCommand } from "@/lib/agent/memory";
-import { whatsappPilot } from "@/lib/agent/capabilities";
 import { answerFromFile, passages } from "@/lib/agent/document-answer";
 import { hasAiDataSharingConsent } from "@/lib/ai/consent";
 import { DAILY_MESSAGE_LIMIT } from "@/lib/ai/rate-limit";
@@ -19,10 +18,6 @@ const reply = (text: string): Reply => ({ private: true, text });
 const expired = reply("Diese Auswahl ist abgelaufen. Schick mir die Datei bitte noch einmal.");
 const consent = reply("Für die Texterkennung brauche ich deine KI-Einwilligung in Ordilo.");
 const saved = (fileRef: string) => ({ ...reply("Die Datei ist in Ordilo angekommen. Ich lese sie jetzt ein. Antworte direkt auf diese Nachricht, wenn du eine Frage dazu hast."), fileRef });
-
-export function filesEnabled(binding: string) {
-  return whatsappPilot(binding) && !!process.env.ORDILO_WHATSAPP_DOCUMENT_BINDINGS?.split(",").some(id => id.trim() === binding);
-}
 
 async function save(client: Client, config: Config, auth: Access, lease: Lease, source: string, context: string, media: Attachment) {
   const operationKey = "wa_" + source;

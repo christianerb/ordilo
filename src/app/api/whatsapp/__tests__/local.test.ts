@@ -63,6 +63,9 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
   let downloads = 0;
   const replies: { interactive?: { action: { buttons: { reply: { id: string } }[] } }; text?: { body: string } }[] = [];
   vi.stubGlobal("fetch", (input: string, init?: RequestInit) => {
+    if (String(input) === "https://www.hamburg.de/leben-in-hamburg/ferien-feiertage-termine-378818") {
+      return new Response("<td><strong>Herbstferien:</strong><br/>Mo., 11.10.2027 bis Fr., 22.10.2027</td>");
+    }
     if (String(input) === download) {
       downloads++;
       return new Response(bytes);
@@ -218,7 +221,7 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
     await ask("Was hast du dir gemerkt?");
     expect(replies.at(-1)?.text?.body).toContain("noch nichts");
 
-    vi.stubEnv("ORDILO_WHATSAPP_DOCUMENT_BINDINGS", binding.data);
+    vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", number);
     await send({ type: "document", document: { ...media, caption: "Leg das mal an" } });
     const offer = replies.length;
     expect(downloads).toBe(0);
@@ -243,6 +246,22 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
     await ask("Wann geht es los?", saved);
     await ask("Was steht da drin?");
     expect(replies.at(-1)?.text?.body).toContain("19 Uhr");
+
+    await ask("Wann sind die Herbstferien 2027?");
+    expect(replies.at(-1)?.text?.body).toContain("Bundesland");
+    await ask("Hamburg", "sent-" + replies.length);
+    expect(replies.at(-1)?.text?.body).toContain("22. Oktober 2027");
+    await ask("Merk dir: Wir sind in Hamburg");
+    await ask("Hey, trag bei uns mal bitte die ganzen Schulherbstferien ein");
+    const holidays = replies.length;
+    expect(replies.at(-1)?.interactive?.action.buttons[0].reply).toMatchObject({ title: "Eintragen" });
+    const calendar = async () => (await session.from("calendar_events").select("title,starts_on,ends_on,all_day")
+      .eq("family_id", family).throwOnError()).data;
+    expect(await calendar()).toEqual([]);
+    await clickProposal(holidays);
+    expect(replies.at(-1)?.text?.body).toContain("Familienkalender");
+    await clickProposal(holidays);
+    expect(await calendar()).toEqual([{ title: "Herbstferien Hamburg", starts_on: "2027-10-11", ends_on: "2027-10-22", all_day: true }]);
   } finally {
     await admin.from("families").delete().eq("id", family);
     await admin.auth.admin.deleteUser(actor);

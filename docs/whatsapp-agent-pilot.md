@@ -27,3 +27,13 @@ Mit aktiver KI-Einwilligung und Lesefreigabe gelten diese Befehle nur für die f
 - „Antworte kurz“ und „Antworte wieder normal“ ändern die Bestätigung nach dem Speichern. „Ohne Emojis“ und „Mit Emojis“ steuern das Häkchen beim Abhaken. Titel bleiben unverändert.
 
 Diese Befehle laufen lokal im Server ohne Modellaufruf. Die Notizen werden nur auf Nachfrage angezeigt. Sie lösen keine Aktionen oder zeitgesteuerten Nachrichten aus. Die Daten bleiben verschlüsselt in `wa_memory` über das 30-Minuten-Fenster hinaus gespeichert. Widerruf, Rollenwechsel oder Trennung löschen sie. Das Abschalten des Piloten allein löscht sie nicht. Vor einem Schlüsselwechsel den Speicher leeren. Alte Daten lassen sich ohne alten Schlüssel nicht mehr lesen.
+
+## Hamburger Schulferien
+
+Der Pilot benötigt Migration 0110, die bestehende Pilotfreigabe und eine einzelne zusätzlich freigegebene Empfängernummer in `ORDILO_WHATSAPP_PILOT_RECIPIENT` (geschütztes Server-Secret, Landesvorwahl und Nummer nur als Ziffern). Die Kombination aus dieser Nummer und einer bereits freigegebenen Verbindung aktiviert Dokumente und Ferien. Es gibt keinen pauschalen Kalenderzugriff. Die Quelle ist die [Ferienübersicht der Stadt Hamburg](https://www.hamburg.de/leben-in-hamburg/ferien-feiertage-termine-378818). Beim Abruf wird weder die Frage noch ein Familieninhalt übertragen.
+
+„Wann sind die Herbstferien?“ sucht den nächsten veröffentlichten Zeitraum. Bei unbekanntem Ort fragt Ordilo nach dem Bundesland. „Hamburg“ gilt als Antwort für diese Anfrage. „Merk dir: Wir sind in Hamburg“ speichert den Ort auch für spätere Anfragen. „Vergiss Wir sind in Hamburg“ entfernt diese Notiz.
+
+„Trag bei uns mal bitte die ganzen Schulherbstferien ein“ liefert den Vorschlag mit beiden Grenztagen und dem Quellenlink. Erst „Eintragen“ am zugestellten Vorschlag schreibt einen ganztägigen Kalendereintrag mit inklusivem Enddatum. „Abbrechen“ schreibt keinen Termin. Ein Vorschlag läuft nach 15 Minuten ab. Ein identischer Zeitraum mit dem Titel „Herbstferien“ oder „Herbstferien Hamburg“ wird beim Bestätigen erkannt. Keine automatische Wiederholung für andere Jahre.
+
+Der Pilot unterstützt einzelne veröffentlichte Hamburger Herbst-, Weihnachts-, Frühjahrs-, Mai- und Sommerferien. Bei fehlenden oder widersprüchlichen Daten bleibt der Kalender unverändert. Andere Länder, bewegliche schulinterne freie Tage und allgemeine Webrecherche sind noch offen.
