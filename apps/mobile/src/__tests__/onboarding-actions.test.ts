@@ -3,6 +3,7 @@ import {
   completeOnboarding,
   createFamily,
   listMembers,
+  renameFamily,
 } from "../lib/onboarding-actions";
 import { recordProductEvent } from "../lib/analytics";
 
@@ -186,11 +187,19 @@ describe("addMember", () => {
     });
     mockFromHandler = scriptedFrom(linkCheck, insert);
 
-    await addMember("fam-1", { name: "Anna 2", is_self: true });
+    const result = await addMember("fam-1", { name: "Anna 2", is_self: true });
+    expect(result.success).toBe(false);
+    expect(insert.insert).not.toHaveBeenCalled();
+  });
 
-    expect(insert.insert).toHaveBeenCalledWith(
-      expect.objectContaining({ linked_user_id: null }),
-    );
+  it("renames only the chosen family without counting a setup step", async () => {
+    const update = makeQuery({ data: { id: "fam-1" } });
+    mockFromHandler = scriptedFrom(update);
+    expect((await renameFamily("fam-1", "  ")).success).toBe(false);
+    expect((await renameFamily("fam-1", "  Familie Neu ")).success).toBe(true);
+    expect(update.update).toHaveBeenCalledWith({ name: "Familie Neu" });
+    expect(update.eq).toHaveBeenCalledWith("id", "fam-1");
+    expect(recordProductEvent).not.toHaveBeenCalled();
   });
 
   it("mirrors a given role through replace_member_relations", async () => {
@@ -256,18 +265,18 @@ describe("listMembers", () => {
 });
 
 describe("completeOnboarding", () => {
-  it.each([true, false])("records the entry choice, not a claimed capture (%s)", async (startsScan) => {
+  it.each(["scan", "browse", "import"] as const)("records the entry choice, not a claimed capture (%s)", async (entry) => {
     mockFromHandler = scriptedFrom(
       makeQuery({ data: { id: "fam-1" } }),
       makeQuery({}),
       makeQuery({ count: 3 }),
     );
-    await completeOnboarding("fam-1", startsScan);
+    await completeOnboarding("fam-1", entry);
     expect(recordProductEvent).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
         eventName: "onboarding_entry_selected",
-        properties: { entry: startsScan ? "scan" : "browse" },
+        properties: { entry: entry },
       }),
     );
     expect(recordProductEvent).not.toHaveBeenCalledWith(

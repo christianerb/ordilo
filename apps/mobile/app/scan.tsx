@@ -233,7 +233,7 @@ function ScanModalContent({ consentSheet }: { consentSheet: ReactNode }) {
   // opens by itself once — the sheet behind it stays as the fallback
   // (photos, files, a queue that still needs attention). The dock opens
   // the sheet itself, so photos and files are one tap away too.
-  const autoLaunchRef = useRef(auto === "1");
+  const autoLaunchRef = useRef(auto);
 
   const updateQueue = useCallback(
     async (transform: (current: QueueItem[]) => QueueItem[]) => {
@@ -667,16 +667,6 @@ function ScanModalContent({ consentSheet }: { consentSheet: ReactNode }) {
     }
   }, [addToQueue, reviewSingle, scannerBusy]);
 
-  useEffect(() => {
-    if (!queueHydrated || !autoLaunchRef.current) return;
-    autoLaunchRef.current = false;
-    const hasWork = queueRef.current.some(
-      (item) => item.state === "queued" || item.state === "failed",
-    );
-    if (hasWork) return;
-    void runSystemScanner();
-  }, [queueHydrated, runSystemScanner]);
-
   const uploadQueued = useCallback(async () => {
     if (!family) return;
     const actionable = queueRef.current.filter(
@@ -755,6 +745,26 @@ function ScanModalContent({ consentSheet }: { consentSheet: ReactNode }) {
     });
     if (queued) await reviewSingle(queued);
   }, [addToQueue, reviewSingle]);
+
+  useEffect(() => {
+    const source = autoLaunchRef.current;
+    if (!queueHydrated || !source) return;
+    autoLaunchRef.current = undefined;
+    const pending = queueRef.current.some(
+      (item) => item.state === "queued" || item.state === "failed",
+    );
+    if (resume === "1" || pending) return;
+
+    const launch = source === "photos" ? pickImages
+      : source === "file" ? pickFile
+      : source === "camera" || source === "1" ? runSystemScanner
+      : null;
+    if (launch) {
+      void launch().catch(() => {
+        setError("Die Auswahl konnte nicht geöffnet werden. Bitte versuch es nochmal.");
+      });
+    }
+  }, [queueHydrated, resume, pickImages, pickFile, runSystemScanner]);
 
   const removeQueued = useCallback(async (item: QueueItem) => {
     try {

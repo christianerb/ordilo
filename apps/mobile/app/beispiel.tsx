@@ -19,7 +19,7 @@ export default function ExampleScreen() {
       <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + spacing.lg }]}>
         <Text accessibilityRole="header" style={styles.heading}>Ein Brief weniger im Kopf.</Text>
         <Text style={styles.body}>Schau am Beispiel, wie Ordilo hilft. Danach kannst du deinen eigenen Brief scannen.</Text>
-        <FirstValueExample onContinue={startScan} />
+        <FirstValueExample />
         <OrdiloButton
           title="Eigenen Brief scannen"
           icon={<Camera color={colors.warmWhite} size={18} />}

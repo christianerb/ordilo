@@ -133,6 +133,6 @@ export async function resolveUserFamily(
 export function formatFamilyTitle(name: string | null | undefined): string {
   const trimmed = name?.trim() ?? "";
   if (!trimmed) return "Familie";
-  if (/^familie\b/i.test(trimmed)) return trimmed;
+  if (/^(unsere )?familie\b/i.test(trimmed)) return trimmed;
   return `Familie ${trimmed}`;
 }

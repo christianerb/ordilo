@@ -37,6 +37,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { FamilyProfileSheet, type ProfileMode } from "@/src/components/family-profile-sheet";
 import { FamilyAccessPanel } from "@/src/components/family-access-panel";
 import { ConfirmDialog } from "@/src/components/confirm-dialog";
 import { PersonAvatar } from "@/src/components/person";
@@ -81,17 +82,18 @@ import { colors, radii, sizes, spacing, typography } from "@/src/theme/tokens";
  */
 export default function FamilieScreen() {
   const router = useRouter();
-  const { edit } = useLocalSearchParams<{ edit?: string }>();
+  const { edit, invite, child } = useLocalSearchParams<{ edit?: string; invite?: string; child?: string }>();
   const insets = useSafeAreaInsets();
   const { session, signOut } = useSession();
-  const { family } = useFamily();
+  const { family, refresh: refreshFamily } = useFamily();
+  const [mode, setMode] = useState<ProfileMode | null>(child === "1" ? "person" : null);
   const [members, setMembers] = useState<MemberRow[]>([]);
   const [photoUrls, setPhotoUrls] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [memberError, setMemberError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
-  const [inviteConfirmOpen, setInviteConfirmOpen] = useState(false);
+  const [inviteConfirmOpen, setInviteConfirmOpen] = useState(invite === "1" && !!family?.isOwner);
   const [accessRevision, setAccessRevision] = useState(0);
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
   const [inviteError, setInviteError] = useState<string | null>(null);
@@ -161,7 +163,9 @@ export default function FamilieScreen() {
     setCreating(true);
     setInviteError(null);
 
-    const result = await createFamilyInvite(family.id, label);
+    const result = await createFamilyInvite(family.id, label).catch(() => ({
+      success: false as const, error: "Der Link konnte nicht erstellt werden. Bitte versuch es nochmal.",
+    }));
     setCreating(false);
 
     if (!result.success) {
@@ -252,7 +256,11 @@ export default function FamilieScreen() {
         <View style={styles.hero}>
           <Text style={styles.title}>Eure Familie</Text>
           <Text style={styles.subtitle}>
-            Alles Wichtige. Für jeden von euch.
+            {family?.name}
+          </Text>
+          {family?.isOwner ? <OrdiloButton variant="ghost" title="Familienname ändern" onPress={() => setMode("rename")} /> : null}
+          <Text style={styles.subtitle}>
+            Für Kinder reicht ein Profil. Wer mitplanen soll, braucht eine Einladung.
           </Text>
         </View>
 
@@ -280,26 +288,33 @@ export default function FamilieScreen() {
               ))}
             </View>
             {family?.isOwner ? (
-              <Pressable
-                accessibilityHint="Erstellt einen Einladungslink zum Teilen"
-                accessibilityLabel="Person einladen"
-                accessibilityRole="button"
-                disabled={creating}
-                onPress={() => setInviteConfirmOpen(true)}
-                style={({ pressed }) => [
-                  styles.addPerson,
-                  pressed && styles.pressed,
-                ]}
-              >
-                {creating ? (
-                  <ActivityIndicator color={colors.harborBlue} size="small" />
-                ) : (
-                  <Plus color={colors.harborBlue} size={20} strokeWidth={1.8} />
-                )}
-                <Text style={styles.addPersonText}>
-                  {creating ? "Einladung wird erstellt …" : "Person einladen"}
-                </Text>
-              </Pressable>
+              <>
+                {!members.some((person) => person.linked_user_id === session?.user.id) ? (
+                  <OrdiloButton title="Mein Profil anlegen" variant="outline" onPress={() => setMode("self")} />
+                ) : null}
+                <OrdiloButton title="Profil ohne Konto anlegen" variant="outline" onPress={() => setMode("person")} />
+                <Text style={styles.subtitle}>Mit eigenem Konto kann dein Partner alle Familienunterlagen sehen und bearbeiten.</Text>
+                <Pressable
+                  accessibilityHint="Erstellt einen Einladungslink zum Teilen"
+                  accessibilityLabel="Person einladen"
+                  accessibilityRole="button"
+                  disabled={creating}
+                  onPress={() => setInviteConfirmOpen(true)}
+                  style={({ pressed }) => [
+                    styles.addPerson,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  {creating ? (
+                    <ActivityIndicator color={colors.harborBlue} size="small" />
+                  ) : (
+                    <Plus color={colors.harborBlue} size={20} strokeWidth={1.8} />
+                  )}
+                  <Text style={styles.addPersonText}>
+                    {creating ? "Einladung wird erstellt …" : "Person einladen"}
+                  </Text>
+                </Pressable>
+              </>
             ) : null}
             {inviteError ? <InlineNotice message={inviteError} /> : null}
             {inviteUrl ? (
@@ -385,6 +400,16 @@ export default function FamilieScreen() {
         onCancel={() => setInviteConfirmOpen(false)}
         onConfirm={() => { setInviteConfirmOpen(false); void handleInvite(); }}
       />
+      {mode && family?.isOwner ? (
+        <FamilyProfileSheet key={family.id} mode={mode} family={family}
+          onClose={() => setMode(null)}
+          onSaved={() => {
+            setMode(null);
+            if (mode === "rename") void refreshFamily();
+            else void loadMembers();
+          }}
+        />
+      ) : null}
       <MemberEditSheet
         member={editingMember}
         onClose={() => setEditingMember(null)}

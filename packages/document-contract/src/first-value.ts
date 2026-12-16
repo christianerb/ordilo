@@ -3,7 +3,7 @@ export const FIRST_VALUE_EXAMPLE = {
   title: "Ein Brief zum Klassenausflug",
   notice: "Vorbereitetes Beispiel. Es wird nichts gespeichert.",
   letter:
-    "Liebe Familien, für unseren Klassenausflug treffen wir uns um 8 Uhr am Schultor. Bitte geben Sie Ihrem Kind eine Trinkflasche und eine Regenjacke mit. Wir sind um 13 Uhr zurück.",
+    "Liebe Familien, am 12. Juni geht es in den Tierpark. Treffpunkt ist um 8 Uhr am Schultor. Bitte überweisen Sie 12 € bis zum 5. Juni. Bitte geben Sie Ihrem Kind eine Trinkflasche und eine Regenjacke mit.",
   question: "Was muss ich mitgeben?",
   answer: "Eine Trinkflasche und eine Regenjacke.",
   quote:

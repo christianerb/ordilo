@@ -1,33 +1,15 @@
-import {
-  nextOnboardingStep,
-  ONBOARDING_STEPS,
-} from "../lib/onboarding";
+import { DEFAULT_FAMILY_NAME, onboardingEntry, validateFamilyName } from "../lib/onboarding";
+import { formatFamilyTitle } from "../lib/family";
 
-/**
- * Pins the onboarding step order: after the family exists, the members
- * step ("Wen gibt es noch in eurer Familie?") always comes before the
- * ready springboard, and no step jumps past it. Resuming and gating are
- * covered by the family tests (isOnboardingComplete) — this file pins the
- * forward sequence the screen walks with nextOnboardingStep.
- */
-
-describe("ONBOARDING_STEPS", () => {
-  it("walks family name, then members, then ready", () => {
-    expect([...ONBOARDING_STEPS]).toEqual([
-      "family-name",
-      "add-member",
-      "ready",
-    ]);
-  });
+it("can create a family immediately without duplicating its prefix", () => {
+  expect(validateFamilyName(DEFAULT_FAMILY_NAME).success).toBe(true);
+  expect(formatFamilyTitle(DEFAULT_FAMILY_NAME)).toBe("Unsere Familie");
 });
 
-describe("nextOnboardingStep", () => {
-  it("moves from family creation to the members step, never past it", () => {
-    expect(nextOnboardingStep("family-name")).toBe("add-member");
-    expect(nextOnboardingStep("add-member")).toBe("ready");
-  });
-
-  it("keeps the ready springboard terminal", () => {
-    expect(nextOnboardingStep("ready")).toBe("ready");
-  });
+it("distinguishes camera, imports and browsing without claiming an upload", () => {
+  expect(onboardingEntry("camera")).toBe("scan");
+  expect(onboardingEntry("file")).toBe("import");
+  expect(onboardingEntry("photos")).toBe("import");
+  expect(onboardingEntry("family")).toBe("browse");
+  expect(onboardingEntry("browse")).toBe("browse");
 });
