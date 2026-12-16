@@ -1105,3 +1105,30 @@ export async function decideInboundEmailRetention(
     return { success: false, error: FRIENDLY_ERROR };
   }
 }
+
+/** Count the full day before the home agenda is truncated. */
+export function tomorrowBrief(tasks: HeuteTask[], events: HeuteEventOccurrence[], now: Date) {
+  const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  const date = toLocalDateStr(day);
+  const appointments = events.filter((event) => event.date === date);
+  const due = getTodayTasks(tasks, day).length;
+  const counts = [
+    appointments.length ? appointments.length === 1 ? "1 Termin" : `${appointments.length} Termine` : "",
+    due ? due === 1 ? "1 Aufgabe" : `${due} Aufgaben` : "",
+  ].filter(Boolean);
+  return {
+    date,
+    summary: now.getHours() >= 18 && counts.length ? `Morgen habt ihr ${counts.join(" und ")}.` : null,
+    question: appointments.length ? packingQuestion(
+      appointments.map((event) => event.title).join(", "),
+      date,
+      appointments.length === 1 ? appointments[0].attendeeNames : [],
+    ) : null,
+  };
+}
+
+export function packingQuestion(title: string, date: string, names: string[]) {
+  const who = names.length === 1 ? `muss ${names[0]}` : "müssen wir";
+  const when = date.split("-").reverse().join(".");
+  return `Was ${who} am ${when} für „${title}“ mitnehmen? Bitte zeig mir die Fundstellen in unseren Briefen und sag, wenn etwas unklar ist.`;
+}
