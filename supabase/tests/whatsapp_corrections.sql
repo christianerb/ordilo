@@ -19,7 +19,12 @@ begin
   select proposal_id into proposal from public.wa_jobs where id=n;
   update public.wa_jobs set phase='sent',sent_digest='fri' where id=n;
   insert into public.wa_jobs(event_key,subject,binding,received_at,available_at,lease,grants,reserved)
+    values('completion',h,b,now(),now()+interval '60 seconds',l,g,true) returning id into n;
+  assert public.wa_prepare(n,l,jsonb_build_object('action','tasks.complete','id',t)) is not null;
+  update public.wa_jobs set phase='sent',sent_digest='done' where id=n;
+  insert into public.wa_jobs(event_key,subject,binding,received_at,available_at,lease,grants,reserved)
     values('second',h,b,now(),now()+interval '60 seconds',l,g,true) returning id into n;
+  assert public.wa_revision_sources(n,l,'done')='{}'::text[];
   assert public.wa_revision_sources(n,l)=array['first'];
   assert public.wa_revise(n,l,'first','{"due_date":"2026-12-21"}','foreign') is null;
   assert public.wa_revise(n,l,'first','{"status":"done"}') is null;

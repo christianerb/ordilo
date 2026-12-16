@@ -12,7 +12,7 @@ returns text[] language sql stable security invoker set search_path='' as $$
     where j.id=job and j.lease=claim and j.phase='inbox' and j.reserved
       and public.wa_authority(job,claim) is not null and 'tasks.propose'=any(j.grants)
       and s.phase='sent' and s.sent_digest is not null and (reply_to is null or s.sent_digest=reply_to)
-      and p.state='pending' and p.expires_at>now()
+      and p.action in ('tasks.create','tasks.update') and p.state='pending' and p.expires_at>now()
     order by s.available_at desc,s.id desc limit 2
   );
 $$;

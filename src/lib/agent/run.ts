@@ -20,6 +20,10 @@ export type AgentServices = TaskReads & {
   plan: (input: Pick<TurnInput, "text" | "received"> & { previous?: ReturnType<typeof hint>; pendingCount: number }) => Promise<unknown>;
 };
 
+function taskPatch({ title, due, clearDue }: Intent) {
+  return { ...(title !== null && { title }), ...((due !== null || clearDue) && { due_date: due }) };
+}
+
 export class PlanningError extends Error {}
 
 export async function runAgentTurn(input: TurnInput, services: AgentServices): Promise<AgentTurnResult> {
@@ -65,9 +69,7 @@ async function processTurn(input: TurnInput, services: AgentServices): Promise<A
         r.position != null || r.inherit || (r.clearDue && r.due !== null)) {
       return clarify("Was genau soll ich am Vorschlag ändern? Nenn mir bitte nur den neuen Titel oder das Datum.");
     }
-    const patch = revisionPatch.safeParse({
-      ...(r.title !== null && { title: r.title }), ...((r.due !== null || r.clearDue) && { due_date: r.due }),
-    });
+    const patch = revisionPatch.safeParse(taskPatch(r));
     return patch.success ? { kind: "revise", patch: patch.data } : clarify("Welcher Titel oder welches Datum passt besser?");
   }
   if (input.quoted && !refs) return clarify("Was soll ich an diesem Vorschlag ändern?");
@@ -88,7 +90,7 @@ const reply = (text: string) => ({ kind: "answer" as const, text });
 async function resolve(intent: Intent, capabilities: ReturnType<typeof taskCapabilities>, services: AgentServices, received: string, target?: Context["visible"][number]) {
   if (intent.purpose === "revision") return clarify(missing);
   if (intent.purpose && intent.purpose !== "task") return reply(smallTalk[intent.purpose]);
-  const { action, match, title, due, from, through, clearDue } = intent;
+  const { action, match, due, from, through, clearDue } = intent;
   if (clearDue && (due !== null || action !== "update")) return clarify("Welche Frist möchtest du entfernen?");
   if (action === "clarify") return clarify("Welche Aufgabe meinst du und was soll ich damit machen?");
   if (action !== "create" && !capabilities.read) return reply("Bitte erlaube in Ordilo das Lesen von Aufgaben.");
@@ -119,7 +121,7 @@ async function resolve(intent: Intent, capabilities: ReturnType<typeof taskCapab
     if (!selected) return clarify("Bitte prüfe die Aufgabe noch einmal. Sie könnte sich geändert haben.");
     id = selected.id;
   }
-  const values = { ...(title !== null && { title }), ...((due !== null || clearDue) && { due_date: due }) };
+  const values = taskPatch(intent);
   const command = externalTaskWriteSchema.safeParse({
     action: "tasks." + action, ...(id && { id }), ...(action !== "complete" && { values }),
   });
