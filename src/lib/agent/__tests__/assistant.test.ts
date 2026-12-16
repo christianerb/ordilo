@@ -33,7 +33,7 @@ it("chains public dates and private deadline counts without sending task titles,
     return { kind: "tasks" };
   });
   expect(await converse({ actor: "actor-id", profile, reads, received,
-    text: "Setz Mallorca auf die Liste", previous: result?.refs.exchange })).toBeUndefined();
+    text: "Setz Mallorca auf die Liste", previous: result?.refs?.exchange })).toBeUndefined();
 });
 
 it.each(["Wann sind Herbstferien?", "Wann sind Herbstferien in Bayern?"])("does not offer Hamburg for %s", async text => {
