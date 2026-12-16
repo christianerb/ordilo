@@ -617,17 +617,33 @@ const NOTIFICATION_CATEGORY_ROWS: {
 
 function Connections({ familyId }: { familyId: string }) {
   const [items, setItems] = useState<Connection[]>();
+  const [enabled, setEnabled] = useState(false);
+  async function connect() {
+    setBusy(true);
+    try {
+      const { url } = await apiJson<{ url: string }>("/api/whatsapp/link", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ familyId }),
+      });
+      if (!url.startsWith("https://wa.me/")) throw new Error();
+      await Linking.openURL(url);
+    } catch {
+      Alert.alert("WhatsApp konnte nicht geöffnet werden.");
+    } finally {
+      setBusy(false);
+    }
+  }
   const [busy, setBusy] = useState(false);
   async function load(id?: string, scopes?: Scope[]) {
     setBusy(true);
     try {
-      const response = await apiJson<{ connections: Connection[] }>(
+      const response = await apiJson<{ connections: Connection[]; whatsappEnabled?: boolean }>(
         id ? "/api/connections" : "/api/connections?familyId=" + encodeURIComponent(familyId),
         id ? {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ familyId, id, operation: scopes ? "allow" : "revoke", scopes }),
         } : {},
       );
+      setEnabled(Boolean(response.whatsappEnabled));
       setItems(response.connections);
     } catch {
       Alert.alert("Das hat nicht geklappt", "Bitte lade die Liste neu.");
@@ -644,6 +660,9 @@ function Connections({ familyId }: { familyId: string }) {
         disabled={busy}
         onPress={() => void load()}
       />
+      {enabled && <SettingsLinkRow icon={<ArrowLeftRight color={colors.harborBlue} size={20} />}
+        title="WhatsApp verbinden" disabled={busy} onPress={() => void connect()}
+        description="Sende den Text innerhalb von 10 Minuten. Aktualisiere hier die Liste und prüfe deine Nummer. Teile den Code mit niemandem." />}
       {items?.map(item => (
         <Permissions key={item.id + item.grants.join()} item={item} busy={busy} save={load} />
       ))}

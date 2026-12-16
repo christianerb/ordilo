@@ -1,0 +1,84 @@
+// @vitest-environment node
+import { createHmac, randomBytes } from "node:crypto";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { GET, POST } from "../webhook/route";
+import { POST as link } from "../link/route";
+import { whatsappConfig, open, seal, digest } from "@/lib/whatsapp/config";
+import { drainWhatsApp } from "@/lib/whatsapp/worker";
+
+const { rpc, after, id } = vi.hoisted(() => ({ rpc: vi.fn(), after: vi.fn(), id: "660e8400-e29b-41d4-a716-446655440001" }));
+vi.mock("next/server", () => ({ after }));
+vi.mock("@/lib/supabase/admin", () => ({ createClient: () => ({ rpc }) }));
+vi.mock("@/lib/auth/require-user", () => ({ requireUser: async () => ({ status: null }) }));
+vi.mock("@/lib/supabase/server", () => ({ getBearerToken: () => null, createClient: () => ({ rpc }) }));
+
+const origin = "https://ordilo.example";
+const number = "49123456789";
+const secret = randomBytes(32).toString("hex");
+beforeEach(() => {
+  vi.resetAllMocks();
+  for (const [key, value] of Object.entries({
+    APP_SECRET: secret, VERIFY_TOKEN: secret, ACCESS_TOKEN: secret, DATA_KEY: secret,
+    NUMBER: number, PHONE_NUMBER_ID: "123", GRAPH_VERSION: "v23.0",
+  })) vi.stubEnv("WHATSAPP_" + key, value);
+  rpc.mockResolvedValue({ data: true });
+});
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+
+function webhook(text: string, phone = "123", valid = true) {
+  const body = JSON.stringify({ object: "whatsapp_business_account", entry: [{ changes: [{
+    field: "messages", value: { messaging_product: "whatsapp", metadata: { phone_number_id: phone },
+      messages: [{ id: "msg", from: number, timestamp: "1797422400", type: "text", text: { body: text } }] },
+  }] }] });
+  const signature = createHmac("sha256", secret).update(valid ? body : body + " ").digest("hex");
+  return POST(new Request(origin, { method: "POST", body, headers: { "x-hub-signature-256": "sha256=" + signature } }));
+}
+
+it("verifies the raw body and receiver before acknowledging a durable event", async () => {
+  expect(await GET(new Request(origin + "?hub.mode=subscribe&hub.verify_token=" + secret + "&hub.challenge=abc")).text()).toBe("abc");
+  expect((await webhook("Test", "123", false)).status).toBe(403);
+  expect((await webhook("Test", "456")).status).toBe(200);
+  expect(rpc).not.toHaveBeenCalled();
+  rpc.mockResolvedValueOnce({ error: {} });
+  expect((await webhook("Offene Aufgaben")).status).toBe(503);
+  expect(after).not.toHaveBeenCalled();
+  expect((await webhook("Offene Aufgaben")).status).toBe(200);
+  expect(after).toHaveBeenCalledOnce();
+  const [, row] = rpc.mock.calls[1];
+  expect(row.event_id).toBe(rpc.mock.calls[0][1].event_id);
+  expect(JSON.stringify(row)).not.toContain(number);
+  expect(JSON.stringify(row)).not.toContain("Offene Aufgaben");
+  expect(() => open(whatsappConfig()!, "wrong", row.sealed)).toThrow();
+});
+
+it("pairs using only the code digest and rejects a different browser origin", async () => {
+  const request = (from: string) => new Request(origin, {
+    method: "POST", headers: { origin: from }, body: JSON.stringify({ familyId: id }),
+  });
+  expect((await link(request("https://other.invalid"))).status).toBe(403);
+  const url = new URL((await (await link(request(origin))).json()).url);
+  const text = url.searchParams.get("text")!;
+  await webhook(text);
+  expect(rpc.mock.calls[1][1].code_digest).toBe(rpc.mock.calls[0][1].code_digest);
+  expect(JSON.stringify(rpc.mock.calls)).not.toContain(text.slice(7));
+});
+
+it.each([true, false])("checks authority again immediately before sending, valid=%s", async allowed => {
+  const config = whatsappConfig()!;
+  const send = vi.fn().mockResolvedValue(Response.json({ messages: [{ id: "sent" }] }));
+  vi.stubGlobal("fetch", send);
+  const auth = { actor: id, family: id, scopes: ["tasks.read"] };
+  const common = { id: 1, subject: digest(config, "sender", number), binding: id, event_key: "e", lease: id, received_at: new Date().toISOString() };
+  const queue = [{ ...common, phase: "inbox", payload: seal(config, "inbox:e", { command: "text", text: "Offene Aufgaben", to: number }) }];
+  let checks = 0;
+  rpc.mockImplementation((name, args) => {
+    if (name === "wa_claim_job") return { data: queue.shift() };
+    if (name === "wa_authority") return { data: ++checks === 1 || allowed ? auth : null };
+    if (name === "channel_tasks") return { data: { tasks: [{ id, status: "open", due_date: null, title: "Test" }] } };
+    if (args.outcome === "outbox") queue.push({ ...common, phase: "outbox", payload: args.content });
+    return { data: true };
+  });
+  await drainWhatsApp({ rpc } as never);
+  expect(send).toHaveBeenCalledTimes(allowed ? 1 : 0);
+  expect(rpc.mock.calls.some(([, a]) => a.outcome === (allowed ? "sent" : "dead"))).toBe(true);
+});

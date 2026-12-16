@@ -1,0 +1,58 @@
+import { z } from "zod";
+import { digest, seal, type Config } from "./config";
+
+const message = z.object({
+  from: z.string().regex(/^[1-9]\d{6,14}$/), id: z.string().min(1).max(512),
+  timestamp: z.string().regex(/^\d{10}$/), type: z.string(),
+  text: z.object({ body: z.string() }).optional(),
+  interactive: z.object({ type: z.string(), button_reply: z.object({ id: z.string().max(256) }).optional() }).optional(),
+  context: z.object({ id: z.string().max(512).optional() }).optional(),
+  group_id: z.unknown().optional(),
+});
+const envelope = z.object({
+  object: z.literal("whatsapp_business_account"),
+  entry: z.array(z.object({ changes: z.array(z.object({ field: z.string(), value: z.unknown() })) })),
+});
+const change = z.object({
+  messaging_product: z.literal("whatsapp"), metadata: z.object({ phone_number_id: z.string() }),
+  messages: z.array(z.unknown()), group_id: z.unknown().optional(),
+});
+
+export const inbound = z.object({
+  to: z.string(), text: z.string(), command: z.enum(["pair", "stop", "text", "button", "other"]),
+  button: z.string().optional(), context: z.string().optional(),
+});
+export type Inbound = z.infer<typeof inbound>;
+export type Reply = { text: string; private: boolean };
+
+export function parseMessages(config: Config, body: unknown) {
+  const data = envelope.safeParse(body);
+  if (!data.success) return [];
+  return data.data.entry.flatMap(entry => entry.changes.flatMap(item => {
+    const value = change.safeParse(item.value);
+    if (item.field !== "messages" || !value.success || value.data.group_id ||
+        value.data.metadata.phone_number_id !== config.phoneId) return [];
+    return value.data.messages.flatMap(raw => {
+      const parsed = message.safeParse(raw);
+      if (!parsed.success || parsed.data.group_id) return [];
+      const msg = parsed.data;
+      const text = msg.type === "text" ? msg.text?.body.trim() ?? "" : "";
+      const code = /^Ordilo ([\w-]{32})$/.exec(text)?.[1];
+      const button = msg.type === "interactive" && msg.interactive?.type === "button_reply"
+        ? msg.interactive.button_reply?.id : undefined;
+      const command = code ? "pair" : /^(stop|stopp)$/i.test(text) ? "stop"
+        : button ? "button" : text && text.length <= 1500 ? "text" : "other";
+      const event_id = digest(config, "inbound", msg.id);
+      const input: Inbound = {
+        to: msg.from, command, text: command === "text" ? text : "", button,
+        context: msg.context?.id,
+      };
+      return [{
+        event_id, sender: digest(config, "sender", msg.from), command,
+        received: new Date(Number(msg.timestamp) * 1000).toISOString(),
+        masked: "•••• " + msg.from.slice(-4), code_digest: code ? digest(config, "link", code) : null,
+        sealed: seal(config, "inbox:" + event_id, input),
+      }];
+    });
+  }));
+}
