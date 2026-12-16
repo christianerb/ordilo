@@ -29,9 +29,12 @@ vi.mock("@/lib/analytics/api-usage", () => ({
     }
     if (request.text.format.name === "ordilo_plan") {
       expect(request.input).not.toContain("TÜV");
-      expect(message.previous.count).toBe(3);
+      const revision = message.text === "Nee, lieber Montag.";
+      if (revision) expect(message.pendingCount).toBeGreaterThan(0);
+      else expect(message.previous.count).toBe(3);
       const priority = message.text === "Was davon kann warten?";
-      requests = [{ ...first, title: null, action: priority ? "clarify" : "update",
+      requests = revision ? [{ ...first, action: "update", purpose: "revision", title: null, position: null,
+        tone: "compact", inherit: false, due: "2027-01-11" }] : [{ ...first, title: null, action: priority ? "clarify" : "update",
         tone: "compact", purpose: priority ? "priority" : "task", position: priority ? null : 2,
         inherit: false, due: priority ? null : "2027-01-08" }];
     }
@@ -174,6 +177,27 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
     await ask("Offene Aufgaben");
     await ask("Die zweite auf Freitag", expired);
     expect(replies.at(-1)?.text?.body).toContain("Welche Aufgabe");
+
+    // Earlier unconfirmed previews are still pending. Require a quote.
+    await ask("Offene Aufgaben");
+    await ask("Die zweite auf Freitag");
+    const friday = replies.length;
+    const clickProposal = (index: number) => send({ type: "interactive", context: { id: "sent-" + index },
+      interactive: { type: "button_reply", button_reply: replies[index - 1].interactive!.action.buttons[0].reply } });
+    await ask("Nee, lieber Montag.");
+    expect(replies.at(-1)?.text?.body).toContain("mehrere Vorschläge");
+    await ask("Nee, lieber Montag.", "sent-" + friday);
+    const monday = replies.length;
+    expect(replies.at(-1)?.interactive?.action.buttons[0].reply).toMatchObject({ title: "Verschieben" });
+    await ask("Ja");
+    expect(replies.at(-1)?.text?.body).toContain("Button");
+    await clickProposal(friday);
+    expect(replies.at(-1)?.text?.body).toContain("nicht mehr gültig");
+    const due = async () => (await session.from("tasks").select("due_date").eq("id", task.data.id).single()).data?.due_date;
+    expect(await due()).toBe("2027-01-07");
+    await clickProposal(monday);
+    expect(await due()).toBe("2027-01-11");
+    expect(replies.at(-1)?.text?.body).toContain("11. Januar");
   } finally {
     await admin.from("families").delete().eq("id", family);
     await admin.auth.admin.deleteUser(actor);

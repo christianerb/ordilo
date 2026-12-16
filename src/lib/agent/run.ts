@@ -5,18 +5,19 @@ import { taskTools, type TaskReads } from "./tasks";
 import { smallTalk, directReply, renderList } from "./replies";
 import { followUp, hint, type Context } from "./context";
 import { taskCapabilities } from "./capabilities";
-import { plannedIntent, turnResult, type AgentTurnResult, type Intent } from "./contracts";
+import { revisionPatch, plannedIntent, turnResult, type AgentTurnResult, type Intent } from "./contracts";
 
 export type TurnInput = {
   text: string;
   received: string;
   context?: Context;
   quoted?: boolean;
+  pendingCount?: number;
   part?: Intent;
   scopes: readonly string[];
 };
 export type AgentServices = TaskReads & {
-  plan: (input: Pick<TurnInput, "text" | "received"> & { previous?: ReturnType<typeof hint> }) => Promise<unknown>;
+  plan: (input: Pick<TurnInput, "text" | "received"> & { previous?: ReturnType<typeof hint>; pendingCount: number }) => Promise<unknown>;
 };
 
 export class PlanningError extends Error {}
@@ -44,17 +45,32 @@ async function processTurn(input: TurnInput, services: AgentServices): Promise<A
   const { text, received, part } = input;
   const capabilities = taskCapabilities(input.scopes);
   const refs = capabilities.read ? input.context : undefined;
-  if (input.quoted && !refs) return clarify(missing);
+  const pendingCount = capabilities.create ? Math.min(input.pendingCount ?? 0, 2) : 0;
+  if (input.quoted && !refs && !pendingCount) return clarify(missing);
   const previous = hint(refs);
   let requests: Intent[];
   try {
-    requests = z.array(plannedIntent).parse(part ? [part] : await services.plan({ text, received, previous }));
+    requests = z.array(plannedIntent).parse(part ? [part] : await services.plan({ text, received, previous, pendingCount }));
   } catch {
     throw new PlanningError("Invalid task plan");
   }
   if (!requests.length || requests.length > 5) {
     return { kind: "unsupported", text: "Bitte schick höchstens fünf Wünsche auf einmal." };
   }
+  if (requests.some(r => r.purpose === "revision")) {
+    if (!pendingCount) return clarify("Ich finde keinen passenden offenen Vorschlag. Was möchtest du ändern?");
+    if (pendingCount > 1) return clarify("Ich habe mehrere Vorschläge offen. Antworte bitte direkt auf den, den du ändern möchtest.");
+    const [r] = requests;
+    if (part || requests.length !== 1 || r.action !== "update" || r.match || r.from || r.through ||
+        r.position != null || r.inherit || (r.clearDue && r.due !== null)) {
+      return clarify("Was genau soll ich am Vorschlag ändern? Nenn mir bitte nur den neuen Titel oder das Datum.");
+    }
+    const patch = revisionPatch.safeParse({
+      ...(r.title !== null && { title: r.title }), ...((r.due !== null || r.clearDue) && { due_date: r.due }),
+    });
+    return patch.success ? { kind: "revise", patch: patch.data } : clarify("Welcher Titel oder welches Datum passt besser?");
+  }
+  if (input.quoted && !refs) return clarify("Was soll ich an diesem Vorschlag ändern?");
   if (requests.length > 1) return turnResult.parse({ kind: "split", requests });
   const intent = requests[0];
   if (intent.purpose === "priority") {
@@ -70,6 +86,7 @@ const clarify = (text: string) => ({ kind: "clarify" as const, text });
 const reply = (text: string) => ({ kind: "answer" as const, text });
 
 async function resolve(intent: Intent, capabilities: ReturnType<typeof taskCapabilities>, services: AgentServices, received: string, target?: Context["visible"][number]) {
+  if (intent.purpose === "revision") return clarify(missing);
   if (intent.purpose && intent.purpose !== "task") return reply(smallTalk[intent.purpose]);
   const { action, match, title, due, from, through, clearDue } = intent;
   if (clearDue && (due !== null || action !== "update")) return clarify("Welche Frist möchtest du entfernen?");

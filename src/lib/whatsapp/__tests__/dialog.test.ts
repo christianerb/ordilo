@@ -27,6 +27,7 @@ beforeEach(() => {
   vi.stubEnv("BILLING_ENTITLEMENTS_ENABLED", "0");
   vi.stubEnv("ORDILO_AGENT_WHATSAPP", "0");
   rpc.mockImplementation(async (name, args) => {
+    if (name === "wa_revision_sources") return { data: [] };
     if (name === "wa_agent_context") return { data: null };
     if (name === "channel_tasks") return { data: { tasks: day, nextOffset: null } };
     if (name === "wa_prepare") return { data: { ...args.command, title: null, due: null, expires: "2026-12-16T12:10:00Z" } };
@@ -74,11 +75,11 @@ it("uses the pilot for an allowed binding with one reservation and no model fall
   vi.mocked(understand).mockResolvedValue([{ ...list, action: "create", title: "Test", due: tomorrow }]);
   const proposal = await text("Test morgen");
   expect(proposal?.buttons?.[0].title).toBe("Anlegen");
-  expect(calls()).toEqual(["wa_reserve", "wa_agent_context", "wa_prepare"]);
+  expect(calls()).toEqual(["wa_reserve", "wa_agent_context", "wa_revision_sources", "wa_prepare"]);
   vi.mocked(understand).mockRejectedValueOnce(new Error("offline"));
   expect((await text("Test"))?.text).toContain("später");
   expect(understand).toHaveBeenCalledTimes(2);
-  expect(calls()).toEqual(["wa_reserve", "wa_agent_context", "wa_prepare", "wa_reserve", "wa_agent_context"]);
+  expect(calls()).toEqual(["wa_reserve", "wa_agent_context", "wa_revision_sources", "wa_prepare", "wa_reserve", "wa_agent_context", "wa_revision_sources"]);
 });
 
 it("authenticates conversation snapshots against the entire access boundary", async () => {
