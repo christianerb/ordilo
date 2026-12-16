@@ -3,6 +3,7 @@ import { z } from "zod";
 import { masked, previousExchange, remember, type publicProfile } from "./conversation";
 import { runLoop, type ReadTool } from "./loop";
 import { taskTools, type TaskReads } from "./tasks";
+import { browserTool } from "./browser";
 import { webTool } from "./research";
 import { holidayIntent, hamburgCalendar, holidayRequest, researchHamburg } from "./school-holidays";
 import { voice } from "./voice";
@@ -52,6 +53,9 @@ export async function converse(input: Input) {
   const sources = new Set<string>();
   if (input.privateNames && process.env.ORDILO_AGENT_WEB === "1") {
     reads.searchWeb = webTool(text, input.privateNames, sources);
+    const endpoint = process.env.ORDILO_BROWSER_WS;
+    const hosts = process.env.ORDILO_BROWSER_HOSTS?.split(",").map(host => host.trim()).filter(Boolean);
+    if (endpoint && hosts?.length) reads.openSource = browserTool(sources, endpoint, hosts);
   }
   if (!localBreak) delete reads.hamburgSchoolBreak;
   const decision = await runLoop(actor, {
