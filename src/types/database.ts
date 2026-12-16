@@ -144,6 +144,19 @@ export type LexicalSearchRow = {
 export type Database = {
   public: {
     Tables: {
+      mcp_grants: {
+        Row: {
+          code_hash: string; challenge: string; client_id: string; redirect_uri: string;
+          resource: string; actor_id: string; family_id: string; label: string;
+          scopes: string[]; valid_until: string; binding: string | null; token_hash: string | null;
+        };
+        Insert: {
+          code_hash: string; challenge: string; client_id: string; redirect_uri: string;
+          resource: string; actor_id: string; family_id: string; label: string; scopes: string[];
+        };
+        Update: never;
+        Relationships: [];
+      };
       api_usage: {
         Row: {
           id: string; operation_id: string; operation: string; user_id: string | null;
@@ -1799,6 +1812,17 @@ export type Database = {
     };
     Views: Record<string, never>;
     Functions: {
+      exchange_mcp_code: {
+        Args: {
+          code_digest: string; verifier_challenge: string; client_name: string; callback_uri: string;
+          audience: string; access_digest: string; subject_digest: string;
+        };
+        Returns: string[] | null;
+      };
+      resolve_mcp_token: {
+        Args: { access_digest: string; audience: string };
+        Returns: Record<string, unknown> | null;
+      };
       manage_channels: {
         Args: { family: string; operation?: string; connection_id?: string; scopes?: string[] };
         Returns: Record<string, unknown>;

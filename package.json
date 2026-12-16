@@ -27,6 +27,7 @@
   "dependencies": {
     "@ai-sdk/openai": "4.0.7",
     "@ai-sdk/react": "^4.0.17",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@ordilo/action-contract": "^0.1.0",
     "@ordilo/chat-contract": "^0.1.0",
     "@ordilo/contact-contract": "^0.1.0",
