@@ -15,7 +15,14 @@ export const plannedIntent = taskIntent.extend({
 });
 export type Intent = z.infer<typeof plannedIntent>;
 
+export const exchange = z.strictObject({
+  question: z.string().max(600), answer: z.string().max(900),
+  revision: z.uuid().nullable(),
+});
+export type Exchange = z.infer<typeof exchange>;
+
 export const references = z.strictObject({
+  exchange: exchange.optional(),
   question: z.enum(["priority", "select"]).optional(),
   pending: plannedIntent.optional(),
   visible: z.array(taskSummarySchema).max(8), more: z.boolean(),
