@@ -1,13 +1,28 @@
+-- Serialize both profile creation and linking, without rewriting legacy rows.
+create or replace function public.guard_family_profile_link()
+returns trigger language plpgsql security invoker set search_path = '' as $$
+begin
+  if new.linked_user_id is null then return new; end if;
+  if tg_op = 'UPDATE' and old.linked_user_id = new.linked_user_id
+      and old.family_id = new.family_id then return new; end if;
+  perform pg_advisory_xact_lock(hashtextextended(new.family_id::text || new.linked_user_id::text, 0));
+  if exists (select from public.family_members
+      where family_id = new.family_id and linked_user_id = new.linked_user_id and id <> new.id) then
+    raise exception 'Du hast schon ein Profil' using errcode = '23505';
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists guard_family_profile_link on public.family_members;
+create trigger guard_family_profile_link before insert or update of family_id, linked_user_id
+  on public.family_members for each row execute function public.guard_family_profile_link();
+
 -- An invitation grants access. Only an explicit choice identifies a profile.
 create or replace function public.link_my_family_profile(p_family_id uuid, p_member_id uuid)
 returns void language plpgsql security invoker set search_path = '' as $$
 begin
   if auth.uid() is null or not public.user_belongs_to_family(p_family_id) then
     raise exception 'Kein Zugriff';
-  end if;
-  perform pg_advisory_xact_lock(hashtextextended(p_family_id::text || auth.uid()::text, 0));
-  if exists (select from public.family_members where family_id = p_family_id and linked_user_id = auth.uid()) then
-    raise exception 'Du hast schon ein Profil';
   end if;
   update public.family_members set linked_user_id = auth.uid()
     where id = p_member_id and family_id = p_family_id and linked_user_id is null;

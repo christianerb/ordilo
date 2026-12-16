@@ -1145,6 +1145,7 @@ export default function PlanScreen() {
     <Screen>
       {view === "calendar" ? (
         <CalendarView
+          accepted={accepted}
           activeMonth={activeMonth}
           createdEntryId={justCreatedId}
           entries={dayEntries}
@@ -1641,6 +1642,7 @@ function QuickTaskEntry({
  * urgency, so neither view hides a kind of thing the other one shows.
  */
 function CalendarView({
+  accepted,
   activeMonth,
   createdEntryId,
   entries,
@@ -1658,6 +1660,7 @@ function CalendarView({
   tasks,
   todayStr,
 }: {
+  accepted: TaskAcceptance[];
   activeMonth: Date;
   /** A freshly created entry animates its arrival in the day list. */
   createdEntryId?: string | null;
@@ -1840,6 +1843,7 @@ function CalendarView({
         <View style={styles.eventList}>
           {entries.map((entry) => (
             <PlanRow
+              accepted={accepted}
               entry={entry}
               entryMotion={
                 entry.id === createdEntryId ? entryArrival : undefined
@@ -1882,7 +1886,7 @@ function PlanRow({
   todayStr,
 }: {
   acceptBusy?: string | null;
-  accepted?: TaskAcceptance[];
+  accepted: TaskAcceptance[];
   entry: PlanEntry;
   /** Set on the one freshly created row — never on an ordinary visit. */
   entryMotion?: BaseAnimationBuilder;
@@ -2020,7 +2024,7 @@ function SwipeableTaskRow({
   todayStr,
 }: {
   acceptBusy?: string | null;
-  accepted?: TaskAcceptance[];
+  accepted: TaskAcceptance[];
   entryMotion?: BaseAnimationBuilder;
   exitMotion?: BaseAnimationBuilder;
   members: FamilyMemberOption[];
@@ -2136,7 +2140,7 @@ function TaskRow({
   todayStr,
 }: {
   acceptBusy?: string | null;
-  accepted?: TaskAcceptance[];
+  accepted: TaskAcceptance[];
   members: FamilyMemberOption[];
   onAcceptHandoff?: () => void;
   onAssign: () => void;
@@ -2158,14 +2162,10 @@ function TaskRow({
   const dueLabel = showDay ? formatPlanEntryWhen(entry, todayStr) : null;
   const assignee = members.find((member) => member.id === task.assigned_to) ?? null;
 
-  // Assigned, but not yet accepted — the dashed ring below says so on
-  // its own; a separate "Für X vorgesehen" line would just repeat it in
-  // words. Undefined `accepted` (the calendar day list never loads it)
-  // keeps every avatar solid, exactly as before this existed.
   const assignedTo = task.assigned_to;
-  const acceptedBy = accepted?.find((a) => a.task_id === task.id)?.member_id;
+  const acceptedBy = accepted.find((a) => a.task_id === task.id)?.member_id;
   const pending =
-    accepted !== undefined && !done && assignedTo !== null && assignedTo !== acceptedBy;
+    !done && assignedTo !== null && assignedTo !== acceptedBy;
   const canAccept =
     pending &&
     assignedTo !== null &&

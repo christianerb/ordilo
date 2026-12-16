@@ -229,6 +229,12 @@ describe("native motion wiring", () => {
     expect(bar).not.toContain("withRepeat");
   });
 
+  it("passes the same handoff receipts through the calendar and list", () => {
+    const plan = source("app/(tabs)/plan.tsx");
+    expect(plan).toMatch(/<CalendarView\s+accepted=\{accepted\}/);
+    expect(plan.match(/<PlanRow\s+(?:acceptBusy=\{acceptBusy\}\s+)?accepted=\{accepted\}/g)).toHaveLength(2);
+  });
+
   it("lets plan rows arrive, depart, and settle instead of teleporting", () => {
     const plan = source("app/(tabs)/plan.tsx");
     const motion = source("src/theme/motion.ts");
