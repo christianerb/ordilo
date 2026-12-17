@@ -27,10 +27,9 @@ function clockTimes(text: string) {
 
 export function missingTaskTime(text: string, title: string) {
   const requested = clockTimes(text);
-  if (!requested.length || !timedTaskRequest(text)) return false;
+  if (!requested.length || !/\baufgabe\b/iu.test(text)) return false;
   const proposed = clockTimes(title);
-  return !proposed.length || proposed.some(time => !requested.includes(time)) ||
-    (requested.length === 1 && proposed.length !== 1);
+  return requested.length !== proposed.length || requested.some((time, index) => time !== proposed[index]);
 }
 
 export function directReply(text: string) {
