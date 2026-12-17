@@ -18,8 +18,9 @@ export function quickRequest(raw: string, received: string): QuickRequest | unde
       from: day, through: day, clearDue: false, purpose: "task", tone: day ? "agenda" : "compact" } };
   }
   if (/[.!?;\n]|\b(?:und|auch|noch|außerdem|oder|dann|aber|nicht|statt|lieber|diese|dazu|dafür|davon|recherchiere|suche|plane|kalender|täglich|jeden)\b/iu.test(text)) return;
-  if (/^(?:lege?|erstelle?|trage?|stelle?|mache?|kannst du(?=.*\b(?:anlegen|erstellen|eintragen|einstellen)\b)) (?:mir |bitte |für mich )*(?:eine |neue |eine neue )aufgabe\b/i.test(text)
-      && !/erinner|weck|benachrichtig/i.test(text)) return { kind: "create" };
+  const create = /^(?:lege?|erstelle?|trage?|stelle?|mache?|kannst du(?=.*\b(?:anlegen|erstellen|eintragen|einstellen)\b)) (?:mir |bitte |für mich )*(?:eine |neue |eine neue )aufgabe\b/i.test(text)
+    || /^aufgabe für (?:heute|morgen)[:,]? .+/i.test(text);
+  if (create && !/erinner|weck|benachrichtig/i.test(text)) return { kind: "create" };
 
   const match = /^erinnere? mich (?:bitte )?(?:in (\d{1,3}|einer) (minuten?|stunden?)|(?:(heute|morgen) )?um ([01]?\d|2[0-3])(?::([0-5]\d)(?: uhr)?| uhr)) (?:bitte )?an ([^,]{2,140})$/i.exec(text);
   if (!match) return;

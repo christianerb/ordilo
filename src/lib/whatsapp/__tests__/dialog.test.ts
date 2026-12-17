@@ -131,11 +131,15 @@ it("keeps memory commands local and binds encrypted notes to a single connection
   expect(understand).not.toHaveBeenCalled();
 });
 
-it("only runs a conversation for the bound recipient after the normal reservation", async () => {
+function enableConversationPilot() {
   vi.stubEnv("ORDILO_AGENT_WHATSAPP", "1");
   vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", job.binding);
   vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", config.number);
   vi.stubEnv("ORDILO_AGENT_LOOP", "1");
+}
+
+it("only runs a conversation for the bound recipient after the normal reservation", async () => {
+  enableConversationPilot();
   const loop = await import("@/lib/agent/loop");
   const run = vi.spyOn(loop, "runLoop").mockResolvedValue({ kind: "answer", text: "Was beschäftigt dich?" });
   try {
@@ -149,10 +153,7 @@ it("only runs a conversation for the bound recipient after the normal reservatio
 });
 
 it("plans a timed pickup alongside today's list without a second model call or alarm", async () => {
-  vi.stubEnv("ORDILO_AGENT_WHATSAPP", "1");
-  vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", job.binding);
-  vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", config.number);
-  vi.stubEnv("ORDILO_AGENT_LOOP", "1");
+  enableConversationPilot();
   const loop = await import("@/lib/agent/loop");
   const run = vi.spyOn(loop, "runLoop").mockResolvedValue({ kind: "tasks" });
   try {
@@ -180,10 +181,7 @@ it.each(["Paket holen", "Paket um 16 Uhr holen", "Paket um 15:00 holen"])("check
 });
 
 it("asks about the reminder instead of denying support after a split", async () => {
-  vi.stubEnv("ORDILO_AGENT_WHATSAPP", "1");
-  vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", job.binding);
-  vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", config.number);
-  vi.stubEnv("ORDILO_AGENT_LOOP", "1");
+  enableConversationPilot();
   const result = await dialog(client, config, job, auth, {
     command: "text", to: config.number, text: "Was steht an? Erinnere mich daran um 15 Uhr.",
     part: { ...list, action: "clarify", purpose: "clock" },
@@ -193,10 +191,7 @@ it("asks about the reminder instead of denying support after a split", async () 
 });
 
 it("skips conversation for explicit tasks and does not split trailing thanks", async () => {
-  vi.stubEnv("ORDILO_AGENT_WHATSAPP", "1");
-  vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", job.binding);
-  vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", config.number);
-  vi.stubEnv("ORDILO_AGENT_LOOP", "1");
+  enableConversationPilot();
   await text("Zeig mir bitte die offenen Aufgaben. Danke!");
   expect(calls()).toEqual(["wa_reserve", "channel_tasks"]);
   expect(understand).not.toHaveBeenCalled();
@@ -210,4 +205,16 @@ it("skips conversation for explicit tasks and does not split trailing thanks", a
   expect(calls()).toContain("wa_prepare");
   expect(calls()).not.toContain("wa_memory_read");
   expect(calls()).not.toContain("wa_split");
+});
+
+it("keeps a spoken clock time in the short task proposal, without an alarm", async () => {
+  enableConversationPilot();
+  vi.mocked(understand).mockResolvedValue([{ ...list, action: "create", title: "Paket um 15 Uhr holen",
+    from: null, through: null }]);
+  const proposal = await text("Aufgabe für heute, um 15 Uhr das Paket holen. Danke!");
+  expect(proposal?.text).toContain("15 Uhr");
+  expect(proposal?.buttons?.[0].title).toBe("Anlegen");
+  expect(understand).toHaveBeenCalledOnce();
+  expect(calls()).not.toContain("wa_memory_read");
+  expect(calls()).not.toContain("wa_remind");
 });
