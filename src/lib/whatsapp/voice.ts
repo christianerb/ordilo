@@ -34,7 +34,8 @@ export async function transcribeNote(client: ReturnType<typeof createClient>, co
       return { error: "Ich konnte die Aufnahme nicht lesen. Nimm sie bitte noch mal direkt in WhatsApp auf. Bis zu zwei Minuten und 4 MB gehen." };
     }
     stage = "authority";
-    if (!await stillAllowed() || await getAiDataSharingStatus(auth.actor, client) !== "granted") return unavailable;
+    const [allowed, consent] = await Promise.all([stillAllowed(), getAiDataSharingStatus(auth.actor, client)]);
+    if (!allowed || consent !== "granted") return unavailable;
     stage = "transcription";
     const body = new FormData();
     body.append("file", new Blob([new Uint8Array(bytes)], { type: "audio/ogg" }), "voice.ogg");

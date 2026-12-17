@@ -8,6 +8,7 @@ import { digest, whatsappConfig } from "@/lib/whatsapp/config";
 import { drainWhatsApp } from "@/lib/whatsapp/worker";
 import { createClient as adminClient } from "@/lib/supabase/admin";
 
+let transcript = "Wann geht es los?";
 vi.mock("next/server", () => ({ after: vi.fn() }));
 vi.mock("@/lib/analytics/api-usage", () => ({
   withUsageScope: (_scope: unknown, run: () => unknown) => run(),
@@ -16,7 +17,7 @@ vi.mock("@/lib/analytics/api-usage", () => ({
       expect(_url).toBe("https://api.openai.com/v1/audio/transcriptions");
       expect(init.body.get("model")).toBe("gpt-transcribe");
       expect(init.body.get("file")).toMatchObject({ type: "audio/ogg", name: "voice.ogg" });
-      return Response.json({ text: "Wann geht es los?" });
+      return Response.json({ text: transcript });
     }
     const request = JSON.parse(String(init.body));
     expect(request.store).toBe(false);
@@ -37,6 +38,10 @@ vi.mock("@/lib/analytics/api-usage", () => ({
         usage: { input_tokens: 10, output_tokens: 20, total_tokens: 30 } });
     }
     const message = JSON.parse(request.input);
+    if (request.text.format.name === "ordilo_reminder_check") {
+      expect(request.reasoning.effort).toBe("none");
+      return Response.json({ object: "response", output: [{ type: "message", content: [{ type: "output_text", text: '{"ok":true}' }] }] });
+    }
     const first = { clearDue: false,
       action: "create", title: "TÜV", due: "2027-01-01", match: null, from: null, through: null,
     };
@@ -332,7 +337,11 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
     await admin.from("calendar_events").delete().eq("id", occupied.data.id).throwOnError();
     await ask("Trag die bitte ein");
     expect(replies.at(-1)?.interactive?.action.buttons[0].reply).toMatchObject({ title: "Eintragen" });
-    await ask("Erinnere mich in einer Stunde an Koffer packen");
+    const beforeVoice = replies.length;
+    transcript = "Erinnere mich in einer Stunde an Koffer packen. Danke!";
+    await send({ type: "audio", audio });
+    expect(recordings).toBe(2);
+    expect(replies).toHaveLength(beforeVoice + 1);
     expect(replies.at(-1)?.interactive?.action.buttons[0].reply).toMatchObject({ title: "Ja, erinner mich" });
     await clickProposal(replies.length);
     expect(replies.at(-1)?.text?.body).toContain("ich erinnere dich hier");

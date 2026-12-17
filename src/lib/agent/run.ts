@@ -61,6 +61,8 @@ async function processTurn(input: TurnInput, services: AgentServices): Promise<A
   if (!requests.length || requests.length > 5) {
     return { kind: "unsupported", text: "Bitte schick höchstens fünf Wünsche auf einmal." };
   }
+  const substantive = requests.filter(r => r.purpose !== "thanks" && r.purpose !== "hello");
+  if (substantive.length) requests = substantive;
   if (requests.some(r => r.purpose === "revision")) {
     if (!pendingCount) return clarify("Ich finde keinen passenden offenen Vorschlag. Was möchtest du ändern?");
     if (pendingCount > 1) return clarify("Ich habe mehrere Vorschläge offen. Antworte bitte direkt auf den, den du ändern möchtest.");
