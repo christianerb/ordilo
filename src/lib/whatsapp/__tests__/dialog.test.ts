@@ -209,12 +209,11 @@ it("skips conversation for explicit tasks and does not split trailing thanks", a
 
 it("keeps a spoken clock time in the short task proposal, without an alarm", async () => {
   enableConversationPilot();
-  vi.mocked(understand).mockResolvedValue([{ ...list, action: "create", title: "Paket um 15 Uhr holen",
-    from: null, through: null }]);
   const proposal = await text("Aufgabe für heute, um 15 Uhr das Paket holen. Danke!");
   expect(proposal?.text).toContain("15 Uhr");
   expect(proposal?.buttons?.[0].title).toBe("Anlegen");
-  expect(understand).toHaveBeenCalledOnce();
+  expect(understand).not.toHaveBeenCalled();
+  expect(calls()).toEqual(["wa_reserve", "wa_prepare"]);
   expect(calls()).not.toContain("wa_memory_read");
   expect(calls()).not.toContain("wa_remind");
 });

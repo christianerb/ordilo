@@ -124,7 +124,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       if (!safe) return reply("Ich kann nur einfache Alltagserinnerungen übernehmen. Woran genau soll ich dich wann erinnern?");
       return offerReminder(client, config, job, msg.to, { at: quick.at, text: quick.subject });
     }
-    const standalone = quick?.kind === "list";
+    const standalone = quick?.kind === "direct";
     const chat = conversational && !quick && !msg.part && (msg.context || !timedTaskRequest(msg.text));
     const [history, pending, profile] = await Promise.all([
       !standalone && auth.scopes.includes("tasks.read") ? client.rpc("wa_agent_context", source) : null,
@@ -171,7 +171,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       pendingCount: sources.length, text: msg.text, received: job.received_at,
       context: context?.exchange ? undefined : context, quoted: !!msg.context, part: msg.part, scopes: auth.scopes,
     }, {
-      plan: async input => standalone ? [quick.intent] : planTurn(auth.actor, input, quick?.kind === "create"), ...reads,
+      plan: async input => standalone ? [quick.intent] : planTurn(auth.actor, input, quick?.kind === "planCreate"), ...reads,
     });
     switch (result.kind) {
       case "revise": {
