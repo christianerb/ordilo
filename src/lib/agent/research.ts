@@ -46,7 +46,7 @@ export function webTool(message: string, privateNames: () => Promise<string[]>, 
         if (!isSafePublicSourceUrl(url)) continue;
         const href = canonical(url);
         if (href.length <= 350) titles.set(href, title?.slice(0, 100) ?? "");
-        if (titles.size === 3) break;
+        if (titles.size === 6) break;
       }
       const urls = [...titles.keys()];
       if (!urls.length || !result.summary.trim()) return { unavailable: true };

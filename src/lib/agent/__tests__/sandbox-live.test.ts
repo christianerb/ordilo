@@ -12,7 +12,7 @@ it.runIf(process.env.ORDILO_BROWSER_LOCAL === "1").each(["https://example.org", 
   const { downloadPage, offlineReader } = await import("../sandbox-reader");
   const download = downloadPage
     .replace('import { writeFile } from "node:fs/promises";', `
-      const files = new Map();
+      const files = new Map([["data.json", "[]"]]);
       const writeFile = async (path, data) => files.set(path, data.toString());
       const readFile = async path => files.get(path);
     `)
@@ -25,7 +25,9 @@ it.runIf(process.env.ORDILO_BROWSER_LOCAL === "1").each(["https://example.org", 
           '<script src="/login.js"></script><script src="https://other.invalid/app.js"></script>' +
           '<script src="app.js"></script><script>document.forms[0].submit();fetch("/book",{method:"POST"}).catch(()=>{})</script>';
         const js = 'document.querySelector("main").innerHTML = ' + JSON.stringify('<a href="info">Dynamischer Preis</a>');
-        const data = [Buffer.from(requests.length === 1 ? html : js)];
+        const load = 'fetch("/api/prices?page=1").then(r=>r.json()).then(d=>document.querySelector("main").append(d.price)).catch(()=>{});' +
+          'fetch("/api/items",{headers:{Authorization:"test"}}).catch(()=>{});';
+        const data = [Buffer.from(requests.length === 1 ? html : js + ";" + load)];
         ready(Object.assign(data, { complete: true, statusCode: 200,
           headers: { "content-type": requests.length === 1 ? "text/html" : "text/javascript" } }));
         return { on() {} };
@@ -35,7 +37,11 @@ it.runIf(process.env.ORDILO_BROWSER_LOCAL === "1").each(["https://example.org", 
     import { chromium } from "playwright-core";
     const browser = await chromium.launch({channel: "chrome"});
     try {
-      ${offlineReader}
+      { ${offlineReader} }
+      const initial = JSON.parse(files.get("result.json"));
+      if (initial.requests.length !== 1 || initial.requests[0] !== "https://example.org/api/prices?page=1") throw Error("Unexpected request");
+      files.set("data.json", JSON.stringify([[initial.requests[0], JSON.stringify({price: " 42 EUR"})]]));
+      { ${offlineReader} }
       console.log(JSON.stringify({ requests, page: JSON.parse(files.get("result.json")) }));
     } finally { await browser.close(); }
   `;
@@ -44,6 +50,6 @@ it.runIf(process.env.ORDILO_BROWSER_LOCAL === "1").each(["https://example.org", 
   expect(run.status, run.stderr.slice(0, 500)).toBe(0);
   expect(JSON.parse(run.stdout)).toEqual({
     requests: [new URL(url).href, "https://example.org/angebote/app.js"],
-    page: { text: "Dynamischer Preis", links: [{ href: "https://example.org/angebote/info", label: "Dynamischer Preis" }] },
+    page: { requests: [], served: 1, text: "Dynamischer Preis 42 EUR", links: [{ href: "https://example.org/angebote/info", label: "Dynamischer Preis" }] },
   });
 }, 15000);

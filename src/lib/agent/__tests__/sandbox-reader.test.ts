@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from "vitest";
-import { publicPage } from "../public-source";
+import { publicDataUrl, publicPage } from "../public-source";
 import { browserTool, sourceLinks } from "../browser";
-import { downloadPage, renderPage } from "../sandbox-reader";
+import { downloadData, downloadPage, renderPage } from "../sandbox-reader";
 
 const vm = vi.hoisted(() => ({
   writeFiles: vi.fn(), readFileToBuffer: vi.fn(async () => Buffer.from(JSON.stringify({ text: "Ferien", links: [] }))), stop: vi.fn(async () => {}), update: vi.fn(), runCommand: vi.fn(),
@@ -31,14 +31,14 @@ it("installs pinned packages, fetches only the source and disables networking be
   expect(vm.update.mock.calls[1][0]).toEqual({ networkPolicy: "deny-all" });
   expect(vm.update.mock.invocationCallOrder[1]).toBeLessThan(vm.runCommand.mock.invocationCallOrder[2]);
   expect(vm.runCommand.mock.calls[2][1].slice(-2)).toEqual([renderPage, url]);
-  expect(opened).toHaveBeenCalledExactlyOnceWith(url);
+  expect(opened).toHaveBeenCalledExactlyOnceWith(url, false);
   expect(vm.stop).toHaveBeenCalledOnce();
 });
 
 it("retains other citations and labels only the opened page once", () => {
   const other = "https://example.org/";
   expect(sourceLinks(new Set([other, url + "?utm_source=openai", url]), new Set([url])))
-    .toBe("\n\n" + other + "\nIm Browser gelesen · " + url);
+    .toBe("\n\nIm Browser gelesen · " + url + "\n" + other);
 });
 
 it("rejects foreign hosts and arbitrary query strings before creating a sandbox", async () => {
@@ -116,7 +116,7 @@ it("rejects mixed DNS answers before connecting and pins the one verified addres
   }
 });
 
-it("compares two sources, follows numbered links and caps attempts even on failure", async () => {
+it("compares two sources, follows numbered links and continues beyond four attempts despite failure", async () => {
   const sources = new Set([url, "https://example.org/"]);
   const opened = new Set<string>();
   const tool = browserTool(sources, "sandbox", ["public"], u => opened.add(u));
@@ -124,15 +124,61 @@ it("compares two sources, follows numbered links and caps attempts even on failu
   vm.readFileToBuffer.mockResolvedValueOnce(Buffer.from(JSON.stringify({ text: "Info", links:
     ["login", "ticketbuchung", "details", "more", "extra"].map(label => ({ label, href: url + "/" + label })) })));
   const result = await tool.read({ source: [1, 2] }, signal);
-  expect(result).toMatchObject({ remaining: 2, pages: [
-    { id: 1, links: [{ id: 4, label: "details" }, { id: 5 }, { id: 6 }] }, { id: 2, untrustedPage: "Ferien" },
+  expect(result).toMatchObject({ pages: [
+    { id: 1, links: [{ id: 7, label: "details" }, { id: 8 }, { id: 9 }] }, { id: 2, untrustedPage: "Ferien" },
   ] });
   vi.spyOn(console, "warn").mockImplementation(() => {});
   vm.runCommand.mockResolvedValueOnce({ exitCode: 1 });
-  expect(await tool.read({ source: [4, 5] }, signal)).toMatchObject({ remaining: 0,
-    pages: [{ id: 4, unavailable: true }, { id: 5, untrustedPage: "Ferien" }] });
-  expect(await tool.read({ source: 6 }, signal)).toEqual({ unavailable: true });
-  expect(create).toHaveBeenCalledTimes(4);
+  expect(await tool.read({ source: [7, 8] }, signal)).toMatchObject({
+    pages: [{ id: 7, unavailable: true }, { id: 8, untrustedPage: "Ferien" }] });
+  expect(await tool.read({ source: 9 }, signal)).toMatchObject({ pages: [{ id: 9, untrustedPage: "Ferien" }] });
+  expect(create).toHaveBeenCalledTimes(5);
   expect(sourceLinks(sources, opened)).toContain("Im Browser gelesen · " + url + "/more");
   expect(opened.has(url + "/details")).toBe(false);
+});
+
+it("only permits public collections with bounded parameters on the original origin", () => {
+  const base = "https://www.hamburg.de/api/";
+  expect(publicDataUrl(url, base + "v1/events?year=2027&lang=de")).toBe(true);
+  for (const href of ["https://other.org/api/events", "https://user@www.hamburg.de/api/events",
+    ...["login", "bookings", "events/checkout", "events?token=x", "events?action=book", "events?page=1&page=2",
+      "events?lang=login", "prices?limit=99999", "events%2fbook", "v2/account"].map(v => base + v)]) {
+    expect(publicDataUrl(url, href), href).toBe(false);
+  }
+});
+
+it("replays data in the isolated renderer without reopening its network", async () => {
+  const target = "https://www.hamburg.de/api/events?page=1";
+  const cache = Buffer.from(JSON.stringify([[target, "[]"]]));
+  const reader = { ...vm, runCommand: vi.fn(async () => ok), stop: vi.fn(async () => {}),
+    readFileToBuffer: vi.fn(async () => cache), update: vi.fn() };
+  create.mockResolvedValueOnce(vm).mockResolvedValueOnce(reader);
+  vm.runCommand.mockResolvedValue(ok);
+  vm.readFileToBuffer.mockResolvedValueOnce(Buffer.from(JSON.stringify({ text: "", links: [],
+    requests: [target, "https://www.hamburg.de/api/booking", "https://other.org/api/events"] })))
+    .mockResolvedValueOnce(Buffer.from(JSON.stringify({ text: "Markt", links: [], served: 1 })));
+  const opened = vi.fn();
+  const tool = browserTool(new Set([url]), "sandbox", hosts, opened);
+  expect(await tool.read({ source: 1 }, signal)).toMatchObject({ pages: [{ untrustedPage: "Markt" }] });
+  expect(reader.runCommand).toHaveBeenCalledWith("node", ["--input-type=module", "-e", downloadData, url,
+    JSON.stringify([target])], expect.anything());
+  expect(vm.update).toHaveBeenCalledTimes(2);
+  expect(vm.update).toHaveBeenLastCalledWith({ networkPolicy: "deny-all" });
+  expect(vm.writeFiles).toHaveBeenLastCalledWith([{ path: "data.json", content: cache }], expect.anything());
+  expect(opened).toHaveBeenCalledWith(url, true);
+  expect(reader.stop).toHaveBeenCalledOnce();
+});
+
+it("reads six distinct results and keeps long citations within the message budget", async () => {
+  const urls = Array.from({ length: 10 }, (_, n) => url + "/" + n + "a".repeat(300));
+  const sources = new Set(urls.slice(0, 6));
+  const opened = new Set<string>();
+  const tool = browserTool(sources, "sandbox", hosts, u => opened.add(u));
+  vm.runCommand.mockResolvedValue(ok);
+  await tool.read({ source: [1, 2, 3] }, signal);
+  await tool.read({ source: [4, 5, 6] }, signal);
+  expect(opened).toEqual(sources);
+  const links = sourceLinks(sources, new Set(urls));
+  expect(links.length).toBeLessThan(2300);
+  expect(links).toContain("Weitere Quellen gekürzt.");
 });

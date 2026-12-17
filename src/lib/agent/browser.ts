@@ -4,8 +4,8 @@ import type { Browser } from "playwright-core";
 import { canonical, publicPage } from "./public-source";
 import type { ReadTool } from "./loop";
 
-const number = z.number().int().min(1).max(51);
-const choice = z.strictObject({ source: z.union([number, z.array(number).min(1).max(2)]) });
+const number = z.number().int().min(1);
+const choice = z.strictObject({ source: z.union([number, z.array(number).min(1).max(3)]) });
 
 export function approvedSource(url: string, hosts: string[]) {
   return publicPage(url) && hosts.includes(new URL(url).hostname);
@@ -59,9 +59,19 @@ export async function inspectPage(browser: Browser, url: string, signal: AbortSi
   }
 }
 
-export function sourceLinks(sources: Set<string>, opened: Set<string>) {
-  const links = [...new Set([...sources].map(canonical).concat([...opened]))].map(url =>
-    opened.has(url) ? "Im Browser gelesen · " + url : url);
+export function sourceLinks(sources: Set<string>, opened: Set<string>, api = new Set<string>()) {
+  const links: string[] = [];
+  let remaining = 2250;
+  for (const url of new Set([...opened, ...[...sources].map(canonical)])) {
+    const prefix = api.has(url) ? "Im Browser gelesen (API) · " : opened.has(url) ? "Im Browser gelesen · " : "";
+    const line = prefix + url;
+    if (line.length + 1 > remaining) {
+      links.push("Weitere Quellen gekürzt.");
+      break;
+    }
+    remaining -= line.length + 1;
+    links.push(line);
+  }
   return links.length ? "\n\n" + links.join("\n") : "";
 }
 
@@ -74,49 +84,52 @@ async function readPage(url: string, endpoint: string, signal: AbortSignal) {
   signal.throwIfAborted();
   const browser = await chromium.connect(endpoint, { timeout: 2500 });
   try {
-    return { text: await inspectPage(browser, url, signal), links: [] };
+    return { text: await inspectPage(browser, url, signal), links: [], api: false };
   } finally { await browser.close().catch(() => undefined); }
 }
 
-export function browserTool(sources: Set<string>, endpoint: string, hosts: string[], onRead?: (url: string) => void): ReadTool {
+export function browserTool(sources: Set<string>, endpoint: string, hosts: string[], onRead?: (url: string, api: boolean) => void): ReadTool {
   const unrestrictedHosts = endpoint === "sandbox" && hosts.length === 1 && hosts[0] === "public";
   const allowed = (url: string) => unrestrictedHosts ? publicPage(url) : approvedSource(url, hosts);
   const attempted = new Set<string>();
+  let characters = 24000;
   const discovered: string[] = [];
   return {
-    description: "Öffne eine Nummer oder zwei Nummern zusammen als Liste. 1–3 aus searchWeb, ab 4 aus links. Maximal vier Seiten insgesamt.",
+    description: "Öffne eine Nummer oder bis zu drei Nummern zusammen. 1–6 aus searchWeb, ab 7 aus links. Nutze remainingCharacters für weitere Seiten.",
     input: choice,
     async read(args, signal) {
       const { source } = choice.parse(args);
       const urls = [...sources].map(canonical);
       const candidates = (Array.isArray(source) ? source : [source]).map(id =>
-        ({ id, url: id <= 3 ? urls[id - 1] : discovered[id - 4] }));
+        ({ id, url: id <= 6 ? urls[id - 1] : discovered[id - 7] }));
       const pages = await Promise.all(candidates.map(async ({ id, url }) => {
-        if (!url || !allowed(url) || attempted.has(url) || attempted.size >= 4 ||
+        if (!url || !allowed(url) || attempted.has(url) || characters <= 0 || signal.aborted ||
             (endpoint !== "sandbox" && new URL(endpoint).protocol !== "wss:")) return { id, unavailable: true };
         attempted.add(url);
         try {
           const page = await readPage(url, endpoint, signal);
-          if (!page.text) return { id, unavailable: true };
-          onRead?.(url);
+          if (!page.text || characters <= 0) return { id, unavailable: true };
+          const untrustedPage = page.text.slice(0, characters);
+          characters -= untrustedPage.length;
+          onRead?.(url, page.api);
           const links: { id: number; label: string; host: string }[] = [];
           for (const { href, label } of page.links) {
             const target = canonical(href);
             if (!allowed(target) || attempted.has(target)) continue;
             const searchIndex = urls.indexOf(target);
             if (searchIndex < 0 && !discovered.includes(target)) discovered.push(target);
-            const linkId = searchIndex < 0 ? discovered.indexOf(target) + 4 : searchIndex + 1;
+            const linkId = searchIndex < 0 ? discovered.indexOf(target) + 7 : searchIndex + 1;
             if (links.some(link => link.id === linkId)) continue;
             links.push({ id: linkId, label, host: new URL(target).hostname });
             if (links.length === 12) break;
           }
-          return { id, host: new URL(url).hostname, untrustedPage: page.text, links };
+          return { id, host: new URL(url).hostname, untrustedPage, links };
         } catch {
           console.warn("ordilo.browser_unavailable");
           return { id, unavailable: true };
         }
       }));
-      return pages.some(page => page.untrustedPage) ? { pages, remaining: 4 - attempted.size } : { unavailable: true };
+      return pages.some(page => page.untrustedPage) ? { pages, remainingCharacters: characters } : { unavailable: true };
     },
   };
 }

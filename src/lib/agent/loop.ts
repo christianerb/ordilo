@@ -31,15 +31,21 @@ export type Decision = { kind: "answer"; text: string } | { kind: "tasks" } | { 
 export async function decide(model: LanguageModel, input: LoopInput, signal: AbortSignal): Promise<Decision> {
   let publicData = false;
   let readCount = 0;
+  const deadline = Date.now() + 53000;
+  const browserTurns = 8;
   const reads = Object.fromEntries(Object.entries(input.reads).map(([name, spec]) => {
     if (!/^[a-z][A-Za-z0-9_]{0,40}$/.test(name) || ["finish", "tasks", "reminder", "holidayProposal"].includes(name)) throw Error("Invalid tool");
     return [name, tool({
       description: spec.description, inputSchema: spec.input,
       execute: async args => {
         signal.throwIfAborted();
-        if (++readCount > (publicData && name === "openSource" ? 4 : 3) || (publicData && name !== "openSource")) return { unavailable: true };
+        if ((name !== "openSource" && (++readCount > 3 || publicData)) || Date.now() >= deadline) return { unavailable: true };
         if (name === "searchWeb" || name === "openSource") publicData = true;
-        try { return await spec.read(spec.input.parse(args), signal); }
+        try {
+          const budget = publicData
+            ? AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, deadline - Date.now()))]) : signal;
+          return await spec.read(spec.input.parse(args), budget);
+        }
         catch { return { unavailable: true }; }
       },
     })];
@@ -48,8 +54,8 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
     model, instructions: input.instructions, maxRetries: 0, maxOutputTokens: 850,
     providerOptions: { openai: { store: false, reasoningEffort: "low", parallelToolCalls: false } },
     toolChoice: "required",
-    prepareStep: ({ stepNumber }) => publicData && stepNumber >= 4 ? { activeTools: ["finish"] } : {},
-    stopWhen: [isStepCount(input.reads.openSource ? 5 : 4), ({ steps }) => steps.some(s => s.toolCalls.length !== 1)],
+    prepareStep: ({ stepNumber }) => publicData && (stepNumber >= browserTurns || Date.now() >= deadline) ? { activeTools: ["finish"] } : {},
+    stopWhen: [isStepCount(input.reads.openSource ? browserTurns + 1 : 4), ({ steps }) => steps.some(s => s.toolCalls.length !== 1)],
     tools: {
       ...reads,
       ...(input.allowHolidayProposal ? { holidayProposal: tool({

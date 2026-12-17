@@ -1,7 +1,7 @@
 import "server-only";
 import { Sandbox } from "@vercel/sandbox";
 import { z } from "zod";
-import { publicPage, restricted, transaction } from "./public-source";
+import { publicDataUrl, publicPage, restricted, transaction } from "./public-source";
 import lock from "./browser-runtime-lock.json";
 
 const denied = [
@@ -11,7 +11,7 @@ const denied = [
 ];
 
 // Executed inside an empty VM. No application files, credentials or chat history.
-export const downloadPage = String.raw`
+const downloader = String.raw`
 import { writeFile } from "node:fs/promises";
 import { lookup } from "node:dns/promises";
 import { get } from "node:https";
@@ -49,6 +49,23 @@ async function download(url, types, limit) {
   if (!size || !response.complete) throw Error("Invalid transfer");
   return Buffer.concat(bytes);
 }
+`;
+
+export const downloadData = downloader + String.raw`
+const entries = await Promise.all(JSON.parse(process.argv[2]).map(async href => {
+  try {
+    const target = new URL(href);
+    if (target.origin !== url.origin || target.username || target.password) return null;
+    const body = await download(target, ["application/json"], 200000);
+    const json = body.toString("utf8");
+    JSON.parse(json);
+    return [href, json];
+  } catch { return null; }
+}));
+await writeFile("data.json", JSON.stringify(entries.filter(Boolean)));
+`;
+
+export const downloadPage = downloader + String.raw`
 const html = await download(url, ["text/html"], 2000000);
 await writeFile("source.html", html);
 // Parse inert markup. Only prefetch declared static assets on the pinned origin.
@@ -93,10 +110,13 @@ export const offlineReader = String.raw`
 const url = new URL(process.argv[1]).href;
 const html = await readFile("source.html", "utf8");
 const cache = new Map(JSON.parse(await readFile("scripts.json", "utf8")));
+const data = new Map(JSON.parse(await readFile("data.json", "utf8")));
+const pending = new Set();
+const served = new Set();
 const context = await browser.newContext({ serviceWorkers: "block", acceptDownloads: false });
 const page = await context.newPage();
 page.setDefaultTimeout(4000);
-const csp = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'self'; sandbox allow-scripts allow-same-origin";
+const csp = "default-src 'none'; connect-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'self'; sandbox allow-scripts allow-same-origin";
 let initial = true;
 await context.route("**/*", route => {
   const req = route.request();
@@ -107,6 +127,15 @@ await context.route("**/*", route => {
   }
   if (req.resourceType() === "script" && cache.has(req.url())) {
     return route.fulfill({ contentType: "text/javascript", body: cache.get(req.url()) });
+  }
+  if (["fetch", "xhr"].includes(req.resourceType()) && new URL(req.url()).origin === new URL(url).origin &&
+      req.url().length <= 350 && !req.postData() &&
+      !Object.keys(req.headers()).some(key => /authorization|cookie|token|key|csrf/i.test(key))) {
+    if (data.has(req.url())) {
+      served.add(req.url());
+      return route.fulfill({ contentType: "application/json", body: data.get(req.url()) });
+    }
+    if (pending.size < 12) pending.add(req.url());
   }
   return route.abort();
 });
@@ -124,8 +153,7 @@ const links = await page.locator("a[href]").evaluateAll(nodes => nodes.slice(0, 
   href: a.href, label: (a.innerText || a.getAttribute("aria-label") || "").trim().slice(0, 80)
 })).filter(a => typeof a.href === "string" && a.href.length <= 350 && a.label));
 const text = (await root.innerText()).replace(/\s+/g," ").trim().slice(0,4000);
-if (!text) throw Error("No readable page");
-await writeFile("result.json", JSON.stringify({ text, links }));
+await writeFile("result.json", JSON.stringify({ text, links, requests: [...pending], served: served.size }));
 `;
 
 export const renderPage = `
@@ -152,10 +180,26 @@ const policy = (host: string) => ({
 });
 
 const resultSchema = z.strictObject({
-  text: z.string().trim().min(1).max(4000),
+  text: z.string().trim().max(4000),
+  requests: z.array(z.string().max(350)).max(12).default([]),
+  served: z.number().int().min(0).max(3).default(0),
   links: z.array(z.strictObject({ href: z.string().max(350), label: z.string().max(80) })).max(80),
 });
 
+
+// Never restore networking to a VM that has run untrusted JavaScript.
+async function dataCache(url: string, requests: string[], signal: AbortSignal) {
+  const targets = requests.filter(href => publicDataUrl(url, href)).slice(0, 3);
+  if (!targets.length) return;
+  const reader = await Sandbox.create({ architecture: "amd64", persistent: false, timeout: 10000,
+    networkPolicy: policy(new URL(url).hostname), signal });
+  try {
+    const result = await reader.runCommand("node", ["--input-type=module", "-e", downloadData, url, JSON.stringify(targets)], { signal });
+    if (result.exitCode) return;
+    const cache = await reader.readFileToBuffer({ path: "data.json" }, { signal });
+    if (cache && cache.length > 2 && cache.length <= 1200000) return cache;
+  } finally { await reader.stop().catch(() => undefined); }
+}
 
 export async function inspectSandbox(url: string, parent: AbortSignal) {
   if (!publicPage(url)) throw Error("Invalid source");
@@ -181,13 +225,21 @@ export async function inspectSandbox(url: string, parent: AbortSignal) {
     if ((await run(downloadPage, [url])).exitCode) throw Error("Source unavailable");
     stage = "isolate";
     await vm.update({ networkPolicy: "deny-all" });
-    stage = "render";
-    const rendered = await run(renderPage, [url]);
-    if (rendered.exitCode) throw Error("Browser failed");
-    stage = "result";
-    const bytes = await vm.readFileToBuffer({ path: "result.json" }, { signal });
-    if (!bytes || bytes.length > 250000) throw Error("Invalid page");
-    return resultSchema.parse(JSON.parse(bytes.toString("utf8")));
+    const render = async (content: Buffer) => {
+      stage = "render";
+      await vm.writeFiles([{ path: "data.json", content }], { signal });
+      if ((await run(renderPage, [url])).exitCode) throw Error("Browser failed");
+      stage = "result";
+      const bytes = await vm.readFileToBuffer({ path: "result.json" }, { signal });
+      if (!bytes || bytes.length > 250000) throw Error("Invalid page");
+      return resultSchema.parse(JSON.parse(bytes.toString("utf8")));
+    };
+    const initial = await render(Buffer.from("[]"));
+    stage = "data";
+    const cache = await dataCache(url, initial.requests, signal).catch(() => undefined);
+    const page = cache ? await render(cache) : initial;
+    if (!page.text) throw Error("No readable page");
+    return { text: page.text, links: page.links, api: page.served > 0 };
   } catch {
     console.warn("ordilo.browser_failed", { stage });
     throw Error("Page unavailable");
