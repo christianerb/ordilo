@@ -1833,6 +1833,7 @@ export type Database = {
       wa_file_context: { Args: { job: number; claim: string; reply_to?: string }; Returns: { source: string; offer: string | null; document: string | null } | null };
       wa_remind: { Args: { job: number; claim: string; operation: string; content: string; due_at?: string; next_event?: string; body?: string; original?: string; reply_to?: string }; Returns: boolean };
       wa_reminder_active: { Args: { job: number; claim: string }; Returns: boolean };
+      wa_reminder_deadline: { Args: { job: number; claim: string }; Returns: string | null };
       wa_release_reminders: { Args: Record<string, never>; Returns: undefined };
       wa_wait_for_file: { Args: { job: number; claim: string; doc: string; next_key: string; sealed: string; acknowledgement: string }; Returns: boolean };
       wa_release_files: { Args: Record<string, never>; Returns: undefined };
@@ -1852,6 +1853,7 @@ export type Database = {
         Returns: boolean;
       };
       wa_claim_job: { Args: Record<string, never>; Returns: Record<string, unknown> | null };
+      wa_claim_reminder: { Args: Record<string, never>; Returns: Record<string, unknown> | null };
       wa_authority: { Args: { job: number; claim: string }; Returns: Record<string, unknown> | null };
       wa_finish: { Args: { job: number; claim: string; outcome: string; content?: string }; Returns: boolean };
       mcp_proposal_source: {

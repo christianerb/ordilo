@@ -5,7 +5,7 @@ import type { Inbound, Reply } from "./messages";
 
 type Client = ReturnType<typeof createClient>;
 type Job = { id: number; lease: string; received_at: string; event_key: string };
-const stale = { private: true, text: "Der Vorschlag gilt nicht mehr. Wann soll ich dich erinnern?" };
+const stale = { private: true, text: "Der Vorschlag ist abgelaufen oder die Zeit ist zu knapp. Nenn mir bitte eine neue Uhrzeit." };
 const label = (when: Date) => new Intl.DateTimeFormat("de-DE", {
   timeZone: "Europe/Berlin", weekday: "short", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit",
 }).format(when);
@@ -23,11 +23,14 @@ export async function offerReminder(client: Client, config: Config, job: Job, to
       when.getTime() > start + 23 * 3600000) {
     return { private: true, text: "Ich kann dich hier nur innerhalb der nächsten 23 Stunden erinnern. Welche Uhrzeit passt?" };
   }
+  if (when.getTime() <= Date.now() + 30000) {
+    return { private: true, text: "Das ist zu knapp. Nenn mir bitte eine Uhrzeit mit etwas mehr Vorlauf." };
+  }
   const next = digest(config, "reminder", job.event_key);
   const proposal = {
     private: true, to, deferred: true, reminder: true,
     expires: new Date(Math.min(start + 900000, when.getTime())).toISOString(),
-    text: "Soll ich dich am " + label(when) + " Uhr hier an „" + reminder.text + "“ erinnern? Es kann ein paar Minuten später werden.",
+    text: "Soll ich dich am " + label(when) + " Uhr hier an „" + reminder.text + "“ erinnern?",
     buttons: [{ id: sign(config, "confirm", job.event_key), title: "Ja, erinner mich" },
       { id: sign(config, "cancel", job.event_key), title: "Abbrechen" }],
   };
@@ -35,7 +38,7 @@ export async function offerReminder(client: Client, config: Config, job: Job, to
     job: job.id, claim: job.lease, operation: "prepare", due_at: when.toISOString(), next_event: next,
     content: seal(config, "outbox:" + job.event_key, proposal),
     body: seal(config, "outbox:" + next, { private: true, to, reminder: true, deferred: true,
-      text: "Du wolltest daran denken\n" + reminder.text }),
+      expires: when.toISOString(), text: "Gleich um " + new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit" }).format(when) + " Uhr\n" + reminder.text }),
   });
   if (error) throw Error("Reminder checkpoint failed");
   return data ? null : stale;
