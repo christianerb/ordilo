@@ -1,3 +1,4 @@
+import { familyAnswer, familyQuestion } from "./family-context";
 import { z } from "zod";
 
 export const memorySchema = z.strictObject({
@@ -14,6 +15,8 @@ export function memoryCommand(input: string) {
   if (/^(was hast du dir gemerkt|was weißt du über mich|zeige? (?:mir )?meine notizen)[?!.]*$/i.test(text))
     return { kind: "show" } as const;
   if (/^vergiss alles(?:,? was du dir gemerkt hast)?[.!]*$/i.test(text)) return { kind: "clear" } as const;
+  const family = familyQuestion(text);
+  if (family) return family;
   const lookup = /^(?:was hast du dir (?:noch )?(?:über|zu)|was steht in meinen notizen (?:über|zu)|such(?:e)? in meinen notizen nach) (.{2,100}?)\s*(?: gemerkt)?[?!.]*$/iu.exec(text);
   if (lookup) return { kind: "lookup", topic: lookup[1] } as const;
   const emojis = /^(?:antworte (?:mir )?(?:bitte )?(?:ab jetzt )?)?(mit|ohne) emojis?[.!]*$/i.exec(text);
@@ -28,6 +31,7 @@ export type MemoryCommand = NonNullable<ReturnType<typeof memoryCommand>>;
 export function editMemory(current: Memory, command: MemoryCommand): { text: string; next?: Memory | null } {
   const { notes, short, emojis } = current;
   switch (command.kind) {
+    case "family": return { text: familyAnswer(notes,command) };
     case "lookup": {
       // Only local matching. Never include a stored note in the model prompt.
       const words = (value: string) => value.normalize("NFC").toLocaleLowerCase("de")

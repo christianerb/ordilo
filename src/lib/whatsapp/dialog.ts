@@ -207,6 +207,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     if (chat && (!msg.context || context?.exchange)) {
       try {
         const { converse } = await import("@/lib/agent/assistant");
+        const currentProfile = profile ?? await memoryStore(client, config, job, auth).profile();
         const answer = await converse({
           actor: auth.actor, received: job.received_at, text: msg.text, reads,
           researchOnly: !!job.research_parent, pendingTasks: sources.length, listedTasks: context?.visible.length,
@@ -215,9 +216,9 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           privateNames: async () => {
             const names = await client.from("family_members").select("name,linked_user_id").eq("family_id", auth.family);
             if (names.error || !names.data) throw Error("Privacy filter unavailable");
-            return protectedNames(auth.actor, names.data);
+            return [...protectedNames(auth.actor, names.data), ...currentProfile.privateNames];
           },
-          previous: context?.exchange, profile: profile ?? await memoryStore(client, config, job, auth).profile(),
+          previous: context?.exchange, profile: { preferences: currentProfile.preferences, revision: currentProfile.revision },
         });
         if (job.research_parent) {
           if (!answer?.text) throw new PlanningError("Missing research result");

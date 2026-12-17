@@ -27,7 +27,8 @@ const weekdays = ["sonntag", "montag", "dienstag", "mittwoch", "donnerstag", "fr
 export function routinesForDay(notes: string[], day: string) {
   const weekday = weekdays[new Date(day).getUTCDay()];
   return notes.filter(note => {
-    const match = /^(?:routine: )?(?:jeden (\p{L}+)|(\p{L}+)s) (?:um )?(?:[01]?\d|2[0-3])(?::[0-5]\d(?: uhr)?| uhr) .+$/iu.exec(note);
+    const normalized = note.replace(/^[\p{L}-]+ (?:hat|geht) (?=\p{L}+s )/iu, "");
+    const match = /^(?:routine: )?(?:jeden (\p{L}+)|(\p{L}+)s) (?:um )?(?:[01]?\d|2[0-3])(?::[0-5]\d(?: uhr)?| uhr) .+$/iu.exec(normalized);
     return match && (match[1] ?? match[2]).toLowerCase() === weekday;
   });
 }
