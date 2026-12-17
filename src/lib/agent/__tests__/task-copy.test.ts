@@ -28,3 +28,11 @@ it("handles Berlin midnight and names the year across New Year", () => {
   expect(savedText({ ...day[0], due_date: "2027-01-01" }, "2026-12-30T23:15:00Z"))
     .toContain("morgen (1. Januar 2027)");
 });
+
+it("reads back the time without promising a reminder", () => {
+  const text = proposalText({ action: "tasks.create", title: null, due: null,
+    values: { title: "Paket um 15 Uhr holen", due_date: tomorrow } }, received);
+  expect(text).toContain("Paket um 15 Uhr holen");
+  expect(text).toContain("Passt das so für deine Liste?");
+  expect(text).not.toContain("erinnere");
+});

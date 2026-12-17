@@ -53,7 +53,8 @@ export async function transcribeNote(client: ReturnType<typeof createClient>, co
     const { text } = transcript.parse(await response.json());
     console.info("whatsapp.voice_processed", { downloadMs, transcriptionMs: Date.now() - transcribing, ms: Date.now() - started });
     // Speech recognition must never silently change preferences or account state.
-    if (memoryCommand(text) || /^(?:stopp?|ordilo\s+[\w-]{32})[.!?]?$/i.test(text)) {
+    const memory = memoryCommand(text);
+    if ((memory && memory.kind !== "lookup") || /^(?:stopp?|ordilo\s+[\w-]{32})[.!?]?$/i.test(text)) {
       return { error: "Schreib mir das bitte als Text, damit ich nichts falsch verstehe." };
     }
     return { text };

@@ -47,7 +47,7 @@ it.each([silence, whatsappSilence])("distinguishes empty packets from zero termi
   expect(validVoiceNote(Buffer.concat([header, Buffer.from([255, 0]), Buffer.alloc(255)]))).toBe(true);
 });
 
-it.each(["declined", "quota", "revoked", "lost", "timeout", "provider", "validation", "memory", "stop", "empty", "long", "ok"])(
+it.each(["declined", "quota", "revoked", "lost", "timeout", "provider", "validation", "memory", "stop", "empty", "long", "lookup", "ok"])(
   "gates the transcription and never logs contents for %s", async mode => {
     vi.stubEnv("OPENAI_API_KEY", crypto.randomUUID());
     const info = vi.spyOn(console, "info").mockImplementation(() => {});
@@ -56,7 +56,7 @@ it.each(["declined", "quota", "revoked", "lost", "timeout", "provider", "validat
       .mockResolvedValue(mode === "revoked" ? "declined" : "granted");
     reserve.mockResolvedValue({ allowed: mode !== "quota" });
     download.mockResolvedValue(mode === "validation" ? null : silence);
-    const text = mode === "memory" ? "Vergiss alles" : mode === "stop" ? "Stopp" :
+    const text = mode === "lookup" ? "Was hast du dir über Schwimmen gemerkt?" : mode === "memory" ? "Vergiss alles" : mode === "stop" ? "Stopp" :
       mode === "empty" ? " " : mode === "long" ? "a".repeat(1501) : "Pack bitte den Picknickkorb ein.";
     if (mode === "timeout") transcribe.mockRejectedValue(Error(text));
     else transcribe.mockResolvedValue(Response.json({ text }, { status: mode === "provider" ? 503 : 200 }));
@@ -64,7 +64,7 @@ it.each(["declined", "quota", "revoked", "lost", "timeout", "provider", "validat
     const result = await transcribeNote({} as never, {} as never, { actor: "actor", family: "family" }, media, async () => mode !== "lost");
     expect(download).toHaveBeenCalledTimes(["declined", "quota"].includes(mode) ? 0 : 1);
     expect(transcribe).toHaveBeenCalledTimes(["declined", "quota", "revoked", "lost", "validation"].includes(mode) ? 0 : 1);
-    if (mode === "ok") {
+    if (mode === "ok" || mode === "lookup") {
       expect(result).toEqual({ text });
       expect(info.mock.calls).toEqual([["whatsapp.voice_processed", {
         downloadMs: expect.any(Number), transcriptionMs: expect.any(Number), ms: expect.any(Number),

@@ -27,3 +27,16 @@ it("applies explicit preferences to confirmations without changing titles", () =
   expect(savedText(task, received, prefs)).toBe("„🌻 Blumen“ ist abgehakt.");
   expect(savedText(task, received, edit("Mit Emojis", prefs).next!)).toContain("✅");
 });
+
+it("recalls only matching explicit notes and never changes them on lookup", () => {
+  const current = { ...empty, notes: ["Hanna hat montags Schwimmen.", "Hanna braucht eine Badekappe.", "Hannah hat frei."] };
+  expect(edit("Was hast du dir über Hanna gemerkt?", current).text).toBe(
+    "Das habe ich mir dazu gemerkt\n• Hanna hat montags Schwimmen.\n• Hanna braucht eine Badekappe.");
+  const answer = edit("Suche in meinen Notizen nach Schwimmen Hanna!", current);
+  expect(answer.text).toContain(current.notes[0]);
+  expect(answer.text).not.toContain(current.notes[1]);
+  expect(answer.next).toBeUndefined();
+  expect(memoryCommand("Was weißt du über Paris?")).toBeUndefined();
+  expect(edit("Was steht in meinen Notizen über die Schule?", current).text).toContain("nichts");
+  expect(edit("Was weißt du über mich?", current).text).toContain("Hannah hat frei.");
+});
