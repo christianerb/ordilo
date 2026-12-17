@@ -144,6 +144,17 @@ export type LexicalSearchRow = {
 export type Database = {
   public: {
     Tables: {
+      // Read-only projection. Mutations require the lease-checked RPCs.
+      wa_jobs: {
+        Row: {
+          id: number; binding: string | null; phase: string; event_key: string;
+          file_ref: string | null; sent_digest: string | null; attempts: number;
+          received_at: string; available_at: string; lease: string | null;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       mcp_grants: {
         Row: {
           code_hash: string; challenge: string; client_id: string; redirect_uri: string;

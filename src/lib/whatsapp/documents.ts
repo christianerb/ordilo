@@ -1,5 +1,6 @@
 import "server-only";
 import { conversationalPilot } from "@/lib/agent/capabilities";
+import { fileSearchTerm, searchFiles } from "./file-search";
 import { memoryCommand } from "@/lib/agent/memory";
 import { answerFromFile, passages } from "@/lib/agent/document-answer";
 import { hasAiDataSharingConsent } from "@/lib/ai/consent";
@@ -18,7 +19,7 @@ type Lease = { job: number; claim: string };
 const reply = (text: string): Reply => ({ private: true, text });
 const expired = reply("Diese Auswahl ist abgelaufen. Schick mir die Datei bitte noch einmal.");
 const consent = reply("Für die Texterkennung brauche ich deine KI-Einwilligung in Ordilo.");
-const saved = (fileRef: string) => ({ ...reply("Die Datei ist in Ordilo angekommen. Ich lese sie jetzt ein. Antworte direkt auf diese Nachricht, wenn du eine Frage dazu hast."), fileRef });
+const saved = (fileRef: string) => ({ ...reply("Die Datei ist im Familienposteingang angekommen. Ich lese sie jetzt ein. Frag mich hier dazu oder schreib später „Suche in meinen Dateien nach Elternabend“. Das geht 24 Stunden lang."), fileRef });
 
 async function save(client: Client, config: Config, auth: Access, lease: Lease, source: string, context: string, media: Attachment) {
   const operationKey = "wa_" + source;
@@ -92,6 +93,8 @@ export async function fileDialog(client: Client, config: Config, job: Job, auth:
     const result = await question(client, auth, lease, job.event_key, msg.afterFile, msg.text);
     return result && { ...result, deferred: true, statusFile: msg.afterFile };
   }
+  const term = msg.command === "text" && fileSearchTerm(msg.text);
+  if (term) return searchFiles(client, job, auth, term);
   const button = (action: string, source: string) => action + ":" + source + ":" + digest(config, "file", action + ":" + source);
   const label = (source: string) => JSON.stringify(["file", job.binding, auth.actor, auth.family, source]);
   if (msg.media) {
