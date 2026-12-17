@@ -50,7 +50,7 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
       const current = await authority(client, job);
       return current?.actor === auth.actor && current.family === auth.family;
     });
-    if (result.text === undefined) return privateReply(result.error);
+    if ("error" in result) return privateReply(result.error);
     msg = { command: "text", text: result.text, to: msg.to, context: msg.context };
   }
   if (msg.unsupported === "file" && extendedPilot(job.binding, msg.to)) {

@@ -44,6 +44,6 @@ it.each(["declined", "quota", "revoked", "lost", "timeout", "memory", "stop", "e
     expect(download).toHaveBeenCalledTimes(["declined", "quota"].includes(mode) ? 0 : 1);
     expect(transcribe).toHaveBeenCalledTimes(["declined", "quota", "revoked", "lost"].includes(mode) ? 0 : 1);
     if (mode === "ok") expect(result).toEqual({ text });
-    else expect(result.error).toBeTruthy();
+    else expect(result).toEqual({ error: expect.any(String) });
     expect(JSON.stringify(warn.mock.calls)).not.toContain("Picknickkorb");
   });
