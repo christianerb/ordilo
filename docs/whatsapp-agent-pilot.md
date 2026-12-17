@@ -79,3 +79,7 @@ Im Gesprächspiloten mit Leserecht für Aufgaben, gültiger Verbindung und KI-Ei
 „Suche in meinen Dateien nach Elternabend“ findet die neueste passende, freigegebene Textstelle aus bis zu 50 eigenen WhatsApp-Ablagen der letzten 24 Stunden. Der Treffer lässt sich direkt beantworten. Es gilt dieselbe Filterung wie bei Dokumentfragen. Ein kurzer Ausschnitt kann Treffer übersehen. Geschützte Dokumente und manuell korrigierte Inhalte bleiben gesperrt. Die dauerhafte Suche im Familienbuch setzt die Archivbestätigung in Ordilo voraus.
 
 Unter `/admin?tab=whatsapp` sehen verifizierte Admins Zähler für das zurückliegende Tagesfenster. `whatsapp.job_processed` erfasst die Dauer eines Bearbeitungsschritts einschließlich Wiederholungen, keine Zustellbestätigung. Bei `whatsapp.voice_failed` nur die Verarbeitungsphase, die Dauer und bei einer Fehlerantwort der Spracherkennung den numerischen HTTP-Status erfassen. Keine Audioinhalte, Transkripte oder Suchbegriffe protokollieren.
+
+Bei „Aufgabe für heute, um 15 Uhr das Paket holen“ bleibt die Zeit im Titel. Eine Benachrichtigung erfordert einen eigenen Wunsch und eine Bestätigung. Bei „Was steht heute auf meiner Liste und erinner mich daran um 15 Uhr“ nach dem konkreten Erinnerungswunsch fragen. Keine Erinnerung aus einem gelesenen Titel ableiten.
+
+`whatsapp.voice_processed` misst Download, Transkription und die gesamte Sprachverarbeitung in Millisekunden. Die anschließende Planung und Zustellung sind darin nicht enthalten.

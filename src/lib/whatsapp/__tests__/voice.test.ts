@@ -50,6 +50,7 @@ it.each([silence, whatsappSilence])("distinguishes empty packets from zero termi
 it.each(["declined", "quota", "revoked", "lost", "timeout", "provider", "validation", "memory", "stop", "empty", "long", "ok"])(
   "gates the transcription and never logs contents for %s", async mode => {
     vi.stubEnv("OPENAI_API_KEY", crypto.randomUUID());
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     consent.mockResolvedValueOnce(mode === "declined" ? "declined" : "granted")
       .mockResolvedValue(mode === "revoked" ? "declined" : "granted");
@@ -63,7 +64,12 @@ it.each(["declined", "quota", "revoked", "lost", "timeout", "provider", "validat
     const result = await transcribeNote({} as never, {} as never, { actor: "actor", family: "family" }, media, async () => mode !== "lost");
     expect(download).toHaveBeenCalledTimes(["declined", "quota"].includes(mode) ? 0 : 1);
     expect(transcribe).toHaveBeenCalledTimes(["declined", "quota", "revoked", "lost", "validation"].includes(mode) ? 0 : 1);
-    if (mode === "ok") expect(result).toEqual({ text });
+    if (mode === "ok") {
+      expect(result).toEqual({ text });
+      expect(info.mock.calls).toEqual([["whatsapp.voice_processed", {
+        downloadMs: expect.any(Number), transcriptionMs: expect.any(Number), ms: expect.any(Number),
+      }]]);
+    }
     else expect(result).toEqual({ error: expect.any(String) });
     if (mode === "provider" || mode === "validation") {
       const fields = mode === "provider" ? { stage: "transcription", status: 503 } : { stage: "validation" };

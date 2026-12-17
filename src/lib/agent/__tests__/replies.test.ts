@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { day, received, tomorrow } from "@/lib/ai/evals/agent-dialog";
+import { missingTaskTime } from "../replies";
 import { runAgentTurn, PlanningError } from "../run";
 
 const input = { received, text: "Was steht morgen an?", scopes: ["tasks.read", "tasks.propose"] };
@@ -49,4 +50,13 @@ it("keeps other wishes alongside a timed reminder", async () => {
     { plan, list: vi.fn(), get: vi.fn() });
   expect(plan).toHaveBeenCalledOnce();
   expect(result.kind).toBe("split");
+});
+
+it("checks shorthand and the full time range in task titles", () => {
+  const short = "Aufgabe für heute, um 15 Uhr das Paket holen";
+  expect(missingTaskTime(short, "Paket holen")).toBe(true);
+  expect(missingTaskTime(short, "Paket um 15:00 holen")).toBe(false);
+  const range = "Lege eine Aufgabe an, von 15 Uhr bis 17 Uhr Pakete anzunehmen";
+  expect(missingTaskTime(range, "Pakete um 15 Uhr annehmen")).toBe(true);
+  expect(missingTaskTime(range, "Pakete von 15:00 bis 17:00 annehmen")).toBe(false);
 });

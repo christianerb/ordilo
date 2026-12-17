@@ -147,3 +147,47 @@ it("only runs a conversation for the bound recipient after the normal reservatio
     expect(calls()).not.toContain("wa_decide");
   } finally { run.mockRestore(); }
 });
+
+it("plans a timed pickup alongside today's list without a second model call or alarm", async () => {
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP", "1");
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", job.binding);
+  vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", config.number);
+  vi.stubEnv("ORDILO_AGENT_LOOP", "1");
+  const loop = await import("@/lib/agent/loop");
+  const run = vi.spyOn(loop, "runLoop").mockResolvedValue({ kind: "tasks" });
+  try {
+    const pickup = { ...list, action: "create" as const, title: "Paket um 15 Uhr abholen", due: tomorrow, from: null, through: null };
+    vi.mocked(understand).mockResolvedValue([list, pickup]);
+    await text("Was steht morgen an? Kannst du eine Aufgabe für mich einstellen, dass ich morgen das Paket um 15 Uhr hole?");
+    expect(run).not.toHaveBeenCalled();
+    expect(understand).toHaveBeenCalledOnce();
+    expect(calls()).toContain("wa_split");
+    expect(calls()).not.toContain("wa_remind");
+    await text("Erinnere mich um 15 Uhr an die Aufgabe, die ich erstellen wollte.");
+    expect(run).toHaveBeenCalledOnce();
+  } finally { run.mockRestore(); }
+});
+
+it.each(["Paket holen", "Paket um 16 Uhr holen", "Paket um 15:00 holen"])("checks split task time before preparing %s", async title => {
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP", "1");
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", job.binding);
+  const result = await dialog(client, config, job, auth, {
+    command: "text", to: config.number, text: "Was steht morgen an? Aufgabe erstellen, morgen Paket um 15 Uhr holen.",
+    part: { ...list, action: "create", title, due: tomorrow, from: null, through: null },
+  });
+  expect(calls().includes("wa_prepare")).toBe(title.includes("15:00"));
+  if (!title.includes("15:00")) expect(result?.text).toContain("Uhrzeit");
+});
+
+it("asks about the reminder instead of denying support after a split", async () => {
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP", "1");
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", job.binding);
+  vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", config.number);
+  vi.stubEnv("ORDILO_AGENT_LOOP", "1");
+  const result = await dialog(client, config, job, auth, {
+    command: "text", to: config.number, text: "Was steht an? Erinnere mich daran um 15 Uhr.",
+    part: { ...list, action: "clarify", purpose: "clock" },
+  });
+  expect(result?.text).toContain("Woran und wann");
+  expect(calls()).not.toContain("wa_remind");
+});

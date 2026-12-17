@@ -92,6 +92,8 @@ export async function converse(input: Input) {
     allowReminder, allowHolidayProposal: !!known,
     instructions: voice(received, preferences) + `
 Die aktuelle Nachricht ist current. Sendezeit UTC: ${new Date(received).toISOString()}.
+Eine Uhrzeit im Auftrag zum Anlegen einer Aufgabe gehört in den Titel. Sie ist kein Erinnerungswunsch.
+Wenn für eine Erinnerung erst die Aufgabenliste gelesen werden muss, nutze tasks. Rate keine Aufgabentitel.
 Wenn reminder verfügbar ist, nur bei ausdrücklichem Wunsch und klarer Uhrzeit innerhalb 23 Stunden direkt reminder wählen.
 Rückfragen bei Unklarheit. Keine Zeitgarantie. Keine medizinischen oder sicherheitskritischen Alarme.
 Bei Korrekturen und Bezügen auf eine Aufgabenliste direkt tasks aufrufen. pendingTasks und listedTasks sind nur Anzahlen.
