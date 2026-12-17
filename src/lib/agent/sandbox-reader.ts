@@ -22,7 +22,7 @@ await writeFile("source.html", Buffer.concat(bytes));
 `;
 
 export const renderPage = `
-import { readFile, mkdir } from "node:fs/promises";
+import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { brotliDecompressSync } from "node:zlib";
 import { chromium } from "playwright-core";
@@ -46,7 +46,7 @@ try {
     if (!await summaries.first().isVisible()) break;
     await summaries.first().click({ timeout: 600 });
   }
-  process.stdout.write((await root.innerText()).replace(/\\s+/g," ").trim().slice(0,4000));
+  await writeFile("result.txt", (await root.innerText()).replace(/\\s+/g," ").trim().slice(0,4000));
 } finally { await browser.close(); }
 `;
 
@@ -88,15 +88,18 @@ export async function inspectSandbox(url: string, parent: AbortSignal) {
     const run = (script: string, args: string[] = []) =>
       vm.runCommand("node", ["--input-type=module", "-e", script, ...args], { signal });
     if ((await run(downloadPage, [url])).exitCode) throw Error("Source unavailable");
-    stage = "render";
+    stage = "isolate";
     await vm.update({ networkPolicy: "deny-all" });
+    stage = "render";
     const rendered = await run(renderPage);
     if (rendered.exitCode) {
       const stderr = await rendered.stderr();
       console.warn("ordilo.browser_render", { dependencies: stderr.match(/shared libraries: (lib[\w.-]{2,40}\.so[\d.]*)/)?.[1], timeout: /Timeout/.test(stderr) });
       throw Error("Browser failed");
     }
-    const text = (await rendered.stdout()).trim();
+    stage = "result";
+    const bytes = await vm.readFileToBuffer({ path: "result.txt" }, { signal });
+    const text = bytes?.toString("utf8").trim();
     if (!text || text.length > 4000) throw Error("Invalid page");
     return text;
   } catch {

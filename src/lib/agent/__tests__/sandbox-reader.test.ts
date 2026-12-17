@@ -4,7 +4,7 @@ import { browserTool, sourceLinks } from "../browser";
 import { downloadPage, renderPage } from "../sandbox-reader";
 
 const vm = vi.hoisted(() => ({
-  writeFiles: vi.fn(), stop: vi.fn(async () => {}), update: vi.fn(), runCommand: vi.fn(),
+  writeFiles: vi.fn(), readFileToBuffer: vi.fn(async () => Buffer.from("Ferien")), stop: vi.fn(async () => {}), update: vi.fn(), runCommand: vi.fn(),
 }));
 const create = vi.hoisted(() => vi.fn(async () => vm));
 vi.mock("@vercel/sandbox", () => ({ Sandbox: { create } }));
@@ -18,7 +18,7 @@ it("installs pinned packages, fetches only the source and disables networking be
   const opened = vi.fn();
   const tool = browserTool(new Set([url + "?utm_source=openai"]), "sandbox", hosts, opened);
   vm.runCommand.mockResolvedValueOnce(ok).mockResolvedValueOnce(ok)
-    .mockResolvedValueOnce({ ...ok, stdout: async () => "Ferien" });
+    .mockResolvedValueOnce(ok);
   expect(await tool.read({ source: 1 }, signal)).toEqual({ untrustedPage: "Ferien" });
   expect(await tool.read({ source: 1 }, signal)).toEqual({ unavailable: true });
   expect(create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
