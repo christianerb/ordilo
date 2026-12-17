@@ -12,7 +12,10 @@ scheduler="$work/supabase/migrations/0096_scheduler_self_provisioned_token.sql"
 sed 's|https://ordilo.de|http://127.0.0.1:1|g' "$scheduler" > "$work/scheduler.sql"
 mv "$work/scheduler.sql" "$scheduler"
 cleanup() {
-  supabase stop --workdir "$work" --no-backup >/dev/null 2>&1 || true
+  if ! supabase stop --workdir "$work" --no-backup >/dev/null 2>&1; then
+    echo "Cleanup failed for $project. Retry supabase stop --workdir '$work' --no-backup" >&2
+    exit 1
+  fi
   rm -rf -- "$work"
 }
 trap cleanup EXIT

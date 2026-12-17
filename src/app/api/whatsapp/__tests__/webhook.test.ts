@@ -175,3 +175,23 @@ it.each(["claim", "process", "checkpoint"])("reports a redacted %s failure witho
     if (stage !== "claim") expect(rpc.mock.calls[1][1].outcome).toBe("retry");
   } finally { log.mockRestore(); }
 });
+
+it("does not resend after Meta accepted a message and the database refused the lease", async () => {
+  const log = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const config = whatsappConfig()!;
+    const send = vi.fn().mockResolvedValue(Response.json({ messages: [{ id: "sent" }] }));
+    vi.stubGlobal("fetch", send);
+    rpc.mockResolvedValueOnce({ data: {
+      id: 1, subject: digest(config, "sender", number), binding: null, event_key: "e", lease: id,
+      received_at: new Date().toISOString(), phase: "outbox", attempts: 1,
+      payload: seal(config, "outbox:e", { to: number, text: "Test", private: false }),
+    } }).mockResolvedValueOnce({ data: false });
+    await drainWhatsApp({ rpc } as never);
+    expect(send).toHaveBeenCalledOnce();
+    expect(rpc.mock.calls.map(([name]) => name)).toEqual(["wa_claim_job", "wa_finish"]);
+    expect(rpc.mock.calls[1][1].outcome).toBe("sent");
+    expect(log).toHaveBeenCalledExactlyOnceWith("whatsapp.queue_failed",
+      { stage: "checkpoint", phase: "outbox", attempt: 1 });
+  } finally { log.mockRestore(); }
+});

@@ -111,8 +111,8 @@ async function deliver(config: Config, to: string, response: Reply, attempt?: nu
 
 async function processJob(client: Backend, config: Config, job: Job) {
   async function finish(outcome: string, content?: string) {
-    const { error } = await client.rpc("wa_finish", { job: job.id, claim: job.lease, outcome, content });
-    if (error) throw new Error("Checkpoint failed");
+    const { data, error } = await client.rpc("wa_finish", { job: job.id, claim: job.lease, outcome, content });
+    if (error || data !== true) throw new Error("Checkpoint failed");
   }
   try {
     const payload = open(config, job.phase + ":" + job.event_key, job.payload);
