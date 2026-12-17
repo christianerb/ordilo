@@ -52,7 +52,7 @@ const policy = (host: string) => ({
 export async function inspectSandbox(url: string, parent: AbortSignal) {
   const { Sandbox } = await import("@vercel/sandbox");
   const signal = AbortSignal.any([parent, AbortSignal.timeout(25000)]);
-  const vm = await Sandbox.create({ image: "node:24", architecture: "amd64", persistent: false, timeout: 30000,
+  const vm = await Sandbox.create({ architecture: "amd64", persistent: false, timeout: 30000,
     networkPolicy: policy("registry.npmjs.org"), signal }).catch((error: unknown) => {
     const err = error as { name?: string; response?: { status?: number }; json?: { error?: { code?: string } } };
     const code = err?.json?.error?.code;
