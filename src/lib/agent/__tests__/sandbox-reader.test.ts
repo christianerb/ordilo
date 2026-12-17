@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from "vitest";
-import { browserTool } from "../browser";
+import { browserTool, sourceLinks } from "../browser";
 import { downloadPage, renderPage } from "../sandbox-reader";
 
 const vm = vi.hoisted(() => ({
@@ -32,6 +32,12 @@ it("installs pinned packages, fetches only the source and disables networking be
   expect(vm.runCommand.mock.calls[2][1].at(-1)).toBe(renderPage);
   expect(opened).toHaveBeenCalledExactlyOnceWith(url);
   expect(vm.stop).toHaveBeenCalledOnce();
+});
+
+it("retains other citations and labels only the opened page once", () => {
+  const other = "https://example.org/";
+  expect(sourceLinks(new Set([other, url + "?utm_source=openai", url]), url))
+    .toBe("\n\n" + other + "\nIm Browser gelesen · " + url);
 });
 
 it("rejects foreign hosts and arbitrary query strings before creating a sandbox", async () => {

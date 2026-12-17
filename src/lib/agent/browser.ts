@@ -62,6 +62,14 @@ export async function inspectPage(browser: Browser, url: string, signal: AbortSi
   }
 }
 
+const canonical = (url: string) => url.replace(/\?utm_source=openai$/, "");
+
+export function sourceLinks(sources: Set<string>, opened: string) {
+  const links = [...new Set([...sources].map(canonical))].map(url =>
+    url === opened ? "Im Browser gelesen · " + url : url);
+  return links.length ? "\n\n" + links.join("\n") : "";
+}
+
 export function browserTool(sources: Set<string>, endpoint: string, hosts: string[], onRead?: (url: string) => void): ReadTool {
   let opened = false;
   return {
@@ -69,7 +77,7 @@ export function browserTool(sources: Set<string>, endpoint: string, hosts: strin
     input: choice,
     async read(args, signal) {
       const raw = [...sources][choice.parse(args).source - 1];
-      const url = raw?.replace(/\?utm_source=openai$/, "");
+      const url = raw && canonical(raw);
       if (opened || !url || !approvedSource(url, hosts) || (endpoint !== "sandbox" && new URL(endpoint).protocol !== "wss:")) return { unavailable: true };
       opened = true;
       if (endpoint === "sandbox") {

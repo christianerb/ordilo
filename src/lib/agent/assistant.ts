@@ -3,7 +3,7 @@ import { z } from "zod";
 import { masked, previousExchange, remember, type publicProfile } from "./conversation";
 import { runLoop, type ReadTool } from "./loop";
 import { taskTools, type TaskReads } from "./tasks";
-import { browserTool } from "./browser";
+import { browserTool, sourceLinks } from "./browser";
 import { webTool } from "./research";
 import { holidayIntent, hamburgCalendar, holidayRequest, researchHamburg } from "./school-holidays";
 import { voice } from "./voice";
@@ -120,7 +120,7 @@ Für Ferien im Kalender kann man direkt „Trag die Herbstferien ein“ schreibe
   if (decision.kind === "reminder") return { reminderOffer: decision.reminder };
   if (searchFallback && !sources.size) return { private: true, text: searchFallback };
   if (/https?:|www\./i.test(decision.text)) return { private: true, text: "Den Link konnte ich gerade nicht prüfen." };
-  const links = opened ? "\n\nIm Browser gelesen · " + opened : sources.size ? "\n\n" + [...sources].join("\n") : "";
+  const links = sourceLinks(sources, opened);
   const answer = decision.text.replace(/\*\*([^*\n]+)\*\*/g, "$1");
   const refs = remember(text, calendarRead ? publicPeriod : answer, revision);
   if (periods.size === 1 && !sources.size) refs.exchange.holiday = periods.get(publicPeriod);
