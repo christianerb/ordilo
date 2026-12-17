@@ -85,5 +85,5 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
 export function runLoop(actor: string, input: LoopInput) {
   const provider = createOpenAI({ fetch: meteredOpenAIFetch });
   return withUsageScope({ userId: actor, operation: "chat" }, () =>
-    decide(provider.responses(CHAT_MODEL), input, AbortSignal.timeout(18000)));
+    decide(provider.responses(CHAT_MODEL), input, AbortSignal.timeout(input.reads.openSource ? 45000 : 18000)));
 }

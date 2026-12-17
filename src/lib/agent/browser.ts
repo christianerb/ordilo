@@ -62,19 +62,35 @@ export async function inspectPage(browser: Browser, url: string, signal: AbortSi
   }
 }
 
-export function browserTool(sources: Set<string>, endpoint: string, hosts: string[]): ReadTool {
+export function browserTool(sources: Set<string>, endpoint: string, hosts: string[], onRead?: (url: string) => void): ReadTool {
   let opened = false;
   return {
     description: "Öffne eine öffentliche Quelle aus searchWeb per Nummer (ab 1) für mehr Details. Nur einmal.",
     input: choice,
     async read(args, signal) {
-      const url = [...sources][choice.parse(args).source - 1];
-      if (opened || !url || !approvedSource(url, hosts) || new URL(endpoint).protocol !== "wss:") return { unavailable: true };
+      const raw = [...sources][choice.parse(args).source - 1];
+      const url = raw?.replace(/\?utm_source=openai$/, "");
+      if (opened || !url || !approvedSource(url, hosts) || (endpoint !== "sandbox" && new URL(endpoint).protocol !== "wss:")) return { unavailable: true };
       opened = true;
+      if (endpoint === "sandbox") {
+        try {
+          const { inspectSandbox } = await import("./sandbox-reader");
+          const untrustedPage = await inspectSandbox(url, signal);
+          onRead?.(url);
+          return { untrustedPage };
+        } catch {
+          console.warn("ordilo.browser_unavailable");
+          return { unavailable: true };
+        }
+      }
       const { chromium } = await import("playwright-core");
       signal.throwIfAborted();
       const browser = await chromium.connect(endpoint, { timeout: 2500 });
-      try { return { untrustedPage: await inspectPage(browser, url, signal) }; }
+      try {
+        const untrustedPage = await inspectPage(browser, url, signal);
+        if (untrustedPage) onRead?.(url);
+        return { untrustedPage };
+      }
       finally { await browser.close().catch(() => undefined); }
     },
   };
