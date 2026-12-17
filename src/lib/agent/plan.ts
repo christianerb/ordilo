@@ -31,7 +31,11 @@ Pro Anliegen ein Eintrag in Reihenfolge, bei mehr als fünf ein leeres Array.
 Wähle tone compact für knappe Listen oder agenda für Tagesfragen. purpose task für Aufgaben.
 Für Dank (thanks), Begrüßung (hello), Prioritäten (priority), Herkunft (why), Uhrzeiterinnerungen (clock)
 und nicht unterstützte Themen (unsupported) immer action clarify und den passenden purpose setzen.
-Keine Prioritäten, Uhrzeiten, Zuständigkeiten, Kalender, Löschungen, Bestätigungen oder Ausführungen.
+Eine Uhrzeit allein ist kein Erinnerungswunsch. Bei einer ausdrücklich gewünschten Aufgabe mit Uhrzeit
+purpose task, action create, Uhrzeit im Titel erhalten und nur das Datum in due. Beispiel „Was steht heute an?
+Trag mir eine Aufgabe ein, dass ich heute um 15 Uhr das Paket hole“ ergibt list für heute und create
+mit title „Paket um 15 Uhr abholen“ und due heute. Nie einen Alarm aus der Uhrzeit ableiten.
+Keine Prioritäten, Zuständigkeiten, Kalender, Löschungen, Bestätigungen oder Ausführungen.
 Im Zweifel clarify. Nur bei explizitem Änderungswunsch create, update oder complete.
 match ist ein Teil des bisherigen Titels, title nur der gewünschte neue Titel. due ist das neue Datum.
 clearDue nur bei ausdrücklichem Entfernen der Frist. from und through filtern bestehende Aufgaben inklusiv.

@@ -26,7 +26,9 @@ export async function transcribeNote(client: ReturnType<typeof createClient>, co
       return { error: "Euer Tageslimit für Sprache ist erreicht. Schreib mir einfach hier weiter." };
     }
     stage = "download";
+    const downloading = Date.now();
     const bytes = await downloadMedia(config, media);
+    const downloadMs = Date.now() - downloading;
     if (!bytes) {
       console.warn("whatsapp.voice_failed", { stage: "validation", ms: Date.now() - started });
       return { error: "Ich konnte die Aufnahme nicht lesen. Nimm sie bitte noch mal direkt in WhatsApp auf. Bis zu zwei Minuten und 4 MB gehen." };
@@ -37,6 +39,7 @@ export async function transcribeNote(client: ReturnType<typeof createClient>, co
     const body = new FormData();
     body.append("file", new Blob([new Uint8Array(bytes)], { type: "audio/ogg" }), "voice.ogg");
     body.append("model", "gpt-transcribe");
+    const transcribing = Date.now();
     const response = await withUsageScope({ operation: "whatsapp_voice", userId: auth.actor }, () =>
       meteredOpenAIFetch("https://api.openai.com/v1/audio/transcriptions", {
         method: "POST", headers: { Authorization: "Bearer " + key }, body,
@@ -47,6 +50,7 @@ export async function transcribeNote(client: ReturnType<typeof createClient>, co
       return { error: "Die Spracherkennung ist gerade nicht erreichbar. Schreib mir kurz oder versuch es später noch mal." };
     }
     const { text } = transcript.parse(await response.json());
+    console.info("whatsapp.voice_processed", { downloadMs, transcriptionMs: Date.now() - transcribing, ms: Date.now() - started });
     // Speech recognition must never silently change preferences or account state.
     if (memoryCommand(text) || /^(?:stopp?|ordilo\s+[\w-]{32})[.!?]?$/i.test(text)) {
       return { error: "Schreib mir das bitte als Text, damit ich nichts falsch verstehe." };

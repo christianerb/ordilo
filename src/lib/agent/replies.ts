@@ -8,9 +8,17 @@ export const smallTalk = {
   hello: "Hi! Was möchtest du heute angehen?",
   priority: "Ich weiß nicht, welche Fristen fest sind. Was würdest du gern verschieben?",
   why: "Ich sehe Titel, Status und Datum. Warum die Aufgabe eingetragen wurde, weiß ich nicht.",
-  clock: "Zu einer Uhrzeit kann ich dich hier noch nicht erinnern. Soll ich eine Aufgabe mit Datum vorschlagen?",
+  clock: "Meinst du eine Aufgabe mit Uhrzeit im Titel oder eine eigene Erinnerung?",
   unsupported: "Hier kann ich dir bei offenen Aufgaben helfen. Was möchtest du dazu wissen?",
 };
+
+// Skip the conversational handoff only for an explicit, timed task request.
+export function timedTaskRequest(text: string) {
+  return /\baufgabe\b/iu.test(text) &&
+    /\b(?:anlegen|erstellen|eintragen|einstellen|hinzufügen|notieren|leg[e]?|erstell[e]?|trag[e]?|stell[e]?|mach[e]?)\b/iu.test(text) &&
+    /\buhr\b|\b\d{1,2}:\d{2}\b/iu.test(text) &&
+    !/erinner|weck|benachrichtig|kalender|termin|recherch|suche? im (?:web|internet)/iu.test(text);
+}
 
 export function directReply(text: string) {
   if (/^(danke( schön)?|vielen dank|dankeschön)[!. ]*$/i.test(text.trim())) return smallTalk.thanks;

@@ -11,6 +11,7 @@ const finish = z.strictObject({
 const reminder = z.strictObject({
   at: z.iso.datetime({ offset: true }), text: z.string().trim().min(1).max(180).regex(/^[^\p{Cc}\p{Cf}]+$/u),
 });
+const taskReminder = reminder.pick({ at: true }).extend({ day: z.iso.date() });
 const handoff = z.strictObject({});
 export type ReadTool = {
   description: string;
@@ -24,7 +25,7 @@ export type LoopInput = {
   allowHolidayProposal?: boolean;
   reads: Record<string, ReadTool>;
 };
-export type Decision = { kind: "answer"; text: string } | { kind: "tasks" } | { kind: "holidayProposal" } | { kind: "reminder"; reminder: z.infer<typeof reminder> };
+export type Decision = { kind: "answer"; text: string } | { kind: "tasks" } | { kind: "holidayProposal" } | { kind: "taskReminder"; at: string; day: string } | { kind: "reminder"; reminder: z.infer<typeof reminder> };
 
 // Only trusted server code registers tools. No user or model input selects
 // credentials, an actor, a channel, or a destination for a write.
@@ -34,7 +35,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
   const deadline = Date.now() + 53000;
   const browserTurns = 8;
   const reads = Object.fromEntries(Object.entries(input.reads).map(([name, spec]) => {
-    if (!/^[a-z][A-Za-z0-9_]{0,40}$/.test(name) || ["finish", "tasks", "reminder", "holidayProposal"].includes(name)) throw Error("Invalid tool");
+    if (!/^[a-z][A-Za-z0-9_]{0,40}$/.test(name) || ["finish", "tasks", "reminder", "taskReminder", "holidayProposal"].includes(name)) throw Error("Invalid tool");
     return [name, tool({
       description: spec.description, inputSchema: spec.input,
       execute: async args => {
@@ -62,7 +63,10 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
         description: "Den zuletzt recherchierten Hamburger Ferienzeitraum zum Eintragen vorschlagen. Nur auf ausdrücklichen Wunsch.",
         inputSchema: handoff,
       }) } : {}),
-      ...(input.allowReminder ? { reminder: tool({
+      ...(input.allowReminder ? { taskReminder: tool({
+        description: "Offene Aufgaben für day anzeigen und Erinnerung an die einzige passende Aufgabe zur Bestätigung anbieten. Nur bei ausdrücklichem Bezug darauf.",
+        inputSchema: taskReminder,
+      }), reminder: tool({
         description: "Einmalige Erinnerung zur Bestätigung vorschlagen. at ist ISO-Zeit mit korrektem UTC-Offset. text ist der Inhalt.",
         inputSchema: reminder,
       }) } : {}),
@@ -77,6 +81,9 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
   if (call.toolName === "holidayProposal" && input.allowHolidayProposal && result.steps.length === 1) {
     handoff.parse(call.input);
     return { kind: "holidayProposal" };
+  }
+  if (call.toolName === "taskReminder" && input.allowReminder && result.steps.length === 1) {
+    return { kind: "taskReminder", ...taskReminder.parse(call.input) };
   }
   if (call.toolName === "reminder" && input.allowReminder && result.steps.length === 1) {
     return { kind: "reminder", reminder: reminder.parse(call.input) };

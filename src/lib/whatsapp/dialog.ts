@@ -15,7 +15,7 @@ import type { Intent } from "@/lib/agent/contracts";
 import { proposalText, savedText } from "@/lib/agent/task-copy";
 import { memoryCommand } from "@/lib/agent/memory";
 import { memoryStore } from "./memory";
-import { directReply } from "@/lib/agent/replies";
+import { directReply, timedTaskRequest } from "@/lib/agent/replies";
 import { planTurn } from "@/lib/agent/plan";
 import { readContext } from "./context";
 import { busyDays } from "@/lib/agent/availability";
@@ -113,6 +113,9 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     return null;
   }
   async function pilot() {
+    if (conversational && msg.part?.purpose === "clock") {
+      return reply("Woran und wann soll ich dich erinnern? Schreib mir bitte beides zusammen, dann kannst du es bestätigen.");
+    }
     const source = { ...lease, reply_to: msg.context ? digest(config, "sent", msg.context) : undefined };
     const [history, pending] = await Promise.all([
       auth.scopes.includes("tasks.read") ? client.rpc("wa_agent_context", source) : null,
@@ -129,7 +132,8 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         provider: "whatsapp", binding: job.binding, digest: job.subject,
       }, { action: "tasks.list", input }),
     };
-    if (conversational && !msg.part && (!msg.context || context?.exchange)) {
+    if (conversational && !msg.part && (!msg.context || context?.exchange) &&
+        (msg.context || !timedTaskRequest(msg.text))) {
       try {
         const { converse } = await import("@/lib/agent/assistant");
         const answer = await converse({

@@ -84,3 +84,14 @@ it.each([" (Quelle: hamburg.de).", ". [1]", ".\nQuellen\n• hamburg.de",
   expect(result?.text).toBe("Geöffnet bis 18 Uhr.");
   expect(result?.refs?.exchange?.answer).toBe(result?.text);
 });
+
+it.each([0, 1, 2])("resolves a reminder against %i tasks without guessing", async count => {
+  const at = "2026-12-17T09:00:00+01:00";
+  vi.mocked(runLoop).mockResolvedValueOnce({ kind: "taskReminder", at, day: "2026-12-17" });
+  const list = vi.fn(async () => ({ tasks: day.slice(0, count), nextOffset: null }));
+  const result = await converse({ actor: "actor", profile, received, reads: { list, get: vi.fn() },
+    text: "Was steht morgen auf meiner Liste und erinner mich daran um 9 Uhr." });
+  expect(list).toHaveBeenCalledOnce();
+  if (count === 1) expect(result?.reminderOffer).toEqual({ at, text: day[0].title });
+  else expect(result).toMatchObject({ text: expect.stringContaining("Woran und wann") });
+});
