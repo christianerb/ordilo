@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { voiceNote } from "../media";
 import { validVoiceNote } from "../opus";
 import { transcribeNote } from "../voice";
-import { silence } from "./voice-fixture";
+import { silence, whatsappSilence } from "./voice-fixture";
 
 const { consent, reserve, download, transcribe } = vi.hoisted(() => ({
   consent: vi.fn(), reserve: vi.fn(), download: vi.fn(), transcribe: vi.fn(),
@@ -27,22 +27,34 @@ it("validates the stream, codec, duration and end of an Ogg voice note", () => {
   }
 });
 
-it.each(["declined", "quota", "revoked", "lost", "timeout", "memory", "stop", "empty", "long", "ok"])(
+it("accepts a WhatsApp stream without EOS only at a complete packet boundary", () => {
+  expect(validVoiceNote(whatsappSilence)).toBe(true);
+  const last = whatsappSilence.lastIndexOf("OggS");
+  const incomplete = Buffer.concat([whatsappSilence, Buffer.alloc(252)]);
+  incomplete[last + 26 + incomplete[last + 26]] = 255;
+  const missingPosition = Buffer.from(whatsappSilence);
+  missingPosition.writeBigInt64LE(-1n, last + 6);
+  for (const bad of [incomplete, missingPosition, whatsappSilence.subarray(0, -1), whatsappSilence.subarray(0, last)]) {
+    expect(validVoiceNote(bad)).toBe(false);
+  }
+});
+
+it.each(["declined", "quota", "revoked", "lost", "timeout", "provider", "validation", "memory", "stop", "empty", "long", "ok"])(
   "gates the transcription and never logs contents for %s", async mode => {
     vi.stubEnv("OPENAI_API_KEY", crypto.randomUUID());
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     consent.mockResolvedValueOnce(mode === "declined" ? "declined" : "granted")
       .mockResolvedValue(mode === "revoked" ? "declined" : "granted");
     reserve.mockResolvedValue({ allowed: mode !== "quota" });
-    download.mockResolvedValue(silence);
+    download.mockResolvedValue(mode === "validation" ? null : silence);
     const text = mode === "memory" ? "Vergiss alles" : mode === "stop" ? "Stopp" :
       mode === "empty" ? " " : mode === "long" ? "a".repeat(1501) : "Pack bitte den Picknickkorb ein.";
     if (mode === "timeout") transcribe.mockRejectedValue(Error(text));
-    else transcribe.mockResolvedValue(Response.json({ text }));
+    else transcribe.mockResolvedValue(Response.json({ text }, { status: mode === "provider" ? 503 : 200 }));
     const media = voiceNote.parse({ id: "123", mime_type: "audio/ogg; codecs=opus", sha256: "a".repeat(64) });
     const result = await transcribeNote({} as never, {} as never, { actor: "actor", family: "family" }, media, async () => mode !== "lost");
     expect(download).toHaveBeenCalledTimes(["declined", "quota"].includes(mode) ? 0 : 1);
-    expect(transcribe).toHaveBeenCalledTimes(["declined", "quota", "revoked", "lost"].includes(mode) ? 0 : 1);
+    expect(transcribe).toHaveBeenCalledTimes(["declined", "quota", "revoked", "lost", "validation"].includes(mode) ? 0 : 1);
     if (mode === "ok") expect(result).toEqual({ text });
     else expect(result).toEqual({ error: expect.any(String) });
     expect(JSON.stringify(warn.mock.calls)).not.toContain("Picknickkorb");
