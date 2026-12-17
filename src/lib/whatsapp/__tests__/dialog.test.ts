@@ -247,3 +247,27 @@ it.each([["last"], ["other"], ["last", "other"]] as string[][])(
     } else expect(calls()).not.toContain("wa_revise");
     expect(calls()).not.toContain("wa_decide");
   });
+
+it("resumes a single live draft after an interruption through the authorized quote path", async () => {
+  enableConversationPilot();
+  const { storeContext } = await import("../context");
+  const sealed = storeContext(config, job.binding, "draft", auth, {
+    draftTitle: "Hanna um 15 Uhr abholen", visible: [], more: false, filter: { match: null, from: null, through: null },
+  });
+  const query = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+    maybeSingle: vi.fn().mockResolvedValue({ data: { sent_digest: "receipt" } }) };
+  const backend = { rpc, from: () => query } as unknown as typeof client;
+  rpc.mockImplementation(async (name,args) => {
+    if (name === "wa_reserve") return { data: {} };
+    if (name === "wa_memory_read") return { data: { revision: null, sealed: null } };
+    if (name === "wa_agent_context") return { data: args.reply_to === "receipt" ? { source: "draft", sealed } : null };
+    if (name === "wa_revision_sources") return { data: ["draft"] };
+    if (name === "wa_revise") return { data: { action: "tasks.create", values: args.patch,
+      title: null, due: null, expires: "2026-12-16T12:10:00Z" } };
+    throw Error(name);
+  });
+  const answer = await dialog(backend,config,job,auth,{ command: "text", to: config.number, text: "Zurück zur Aufgabe, doch um halb vier" });
+  expect(answer?.text).toContain("Hanna um 15:30 Uhr abholen");
+  expect(calls()).not.toContain("wa_decide");
+  expect(answer?.buttons?.[0].title).toBe("Anlegen");
+});
