@@ -217,3 +217,27 @@ it("keeps a spoken clock time in the short task proposal, without an alarm", asy
   expect(calls()).not.toContain("wa_memory_read");
   expect(calls()).not.toContain("wa_remind");
 });
+
+it.each([["last"], ["other"], ["last", "other"]] as string[][])(
+  "retimes only a unique matching proposal without a WhatsApp quote (%s)", async (...sources: string[]) => {
+    enableConversationPilot();
+    const { storeContext } = await import("../context");
+    const sealed = storeContext(config, job.binding, "last", auth, {
+      draftTitle: "Paket um 15 Uhr holen", visible: [], more: false, filter: { match: null, from: null, through: null },
+    });
+    rpc.mockImplementation(async (name, args) => {
+      if (name === "wa_reserve") return { data: {} };
+      if (name === "wa_memory_read") return { data: { revision: null, sealed: null } };
+      if (name === "wa_agent_context") return { data: { source: "last", sealed } };
+      if (name === "wa_revision_sources") return { data: sources };
+      if (name === "wa_revise") return { data: { action: "tasks.create", values: args.patch,
+        title: null, due: null, expires: "2026-12-16T12:10:00Z" } };
+      throw new Error("Unexpected RPC " + name);
+    });
+    const answer = await text("Ach nee, 15:30 Uhr");
+    if (sources.length === 1 && sources[0] === "last") {
+      expect(answer?.text).toContain("Paket um 15:30 Uhr holen");
+      expect(answer?.buttons?.[0].title).toBe("Anlegen");
+    } else expect(calls()).not.toContain("wa_revise");
+    expect(calls()).not.toContain("wa_decide");
+  });

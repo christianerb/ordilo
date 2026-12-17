@@ -11,7 +11,7 @@ import type { Inbound, Reply } from "./messages";
 import { conversationalPilot, whatsappPilot } from "@/lib/agent/capabilities";
 import { protectedNames } from "@/lib/agent/research";
 import { PlanningError, runAgentTurn } from "@/lib/agent/run";
-import type { Intent } from "@/lib/agent/contracts";
+import type { Intent, revisionPatch } from "@/lib/agent/contracts";
 import { proposalText, savedText } from "@/lib/agent/task-copy";
 import { memoryCommand } from "@/lib/agent/memory";
 import { memoryStore } from "./memory";
@@ -140,7 +140,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     const sources = pending?.data ?? [];
     if (history?.error || pending?.error) throw new PlanningError("Context unavailable");
     const context = history?.data ? readContext(config, job.binding, auth, history.data) : undefined;
-    async function revise(patch: { title?: string; due_date?: string | null }, corrected = false) {
+    async function revise(patch: z.infer<typeof revisionPatch>, corrected = false) {
       if (sources.length !== 1 || !propose) return stale;
       const { data, error } = await client.rpc("wa_revise", {
         ...source, source_key: sources[0], patch,
