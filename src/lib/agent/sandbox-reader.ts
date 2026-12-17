@@ -26,19 +26,26 @@ const signal = AbortSignal.timeout(6000);
 const records = await lookup(url.hostname + ".", { family: 4, all: true });
 if (!records.length || records.some(({address}) => !isIPv4(address) || blocked.check(address))) process.exit(1);
 // Pin the checked address without changing SNI, Host or certificate verification.
-async function download(url, types, limit) {
+async function download(url, types, limit, origin) {
   const mime = types.join(", ");
   const response = await new Promise((resolve, reject) => {
     get(url, {
       agent: false, family: 4, signal,
       lookup: (_, options, done) => done(null, records[0].address, 4),
-      headers: { accept: mime, "accept-encoding": "identity" }
+      headers: { accept: mime, "accept-encoding": "identity", ...(origin ? { origin } : {}) }
     }, resolve).on("error", reject);
   });
   const headers = response.headers;
+  if (origin && !["*", origin].includes(headers["access-control-allow-origin"])) {
+    response.destroy();
+    throw Error("Origin not allowed");
+  }
   if (response.statusCode !== 200 || !types.includes(headers["content-type"]?.split(";")[0].trim().toLowerCase()) ||
       (headers["content-encoding"] || "identity") !== "identity" ||
-      Number(headers["content-length"]) > limit) throw Error("Invalid transfer");
+      Number(headers["content-length"]) > limit) {
+    response.destroy();
+    throw Error("Invalid transfer");
+  }
   const bytes = [];
   let size = 0;
   for await (const part of response) {
@@ -52,11 +59,12 @@ async function download(url, types, limit) {
 `;
 
 export const downloadData = downloader + String.raw`
+const origin = process.argv[3] === url.origin ? undefined : process.argv[3];
 const entries = await Promise.all(JSON.parse(process.argv[2]).map(async href => {
   try {
     const target = new URL(href);
     if (target.origin !== url.origin || target.username || target.password) return null;
-    const body = await download(target, ["application/json"], 200000);
+    const body = await download(target, ["application/json"], 200000, origin);
     const json = body.toString("utf8");
     JSON.parse(json);
     return [href, json];
@@ -91,7 +99,7 @@ while (queue.length && scripts.size < 8) {
   const src = node.attrs.find(a => a.name === "src")?.value;
   if (!src || src.length > 350 || !URL.canParse(src, base)) continue;
   const asset = new URL(src, base);
-  if (asset.origin !== url.origin || asset.username || asset.password || asset.search || asset.hash ||
+  if (asset.origin !== url.origin || asset.username || asset.password || (asset.search && !/^\?v=\d{1,12}$/.test(asset.search)) || asset.hash ||
       !/^\/[a-zA-Z0-9._~/-]+\.m?js$/.test(asset.pathname)) continue;
   const words = asset.pathname.toLowerCase().split(/[._~/-]+/);
   if (words.some(w => ${restricted}.test(w)) || ${transaction}.test(words.join(""))) continue;
@@ -116,9 +124,9 @@ const served = new Set();
 const context = await browser.newContext({ serviceWorkers: "block", acceptDownloads: false });
 const page = await context.newPage();
 page.setDefaultTimeout(4000);
-const csp = "default-src 'none'; connect-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'self'; sandbox allow-scripts allow-same-origin";
+const csp = "default-src 'none'; connect-src https:; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'self'; sandbox allow-scripts allow-same-origin";
 let initial = true;
-await context.route("**/*", route => {
+await context.route("**/*", async route => {
   const req = route.request();
   if (req.method() !== "GET") return route.abort();
   if (initial && req.url() === url && req.isNavigationRequest() && req.frame() === page.mainFrame()) {
@@ -128,12 +136,14 @@ await context.route("**/*", route => {
   if (req.resourceType() === "script" && cache.has(req.url())) {
     return route.fulfill({ contentType: "text/javascript", body: cache.get(req.url()) });
   }
-  if (["fetch", "xhr"].includes(req.resourceType()) && new URL(req.url()).origin === new URL(url).origin &&
+  if (["fetch", "xhr"].includes(req.resourceType()) && req.url().startsWith("https://") &&
       req.url().length <= 350 && !req.postData() &&
-      !Object.keys(req.headers()).some(key => /authorization|cookie|token|key|csrf/i.test(key))) {
+      !Object.keys(await req.allHeaders()).some(key => /authorization|cookie|token|key|csrf/i.test(key))) {
     if (data.has(req.url())) {
+      await route.fulfill({ contentType: "application/json", body: data.get(req.url()),
+        headers: { "access-control-allow-origin": "*" } });
       served.add(req.url());
-      return route.fulfill({ contentType: "application/json", body: data.get(req.url()) });
+      return;
     }
     if (pending.size < 12) pending.add(req.url());
   }
@@ -153,7 +163,7 @@ const links = await page.locator("a[href]").evaluateAll(nodes => nodes.slice(0, 
   href: a.href, label: (a.innerText || a.getAttribute("aria-label") || "").trim().slice(0, 80)
 })).filter(a => typeof a.href === "string" && a.href.length <= 350 && a.label));
 const text = (await root.innerText()).replace(/\s+/g," ").trim().slice(0,4000);
-await writeFile("result.json", JSON.stringify({ text, links, requests: [...pending], served: served.size }));
+await writeFile("result.json", JSON.stringify({ text, links, requests: [...pending], served: [...served] }));
 `;
 
 export const renderPage = `
@@ -182,26 +192,38 @@ const policy = (host: string) => ({
 const resultSchema = z.strictObject({
   text: z.string().trim().max(4000),
   requests: z.array(z.string().max(350)).max(12).default([]),
-  served: z.number().int().min(0).max(3).default(0),
+  served: z.array(z.string().max(350)).max(3).default([]),
   links: z.array(z.strictObject({ href: z.string().max(350), label: z.string().max(80) })).max(80),
 });
 
 
 // Never restore networking to a VM that has run untrusted JavaScript.
-async function dataCache(url: string, requests: string[], signal: AbortSignal) {
-  const targets = requests.filter(href => publicDataUrl(url, href)).slice(0, 3);
-  if (!targets.length) return;
+async function readOrigin(pageOrigin: string, origin: string, targets: string[], signal: AbortSignal) {
   const reader = await Sandbox.create({ architecture: "amd64", persistent: false, timeout: 10000,
-    networkPolicy: policy(new URL(url).hostname), signal });
+    networkPolicy: policy(new URL(origin).hostname), signal });
   try {
-    const result = await reader.runCommand("node", ["--input-type=module", "-e", downloadData, url, JSON.stringify(targets)], { signal });
+    const result = await reader.runCommand("node", ["--input-type=module", "-e", downloadData, origin, JSON.stringify(targets), pageOrigin], { signal });
     if (result.exitCode) return;
     const cache = await reader.readFileToBuffer({ path: "data.json" }, { signal });
-    if (cache && cache.length > 2 && cache.length <= 1200000) return cache;
+    if (!cache || cache.length > 1200000) return;
+    return z.array(z.tuple([z.string(), z.string().max(200000)])).max(targets.length)
+      .parse(JSON.parse(cache.toString("utf8"))).filter(([href]) => targets.includes(href));
   } finally { await reader.stop().catch(() => undefined); }
 }
 
-export async function inspectSandbox(url: string, parent: AbortSignal) {
+async function dataCache(url: string, requests: string[], signal: AbortSignal, crossOrigin: boolean) {
+  const targets = [...new Set(requests)].filter(href => publicDataUrl(url, href, crossOrigin)).slice(0, 3);
+  const groups = new Map<string, string[]>();
+  for (const target of targets) {
+    const origin = new URL(target).origin;
+    groups.set(origin, [...(groups.get(origin) ?? []), target]);
+  }
+  const entries = await Promise.all([...groups].map(async ([origin, hrefs]) =>
+    await readOrigin(new URL(url).origin, origin, hrefs, signal).catch(() => undefined) ?? []));
+  return new Map(entries.flat());
+}
+
+export async function inspectSandbox(url: string, parent: AbortSignal, crossOrigin = false) {
   if (!publicPage(url)) throw Error("Invalid source");
   const signal = AbortSignal.any([parent, AbortSignal.timeout(25000)]);
   const vm = await Sandbox.create({ architecture: "amd64", persistent: false, timeout: 30000,
@@ -236,10 +258,11 @@ export async function inspectSandbox(url: string, parent: AbortSignal) {
     };
     const initial = await render(Buffer.from("[]"));
     stage = "data";
-    const cache = await dataCache(url, initial.requests, signal).catch(() => undefined);
-    const page = cache ? await render(cache) : initial;
+    const cache = await dataCache(url, initial.requests, signal, crossOrigin);
+    const page = cache.size ? await render(Buffer.from(JSON.stringify([...cache]))) : initial;
     if (!page.text) throw Error("No readable page");
-    return { text: page.text, links: page.links, api: page.served > 0 };
+    const api = [...new Set(page.served.filter(href => cache.has(href)).map(href => new URL(href).hostname))];
+    return { text: page.text, links: page.links, api };
   } catch {
     console.warn("ordilo.browser_failed", { stage });
     throw Error("Page unavailable");

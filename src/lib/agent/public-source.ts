@@ -26,19 +26,29 @@ export function canonical(url: string) {
   return parsed.href;
 }
 
-// Only public collection reads. No arbitrary routes, identifiers or query payloads.
-export function publicDataUrl(page: string, value: string) {
-  if (value.length > 350 || !URL.canParse(value)) return false;
+// Candidates come from observed GETs, never from model-supplied URLs.
+// Reject session, transaction and action routes before any network request.
+const unsafeRoute = /(?:auth|sign(?:in|up|out)|log(?:in|out|on)|register|password|passwort|session|token|secret|apikey|private|account|oauth|anmeld|einlogg|registrier|payment|checkout|reserv|buchung|buchen|booknow|booking|order|warenkorb|bestell|unsubscribe|confirm|delete|remove|update|create|cancel|activate|submit|purchase|stornier|webhook|callback|redirect)/i;
+const unsafeSegment = /^(?:book|buy|pay|cart|orders?|tickets?shop|korb|add|set|save|send|post|write|edit|reset|join|subscribe|me|profile|users?|admin|sso|graphql|rpc|proxy|track|pixel|collect|analytics|telemetry)$/i;
+
+export function publicDataUrl(page: string, value: string, crossOrigin = false) {
+  if (value.length > 350 || !/^https:\/\//.test(value) || !URL.canParse(value)) return false;
   const url = new URL(value);
-  if (url.origin !== new URL(page).origin || url.username || url.password || url.hash ||
-      !publicPage(url.origin + url.pathname)) return false;
-  if (!/^\/(?:api\/|data\/)(?:v\d{1,2}\/)?(?:articles|news|posts|events|exhibitions|locations|products|prices|items|quotes|results|schedule|opening-hours|timetable|weather|forecast|ferien|termine|preise|veranstaltungen)(?:\.json)?\/?$/i.test(url.pathname)) return false;
+  if ((!crossOrigin && url.origin !== new URL(page).origin) || url.username || url.password || url.hash ||
+      !publicPage(url.origin + url.pathname) || !/^\/[a-zA-Z0-9._~/-]*$/.test(url.pathname)) return false;
+  const segments = (url.hostname + url.pathname).split(/[._~/-]+/);
+  if (unsafeRoute.test(segments.join("")) || segments.some(s => unsafeSegment.test(s) ||
+      s.length > 48 || /^[a-f0-9]{16,}$/i.test(s))) return false;
   const seen = new Set<string>();
   for (const [key, val] of url.searchParams) {
-    if (seen.has(key)) return false;
+    if (seen.has(key) || seen.size >= 12) return false;
     seen.add(key);
-    if (/^(page|offset|limit|year|month|day)$/.test(key) && /^\d{1,4}$/.test(val)) continue;
+    if (/^(page|offset|limit|year|month|day|per_page|size|skip|count|v)$/.test(key) && /^\d{1,4}$/.test(val)) continue;
     if (/^(lang|locale)$/.test(key) && /^[a-z]{2}(?:-[A-Z]{2})?$/.test(val)) continue;
+    if (/^(date|start_date|end_date)$/.test(key) && /^\d{4}-\d{2}-\d{2}$/.test(val)) continue;
+    if (/^(lat|lon|latitude|longitude)$/.test(key) && /^-?\d{1,3}(?:\.\d{1,5})?$/.test(val)) continue;
+    if (/^(format|units|currency|country|base|quotes|symbols|fields|daily|hourly|current|timezone)$/.test(key) &&
+        /^[a-zA-Z_]{1,28}(?:,[a-zA-Z_]{1,28}){0,7}$/.test(val) && !unsafeRoute.test(val)) continue;
     return false;
   }
   return true;
