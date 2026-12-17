@@ -42,7 +42,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
         if ((name !== "openSource" && (++readCount > 3 || publicData)) || Date.now() >= deadline) return { unavailable: true };
         if (name === "searchWeb" || name === "openSource") publicData = true;
         try {
-          const budget = name === "openSource"
+          const budget = publicData
             ? AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, deadline - Date.now()))]) : signal;
           return await spec.read(spec.input.parse(args), budget);
         }

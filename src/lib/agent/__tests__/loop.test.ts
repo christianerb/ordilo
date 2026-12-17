@@ -59,3 +59,16 @@ it("supports a comparison followed by two link reads and a final answer", async 
     .resolves.toEqual({ kind: "answer", text: "Verglichen." });
   expect(spec.read).toHaveBeenCalledTimes(4);
 });
+
+it("reserves time for the answer when web search starts late", async () => {
+  const now = vi.spyOn(Date, "now").mockReturnValue(1000);
+  const timeout = vi.spyOn(AbortSignal, "timeout");
+  try {
+    const count = { ...input.reads.count, read: async () => { now.mockReturnValue(52000); return {}; } };
+    const searchWeb = { ...input.reads.count, read: vi.fn(async () => ({})) };
+    const model = new MockLanguageModelV3({ doGenerate: [call("count"), call("searchWeb"), call("finish", { text: "OK" })] });
+    await decide(model, { ...input, reads: { count, searchWeb, openSource: count } }, new AbortController().signal);
+    expect(searchWeb.read).toHaveBeenCalledOnce();
+    expect(timeout).toHaveBeenCalledWith(2000);
+  } finally { now.mockRestore(); timeout.mockRestore(); }
+});
