@@ -4,7 +4,7 @@ import { browserTool, sourceLinks } from "../browser";
 import { downloadPage, renderPage } from "../sandbox-reader";
 
 const vm = vi.hoisted(() => ({
-  writeFiles: vi.fn(), stop: vi.fn(async () => {}), update: vi.fn(), runCommand: vi.fn(),
+  writeFiles: vi.fn(), readFileToBuffer: vi.fn(async () => Buffer.from("Ferien")), stop: vi.fn(async () => {}), update: vi.fn(), runCommand: vi.fn(),
 }));
 const create = vi.hoisted(() => vi.fn(async () => vm));
 vi.mock("@vercel/sandbox", () => ({ Sandbox: { create } }));
@@ -18,7 +18,7 @@ it("installs pinned packages, fetches only the source and disables networking be
   const opened = vi.fn();
   const tool = browserTool(new Set([url + "?utm_source=openai"]), "sandbox", hosts, opened);
   vm.runCommand.mockResolvedValueOnce(ok).mockResolvedValueOnce(ok)
-    .mockResolvedValueOnce({ ...ok, stdout: async () => "Ferien" });
+    .mockResolvedValueOnce(ok);
   expect(await tool.read({ source: 1 }, signal)).toEqual({ untrustedPage: "Ferien" });
   expect(await tool.read({ source: 1 }, signal)).toEqual({ unavailable: true });
   expect(create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
@@ -57,4 +57,13 @@ it("never marks a failed page as read and stops the VM if the firewall cannot cl
   expect(vm.runCommand).toHaveBeenCalledTimes(2);
   expect(opened).not.toHaveBeenCalled();
   expect(vm.stop).toHaveBeenCalledOnce();
+});
+
+it("reports only the startup stage and HTTP status if the image is unavailable", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  create.mockRejectedValueOnce({ response: { status: 404 }, message: "private details" });
+  const result = await browserTool(new Set([url]), "sandbox", hosts).read({ source: 1 }, signal);
+  expect(result).toEqual({ unavailable: true });
+  expect(warn).toHaveBeenCalledWith("ordilo.browser_failed", { stage: "create", status: 404 });
+  expect(JSON.stringify(warn.mock.calls)).not.toContain("private details");
 });

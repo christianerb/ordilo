@@ -22,15 +22,24 @@ await writeFile("source.html", Buffer.concat(bytes));
 `;
 
 export const renderPage = `
-import { readFile } from "node:fs/promises";
+import { readFile, mkdir, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { brotliDecompressSync } from "node:zlib";
 import { chromium } from "playwright-core";
 import binary from "@sparticuz/chromium";
-const browser = await chromium.launch({ executablePath: await binary.executablePath(), args: binary.args, timeout: 6000 });
+// Minimal Linux images lack NSS. Use the libraries from the same integrity-pinned package.
+const libs = "/tmp/browser-libs";
+await mkdir(libs, { recursive: true });
+const archive = await readFile("node_modules/@sparticuz/chromium/bin/al2023.tar.br");
+execFileSync("tar", ["-xf", "-", "-C", libs], { input: brotliDecompressSync(archive) });
+const browser = await chromium.launch({ executablePath: await binary.executablePath(), args: binary.args,
+  env: { FONTCONFIG_PATH: "/tmp/fonts", LD_LIBRARY_PATH: libs + "/lib", HOME: "/tmp", PATH: "/usr/bin:/bin" }, timeout: 6000 });
 try {
   const page = await browser.newPage({ javaScriptEnabled: false, serviceWorkers: "block", acceptDownloads: false });
   page.setDefaultTimeout(4000);
   await page.route("**/*", route => route.abort());
-  await page.setContent(await readFile("source.html", "utf8"), { waitUntil: "domcontentloaded" });
+  const html = await readFile("source.html", "utf8");
+  await page.setContent(html, { waitUntil: "domcontentloaded" });
   const main = page.locator("main, [role=main], article").first();
   const root = await main.count() ? main : page.locator("body");
   const summaries = root.locator("details:not([open]) > summary");
@@ -38,7 +47,9 @@ try {
     if (!await summaries.first().isVisible()) break;
     await summaries.first().click({ timeout: 600 });
   }
-  process.stdout.write((await root.innerText()).replace(/\\s+/g," ").trim().slice(0,4000));
+  const result = (await root.innerText()).replace(/\\s+/g," ").trim().slice(0,4000);
+  if (!result) throw Error("No readable page");
+  await writeFile("/tmp/result.txt", result);
 } finally { await browser.close(); }
 `;
 
@@ -52,8 +63,12 @@ const policy = (host: string) => ({
 export async function inspectSandbox(url: string, parent: AbortSignal) {
   const { Sandbox } = await import("@vercel/sandbox");
   const signal = AbortSignal.any([parent, AbortSignal.timeout(25000)]);
-  const vm = await Sandbox.create({ image: "node:24", architecture: "amd64", persistent: false, timeout: 30000,
-    networkPolicy: policy("registry.npmjs.org"), signal });
+  const vm = await Sandbox.create({ architecture: "amd64", persistent: false, timeout: 30000,
+    networkPolicy: policy("registry.npmjs.org"), signal }).catch((error: unknown) => {
+    const status = (error as { response?: { status?: number } })?.response?.status;
+    console.warn("ordilo.browser_failed", { stage: "create", status: Number.isInteger(status) ? status : undefined });
+    throw Error("Browser initialization failed");
+  });
   let stage = "install";
   try {
     await vm.writeFiles([
@@ -67,11 +82,14 @@ export async function inspectSandbox(url: string, parent: AbortSignal) {
     const run = (script: string, args: string[] = []) =>
       vm.runCommand("node", ["--input-type=module", "-e", script, ...args], { signal });
     if ((await run(downloadPage, [url])).exitCode) throw Error("Source unavailable");
-    stage = "render";
+    stage = "isolate";
     await vm.update({ networkPolicy: "deny-all" });
+    stage = "render";
     const rendered = await run(renderPage);
     if (rendered.exitCode) throw Error("Browser failed");
-    const text = (await rendered.stdout()).trim();
+    stage = "result";
+    const bytes = await vm.readFileToBuffer({ path: "/tmp/result.txt" }, { signal });
+    const text = bytes?.toString("utf8").trim();
     if (!text || text.length > 4000) throw Error("Invalid page");
     return text;
   } catch {
