@@ -12,7 +12,7 @@ const transcript = z.object({ text: z.string().trim().min(1).max(1500) });
 const unavailable = { error: "Ich konnte dich gerade nicht verstehen. Schick mir eine kürzere Aufnahme oder schreib mir kurz." };
 
 export async function transcribeNote(client: ReturnType<typeof createClient>, config: Config,
-  auth: { actor: string; family: string }, media: VoiceNote, stillAllowed: () => Promise<boolean>) {
+  auth: { actor: string; family: string }, media: VoiceNote, stillAllowed: () => Promise<boolean>): Promise<{ text: string } | { error: string }> {
   const started = Date.now();
   let stage = "consent";
   try {
