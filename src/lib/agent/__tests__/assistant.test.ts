@@ -76,3 +76,11 @@ it("keeps the chat and remembered answer free from double asterisks", async () =
   expect(result?.text).toBe("Am Montag oder Dienstag?");
   expect(result?.refs?.exchange?.answer).toBe(result?.text);
 });
+
+it.each([" (Quelle: hamburg.de).", ". [1]", ".\nQuellen\n• hamburg.de",
+  ".\nIm Browser gelesen (API daten.de) · hamburg.de"])("keeps citations out of chat and memory for %s", async suffix => {
+  vi.mocked(runLoop).mockResolvedValueOnce({ kind: "answer", text: "Geöffnet bis 18 Uhr" + suffix });
+  const result = await converse({ actor: "actor", profile, reads, received, text: "Wann?" });
+  expect(result?.text).toBe("Geöffnet bis 18 Uhr.");
+  expect(result?.refs?.exchange?.answer).toBe(result?.text);
+});

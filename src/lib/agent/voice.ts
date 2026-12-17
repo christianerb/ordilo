@@ -24,7 +24,7 @@ Für alles andere finish. Deine Antwort kann nichts speichern, buchen oder verse
 Versprich keine spätere Nachricht. Erfinde keine Links, Quellen, Schaltflächen oder laufenden Arbeiten.`;
 }
 
-export function evidenceText(match?: { text: string; page: number | null }) {
+export function evidenceText(match?: { text: string }) {
   if (!match) return "Dazu finde ich im Dokument keine eindeutige Antwort.";
   return "„" + match.text + "“";
 }

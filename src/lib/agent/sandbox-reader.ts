@@ -88,7 +88,7 @@ let base = url;
 let baseSeen = false;
 const scripts = new Set();
 const external = new Set();
-while (queue.length && scripts.size < 12) {
+while (queue.length && (scripts.size < 12 || external.size < 128)) {
   const node = queue.pop();
   if (node.childNodes) for (let i = node.childNodes.length - 1; i >= 0; i--) queue.push(node.childNodes[i]);
   if (node.tagName === "base" && !baseSeen) {
@@ -106,16 +106,16 @@ while (queue.length && scripts.size < 12) {
   if (!src || src.length > 350 || !URL.canParse(src, base)) continue;
   const asset = new URL(src, base);
   if (asset.origin !== url.origin) {
-    if (asset.href.length <= 350 && external.size < 12) external.add(asset.href);
+    if (asset.href.length <= 350 && external.size < 128) external.add(asset.href);
     continue;
   }
-  if (asset.username || asset.password || (asset.search && !/^\?v=\d{1,12}$/.test(asset.search)) || asset.hash ||
+  if (scripts.size >= 12 || asset.username || asset.password || (asset.search && !/^\?v=\d{1,12}$/.test(asset.search)) || asset.hash ||
       !/^\/[a-zA-Z0-9._~/-]+\.m?js$/.test(asset.pathname)) continue;
   const words = asset.pathname.toLowerCase().split(/[._~/-]+/);
   if (words.some(w => ${restricted}.test(w)) || ${transaction}.test(words.join(""))) continue;
   scripts.add(asset.href);
 }
-await writeFile("external.json", JSON.stringify([...external].slice(0, 12 - scripts.size)));
+await writeFile("external.json", JSON.stringify([...external]));
 const cache = await Promise.all([...scripts].map(async href => {
   try {
     const body = await download(new URL(href), ["application/javascript", "text/javascript"], 750000);
@@ -265,8 +265,8 @@ export async function inspectSandbox(url: string, parent: AbortSignal, crossOrig
     let libraries = Buffer.from("[]");
     if (crossOrigin) {
       const manifest = await vm.readFileToBuffer({ path: "external.json" }, { signal });
-      if (!manifest || manifest.length > 10000) throw Error("Invalid manifest");
-      const declared = z.array(z.string().max(350)).max(12).parse(JSON.parse(manifest.toString()));
+      if (!manifest || manifest.length > 100000) throw Error("Invalid manifest");
+      const declared = z.array(z.string().max(350)).max(128).parse(JSON.parse(manifest.toString()));
       const targets = declared.filter(publicLibrary).slice(0, 6);
       const scripts = await resourceCache(url, targets, signal, "library");
       libraries = Buffer.from(JSON.stringify([...scripts]));

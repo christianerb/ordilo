@@ -117,7 +117,11 @@ Für Ferien im Kalender kann man direkt „Trag die Herbstferien ein“ schreibe
   }
   if (decision.kind === "reminder") return { reminderOffer: decision.reminder };
   if (searchFallback && !sources.size) return { private: true, text: searchFallback };
-  const clean = decision.text.replace(/(?:^|\n)\s*(?:\*{0,2}Quellen?(?:angaben)?\*{0,2}\s*:|Im Browser gelesen ·)[\s\S]*$/i, "").trim();
+  const clean = decision.text
+    .replace(/(?:^|\n)\s*(?:\*{0,2}Quellen?(?:angaben)?\*{0,2}[ \t]*(?::|\n|$)|Im Browser gelesen (?:\(API |·))[\s\S]*$/i, "")
+    .replace(/[ \t]*\(Quellen?(?:angaben)?:[^()\n]*\)/gi, "")
+    .replace(/[ \t]*\[\d{1,3}\](?:\(https?:\/\/[^\s)]+\))?(?=[.,!? \n\[]|$)/g, "")
+    .trim();
   if (!clean || /https?:|www\./i.test(clean)) return { private: true, text: "Den Link konnte ich gerade nicht prüfen." };
   const answer = clean.replace(/\*\*([^*\n]+)\*\*/g, "$1");
   const refs = remember(text, calendarRead ? publicPeriod : answer, revision);

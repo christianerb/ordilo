@@ -256,7 +256,7 @@ it("limits external scripts to public static paths and isolated readers", async 
     readFileToBuffer: vi.fn(async () => cache), update: vi.fn() };
   create.mockResolvedValueOnce(vm).mockResolvedValueOnce(reader);
   vm.runCommand.mockResolvedValue(ok);
-  vm.readFileToBuffer.mockResolvedValueOnce(Buffer.from(JSON.stringify([...blocked, target])));
+  vm.readFileToBuffer.mockResolvedValueOnce(Buffer.from(JSON.stringify([...blocked, ...blocked, target])));
   await browserTool(new Set([url]), "sandbox", ["public"]).read({ source: 1 }, signal);
   expect(create).toHaveBeenCalledTimes(2);
   expect(reader.runCommand).toHaveBeenCalledWith("node", ["--input-type=module", "-e", downloadData,
