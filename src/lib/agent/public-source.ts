@@ -20,7 +20,7 @@ export function publicPage(url: string) {
 export function canonical(url: string) {
   if (!isSafePublicSourceUrl(url)) return url;
   const parsed = new URL(url);
-  if (parsed.search && [...parsed.searchParams.keys()].every(key => /^(?:utm_(?:source|medium|campaign|term|content)|trk)$/.test(key))) {
+  if (parsed.search && [...parsed.searchParams.keys()].every(key => /^(?:utm_(?:source|medium|campaign|term|content|id|source_platform|creative_format|marketing_tactic)|trk)$/.test(key))) {
     parsed.search = "";
   }
   return parsed.href;

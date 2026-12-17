@@ -184,7 +184,7 @@ it("reads six distinct results and keeps long citations within the message budge
 });
 
 it("strips tracking and upgrades legacy links before rechecking the target", async () => {
-  const sources = new Set([url + "?trk=public_profile__posts-text&utm_source=openai"]);
+  const sources = new Set([url + "?trk=public_profile__posts-text&utm_source=openai&utm_id=42"]);
   const tool = browserTool(sources, "sandbox", ["public"]);
   vm.runCommand.mockResolvedValue(ok);
   vm.readFileToBuffer.mockResolvedValueOnce(Buffer.from(JSON.stringify({ text: "Info",
