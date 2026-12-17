@@ -6,7 +6,8 @@ import type { Reply } from "./messages";
 type Client = ReturnType<typeof createClient>;
 type Job = { id: number; lease: string; event_key: string };
 
-export { researchSteps } from "@/lib/agent/research-plan";
+import { researchSteps } from "@/lib/agent/research-plan";
+export { researchSteps };
 
 export async function checkpoint(client: Client, config: Config, job: Job, to: string, text: string,
   results: string[], revision: string | null) {
@@ -24,6 +25,12 @@ export function researchCommand(text: string) {
   if (/^(?:bitte )?recherchiere? (?:bitte )?im hintergrund[,:]? .{3,}/iu.test(text)) return "start";
 }
 
+export function progressNotice(text: string) {
+  const count = researchSteps(text).length;
+  return (count > 1 ? "Ich prüfe die " + count + " Punkte einzeln. " : "Ich schaue nach und melde mich hier. ") +
+    "Mit „Recherchestatus“ siehst du, wie weit ich bin. Mit „Recherche abbrechen“ stoppst du die Antwort.";
+}
+
 export async function researchJob(client: Client, config: Config, job: Job, to: string, text: string,
   operation: "status" | "cancel" | "start"): Promise<Reply | null> {
   const key = digest(config, "research", job.event_key);
@@ -33,7 +40,7 @@ export async function researchJob(client: Client, config: Config, job: Job, to: 
       next_key: key, sealed: seal(config, "inbox:" + key, { to, command: "text", text }),
       acknowledgement: seal(config, "outbox:" + job.event_key, {
         to, private: true, deferred: true,
-        text: "Ich schaue nach und melde mich hier. Du kannst mir weiter schreiben oder mit „Recherche abbrechen“ die Antwort stoppen.",
+        text: progressNotice(text),
       }),
     }),
   });
@@ -44,6 +51,9 @@ export async function researchJob(client: Client, config: Config, job: Job, to: 
     idle: "Gerade läuft keine Recherche.",
     waiting: "Deine Recherche steht noch an.",
     running: "Ich bin noch dran.",
+    retrying: "Beim Nachschlagen hat es gehakt. Ich versuche es noch mal.",
+    "step-1": "Ich habe den ersten Punkt geprüft und mache mit dem zweiten weiter.",
+    "step-2": "Zwei Punkte sind geprüft. Ich bin beim letzten.",
     sending: "Das Ergebnis geht gerade raus.",
     busy: "Eine Recherche läuft schon. Warte kurz oder schreib „Recherche abbrechen“.",
   };

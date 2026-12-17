@@ -29,7 +29,7 @@ vi.mock("@/lib/analytics/api-usage", () => ({
         expect(JSON.parse(output)).toEqual({ from: "2027-10-11", through: "2027-10-22", occupied: ["2027-10-13"] });
       }
       const reminder = JSON.stringify(request.input).includes("Koffer packen");
-      const background = JSON.stringify(request.input).includes("Recherchiere im Hintergrund");
+      const background = /Recherchiere im Hintergrund|Hamburger Hafenpreise|Hamburger Fährzeiten/.test(JSON.stringify(request.input));
       if (background) {
         expect(request.tools.map((tool: { name: string }) => tool.name)).not.toEqual(
           expect.arrayContaining(["tasks", "holidayProposal"]));
@@ -388,6 +388,11 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
     await ask(research);
     expect(replies.at(-2)?.text?.body).toContain("Recherche abbrechen");
     expect(replies.at(-1)?.text?.body).toContain("keine verlässlichen");
+    expect(await calendar()).toHaveLength(1);
+    await ask("Recherchiere im Hintergrund: Hamburger Hafenpreise; Hamburger Fährzeiten");
+    expect(replies.at(-2)?.text?.body).toContain("2 Punkte");
+    expect(replies.at(-1)?.text?.body).toContain("2. Ich konnte");
+    expect(replies.at(-1)?.text?.body).not.toContain("Ungeprüft");
     expect(await calendar()).toHaveLength(1);
     await ask("Aufgabe für morgen, das Paket holen.");
     const original = replies.length;

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { researchCommand, researchSteps } from "../background";
+import { progressNotice, researchCommand, researchSteps } from "../background";
 
 it("requires an explicit background research request or a precise control", () => {
   expect(researchCommand("Recherchiere im Hintergrund: Ausflüge in Hamburg")).toBe("start");
@@ -14,4 +14,12 @@ it("resumes bounded independent questions without silently dropping overflow", (
   expect(researchSteps(text)).toEqual(["Zoo Hamburg", "Fähren Hamburg"]);
   const long = text + "; Museen; Schwimmen";
   expect(researchSteps(long)).toEqual([long]);
+});
+
+it("reports only the planned count and gives status and cancellation controls", () => {
+  const notice = progressNotice("Recherchiere im Hintergrund: Zoo Hamburg; Fähren Hamburg");
+  expect(notice).toContain("2 Punkte");
+  expect(notice).not.toContain("Hamburg");
+  expect(notice).toContain("Recherchestatus");
+  expect(notice).toContain("Recherche abbrechen");
 });
