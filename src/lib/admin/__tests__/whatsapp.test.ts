@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it, vi } from "vitest";
-import { whatsappHealth, whatsappTimings } from "../whatsapp";
+import { voiceTimings, whatsappHealth, whatsappTimings } from "../whatsapp";
 
 const { verified, from, rpc } = vi.hoisted(() => ({ verified: vi.fn(), from: vi.fn(), rpc: vi.fn() }));
 vi.mock("../access", () => ({ getVerifiedAdmin: verified }));
@@ -30,4 +30,16 @@ it("restricts latency aggregates to admins and rejects malformed samples", async
   expect(await whatsappTimings()).toEqual(data);
   expect(rpc).toHaveBeenCalledWith("wa_health_metrics", {});
   expect(await whatsappTimings()).toBeNull();
+});
+
+it("exposes only numeric voice percentiles to verified admins", async () => {
+  rpc.mockReset();
+  verified.mockResolvedValueOnce(null).mockResolvedValue({ id: "admin" });
+  expect(await voiceTimings()).toBeNull();
+  expect(rpc).not.toHaveBeenCalled();
+  const data = { samples: 1, median: 3300, p95: 3300, preparation: 2600, dispatch: 700 };
+  rpc.mockResolvedValueOnce({ data }).mockResolvedValueOnce({ data: { ...data, transcript: "private" } });
+  expect(await voiceTimings()).toEqual(data);
+  expect(rpc).toHaveBeenCalledWith("wa_voice_latency", {});
+  expect(await voiceTimings()).toBeNull();
 });

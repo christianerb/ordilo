@@ -1,9 +1,9 @@
 import { AdminMetricCard } from "@/components/ordilo/admin-metric-card";
 import { pilotWarnings } from "@/lib/admin/whatsapp-rollout";
-import { whatsappHealth, whatsappTimings } from "@/lib/admin/whatsapp";
+import { voiceTimings, whatsappHealth, whatsappTimings } from "@/lib/admin/whatsapp";
 
 export async function AdminWhatsAppTab() {
-  const [stats, times, warnings] = await Promise.all([whatsappHealth(), whatsappTimings(), pilotWarnings()]);
+  const [stats, times, warnings, voice] = await Promise.all([whatsappHealth(), whatsappTimings(), pilotWarnings(), voiceTimings()]);
   const seconds = (ms: number | null) => ms === null ? "–" : (ms / 1000).toLocaleString("de-DE", { maximumFractionDigits: 2 }) + " s";
   if (!stats) return <p role="status">Die WhatsApp-Zahlen sind gerade nicht verfügbar.</p>;
   return (
@@ -39,6 +39,16 @@ export async function AdminWhatsAppTab() {
           <AdminMetricCard label="Spracherkennung" value={seconds(times.transcription)} detail="Median für gemessene Sprachaufträge" />
         </div>
       </> : <p role="status">Zeitmessungen sind gerade nicht verfügbar.</p>}
+      {voice && voice.samples > 0 ? <>
+        <h3 className="text-lg font-semibold">Sprachnachrichten</h3>
+        <p className="text-sm text-muted-foreground">{voice.samples} gemessene Antworten nach Transkription. Von der Warteschlange bis zur Annahme durch Meta, ohne Zustellung ans Gerät.</p>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <AdminMetricCard label="Sprachantwort" value={seconds(voice.median)} detail="Median der Gesamtzeit" />
+          <AdminMetricCard label="Sprachantwort · 95. Perzentil" value={seconds(voice.p95)} detail="95 % der gemessenen Antworten waren mindestens so schnell" />
+          <AdminMetricCard label="Vorbereitung" value={seconds(voice.preparation)} detail="Median bis zur fertigen Antwort, inklusive Transkription" />
+          <AdminMetricCard label="Sprachaufträge versenden" value={seconds(voice.dispatch)} detail="Median ab fertiger Antwort" />
+        </div>
+      </> : <p role="status">{voice ? "Noch keine direkten Sprachantworten gemessen." : "Die Sprachmessung ist gerade nicht verfügbar."}</p>}
     </section>
   );
 }

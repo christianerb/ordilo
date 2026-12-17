@@ -41,6 +41,19 @@ export function quickRequest(raw: string, received: string): QuickRequest | unde
       from: day, through: day, clearDue: false, purpose: "task", tone: day ? "agenda" : "compact" } };
   }
   if (/[.!?;\n]|\b(?:und|auch|noch|außerdem|oder|dann|aber|nicht|statt|lieber|diese|dazu|dafür|davon|recherchiere|suche|plane|kalender|täglich|jeden)\b/iu.test(text)) return;
+  // Recognize a single spoken task with a named person. Ambiguous clauses
+  // stay with the planner. The normal signed preview is still mandatory.
+  const sentence = /^kannst du (?:mir )?(?:bitte )?eine aufgabe (?:für mich )?(?:einstellen|anlegen|erstellen|eintragen),? dass ich (?:(heute|morgen) )?([\p{L}-]{2,40}) (?:(heute|morgen) )?um ((?:[01]?\d|2[0-3])(?::[0-5]\d)? Uhr) (hole|abhole|anrufe|abholen soll|anrufen soll)$/iu.exec(text);
+  const named = /^aufgabe für (heute|morgen)[:,]? ([\p{L}-]{2,40}) um ((?:[01]?\d|2[0-3])(?::[0-5]\d)? Uhr) (abholen|holen|anrufen)$/iu.exec(text);
+  const who = sentence?.[2] ?? named?.[2];
+  const taskDate = sentence?.[1] ?? sentence?.[3] ?? named?.[1];
+  if (who && taskDate && !(sentence?.[1] && sentence[3]) && /^\p{Lu}[\p{L}-]+$/u.test(who) &&
+      !/^(?:morgen|heute|gestern|übermorgen|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag|niemand|nichts|keine?|mich|dich|ihn|sie|es|jemanden|alle|dort|hier|termin|aufgabe)$/iu.test(who)) {
+    const clock = sentence?.[4] ?? named![3];
+    const action = (sentence?.[5] ?? named![4]).toLowerCase().replace(/ soll$/u,"").replace(/e$/u,"en");
+    return { kind: "direct", intent: { action: "create", title: who+" um "+clock+" "+action,
+      due: taskDay(time,taskDate), match: null, from: null, through: null, clearDue: false, purpose: "task" } };
+  }
   // A dated title is already a complete proposal. Keep its time and wording verbatim.
   const dated = /^aufgabe für (heute|morgen)[:,]? ((?:um (?:[01]?\d|2[0-3])(?::[0-5]\d(?: uhr)?| uhr) )?[\p{L} -]{3,120})$/iu.exec(text);
   if (dated && !/erinner|weck|benachrichtig|verschieb|lösch|erledig|änder|(?:^| )(?:heute|morgen|übermorgen|gestern|davon|daraus|uhrzeit|keine|abbrechen|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)(?: |$)/iu.test(dated[2])

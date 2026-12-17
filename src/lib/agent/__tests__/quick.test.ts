@@ -27,3 +27,23 @@ it("keeps dated task titles verbatim and leaves ambiguous edits to planning", ()
     expect(quickRequest(text, received)?.kind).not.toBe("direct");
   }
 });
+
+it.each([
+  ["Kannst du eine Aufgabe für mich einstellen, dass ich Hanna heute um 15 Uhr hole?", "Hanna um 15 Uhr holen"],
+  ["Kannst du mir bitte eine Aufgabe anlegen, dass ich heute Hanna um 15:30 Uhr abhole?", "Hanna um 15:30 Uhr abholen"],
+  ["Aufgabe für heute, Hanna um 15 Uhr abholen.", "Hanna um 15 Uhr abholen"],
+  ["Aufgabe für heute, Eva um 14 Uhr anrufen.", "Eva um 14 Uhr anrufen"],
+])("prepares a dated spoken request without a planning call: %s", (text,title) => {
+  expect(quickRequest(text,received)).toMatchObject({ kind: "direct", intent: { action: "create", title, due: "2026-12-17" } });
+});
+
+it.each([
+  "Kannst du eine Aufgabe für mich einstellen, dass ich Hanna heute um 25 Uhr hole?",
+  "Kannst du eine Aufgabe für mich einstellen, dass ich Hanna um 15 Uhr hole?",
+  "Kannst du eine Aufgabe für mich einstellen, dass ich heute Hanna morgen um 15 Uhr hole?",
+  "Aufgabe für heute, Hanna um 15 Uhr abholen und erinnere mich.",
+  "Aufgabe für heute, Hanna nicht um 15 Uhr abholen.",
+  "Erinnere mich heute um 15 Uhr daran, Hanna abzuholen.",
+])("does not bypass planning for %s", text => {
+  expect(quickRequest(text,received)?.kind).not.toBe("direct");
+});

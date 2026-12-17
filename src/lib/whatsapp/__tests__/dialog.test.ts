@@ -271,3 +271,11 @@ it("resumes a single live draft after an interruption through the authorized quo
   expect(calls()).not.toContain("wa_decide");
   expect(answer?.buttons?.[0].title).toBe("Anlegen");
 });
+
+it("prepares a single spoken pickup without planning, background work or an alarm", async () => {
+  enableConversationPilot();
+  const proposal = await text("Kannst du eine Aufgabe für mich einstellen, dass ich Hanna heute um 15 Uhr hole?");
+  expect(proposal?.buttons?.[0].title).toBe("Anlegen");
+  expect(understand).not.toHaveBeenCalled();
+  expect(calls()).toEqual(["wa_reserve","wa_prepare"]);
+});

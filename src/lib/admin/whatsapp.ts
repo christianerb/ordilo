@@ -39,3 +39,15 @@ export async function whatsappTimings() {
     return error ? null : metrics.safeParse(data).data ?? null;
   } catch { return null; }
 }
+
+const voiceLatency = z.strictObject({
+  samples: counts, median: millis, p95: millis, preparation: millis, dispatch: millis,
+});
+
+export async function voiceTimings() {
+  if (!await getVerifiedAdmin()) return null;
+  try {
+    const { data, error } = await createClient().rpc("wa_voice_latency", {});
+    return error ? null : voiceLatency.safeParse(data).data ?? null;
+  } catch { return null; }
+}
