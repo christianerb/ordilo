@@ -138,15 +138,21 @@ function enableConversationPilot() {
   vi.stubEnv("ORDILO_AGENT_LOOP", "1");
 }
 
+it("handles simple greetings locally without charging a planning turn", async () => {
+  enableConversationPilot();
+  expect((await text("Hey"))?.text).toBe("Hey! Was kann ich dir heute abnehmen?");
+  expect(calls()).toEqual(["wa_memory_read"]);
+});
+
 it("only runs a conversation for the bound recipient after the normal reservation", async () => {
   enableConversationPilot();
   const loop = await import("@/lib/agent/loop");
   const run = vi.spyOn(loop, "runLoop").mockResolvedValue({ kind: "answer", text: "Was beschäftigt dich?" });
   try {
-    expect((await text("Hey"))?.text).toBe("Was beschäftigt dich?");
+    expect((await text("Hey, hast du kurz Zeit?"))?.text).toBe("Was beschäftigt dich?");
     expect(calls()).toEqual(["wa_reserve", "wa_agent_context", "wa_revision_sources", "wa_memory_read"]);
     vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", "49123456780");
-    await text("Hey");
+    await text("Hey, hast du kurz Zeit?");
     expect(run).toHaveBeenCalledOnce();
     expect(calls()).not.toContain("wa_decide");
   } finally { run.mockRestore(); }
