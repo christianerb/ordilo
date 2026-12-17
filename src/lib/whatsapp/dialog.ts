@@ -16,6 +16,7 @@ import { proposalText, savedText } from "@/lib/agent/task-copy";
 import { memoryCommand } from "@/lib/agent/memory";
 import { memoryStore } from "./memory";
 import { directReply, missingTaskTime, timedTaskRequest } from "@/lib/agent/replies";
+import { briefingDay, dailyBriefing } from "@/lib/agent/briefing";
 import { clockCorrection, retimeTitle } from "@/lib/agent/task-clock";
 import { quickRequest } from "@/lib/agent/quick";
 import { ordinaryReminder, planTurn } from "@/lib/agent/plan";
@@ -128,12 +129,13 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       if (!safe) return reply("Ich kann nur einfache Alltagserinnerungen übernehmen. Woran genau soll ich dich wann erinnern?");
       return offerReminder(client, config, job, msg.to, { at: quick.at, text: quick.subject });
     }
+    const day = conversational && !msg.part && !msg.context ? briefingDay(msg.text, job.received_at) : undefined;
     const standalone = quick?.kind === "direct";
     const clock = conversational && !msg.part ? clockCorrection(msg.text) : undefined;
-    const chat = conversational && !quick && !msg.part && (msg.context || !timedTaskRequest(msg.text));
+    const chat = conversational && !day && !quick && !msg.part && (msg.context || !timedTaskRequest(msg.text));
     const [history, pending, profile] = await Promise.all([
-      !standalone && auth.scopes.includes("tasks.read") ? client.rpc("wa_agent_context", source) : null,
-      !standalone && propose && !msg.part ? client.rpc("wa_revision_sources", source) : null,
+      !day && !standalone && auth.scopes.includes("tasks.read") ? client.rpc("wa_agent_context", source) : null,
+      !day && !standalone && propose && !msg.part ? client.rpc("wa_revision_sources", source) : null,
       chat && !msg.context ? memoryStore(client, config, job, auth).profile()
         .catch(() => { throw new PlanningError("Profile unavailable"); }) : null,
     ]);
@@ -163,6 +165,13 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         provider: "whatsapp", binding: job.binding, digest: job.subject,
       }, { action: "tasks.list", input }),
     };
+    if (day) {
+      const routines = await memoryStore(client, config, job, auth).routines(day);
+      const calendarRead = process.env.ORDILO_AGENT_CALENDAR_BINDING === job.binding;
+      const result = await dailyBriefing(day, reads, routines.items,
+        calendarRead ? () => busyDays(client, auth.family, day, day) : undefined);
+      return { ...result, private: true, conversational: true, calendarRead, memoryRevision: routines.revision };
+    }
     if (chat && (!msg.context || context?.exchange)) {
       try {
         const { converse } = await import("@/lib/agent/assistant");

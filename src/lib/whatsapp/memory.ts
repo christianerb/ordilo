@@ -1,4 +1,5 @@
 import "server-only";
+import { routinesForDay } from "@/lib/agent/briefing";
 import { publicProfile } from "@/lib/agent/conversation";
 import { knownHamburg } from "@/lib/agent/school-holidays";
 import { editMemory, memorySchema, type MemoryCommand, type Memory } from "@/lib/agent/memory";
@@ -50,5 +51,10 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     const { sealed, revision } = await load();
     return { preferences: publicProfile(decode(sealed)), revision: revision ?? null };
   }
-  return { preferences, handle, hamburg, profile };
+  async function routines(day: string) {
+    if (!auth.scopes.includes("tasks.read")) throw Error("Profile unavailable");
+    const { sealed, revision } = await load();
+    return { items: routinesForDay(decode(sealed).notes, day), revision: revision ?? undefined };
+  }
+  return { preferences, handle, hamburg, profile, routines };
 }
