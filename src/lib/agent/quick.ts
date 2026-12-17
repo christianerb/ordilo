@@ -10,9 +10,27 @@ function taskDay(time: number, day: string) {
   return berlinDay(new Date(day.toLowerCase() === "morgen" ? nextBerlinMidnight(time) : time));
 }
 
+const durations = new Map([
+  ["einer", 1], ["zwei", 2], ["drei", 3], ["vier", 4], ["fünf", 5], ["sechs", 6],
+  ["sieben", 7], ["acht", 8], ["neun", 9], ["zehn", 10], ["fünfzehn", 15],
+  ["zwanzig", 20], ["dreißig", 30], ["vierzig", 40], ["fünfundvierzig", 45], ["sechzig", 60],
+]);
+
+// Normalize only the request prefix. A title can itself contain a name or number.
+function spokenRequest(raw: string) {
+  return raw.trim().replace(/[,!.?…]\s*(?:vielen dank|danke(?:\s*schön| dir)?)[.!?]*$/iu, "")
+    .replace(/[.!?]+$/, "").replace(/^(?:(?:hey|hallo|hi|moin)[ ,]+)?ordilo[ ,]+/i, "").replace(/^bitte /i, "")
+    .replace(/^kannst du mir (?:bitte )?((?:die |unsere )?offenen? aufgaben(?: (?:für )?(?:heute|morgen))?) (?:zeigen|nennen)$/i, "$1")
+    .replace(/^(?:lege?|erstelle?) (?:mir )?(?:bitte )?eine (?:neue )?aufgabe für (heute|morgen)(?: an)?[:,] /i, "Aufgabe für $1, ")
+    .replace(/^(erinnere? mich (?:bitte )?in )(\p{L}+)(?= (?:minuten?|stunden?) )/iu,
+      (original, prefix: string, word: string) => {
+        const amount = durations.get(word.toLowerCase());
+        return amount ? prefix + amount : original;
+      });
+}
+
 export function quickRequest(raw: string, received: string): QuickRequest | undefined {
-  const text = raw.trim().replace(/[,!.?…]\s*(?:vielen dank|danke(?:\s*schön| dir)?)[.!?]*$/iu, "")
-    .replace(/[.!?]+$/, "").replace(/^(?:hey )?ordilo,?\s+/i, "").replace(/^bitte /i, "");
+  const text = spokenRequest(raw);
   const time = Date.parse(received);
   if (!Number.isFinite(time) || text.length > 200) return;
   const list = /^(?:(?:zeig|zeige|nenn|nenne) mir (?:bitte )?)?(?:(?:die|unsere) )?offene[n]? aufgaben(?: (?:für )?(heute|morgen))?$/i.exec(text);
@@ -33,13 +51,13 @@ export function quickRequest(raw: string, received: string): QuickRequest | unde
     || /^aufgabe für (?:heute|morgen)[:,]? .+/i.test(text);
   if (create && !/erinner|weck|benachrichtig/i.test(text)) return { kind: "planCreate" };
 
-  const match = /^erinnere? mich (?:bitte )?(?:in (\d{1,3}|einer) (minuten?|stunden?)|(?:(heute|morgen) )?um ([01]?\d|2[0-3])(?::([0-5]\d)(?: uhr)?| uhr)) (?:bitte )?an ([^,]{2,140})$/i.exec(text);
+  const match = /^erinnere? mich (?:bitte )?(?:in (\d{1,3}) (minuten?|stunden?)|(?:(heute|morgen) )?um ([01]?\d|2[0-3])(?::([0-5]\d)(?: uhr)?| uhr)) (?:bitte )?an ([^,]{2,140})$/i.exec(text);
   if (!match) return;
   const [, amount, unit, day, hour, minute, subject] = match;
   if (/\b(?:aufgabe|termin|heute|morgen|uhr|ihn|sie|es|dich|mich|vorher|später)\b/i.test(subject)) return;
   let at: number;
   if (amount) {
-    at = time + (amount.toLowerCase() === "einer" ? 1 : Number(amount)) * (/^stunde/i.test(unit) ? 3600000 : 60000);
+    at = time + Number(amount) * (/^stunde/i.test(unit) ? 3600000 : 60000);
   } else {
     const start = day?.toLowerCase() === "morgen" ? nextBerlinMidnight(time) : startOfBerlinDay(time);
     // Leave ambiguous or missing local times on clock-change days to the conversation.
