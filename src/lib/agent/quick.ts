@@ -3,7 +3,7 @@ import type { Intent } from "./contracts";
 
 type QuickRequest =
   | { kind: "direct"; intent: Intent }
-  | { kind: "create" }
+  | { kind: "planCreate" }
   | { kind: "reminder"; at: string; subject: string };
 
 function taskDay(time: number, day: string) {
@@ -24,14 +24,14 @@ export function quickRequest(raw: string, received: string): QuickRequest | unde
   if (/[.!?;\n]|\b(?:und|auch|noch|außerdem|oder|dann|aber|nicht|statt|lieber|diese|dazu|dafür|davon|recherchiere|suche|plane|kalender|täglich|jeden)\b/iu.test(text)) return;
   // A dated title is already a complete proposal. Keep its time and wording verbatim.
   const dated = /^aufgabe für (heute|morgen)[:,]? ((?:um (?:[01]?\d|2[0-3])(?::[0-5]\d(?: uhr)?| uhr) )?[\p{L} -]{3,120})$/iu.exec(text);
-  if (dated && !/erinner|weck|benachrichtig|verschieb|lösch|erledig|änder|\b(?:heute|morgen|übermorgen|gestern|davon|daraus|uhrzeit|keine|abbrechen|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)\b/iu.test(dated[2])
-      && /\b(?:holen|abholen|bringen|anrufen|einkaufen|kaufen|buchen|bezahlen|überweisen|packen|erstellen|schreiben|lesen|waschen|putzen|aufräumen|gießen|prüfen|senden|abgeben|ausfüllen)$/iu.test(dated[2])) {
+  if (dated && !/erinner|weck|benachrichtig|verschieb|lösch|erledig|änder|(?:^| )(?:heute|morgen|übermorgen|gestern|davon|daraus|uhrzeit|keine|abbrechen|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)(?: |$)/iu.test(dated[2])
+      && /(?:^| )(?:holen|abholen|bringen|anrufen|einkaufen|kaufen|buchen|bezahlen|überweisen|packen|erstellen|schreiben|lesen|waschen|putzen|aufräumen|gießen|prüfen|senden|abgeben|ausfüllen)$/iu.test(dated[2])) {
     return { kind: "direct", intent: { action: "create", title: dated[2], due: taskDay(time, dated[1]),
       match: null, from: null, through: null, clearDue: false, purpose: "task" } };
   }
   const create = /^(?:lege?|erstelle?|trage?|stelle?|mache?|kannst du(?=.*\b(?:anlegen|erstellen|eintragen|einstellen)\b)) (?:mir |bitte |für mich )*(?:eine |neue |eine neue )aufgabe\b/i.test(text)
     || /^aufgabe für (?:heute|morgen)[:,]? .+/i.test(text);
-  if (create && !/erinner|weck|benachrichtig/i.test(text)) return { kind: "create" };
+  if (create && !/erinner|weck|benachrichtig/i.test(text)) return { kind: "planCreate" };
 
   const match = /^erinnere? mich (?:bitte )?(?:in (\d{1,3}|einer) (minuten?|stunden?)|(?:(heute|morgen) )?um ([01]?\d|2[0-3])(?::([0-5]\d)(?: uhr)?| uhr)) (?:bitte )?an ([^,]{2,140})$/i.exec(text);
   if (!match) return;

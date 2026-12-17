@@ -171,7 +171,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       pendingCount: sources.length, text: msg.text, received: job.received_at,
       context: context?.exchange ? undefined : context, quoted: !!msg.context, part: msg.part, scopes: auth.scopes,
     }, {
-      plan: async input => standalone ? [quick.intent] : planTurn(auth.actor, input, quick?.kind === "create"), ...reads,
+      plan: async input => standalone ? [quick.intent] : planTurn(auth.actor, input, quick?.kind === "planCreate"), ...reads,
     });
     switch (result.kind) {
       case "revise": {
