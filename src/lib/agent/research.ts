@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { isSafePublicSourceUrl } from "@ordilo/chat-contract";
 import { sanitizeWebSearchQuery, searchPublicWeb } from "@/lib/ai/web-search";
+import { canonical } from "./public-source";
 import type { ReadTool } from "./loop";
 
 const request = z.strictObject({ keywords: z.array(z.string()).min(1).max(10) });
@@ -40,11 +41,18 @@ export function webTool(message: string, privateNames: () => Promise<string[]>, 
       if (!query) return { needsPublicKeywords: true };
       signal.throwIfAborted();
       const result = await searchPublicWeb(query, names, signal);
-      const urls = result.sources.map(s => s.url).filter(isSafePublicSourceUrl)
-        .filter(url => url.length <= 350).slice(0, 3);
+      const titles = new Map<string, string>();
+      for (const { url, title } of result.sources) {
+        if (!isSafePublicSourceUrl(url)) continue;
+        const href = canonical(url);
+        if (href.length <= 350) titles.set(href, title?.slice(0, 100) ?? "");
+        if (titles.size === 3) break;
+      }
+      const urls = [...titles.keys()];
       if (!urls.length || !result.summary.trim()) return { unavailable: true };
       urls.forEach(url => sources.add(url));
-      return { untrustedSummary: result.summary.slice(0, 2200), hosts: urls.map(url => new URL(url).hostname) };
+      return { untrustedSummary: result.summary.slice(0, 2200), hosts: urls.map(url => new URL(url).hostname),
+        untrustedTitles: [...titles.values()] };
     },
   };
 }

@@ -1,10 +1,11 @@
 import "server-only";
 import { z } from "zod";
 import type { Browser } from "playwright-core";
-import { publicPage } from "./public-source";
+import { canonical, publicPage } from "./public-source";
 import type { ReadTool } from "./loop";
 
-const choice = z.strictObject({ source: z.number().int().min(1).max(3) });
+const number = z.number().int().min(1).max(51);
+const choice = z.strictObject({ source: z.union([number, z.array(number).min(1).max(2)]) });
 
 export function approvedSource(url: string, hosts: string[]) {
   return publicPage(url) && hosts.includes(new URL(url).hostname);
@@ -58,45 +59,64 @@ export async function inspectPage(browser: Browser, url: string, signal: AbortSi
   }
 }
 
-const canonical = (url: string) => url.replace(/\?utm_source=openai$/, "");
-
-export function sourceLinks(sources: Set<string>, opened: string) {
-  const links = [...new Set([...sources].map(canonical))].map(url =>
-    url === opened ? "Im Browser gelesen · " + url : url);
+export function sourceLinks(sources: Set<string>, opened: Set<string>) {
+  const links = [...new Set([...sources].map(canonical).concat([...opened]))].map(url =>
+    opened.has(url) ? "Im Browser gelesen · " + url : url);
   return links.length ? "\n\n" + links.join("\n") : "";
+}
+
+async function readPage(url: string, endpoint: string, signal: AbortSignal) {
+  if (endpoint === "sandbox") {
+    const { inspectSandbox } = await import("./sandbox-reader");
+    return inspectSandbox(url, signal);
+  }
+  const { chromium } = await import("playwright-core");
+  signal.throwIfAborted();
+  const browser = await chromium.connect(endpoint, { timeout: 2500 });
+  try {
+    return { text: await inspectPage(browser, url, signal), links: [] };
+  } finally { await browser.close().catch(() => undefined); }
 }
 
 export function browserTool(sources: Set<string>, endpoint: string, hosts: string[], onRead?: (url: string) => void): ReadTool {
   const unrestrictedHosts = endpoint === "sandbox" && hosts.length === 1 && hosts[0] === "public";
-  let opened = false;
+  const allowed = (url: string) => unrestrictedHosts ? publicPage(url) : approvedSource(url, hosts);
+  const attempted = new Set<string>();
+  const discovered: string[] = [];
   return {
-    description: "Öffne eine öffentliche Quelle aus searchWeb per Nummer (ab 1) für mehr Details. Nur einmal.",
+    description: "Öffne eine Nummer oder zwei Nummern zusammen als Liste. 1–3 aus searchWeb, ab 4 aus links. Maximal vier Seiten insgesamt.",
     input: choice,
     async read(args, signal) {
-      const raw = [...sources][choice.parse(args).source - 1];
-      const url = raw && canonical(raw);
-      if (opened || !url || !(unrestrictedHosts ? publicPage(url) : approvedSource(url, hosts)) || (endpoint !== "sandbox" && new URL(endpoint).protocol !== "wss:")) return { unavailable: true };
-      opened = true;
-      if (endpoint === "sandbox") {
+      const { source } = choice.parse(args);
+      const urls = [...sources].map(canonical);
+      const candidates = (Array.isArray(source) ? source : [source]).map(id =>
+        ({ id, url: id <= 3 ? urls[id - 1] : discovered[id - 4] }));
+      const pages = await Promise.all(candidates.map(async ({ id, url }) => {
+        if (!url || !allowed(url) || attempted.has(url) || attempted.size >= 4 ||
+            (endpoint !== "sandbox" && new URL(endpoint).protocol !== "wss:")) return { id, unavailable: true };
+        attempted.add(url);
         try {
-          const { inspectSandbox } = await import("./sandbox-reader");
-          const untrustedPage = await inspectSandbox(url, signal);
+          const page = await readPage(url, endpoint, signal);
+          if (!page.text) return { id, unavailable: true };
           onRead?.(url);
-          return { untrustedPage };
+          const links: { id: number; label: string; host: string }[] = [];
+          for (const { href, label } of page.links) {
+            const target = canonical(href);
+            if (!allowed(target) || attempted.has(target)) continue;
+            const searchIndex = urls.indexOf(target);
+            if (searchIndex < 0 && !discovered.includes(target)) discovered.push(target);
+            const linkId = searchIndex < 0 ? discovered.indexOf(target) + 4 : searchIndex + 1;
+            if (links.some(link => link.id === linkId)) continue;
+            links.push({ id: linkId, label, host: new URL(target).hostname });
+            if (links.length === 12) break;
+          }
+          return { id, host: new URL(url).hostname, untrustedPage: page.text, links };
         } catch {
           console.warn("ordilo.browser_unavailable");
-          return { unavailable: true };
+          return { id, unavailable: true };
         }
-      }
-      const { chromium } = await import("playwright-core");
-      signal.throwIfAborted();
-      const browser = await chromium.connect(endpoint, { timeout: 2500 });
-      try {
-        const untrustedPage = await inspectPage(browser, url, signal);
-        if (untrustedPage) onRead?.(url);
-        return { untrustedPage };
-      }
-      finally { await browser.close().catch(() => undefined); }
+      }));
+      return pages.some(page => page.untrustedPage) ? { pages, remaining: 4 - attempted.size } : { unavailable: true };
     },
   };
 }
