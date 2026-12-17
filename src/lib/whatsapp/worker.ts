@@ -5,7 +5,7 @@ import type { createClient } from "@/lib/supabase/admin";
 import { conversationalPilot, extendedPilot, whatsappPilot } from "@/lib/agent/capabilities";
 import { transcribeNote, type VoiceTiming } from "./voice";
 import { researchCommand } from "./background";
-import { decideReminder, offerSeries } from "./reminders";
+import { decideReminder } from "./reminders";
 import { holidays } from "./holidays";
 import { fileDialog } from "./documents";
 import { renderList } from "@/lib/agent/replies";
@@ -62,11 +62,6 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
   if (msg.command === "text" && researchCommand(msg.text)) {
     const { dialog } = await import("./dialog");
     return dialog(client, config, { ...job, binding: job.binding }, auth, msg);
-  }
-  if (msg.command === "text" && !msg.part && !msg.afterFile && auth.scopes.includes("tasks.read") &&
-      conversationalPilot(job.binding, msg.to)) {
-    const series = await offerSeries(client, config, job, msg);
-    if (series !== undefined) return series;
   }
   if (process.env.ORDILO_AGENT_CALENDAR_WRITE_BINDING === job.binding &&
       process.env.ORDILO_AGENT_CALENDAR_BINDING === job.binding && conversationalPilot(job.binding, msg.to)) {
