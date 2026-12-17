@@ -22,10 +22,18 @@ await writeFile("source.html", Buffer.concat(bytes));
 `;
 
 export const renderPage = `
-import { readFile } from "node:fs/promises";
+import { readFile, mkdir } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { brotliDecompressSync } from "node:zlib";
 import { chromium } from "playwright-core";
 import binary from "@sparticuz/chromium";
-const browser = await chromium.launch({ executablePath: await binary.executablePath(), args: binary.args, timeout: 6000 });
+// Minimal Linux images lack NSS. Use the libraries from the same integrity-pinned package.
+const libs = "/tmp/browser-libs";
+await mkdir(libs, { recursive: true });
+const archive = await readFile("node_modules/@sparticuz/chromium/bin/al2023.tar.br");
+execFileSync("tar", ["-xf", "-", "-C", libs], { input: brotliDecompressSync(archive) });
+const browser = await chromium.launch({ executablePath: await binary.executablePath(), args: binary.args,
+  env: { LD_LIBRARY_PATH: libs + "/lib", HOME: "/tmp", PATH: "/usr/bin:/bin" }, timeout: 6000 });
 try {
   const page = await browser.newPage({ javaScriptEnabled: false, serviceWorkers: "block", acceptDownloads: false });
   page.setDefaultTimeout(4000);
@@ -85,7 +93,7 @@ export async function inspectSandbox(url: string, parent: AbortSignal) {
     const rendered = await run(renderPage);
     if (rendered.exitCode) {
       const stderr = await rendered.stderr();
-      console.warn("ordilo.browser_render", { dependencies: /shared libraries/.test(stderr), timeout: /Timeout/.test(stderr) });
+      console.warn("ordilo.browser_render", { dependencies: stderr.match(/shared libraries: (lib[\w.-]{2,40}\.so[\d.]*)/)?.[1], timeout: /Timeout/.test(stderr) });
       throw Error("Browser failed");
     }
     const text = (await rendered.stdout()).trim();
