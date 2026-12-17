@@ -383,14 +383,15 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
     expect(replies.at(-1)?.text?.body).toContain("nicht mehr gültig");
 
     vi.stubEnv("ORDILO_AGENT_CALENDAR_WRITE_BINDING", binding.data);
-    await ask("Termin Zahnarzt morgen um 15 Uhr");
-    expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("15:00 bis 16:00");
+    await ask("Termin Zahnarzt morgen von 15 bis 15:30 Uhr");
+    expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("15:00 bis 15:30");
     const creation = replies.length;
     await clickProposal(creation);
     expect(replies.at(-1)?.text?.body).toContain("Familienkalender");
     await clickProposal(creation);
     expect(replies.at(-1)?.text?.body).toContain("nicht mehr gültig");
     await ask("Verschiebe Termin Zahnarzt morgen um 16 Uhr");
+    expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("16:00 bis 16:30");
     await clickProposal(replies.length);
     expect(replies.at(-1)?.text?.body).toContain("verschoben");
     await ask("Lösche Termin Zahnarzt morgen");
