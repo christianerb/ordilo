@@ -33,7 +33,7 @@ await mkdir(libs, { recursive: true });
 const archive = await readFile("node_modules/@sparticuz/chromium/bin/al2023.tar.br");
 execFileSync("tar", ["-xf", "-", "-C", libs], { input: brotliDecompressSync(archive) });
 const browser = await chromium.launch({ executablePath: await binary.executablePath(), args: binary.args,
-  env: { LD_LIBRARY_PATH: libs + "/lib", HOME: "/tmp", PATH: "/usr/bin:/bin" }, timeout: 6000 });
+  env: { FONTCONFIG_PATH: "/tmp/fonts", LD_LIBRARY_PATH: libs + "/lib", HOME: "/tmp", PATH: "/usr/bin:/bin" }, timeout: 6000 });
 try {
   const page = await browser.newPage({ javaScriptEnabled: false, serviceWorkers: "block", acceptDownloads: false });
   page.setDefaultTimeout(4000);
