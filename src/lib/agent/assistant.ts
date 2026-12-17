@@ -119,7 +119,8 @@ Für Ferien im Kalender kann man direkt „Trag die Herbstferien ein“ schreibe
     if (!known) throw Error("No verified holiday");
     return { holidayOffer: known };
   }
-  if (decision.kind === "taskReminder" && allowReminder) {
+  if (decision.kind === "taskReminder") {
+    if (!allowReminder) throw Error("Reminder unavailable");
     const filter = { from: decision.day, through: decision.day, match: null };
     const result = await tasks.search(filter);
     if (!result) return { private: true, text: "Ich konnte die Aufgaben gerade nicht laden. Woran soll ich dich erinnern?" };
