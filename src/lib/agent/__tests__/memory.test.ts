@@ -14,7 +14,7 @@ it("stores only explicit notes, deduplicates and removes by full value", () => {
   expect(edit("Vergiss Mappe", first).next).toBeUndefined();
   expect(edit("Vergiss Mappe im Flur", first).next).toEqual(empty);
   expect(edit("Vergiss alles", first).next).toBeNull();
-  expect(edit("Merk dir mehr", { ...first, notes: ["a", "b", "c", "d", "e"] }).next).toBeUndefined();
+  expect(edit("Merk dir mehr", { ...first, notes: Array.from({ length: 20 }, (_,i) => String(i)) }).next).toBeUndefined();
 });
 
 it.each(["PIN 1234", "mein Passwort", "a".repeat(161), ""])("declines unsafe or invalid notes", note => {
@@ -39,4 +39,17 @@ it("recalls only matching explicit notes and never changes them on lookup", () =
   expect(memoryCommand("Was weißt du über Paris?")).toBeUndefined();
   expect(edit("Was steht in meinen Notizen über die Schule?", current).text).toContain("nichts");
   expect(edit("Was weißt du über mich?", current).text).toContain("Hannah hat frei.");
+});
+
+it("retains old notes and preferences and replaces only a complete match", () => {
+  const full = { ...empty, short: true, notes: Array.from({ length: 20 }, (_,i) => "Kiste "+i) };
+  expect(edit("Merk dir: Kiste neu", { ...full, notes: full.notes.slice(0,5) }).next?.notes).toHaveLength(6);
+  expect(edit("Ändere Notiz „Kiste“ in „Flur“",full).next).toBeUndefined();
+  expect(edit("Ändere Notiz „Kiste 1“ in „Kiste 2“",full).next).toBeUndefined();
+  expect(edit("Ändere Notiz „Kiste 1“ in „PIN 1234“",full).next).toBeUndefined();
+  const next = edit("Ändere Notiz „Kiste 1“ in „Flur“",full).next!;
+  expect(next.short).toBe(true);
+  expect(next.notes[1]).toBe("Flur");
+  expect(next.notes[10]).toBe("Kiste 10");
+  expect(full.notes[1]).toBe("Kiste 1");
 });

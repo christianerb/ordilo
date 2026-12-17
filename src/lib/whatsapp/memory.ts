@@ -36,8 +36,13 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     const result = editMemory(decode(command.kind === "clear" ? null : sealed), command);
     const response = { private: true, text: result.text };
     if (result.next === undefined) return { ...response, memoryRevision: revision ?? undefined };
+    const encrypted = result.next ? seal(config, key, memorySchema.parse(result.next)) : null;
+    // The database limit applies to base64 ciphertext, not character count.
+    if (encrypted && encrypted.length > 8192) {
+      return { private: true, text: "Der Platz für deine Notizen ist voll. Kürze eine Notiz oder lösche eine mit „Vergiss“." };
+    }
     const { data, error } = await client.rpc("wa_memory_save", {
-      ...lease, expected: revision, sealed_value: result.next ? seal(config, key, memorySchema.parse(result.next)) : null,
+      ...lease, expected: revision, sealed_value: encrypted,
       content: seal(config, "outbox:" + job.event_key, { ...response, to }),
     });
     if (error || !data) throw new Error("Memory checkpoint failed");

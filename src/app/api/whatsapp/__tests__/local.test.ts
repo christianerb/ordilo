@@ -393,7 +393,10 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
     await ask("Merk dir: Hanna hat donnerstags um 15 Uhr Schwimmen");
     await ask("Wann hat Hanna Schwimmen?");
     expect(replies.at(-1)?.text?.body).toContain("donnerstags um 15 Uhr");
-    await ask("Vergiss Hanna hat donnerstags um 15 Uhr Schwimmen");
+    await ask("Ändere Notiz „Hanna hat donnerstags um 15 Uhr Schwimmen“ in „Hanna hat mittwochs um 16 Uhr Schwimmen“");
+    await ask("Wann hat Hanna Schwimmen?");
+    expect(replies.at(-1)?.text?.body).toContain("mittwochs um 16 Uhr");
+    await ask("Vergiss Hanna hat mittwochs um 16 Uhr Schwimmen");
     await ask("Wann hat Hanna Schwimmen?");
     expect(replies.at(-1)?.text?.body).toContain("keine passende");
     const deliveryDay = berlinDay(new Date(Date.now()+20*60000));
