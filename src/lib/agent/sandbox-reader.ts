@@ -53,7 +53,20 @@ export async function inspectSandbox(url: string, parent: AbortSignal) {
   const { Sandbox } = await import("@vercel/sandbox");
   const signal = AbortSignal.any([parent, AbortSignal.timeout(25000)]);
   const vm = await Sandbox.create({ image: "node:24", architecture: "amd64", persistent: false, timeout: 30000,
-    networkPolicy: policy("registry.npmjs.org"), signal });
+    networkPolicy: policy("registry.npmjs.org"), signal }).catch((error: unknown) => {
+    const err = error as { name?: string; response?: { status?: number }; json?: { error?: { code?: string } } };
+    const code = err?.json?.error?.code;
+    const status = err?.response?.status;
+    console.warn("ordilo.browser_failed", {
+      stage: "create",
+      hint: ["image", "runtime", "timeout", "subnet", "cidr", "network", "architecture", "region", "limit", "firewall", "oidc", "billing", "plan", "permission", "token", "schema"].filter(
+        word => error instanceof Error && error.message.toLowerCase().includes(word)),
+      status: Number.isInteger(status) ? status : undefined,
+      reason: err?.name === "VercelOidcContextError" ? "identity" :
+        code && /^(?:forbidden|not_found|bad_request|invalid_[a-z_]{1,24}|unauthorized|rate_limit_exceeded|payment_required)$/.test(code) ? code : "unavailable",
+    });
+    throw Error("Browser initialization failed");
+  });
   let stage = "install";
   try {
     await vm.writeFiles([
@@ -70,7 +83,11 @@ export async function inspectSandbox(url: string, parent: AbortSignal) {
     stage = "render";
     await vm.update({ networkPolicy: "deny-all" });
     const rendered = await run(renderPage);
-    if (rendered.exitCode) throw Error("Browser failed");
+    if (rendered.exitCode) {
+      const stderr = await rendered.stderr();
+      console.warn("ordilo.browser_render", { dependencies: /shared libraries/.test(stderr), timeout: /Timeout/.test(stderr) });
+      throw Error("Browser failed");
+    }
     const text = (await rendered.stdout()).trim();
     if (!text || text.length > 4000) throw Error("Invalid page");
     return text;

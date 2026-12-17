@@ -9,6 +9,7 @@
   ],
   "scripts": {
     "dev": "next dev",
+    "prebuild": "if [ \"$VERCEL_ENV\" = preview ] && [ \"$VERCEL_GIT_COMMIT_REF\" = fix/ordilo-browser-start ]; then ORDILO_SANDBOX_TEST=1 vitest run src/lib/agent/__tests__/sandbox-live.test.ts; fi",
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
