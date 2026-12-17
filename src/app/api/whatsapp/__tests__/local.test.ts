@@ -3,6 +3,7 @@ import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { expect, it, vi } from "vitest";
 import { whatsappSilence as silence } from "@/lib/whatsapp/__tests__/voice-fixture";
+import { berlinDay } from "@/lib/berlin-date";
 import { POST } from "../webhook/route";
 import { digest, whatsappConfig } from "@/lib/whatsapp/config";
 import { drainWhatsApp } from "@/lib/whatsapp/worker";
@@ -389,6 +390,21 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
     await clickProposal(updated);
     expect(replies.at(-1)?.text?.body).toContain("nicht mehr gültig");
 
+    const deliveryDay = berlinDay(new Date(Date.now()+20*60000));
+    const weekday = new Intl.DateTimeFormat("de-DE", { weekday: "long", timeZone: "Europe/Berlin" }).format(new Date(deliveryDay));
+    await session.from("tasks").update({ title: "Vorher", due_date: deliveryDay }).eq("id", task.data.id).throwOnError();
+    await ask("Morgenbriefing in 20 Minuten");
+    expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("einmalig");
+    await clickProposal(replies.length);
+    await session.from("tasks").update({ title: "Neuer Stand" }).eq("id", task.data.id).throwOnError();
+    await ask("Merk dir: Jeden "+weekday+" um 9 Uhr Frühstück");
+    await db.from("wa_reminders").update({ send_at: new Date(Date.now()+20000).toISOString() })
+      .eq("binding",binding.data).not("confirmed_by","is",null).throwOnError();
+    await db.rpc("wa_release_reminders").throwOnError();
+    await drainWhatsApp(admin,true);
+    expect(replies.at(-1)?.text?.body).toContain("Neuer Stand");
+    expect(replies.at(-1)?.text?.body).toContain("Frühstück");
+    expect(replies.at(-1)?.text?.body).not.toContain("Vorher");
     await ask("Erinnere mich 3-mal alle 10 Minuten an Medikamente");
     expect(replies.at(-1)?.text?.body).toContain("Alltagserinnerungen");
     await ask("Erinnere mich 3-mal alle 10 Minuten an Wasser trinken");

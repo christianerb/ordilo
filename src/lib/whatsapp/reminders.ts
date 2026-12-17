@@ -1,5 +1,5 @@
 import "server-only";
-import { quickRequest } from "@/lib/agent/quick";
+import { reminderTime } from "@/lib/agent/quick";
 import { briefingDay } from "@/lib/agent/briefing";
 import type { createClient } from "@/lib/supabase/admin";
 import { digest, equals, seal, type Config } from "./config";
@@ -27,13 +27,13 @@ function preview(config: Config, job: Job, to: string, when: Date, text: string)
 }
 
 export function scheduledBriefing(text: string, received: string) {
-  const match = /^(?:schick(?:e)? mir (?:bitte )?(?:das |mein )?)?(morgenbriefing|abendbriefing) ((?:(?:heute |morgen )?um [0-9:]+(?: uhr)?|in [0-9]+ (?:minuten|stunden)))[.!]?$/iu.exec(text.trim());
+  const match = /^(?:schick(?:e)? mir (?:bitte )?(?:das |mein )?)?(morgenbriefing|abendbriefing) (?:in (\d{1,3}) (minuten|stunden)|(?:(heute|morgen) )?um ([01]?\d|2[0-3])(?::([0-5]\d)(?: uhr)?| uhr))[.!]?$/iu.exec(text.trim());
   if (!match) return;
-  const time = quickRequest("Erinnere mich "+match[2]+" an Briefing",received);
-  if (time?.kind !== "reminder") return null;
-  const day = briefingDay(match[1], time.at);
+  const at = reminderTime(Date.parse(received),match[2],match[3],match[4],match[5],match[6]);
+  if (!at) return null;
+  const day = briefingDay(match[1], at);
   if (!day) return null;
-  return { at: time.at, text: match[1], briefing: day };
+  return { at, text: match[1], briefing: day };
 }
 
 export async function offerReminder(client: Client, config: Config, job: Job, to: string,
