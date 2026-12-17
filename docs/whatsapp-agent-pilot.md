@@ -63,7 +63,7 @@ Die Websuche bekommt nur geprüfte Stichwörter aus der aktuellen Nachricht und 
 
 1. „Wir müssen langsam die Herbstferien planen.“ Bei bekannter Stadt und Kalenderfreigabe Zeitraum, Quelle und belegte Tage prüfen. „Trag die bitte ein“ muss erneut nachschlagen und vor dem Schreiben eine Bestätigung verlangen.
 2. PDF bestätigen und vor Abschluss der Analyse auf die Ablagebestätigung antworten. Ohne erneute Frage muss nach der Analyse die belegte Antwort folgen. Kein Versand bei entzogenem Dateizugriff.
-3. „Erinnere mich in einer Stunde an Koffer packen.“ Datum und Uhrzeit prüfen und per Button bestätigen. Die Vorschau gilt höchstens 15 Minuten. Der Auftrag gilt für die nächsten 23 Stunden. Die Zustellung kann einige Minuten später erfolgen. Nach 30 Minuten Verspätung entfällt sie. Für zeitkritische Alarme ungeeignet.
+3. „Erinnere mich in einer Stunde an Koffer packen.“ Datum und Uhrzeit prüfen und per Button bestätigen. Die Vorschau gilt höchstens 15 Minuten. Der Auftrag gilt für die nächsten 23 Stunden. Ab Migration 0113 startet der Versand in den letzten 30 Sekunden vor dem Ziel. Alle zehn Sekunden prüft der Scheduler die Warteschlange. Nach der Zielzeit wird kein neuer Versand gestartet. Die Zustellung auf dem Gerät hängt von Meta und dem Netz ab. Für zeitkritische Alarme ungeeignet.
 4. „Schau mal nach Familienhotels auf Mallorca.“ Aktuelle Quellen überprüfen. Bei fehlender Webfreigabe darf Ordilo keine Livepreise erfinden.
 
 Der minütliche Datenbankjob stellt fällige Aufträge in die vorhandene Versandwarteschlange. Der externe Job Runner verarbeitet sie. Das ursprüngliche 24-Stunden-Fenster verlängert sich dadurch nicht. Zum Abschalten `ORDILO_AGENT_LOOP` entfernen und neu bereitstellen. Bereits bestätigte normale Aufgaben- und Kalenderaktionen bleiben erhalten.
@@ -83,3 +83,5 @@ Unter `/admin?tab=whatsapp` sehen verifizierte Admins Zähler für das zurückli
 Bei „Aufgabe für heute, um 15 Uhr das Paket holen“ bleibt die Zeit im Titel. Eine Benachrichtigung erfordert einen eigenen Wunsch und eine Bestätigung. Bei „Was steht heute auf meiner Liste und erinner mich daran um 15 Uhr“ nach dem konkreten Erinnerungswunsch fragen. Keine Erinnerung aus einem gelesenen Titel ableiten.
 
 `whatsapp.voice_processed` misst Download, Transkription und die gesamte Sprachverarbeitung in Millisekunden. Die anschließende Planung und Zustellung sind darin nicht enthalten.
+
+Für freigegebene Text-, Sprach- und Dateinachrichten setzt Ordilo beim ersten Versuch den Lesestatus und die Schreibanzeige parallel zur Verarbeitung. Die Nachrichten-ID bleibt im verschlüsselten Eingang. Bei Fehlern läuft die Bearbeitung weiter. `whatsapp.ack` enthält nur den HTTP-Status.

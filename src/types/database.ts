@@ -1852,6 +1852,7 @@ export type Database = {
         Returns: boolean;
       };
       wa_claim_job: { Args: Record<string, never>; Returns: Record<string, unknown> | null };
+      wa_claim_reminder: { Args: Record<string, never>; Returns: Record<string, unknown> | null };
       wa_authority: { Args: { job: number; claim: string }; Returns: Record<string, unknown> | null };
       wa_finish: { Args: { job: number; claim: string; outcome: string; content?: string }; Returns: boolean };
       mcp_proposal_source: {

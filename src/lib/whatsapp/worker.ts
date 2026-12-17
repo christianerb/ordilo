@@ -90,6 +90,21 @@ const graphCode = z.number().int().nonnegative().max(9999999).optional().catch(u
 const graphFailure = z.object({ error: z.object({ code: graphCode, error_subcode: graphCode }) });
 const graphSuccess = z.object({ messages: z.array(z.object({ id: z.string() })).min(1) });
 
+// Only mark the original inbound message. A receipt must never retry the user action.
+async function acknowledge(config: Config, messageId: string) {
+  try {
+    const response = await fetch(`https://graph.facebook.com/${config.version}/${config.phoneId}/messages`, {
+      method: "POST", redirect: "error", signal: AbortSignal.timeout(1800),
+      headers: { Authorization: "Bearer " + config.access, "Content-Type": "application/json" },
+      body: JSON.stringify({ messaging_product: "whatsapp", status: "read",
+        message_id: messageId, typing_indicator: { type: "text" } }),
+    });
+    console.info("whatsapp.ack", { status: response.status });
+  } catch {
+    console.warn("whatsapp.ack_failed", { stage: "receipt" });
+  }
+}
+
 async function deliver(config: Config, to: string, response: Reply, attempt?: number) {
   let status: number | null = null;
   try {
@@ -146,7 +161,11 @@ async function processJob(client: Backend, config: Config, job: Job) {
         if (access.error) throw Error("Follow-up check failed");
         if (!access.data) return finish("dead");
       }
-      const response = await reply(config, client, job, msg, auth);
+      const receipt = msg.messageId && !msg.part && !msg.afterFile && job.attempts === 1 &&
+        job.binding && auth?.scopes.includes("tasks.read") && conversationalPilot(job.binding, msg.to) &&
+        digest(config, "inbound", msg.messageId) === job.event_key
+        ? acknowledge(config, msg.messageId) : undefined;
+      const [response] = await Promise.all([reply(config, client, job, msg, auth), receipt]);
       if (!response) return; // A split or memory edit already checkpointed the job.
       const { refs, ...output } = response;
       const content = seal(config, "outbox:" + job.event_key, { to: msg.to, ...output });
@@ -197,13 +216,13 @@ async function processJob(client: Backend, config: Config, job: Job) {
   }
 }
 
-export async function drainWhatsApp(client: Backend) {
+export async function drainWhatsApp(client: Backend, remindersOnly = false) {
   const config = whatsappConfig();
   if (!config) return;
   for (let i = 0; i < 12; i++) {
     let job: Job | undefined;
     try {
-      const { data, error } = await client.rpc("wa_claim_job", {});
+      const { data, error } = await client.rpc(remindersOnly ? "wa_claim_reminder" : "wa_claim_job", {});
       if (error) throw Error("Claim failed");
       if (!data) break;
       job = jobSchema.parse(data);

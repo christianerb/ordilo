@@ -25,6 +25,7 @@ const change = z.object({
 
 export const inbound = z.object({
   to: z.string(), text: z.string(), command: z.enum(["pair", "stop", "text", "button", "other"]),
+  messageId: message.shape.id.optional(),
   media: attachment.optional(), voice: voiceNote.optional(),
   unsupported: z.enum(["audio", "file"]).optional(),
   afterFile: z.uuid().optional(),
@@ -67,7 +68,7 @@ export function parseMessages(config: Config, body: unknown) {
       const media = file ? attachment.safeParse(msg.type === "document" ? msg.document : msg.image).data : undefined;
       const voice = msg.type === "audio" ? spoken.safeParse(msg.audio).data : undefined;
       const input: Inbound = {
-        media, voice,
+        media, voice, messageId: voice || media || command === "text" ? msg.id : undefined,
         unsupported: file && !media ? "file" : msg.type === "audio" && !voice ? "audio" : undefined,
         to: msg.from, command, text: command === "text" ? text : "", button,
         context: msg.context?.id,

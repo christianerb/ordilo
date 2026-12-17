@@ -27,7 +27,7 @@ export async function offerReminder(client: Client, config: Config, job: Job, to
   const proposal = {
     private: true, to, deferred: true, reminder: true,
     expires: new Date(Math.min(start + 900000, when.getTime())).toISOString(),
-    text: "Soll ich dich am " + label(when) + " Uhr hier an „" + reminder.text + "“ erinnern? Es kann ein paar Minuten später werden.",
+    text: "Soll ich dich am " + label(when) + " Uhr hier an „" + reminder.text + "“ erinnern?",
     buttons: [{ id: sign(config, "confirm", job.event_key), title: "Ja, erinner mich" },
       { id: sign(config, "cancel", job.event_key), title: "Abbrechen" }],
   };
@@ -35,7 +35,7 @@ export async function offerReminder(client: Client, config: Config, job: Job, to
     job: job.id, claim: job.lease, operation: "prepare", due_at: when.toISOString(), next_event: next,
     content: seal(config, "outbox:" + job.event_key, proposal),
     body: seal(config, "outbox:" + next, { private: true, to, reminder: true, deferred: true,
-      text: "Du wolltest daran denken\n" + reminder.text }),
+      expires: when.toISOString(), text: "Gleich um " + new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit" }).format(when) + " Uhr\n" + reminder.text }),
   });
   if (error) throw Error("Reminder checkpoint failed");
   return data ? null : stale;

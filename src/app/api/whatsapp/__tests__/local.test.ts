@@ -86,6 +86,7 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
   const audio = { id: "98766", mime_type: "audio/ogg; codecs=opus", voice: true,
     sha256: createHash("sha256").update(silence).digest("base64") };
   let recordings = 0;
+  const receipts: unknown[] = [];
   let downloads = 0;
   const replies: { interactive?: { action: { buttons: { reply: { id: string } }[] } }; text?: { body: string } }[] = [];
   vi.stubGlobal("fetch", (input: string, init?: RequestInit) => {
@@ -107,7 +108,12 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
     if (String(input).startsWith(url + "/storage/v1/object/documents/")) return Response.json({ Key: "test" });
     if (String(input).startsWith(url + "/")) return local(input, init);
     if (!String(input).startsWith("https://graph.facebook.com/")) throw new Error("Unexpected request");
-    replies.push(JSON.parse(String(init?.body)));
+    const outgoing = JSON.parse(String(init?.body));
+    if (outgoing.status === "read") {
+      receipts.push(outgoing);
+      return Response.json({ success: false }, { status: 503 });
+    }
+    replies.push(outgoing);
     return Response.json({ messages: [{ id: "sent-" + replies.length }] });
   });
   const admin = adminClient();
@@ -286,9 +292,12 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
     expect(replies.at(-1)?.text?.body).toContain("Der Elternabend beginnt um 19 Uhr.");
     const hit = "sent-" + replies.length;
     const voiceEvent = randomUUID();
+    receipts.length = 0;
     await send({ type: "audio", audio, context: { id: hit } }, voiceEvent);
     await send({ type: "audio", audio, context: { id: hit } }, voiceEvent);
     expect(recordings).toBe(1);
+    expect(receipts).toEqual([{ messaging_product: "whatsapp", status: "read", message_id: voiceEvent,
+      typing_indicator: { type: "text" } }]);
     expect(replies.at(-1)?.text?.body).toBe("„Der Elternabend beginnt um 19 Uhr.“");
     await ask("Suche in meinen Dateien nach Klassenfahrt");
     expect(replies.at(-1)?.text?.body).toContain("finde ich dazu nichts");

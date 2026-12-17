@@ -21,6 +21,7 @@ it("requires a signed choice, bounds reminders and keeps the message encrypted",
   expect(JSON.stringify(args)).not.toContain(text);
   const preview = replySchema.parse(open(config, "outbox:" + job.event_key, args.content));
   expect(preview.text).toContain(text);
+  expect(preview.text).not.toContain("später");
   expect(preview.reminder).toBe(true);
   const button = preview.buttons![0].id;
   await decideReminder(client, config, job, { ...msg, button: button + "a" });
@@ -28,5 +29,5 @@ it("requires a signed choice, bounds reminders and keeps the message encrypted",
   await decideReminder(client, config, job, { ...msg, button });
   expect(rpc.mock.calls[1][1]).toMatchObject({ operation: "confirm", original: job.event_key });
   expect(open(config, "outbox:" + job.event_key, rpc.mock.calls[1][1].content)).toMatchObject({ reminder: true });
-  expect(open(config, "outbox:" + args.next_event, args.body)).toMatchObject({ reminder: true, deferred: true, private: true });
+  expect(open(config, "outbox:" + args.next_event, args.body)).toMatchObject({ reminder: true, deferred: true, private: true, expires: args.due_at });
 });
