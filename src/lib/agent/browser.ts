@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import type { Browser } from "playwright-core";
-import { publicPage } from "./public-source";
+import { canonical, publicPage } from "./public-source";
 import type { ReadTool } from "./loop";
 
 const number = z.number().int().min(1).max(51);
@@ -58,8 +58,6 @@ export async function inspectPage(browser: Browser, url: string, signal: AbortSi
     await close();
   }
 }
-
-const canonical = (url: string) => url.replace(/\?utm_source=openai$/, "");
 
 export function sourceLinks(sources: Set<string>, opened: Set<string>) {
   const links = [...new Set([...sources].map(canonical).concat([...opened]))].map(url =>

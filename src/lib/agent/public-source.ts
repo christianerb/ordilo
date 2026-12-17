@@ -16,3 +16,7 @@ export function publicPage(url: string) {
   return !words.some(word => restricted.test(word)) &&
     !transaction.test(words.join(""));
 }
+
+export function canonical(url: string) {
+  return isSafePublicSourceUrl(url) ? new URL(url).href.replace(/\?utm_source=openai$/, "") : url;
+}

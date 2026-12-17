@@ -7,7 +7,7 @@ it.runIf(process.env.ORDILO_SANDBOX_TEST === "1")("renders the public price page
   expect(page.text.includes("Schulgruppen")).toBe(true);
 }, 40000);
 
-it.runIf(process.env.ORDILO_BROWSER_LOCAL === "1")("renders cached scripts and extracts dynamic links offline", async () => {
+it.runIf(process.env.ORDILO_BROWSER_LOCAL === "1").each(["https://example.org", "https://example.org/öffnen"])("renders relative scripts and links offline for %s", async url => {
   const { spawnSync } = await import("node:child_process");
   const { downloadPage, offlineReader } = await import("../sandbox-reader");
   const download = downloadPage
@@ -21,13 +21,13 @@ it.runIf(process.env.ORDILO_BROWSER_LOCAL === "1")("renders cached scripts and e
       const requests = [];
       function get(url, options, ready) {
         requests.push(url.href);
-        const html = '<main></main><form action="/booking" method="post"></form>' +
+        const html = '<base href="/angebote/"><main></main><form action="/booking" method="post"></form>' +
           '<script src="/login.js"></script><script src="https://other.invalid/app.js"></script>' +
-          '<script src="/app.js"></script><script>document.forms[0].submit();fetch("/book",{method:"POST"}).catch(()=>{})</script>';
-        const js = 'document.querySelector("main").innerHTML = ' + JSON.stringify('<a href="/info">Dynamischer Preis</a>');
-        const data = [Buffer.from(url.pathname === "/" ? html : js)];
+          '<script src="app.js"></script><script>document.forms[0].submit();fetch("/book",{method:"POST"}).catch(()=>{})</script>';
+        const js = 'document.querySelector("main").innerHTML = ' + JSON.stringify('<a href="info">Dynamischer Preis</a>');
+        const data = [Buffer.from(requests.length === 1 ? html : js)];
         ready(Object.assign(data, { complete: true, statusCode: 200,
-          headers: { "content-type": url.pathname === "/" ? "text/html" : "text/javascript" } }));
+          headers: { "content-type": requests.length === 1 ? "text/html" : "text/javascript" } }));
         return { on() {} };
       }
     `);
@@ -39,11 +39,11 @@ it.runIf(process.env.ORDILO_BROWSER_LOCAL === "1")("renders cached scripts and e
       console.log(JSON.stringify({ requests, page: JSON.parse(files.get("result.json")) }));
     } finally { await browser.close(); }
   `;
-  const run = spawnSync(process.execPath, ["--input-type=module", "-e", script, "https://example.org/"],
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", script, url],
     { encoding: "utf8", timeout: 13000 });
   expect(run.status, run.stderr.slice(0, 500)).toBe(0);
   expect(JSON.parse(run.stdout)).toEqual({
-    requests: ["https://example.org/", "https://example.org/app.js"],
-    page: { text: "Dynamischer Preis", links: [{ href: "https://example.org/info", label: "Dynamischer Preis" }] },
+    requests: [new URL(url).href, "https://example.org/angebote/app.js"],
+    page: { text: "Dynamischer Preis", links: [{ href: "https://example.org/angebote/info", label: "Dynamischer Preis" }] },
   });
 }, 15000);

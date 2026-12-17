@@ -18,11 +18,11 @@ it("requires a privacy filter, isolates queries and attaches only validated sour
   await expect(webTool("Mallorca", async () => { throw Error(); }, sources).read(args, signal)).rejects.toThrow();
   expect(searchPublicWeb).not.toHaveBeenCalled();
   vi.mocked(searchPublicWeb).mockResolvedValue({ query: "mallorca", summary: "Insel", sources:
-    ["https://example.org/", "http://localhost/"].map(url => ({ document_id: "web", title: "", excerpt: "", score: 1, url })) });
+    ["https://example.org", "https://example.org/?utm_source=openai", "https://example.org/", "http://localhost/", "https://other.org/"].map(url => ({ document_id: "web", title: "", excerpt: "", score: 1, url })) });
   const tool = webTool("Mallorca", async () => ["Jens"], sources);
   await tool.read(args, signal);
   await tool.read(args, signal);
-  expect([...sources]).toEqual(["https://example.org/"]);
+  expect([...sources]).toEqual(["https://example.org/", "https://other.org/"]);
   expect(searchPublicWeb).toHaveBeenCalledOnce();
 });
 

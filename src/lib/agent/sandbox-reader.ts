@@ -54,14 +54,26 @@ await writeFile("source.html", html);
 // Parse inert markup. Only prefetch declared static assets on the pinned origin.
 const { parse } = await import("parse5");
 const queue = [parse(html.toString("utf8"))];
+let base = url;
+let baseSeen = false;
 const scripts = new Set();
 while (queue.length && scripts.size < 8) {
   const node = queue.pop();
   if (node.childNodes) for (let i = node.childNodes.length - 1; i >= 0; i--) queue.push(node.childNodes[i]);
+  if (node.tagName === "base" && !baseSeen) {
+    const href = node.attrs.find(a => a.name === "href")?.value;
+    if (href !== undefined) {
+      baseSeen = true;
+      if (URL.canParse(href, url)) {
+        const candidate = new URL(href, url);
+        if (candidate.origin === url.origin && !candidate.username && !candidate.password) base = candidate;
+      }
+    }
+  }
   if (node.tagName !== "script") continue;
   const src = node.attrs.find(a => a.name === "src")?.value;
-  if (!src || src.length > 350 || !URL.canParse(src, url)) continue;
-  const asset = new URL(src, url);
+  if (!src || src.length > 350 || !URL.canParse(src, base)) continue;
+  const asset = new URL(src, base);
   if (asset.origin !== url.origin || asset.username || asset.password || asset.search || asset.hash ||
       !/^\/[a-zA-Z0-9._~/-]+\.m?js$/.test(asset.pathname)) continue;
   const words = asset.pathname.toLowerCase().split(/[._~/-]+/);
@@ -78,13 +90,13 @@ await writeFile("scripts.json", JSON.stringify(cache.filter(Boolean)));
 `;
 
 export const offlineReader = String.raw`
-const url = process.argv[1];
+const url = new URL(process.argv[1]).href;
 const html = await readFile("source.html", "utf8");
 const cache = new Map(JSON.parse(await readFile("scripts.json", "utf8")));
 const context = await browser.newContext({ serviceWorkers: "block", acceptDownloads: false });
 const page = await context.newPage();
 page.setDefaultTimeout(4000);
-const csp = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; sandbox allow-scripts allow-same-origin";
+const csp = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'self'; sandbox allow-scripts allow-same-origin";
 let initial = true;
 await context.route("**/*", route => {
   const req = route.request();
