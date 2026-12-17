@@ -31,7 +31,7 @@ it("installs pinned packages, fetches only the source and disables networking be
   expect(vm.update.mock.calls[1][0]).toEqual({ networkPolicy: "deny-all" });
   expect(vm.update.mock.invocationCallOrder[1]).toBeLessThan(vm.runCommand.mock.invocationCallOrder[2]);
   expect(vm.runCommand.mock.calls[2][1].slice(-2)).toEqual([renderPage, url]);
-  expect(opened).toHaveBeenCalledExactlyOnceWith(url, false);
+  expect(opened).toHaveBeenCalledExactlyOnceWith(url, []);
   expect(vm.stop).toHaveBeenCalledOnce();
 });
 
@@ -156,16 +156,16 @@ it("replays data in the isolated renderer without reopening its network", async 
   vm.runCommand.mockResolvedValue(ok);
   vm.readFileToBuffer.mockResolvedValueOnce(Buffer.from(JSON.stringify({ text: "", links: [],
     requests: [target, "https://www.hamburg.de/api/booking", "https://other.org/api/events"] })))
-    .mockResolvedValueOnce(Buffer.from(JSON.stringify({ text: "Markt", links: [], served: 1 })));
+    .mockResolvedValueOnce(Buffer.from(JSON.stringify({ text: "Markt", links: [], served: [target] })));
   const opened = vi.fn();
   const tool = browserTool(new Set([url]), "sandbox", hosts, opened);
   expect(await tool.read({ source: 1 }, signal)).toMatchObject({ pages: [{ untrustedPage: "Markt" }] });
-  expect(reader.runCommand).toHaveBeenCalledWith("node", ["--input-type=module", "-e", downloadData, url,
-    JSON.stringify([target])], expect.anything());
+  expect(reader.runCommand).toHaveBeenCalledWith("node", ["--input-type=module", "-e", downloadData, new URL(url).origin,
+    JSON.stringify([target]), new URL(url).origin], expect.anything());
   expect(vm.update).toHaveBeenCalledTimes(2);
   expect(vm.update).toHaveBeenLastCalledWith({ networkPolicy: "deny-all" });
   expect(vm.writeFiles).toHaveBeenLastCalledWith([{ path: "data.json", content: cache }], expect.anything());
-  expect(opened).toHaveBeenCalledWith(url, true);
+  expect(opened).toHaveBeenCalledWith(url, ["www.hamburg.de"]);
   expect(reader.stop).toHaveBeenCalledOnce();
 });
 
@@ -195,4 +195,70 @@ it("strips tracking and upgrades legacy links before rechecking the target", asy
   await tool.read({ source: 7 }, signal);
   expect(vm.runCommand.mock.calls[1][1].at(-1)).toBe(url);
   expect(vm.runCommand.mock.calls[4][1].at(-1)).toBe("https://example.org/scroll");
+});
+
+it("discovers public resources beyond fixed paths without allowing actions or secrets", () => {
+  for (const path of ["api/authors", "api/borders", "api/nature-reserves", "v3/museums/42/hours.json", "api/v2/pokemon/?limit=151", "v2/rates?base=EUR&quotes=USD,JPY"]) {
+    expect(publicDataUrl(url, "https://data.example.org/" + path, true)).toBe(true);
+  }
+  for (const path of ["api/bookTickets", "api/buyTicket", "api/addToCart", "api/addtocart", "api/placeOrder", "api/bookflight", "v3/auth/start", "v3/makeBooking", "confirm-reservation", "api/session", "tickets/buchen",
+    "v2/order", "api/items?key=hidden", "oauth2", "v1/login", "v1/create", "v1/redirect", "v2/%6cogin"]) {
+    expect(publicDataUrl(url, "https://data.example.org/" + path, true), path).toBe(false);
+  }
+  for (const target of ["http://example.org/api", "https://127.1/data", "https://host.local/data",
+    "https://user@example.org/path", "https://example.org:8080/data"]) {
+    expect(publicDataUrl(url, target, true)).toBe(false);
+  }
+});
+
+it("isolates each data origin and reports only successful replays", async () => {
+  const target = "https://data.example.org/v2/catalog";
+  const cache = Buffer.from(JSON.stringify([[target, "[]"]]));
+  const reader = { ...vm, runCommand: vi.fn(async () => ok), stop: vi.fn(async () => {}),
+    readFileToBuffer: vi.fn(async () => cache), update: vi.fn() };
+  create.mockResolvedValueOnce(vm).mockResolvedValueOnce(reader).mockRejectedValueOnce(Error());
+  vm.runCommand.mockResolvedValue(ok);
+  vm.readFileToBuffer.mockResolvedValueOnce(Buffer.from(JSON.stringify({ text: "", links: [],
+    requests: [target, "https://other.org/v3/catalog", "https://blocked.org/login"] })))
+    .mockResolvedValueOnce(Buffer.from(JSON.stringify({ text: "Markt", links: [], served: [target] })));
+  const opened = vi.fn();
+  await browserTool(new Set([url]), "sandbox", ["public"], opened).read({ source: 1 }, signal);
+  expect(create).toHaveBeenCalledTimes(3);
+  expect(create).toHaveBeenNthCalledWith(2, expect.objectContaining({
+    networkPolicy: expect.objectContaining({ allow: ["data.example.org"] }),
+  }));
+  expect(reader.runCommand).toHaveBeenCalledWith("node", ["--input-type=module", "-e", downloadData,
+    "https://data.example.org", JSON.stringify([target]), new URL(url).origin], expect.anything());
+  expect(opened).toHaveBeenCalledWith(url, ["data.example.org"]);
+  expect(reader.stop).toHaveBeenCalledOnce();
+});
+
+it("requires explicit public CORS permission before replaying foreign JSON", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const script = downloadData
+    .replace('import { writeFile } from "node:fs/promises";', 'const writeFile = (_, data) => console.log(data);')
+    .replace('import { lookup } from "node:dns/promises";', 'const lookup = async () => [{address:"93.184.216.34"}];')
+    .replace('import { get } from "node:https";', `
+      function get(url, options, ready) {
+        if (options.headers.origin !== "https://example.org" || options.headers.cookie || options.headers.authorization)
+          process.exit(2);
+        ready(Object.assign([Buffer.from("[]")], { complete: true, statusCode: 200, destroy() {},
+          headers: { "content-type": "application/json", "access-control-allow-origin": process.argv[4] } }));
+        return { on() {} };
+      }`);
+  const target = "https://data.example.org/v3/catalog";
+  for (const allow of ["*", "https://example.org", "https://other.org", "", "null"]) {
+    const run = spawnSync(process.execPath, ["--input-type=module", "-e", script, "https://data.example.org",
+      JSON.stringify([target]), "https://example.org", allow], { encoding: "utf8" });
+    expect(run.status).toBe(0);
+    expect(JSON.parse(run.stdout)).toEqual(["*", "https://example.org"].includes(allow) ? [[target, "[]"]] : []);
+  }
+});
+
+it("blocks the same booking actions on HTML links and API requests", () => {
+  for (const action of ["bookFlight", "reserveSeats", "bookTickets", "buyTicket", "addToCart", "placeOrder"]) {
+    const href = "https://data.example.org/" + action;
+    expect(publicPage(href), action).toBe(false);
+    expect(publicDataUrl(url, href, true), action).toBe(false);
+  }
 });

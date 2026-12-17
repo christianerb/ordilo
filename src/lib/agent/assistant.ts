@@ -74,7 +74,7 @@ export async function converse(input: Input) {
   };
   const sources = new Set<string>();
   const opened = new Set<string>();
-  const api = new Set<string>();
+  const api = new Map<string, string[]>();
   let searchFallback = "";
   if (input.privateNames && process.env.ORDILO_AGENT_WEB === "1") {
     const search = webTool(text, input.privateNames, sources);
@@ -88,7 +88,7 @@ export async function converse(input: Input) {
     } };
     const endpoint = process.env.ORDILO_BROWSER_SANDBOX === "1" ? "sandbox" : process.env.ORDILO_BROWSER_WS;
     const hosts = process.env.ORDILO_BROWSER_HOSTS?.split(",").map(host => host.trim()).filter(Boolean);
-    if (endpoint && hosts?.length) reads.openSource = browserTool(sources, endpoint, hosts, (url, loaded) => { opened.add(url); if (loaded) api.add(url); });
+    if (endpoint && hosts?.length) reads.openSource = browserTool(sources, endpoint, hosts, (url, loaded) => { opened.add(url); if (loaded.length) api.set(url, loaded); });
   }
   const allowReminder = /\b(?:erinner(?:e|ung|n)?|weck(?:e)?)\b/i.test(text);
   if (!localBreak) delete reads.hamburgSchoolBreak;

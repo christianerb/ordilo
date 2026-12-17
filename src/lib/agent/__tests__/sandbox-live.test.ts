@@ -23,9 +23,9 @@ it.runIf(process.env.ORDILO_BROWSER_LOCAL === "1").each(["https://example.org", 
         requests.push(url.href);
         const html = '<base href="/angebote/"><main></main><form action="/booking" method="post"></form>' +
           '<script src="/login.js"></script><script src="https://other.invalid/app.js"></script>' +
-          '<script src="app.js"></script><script>document.forms[0].submit();fetch("/book",{method:"POST"}).catch(()=>{})</script>';
+          '<script src="app.js?v=123"></script><script>document.forms[0].submit();fetch("/book",{method:"POST"}).catch(()=>{})</script>';
         const js = 'document.querySelector("main").innerHTML = ' + JSON.stringify('<a href="info">Dynamischer Preis</a>');
-        const load = 'fetch("/api/prices?page=1").then(r=>r.json()).then(d=>document.querySelector("main").append(d.price)).catch(()=>{});' +
+        const load = 'fetch("https://data.example.com/v3/exhibits?page=1").then(r=>r.json()).then(d=>document.querySelector("main").append(d.price)).catch(()=>{});' +
           'fetch("/api/items",{headers:{Authorization:"test"}}).catch(()=>{});';
         const data = [Buffer.from(requests.length === 1 ? html : js + ";" + load)];
         ready(Object.assign(data, { complete: true, statusCode: 200,
@@ -39,7 +39,7 @@ it.runIf(process.env.ORDILO_BROWSER_LOCAL === "1").each(["https://example.org", 
     try {
       { ${offlineReader} }
       const initial = JSON.parse(files.get("result.json"));
-      if (initial.requests.length !== 1 || initial.requests[0] !== "https://example.org/api/prices?page=1") throw Error("Unexpected request");
+      if (initial.requests.length !== 1 || initial.requests[0] !== "https://data.example.com/v3/exhibits?page=1") throw Error("Unexpected request");
       files.set("data.json", JSON.stringify([[initial.requests[0], JSON.stringify({price: " 42 EUR"})]]));
       { ${offlineReader} }
       console.log(JSON.stringify({ requests, page: JSON.parse(files.get("result.json")) }));
@@ -49,7 +49,7 @@ it.runIf(process.env.ORDILO_BROWSER_LOCAL === "1").each(["https://example.org", 
     { encoding: "utf8", timeout: 13000 });
   expect(run.status, run.stderr.slice(0, 500)).toBe(0);
   expect(JSON.parse(run.stdout)).toEqual({
-    requests: [new URL(url).href, "https://example.org/angebote/app.js"],
-    page: { requests: [], served: 1, text: "Dynamischer Preis 42 EUR", links: [{ href: "https://example.org/angebote/info", label: "Dynamischer Preis" }] },
+    requests: [new URL(url).href, "https://example.org/angebote/app.js?v=123"],
+    page: { requests: [], served: ["https://data.example.com/v3/exhibits?page=1"], text: "Dynamischer Preis 42 EUR", links: [{ href: "https://example.org/angebote/info", label: "Dynamischer Preis" }] },
   });
 }, 15000);
