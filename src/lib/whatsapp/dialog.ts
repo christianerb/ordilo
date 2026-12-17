@@ -15,6 +15,7 @@ import type { Intent, revisionPatch } from "@/lib/agent/contracts";
 import { proposalText, savedText } from "@/lib/agent/task-copy";
 import { memoryCommand } from "@/lib/agent/memory";
 import { researchCommand, researchJob } from "./background";
+import { socialTurn, socialReply, correction } from "@/lib/agent/voice";
 import { memoryStore } from "./memory";
 import { directReply, missingTaskTime, timedTaskRequest } from "@/lib/agent/replies";
 import { briefingRequest, dailyBriefing } from "@/lib/agent/briefing";
@@ -96,7 +97,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     const refs = conversational && p.action === "tasks.create" && p.values.title && !msg.part
       ? { draftTitle: p.values.title, visible: [], more: false, filter: { match: null, from: null, through: null } }
       : undefined;
-    return { ...reply(corrected ? "Alles klar, dann so. " + text : text), refs, expires: p.expires, buttons: [
+    return { ...reply(corrected ? correction(text) : text), refs, expires: p.expires, buttons: [
       { id: button("confirm", job.event_key), title: label },
       { id: button("reject", job.event_key), title: "Abbrechen" },
     ] };
@@ -258,6 +259,8 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       if (!auth.scopes.includes("tasks.read")) return reply("Bitte prüfe zuerst die Lesefreigabe in Ordilo.");
       return memoryStore(client, config, job, auth).handle(memory, msg.to);
     }
+    const social = enabled && !msg.context && !job.research_parent && socialTurn(msg.text);
+    if (social) return reply(socialReply(social, await memoryStore(client, config, job, auth).preferences()));
     const local = enabled && !conversational && directReply(msg.text);
     if (local) return reply(local);
     const { data, error } = await client.rpc("wa_reserve", { ...lease, budget: DAILY_MESSAGE_LIMIT,

@@ -35,3 +35,23 @@ export function evidenceText(match?: { text: string }) {
   if (!match) return "Dazu finde ich im Dokument keine eindeutige Antwort.";
   return "„" + match.text + "“";
 }
+
+export function socialTurn(input: string) {
+  const text = input.trim().replace(/[.!? ]+$/u, "").toLowerCase();
+  if (/^(?:danke(?: dir| schön|schön)?|vielen dank|lieben dank)(?:,? ordilo)?$/u.test(text)) return "thanks";
+  if (/^(?:hi|hallo|hey|moin|guten morgen|guten abend)(?:,? ordilo)?$/u.test(text)) return "hello";
+  if (/^(?:ich habe?|ich hab) (?:gerade |grad )?(?:echt |total )?den überblick verloren$/u.test(text)) return "overwhelmed";
+}
+
+export function socialReply(turn: NonNullable<ReturnType<typeof socialTurn>>, prefs: Preferences = {}) {
+  switch (turn) {
+    case "hello": return prefs.short ? "Hey! Was steht an?" : "Hey! Was kann ich dir heute abnehmen?";
+    case "thanks": return prefs.emojis === true && !prefs.short ? "Gerne 🙌" : "Gerne!";
+    case "overwhelmed": return prefs.short ? "Sollen wir zuerst heute sortieren?" :
+      "Lass uns eins nach dem anderen angehen. Sollen wir mit den offenen Aufgaben für heute anfangen?";
+  }
+}
+
+export function correction(text: string) {
+  return "Alles klar, dann so. " + text;
+}
