@@ -1,4 +1,6 @@
 import "server-only";
+import { quickRequest } from "@/lib/agent/quick";
+import { briefingDay } from "@/lib/agent/briefing";
 import type { createClient } from "@/lib/supabase/admin";
 import { digest, equals, seal, type Config } from "./config";
 import type { Inbound, Reply } from "./messages";
@@ -24,8 +26,18 @@ function preview(config: Config, job: Job, to: string, when: Date, text: string)
   };
 }
 
+export function scheduledBriefing(text: string, received: string) {
+  const match = /^(?:schick(?:e)? mir (?:bitte )?(?:das |mein )?)?(morgenbriefing|abendbriefing) ((?:(?:heute |morgen )?um [0-9:]+(?: uhr)?|in [0-9]+ (?:minuten|stunden)))[.!]?$/iu.exec(text.trim());
+  if (!match) return;
+  const time = quickRequest("Erinnere mich "+match[2]+" an Briefing",received);
+  if (time?.kind !== "reminder") return null;
+  const day = briefingDay(match[1], time.at);
+  if (!day) return null;
+  return { at: time.at, text: match[1], briefing: day };
+}
+
 export async function offerReminder(client: Client, config: Config, job: Job, to: string,
-  reminder: { at: string; text: string }): Promise<Reply | null> {
+  reminder: { at: string; text: string; briefing?: string }): Promise<Reply | null> {
   const when = new Date(reminder.at);
   const start = Date.parse(job.received_at);
   if (!Number.isFinite(when.getTime()) || when.getTime() <= Date.now() ||
@@ -37,12 +49,14 @@ export async function offerReminder(client: Client, config: Config, job: Job, to
   }
   const next = digest(config, "reminder", job.event_key);
   const proposal = preview(config, job, to, when,
+    reminder.briefing ? "Soll ich dir am "+label(when)+" Uhr einmalig deine offenen Aufgaben und Routinen für den "+
+      reminder.briefing.split("-").reverse().join(".")+" hier schicken?" :
     "Soll ich dich am " + label(when) + " Uhr hier an „" + reminder.text + "“ erinnern?");
   const { data, error } = await client.rpc("wa_remind", {
     job: job.id, claim: job.lease, operation: "prepare", due_at: when.toISOString(), next_event: next,
     content: seal(config, "outbox:" + job.event_key, proposal),
     body: seal(config, "outbox:" + next, { private: true, to, reminder: true, deferred: true,
-      expires: when.toISOString(), text: "Gleich um " + new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit" }).format(when) + " Uhr\n" + reminder.text }),
+      briefing: reminder.briefing, expires: when.toISOString(), text: reminder.briefing ? "" : "Gleich um " + new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit" }).format(when) + " Uhr\n" + reminder.text }),
   });
   if (error) throw Error("Reminder checkpoint failed");
   return data ? null : stale;
