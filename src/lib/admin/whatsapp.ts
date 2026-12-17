@@ -1,4 +1,5 @@
 import "server-only";
+import { z } from "zod";
 import { createClient } from "@/lib/supabase/admin";
 import { getVerifiedAdmin } from "./access";
 
@@ -22,4 +23,19 @@ export async function whatsappHealth() {
   if (!counts || counts.some(r => r.error || r.count === null)) return null;
   const [sent, waiting, overdue, dead, files, voice] = counts.map(r => r.count ?? 0);
   return { sent, waiting, overdue, dead, files, voice };
+}
+
+const millis = z.number().nonnegative().nullable();
+const counts = z.number().int().nonnegative();
+const metrics = z.strictObject({
+  samples: counts, median: millis, p95: millis, dispatch: millis,
+  voice: counts, fast: counts, download: millis, transcription: millis,
+});
+
+export async function whatsappTimings() {
+  if (!await getVerifiedAdmin()) return null;
+  try {
+    const { data, error } = await createClient().rpc("wa_health_metrics", {});
+    return error ? null : metrics.safeParse(data).data ?? null;
+  } catch { return null; }
 }
