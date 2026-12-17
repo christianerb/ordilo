@@ -16,7 +16,8 @@ import { proposalText, savedText } from "@/lib/agent/task-copy";
 import { memoryCommand } from "@/lib/agent/memory";
 import { memoryStore } from "./memory";
 import { directReply, missingTaskTime, timedTaskRequest } from "@/lib/agent/replies";
-import { planTurn } from "@/lib/agent/plan";
+import { quickRequest } from "@/lib/agent/quick";
+import { ordinaryReminder, planTurn } from "@/lib/agent/plan";
 import { readContext } from "./context";
 import { busyDays } from "@/lib/agent/availability";
 import { holidays } from "./holidays";
@@ -117,9 +118,19 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       return reply("Woran und wann soll ich dich erinnern? Schreib mir bitte beides zusammen, dann kannst du es bestätigen.");
     }
     const source = { ...lease, reply_to: msg.context ? digest(config, "sent", msg.context) : undefined };
-    const [history, pending] = await Promise.all([
-      auth.scopes.includes("tasks.read") ? client.rpc("wa_agent_context", source) : null,
-      propose && !msg.part ? client.rpc("wa_revision_sources", source) : null,
+    const quick = conversational && !msg.part && !msg.context ? quickRequest(msg.text, job.received_at) : undefined;
+    if (quick?.kind === "reminder") {
+      const safe = await ordinaryReminder(auth.actor, msg.text).catch(() => { throw new PlanningError("Check failed"); });
+      if (!safe) return reply("Ich kann nur einfache Alltagserinnerungen übernehmen. Woran genau soll ich dich wann erinnern?");
+      return offerReminder(client, config, job, msg.to, { at: quick.at, text: quick.subject });
+    }
+    const standalone = quick?.kind === "list";
+    const chat = conversational && !quick && !msg.part && (msg.context || !timedTaskRequest(msg.text));
+    const [history, pending, profile] = await Promise.all([
+      !standalone && auth.scopes.includes("tasks.read") ? client.rpc("wa_agent_context", source) : null,
+      !standalone && propose && !msg.part ? client.rpc("wa_revision_sources", source) : null,
+      chat && !msg.context ? memoryStore(client, config, job, auth).profile()
+        .catch(() => { throw new PlanningError("Profile unavailable"); }) : null,
     ]);
     const sources = pending?.data ?? [];
     if (history?.error || pending?.error) throw new PlanningError("Context unavailable");
@@ -132,8 +143,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         provider: "whatsapp", binding: job.binding, digest: job.subject,
       }, { action: "tasks.list", input }),
     };
-    if (conversational && !msg.part && (!msg.context || context?.exchange) &&
-        (msg.context || !timedTaskRequest(msg.text))) {
+    if (chat && (!msg.context || context?.exchange)) {
       try {
         const { converse } = await import("@/lib/agent/assistant");
         const answer = await converse({
@@ -146,7 +156,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
             if (names.error || !names.data) throw Error("Privacy filter unavailable");
             return protectedNames(auth.actor, names.data);
           },
-          previous: context?.exchange, profile: await memoryStore(client, config, job, auth).profile(),
+          previous: context?.exchange, profile: profile ?? await memoryStore(client, config, job, auth).profile(),
         });
         if (answer?.holidayOffer) {
           return await holidays(client, config, { ...job, binding: job.binding }, auth, msg, answer.holidayOffer) ?? stale;
@@ -161,7 +171,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       pendingCount: sources.length, text: msg.text, received: job.received_at,
       context: context?.exchange ? undefined : context, quoted: !!msg.context, part: msg.part, scopes: auth.scopes,
     }, {
-      plan: input => planTurn(auth.actor, input), ...reads,
+      plan: async input => standalone ? [quick.intent] : planTurn(auth.actor, input, quick?.kind === "create"), ...reads,
     });
     switch (result.kind) {
       case "revise": {

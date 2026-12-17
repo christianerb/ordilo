@@ -191,3 +191,23 @@ it("asks about the reminder instead of denying support after a split", async () 
   expect(result?.text).toContain("Woran und wann");
   expect(calls()).not.toContain("wa_remind");
 });
+
+it("skips conversation for explicit tasks and does not split trailing thanks", async () => {
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP", "1");
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", job.binding);
+  vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", config.number);
+  vi.stubEnv("ORDILO_AGENT_LOOP", "1");
+  await text("Zeig mir bitte die offenen Aufgaben. Danke!");
+  expect(calls()).toEqual(["wa_reserve", "channel_tasks"]);
+  expect(understand).not.toHaveBeenCalled();
+  const thanks = { ...list, action: "clarify" as const, purpose: "thanks", from: null, through: null };
+  vi.mocked(understand).mockResolvedValue([
+    { ...list, action: "create", title: "Paket abholen", from: null, through: null },
+    thanks,
+  ]);
+  await text("Leg mir eine Aufgabe an: Paket abholen. Danke!");
+  expect(understand).toHaveBeenCalledOnce();
+  expect(calls()).toContain("wa_prepare");
+  expect(calls()).not.toContain("wa_memory_read");
+  expect(calls()).not.toContain("wa_split");
+});
