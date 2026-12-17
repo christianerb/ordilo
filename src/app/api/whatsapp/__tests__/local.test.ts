@@ -355,6 +355,16 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
     expect(replies.at(-1)?.text?.body).toContain("Familienkalender");
     await clickProposal(holidays);
     expect(await calendar()).toEqual([{ title: "Herbstferien Hamburg", starts_on: "2027-10-11", ends_on: "2027-10-22", all_day: true }]);
+    await ask("Aufgabe für morgen, das Paket holen.");
+    const original = replies.length;
+    await ask("15 Uhr", "sent-" + original);
+    expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("Paket holen um 15 Uhr");
+    const updated = replies.length;
+    await ask("Ach nee, 15:30 Uhr", "sent-" + updated);
+    expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("Paket holen um 15:30 Uhr");
+    expect(replies.at(-1)?.interactive?.action.buttons[0].reply).toMatchObject({ title: "Anlegen" });
+    await clickProposal(updated);
+    expect(replies.at(-1)?.text?.body).toContain("nicht mehr gültig");
   } finally {
     await admin.from("families").delete().eq("id", family);
     await admin.auth.admin.deleteUser(actor);
