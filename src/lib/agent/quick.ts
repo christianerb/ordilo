@@ -20,7 +20,6 @@ const durations = new Map([
 function spokenRequest(raw: string) {
   return raw.trim().replace(/[,!.?…]\s*(?:vielen dank|danke(?:\s*schön| dir)?)[.!?]*$/iu, "")
     .replace(/[.!?]+$/, "").replace(/^(?:(?:hey|hallo|hi|moin)[ ,]+)?ordilo[ ,]+/i, "").replace(/^bitte /i, "")
-    .replace(/^kannst du mir (?:bitte )?((?:die |unsere )?offenen? aufgaben(?: (?:für )?(?:heute|morgen))?) (?:zeigen|nennen)$/i, "$1")
     .replace(/^(?:lege?|erstelle?) (?:mir )?(?:bitte )?eine (?:neue )?aufgabe für (heute|morgen)(?: an)?[:,] /i, "Aufgabe für $1, ")
     .replace(/^(erinnere? mich (?:bitte )?in )(\p{L}+)(?= (?:minuten?|stunden?) )/iu,
       (original, prefix: string, word: string) => {
@@ -33,7 +32,9 @@ export function quickRequest(raw: string, received: string): QuickRequest | unde
   const text = spokenRequest(raw);
   const time = Date.parse(received);
   if (!Number.isFinite(time) || text.length > 200) return;
-  const list = /^(?:(?:zeig|zeige|nenn|nenne) mir (?:bitte )?)?(?:(?:die|unsere) )?offene[n]? aufgaben(?: (?:für )?(heute|morgen))?$/i.exec(text);
+  const request = /^kannst du mir (?:bitte )?(.+) (?:zeigen|nennen)$/i.exec(text);
+  const subjectText = request?.[1] ?? text.replace(/^(?:zeige?|nenne?) mir (?:bitte )?/i, "");
+  const list = /^(?:(?:die|unsere) )?offenen? aufgaben(?: (?:für )?(heute|morgen))?$/i.exec(subjectText);
   if (list) {
     const day = list[1] ? taskDay(time, list[1]) : null;
     return { kind: "direct", intent: { action: "list", match: null, title: null, due: null,
