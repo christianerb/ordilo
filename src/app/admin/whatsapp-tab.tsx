@@ -32,7 +32,7 @@ export async function AdminWhatsAppTab() {
           <AdminMetricCard label="Typische Antwortzeit" value={seconds(times.median)} detail="Median aller gemessenen Antworten" />
           <AdminMetricCard label="95. Perzentil" value={seconds(times.p95)} detail="95 % der Antworten waren mindestens so schnell" />
           <AdminMetricCard label="Versand" value={seconds(times.dispatch)} detail="Median ab fertiger Antwort" />
-          <AdminMetricCard label="Sprache unter 5 Sekunden" value={times.fast + " von " + times.voice} detail="Erfolgreich transkribiert und beantwortet" />
+          <AdminMetricCard label="Sprache unter 5 Sekunden" value={times.fast + " von " + times.voice} detail="Stichprobe der gemessenen Sprachantworten" />
           <AdminMetricCard label="Audio herunterladen" value={seconds(times.download)} detail="Median für gemessene Sprachaufträge" />
           <AdminMetricCard label="Spracherkennung" value={seconds(times.transcription)} detail="Median für gemessene Sprachaufträge" />
         </div>

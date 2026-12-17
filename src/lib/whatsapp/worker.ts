@@ -3,7 +3,7 @@ import { z } from "zod";
 import { taskSummarySchema, scopesSchema } from "@ordilo/action-contract";
 import type { createClient } from "@/lib/supabase/admin";
 import { conversationalPilot, extendedPilot, whatsappPilot } from "@/lib/agent/capabilities";
-import { transcribeNote } from "./voice";
+import { transcribeNote, type VoiceTiming } from "./voice";
 import { decideReminder } from "./reminders";
 import { holidays } from "./holidays";
 import { fileDialog } from "./documents";
@@ -30,7 +30,7 @@ async function authority(client: Backend, job: Job) {
 }
 
 async function reply(config: Config, client: Backend, job: Job, msg: Inbound, auth: Access | undefined,
-  timing: (download: number, transcription: number) => void): Promise<Reply | null> {
+  timing: (sample: VoiceTiming) => void): Promise<Reply | null> {
   const info = (text: string) => ({ text, private: false });
   if (/^(hilfe|support)[?!.]?$/i.test(msg.text) && job.binding && auth?.scopes.includes("tasks.read") && conversationalPilot(job.binding, msg.to)) {
     return { private: true, text: "Sprich mir deine Frage direkt hier ein oder schreib mir. PDFs, JPGs und PNGs bis 4 MB lege ich nach deinem Okay ab. Mit „Suche in meinen Dateien nach Elternabend“ finde ich Stellen aus den letzten 24 Stunden. „Offene Aufgaben“ zeigt deine Liste. „Stopp“ trennt WhatsApp. Hilfe gibt’s bei info@ordilo.de." };
@@ -145,10 +145,10 @@ async function deliver(config: Config, to: string, response: Reply, attempt?: nu
   }
 }
 
-async function recordVoiceTiming(client: Backend, job: Job, download: number, transcription: number) {
+async function recordVoiceTiming(client: Backend, job: Job, sample: VoiceTiming) {
   try {
     const result = await client.rpc("wa_voice_metrics", {
-      job: job.id, claim: job.lease, download_ms: download, transcription_ms: transcription,
+      job: job.id, claim: job.lease, download_ms: sample.downloadMs, transcription_ms: sample.transcriptionMs,
     }).abortSignal(AbortSignal.timeout(400));
     if (!result.error) return;
   } catch { /* Optional, including during a rolling migration. */ }
@@ -178,8 +178,8 @@ async function processJob(client: Backend, config: Config, job: Job) {
         ? acknowledge(config, msg.messageId) : undefined;
       // Start the optional measurement alongside planning. A failed sample must never retry a turn.
       let measurement: Promise<void> | undefined;
-      const timing = (download: number, transcription: number) => {
-        measurement = recordVoiceTiming(client, job, download, transcription);
+      const timing = (sample: VoiceTiming) => {
+        measurement = recordVoiceTiming(client, job, sample);
       };
       const [response] = await Promise.all([reply(config, client, job, msg, auth, timing), receipt]);
       await measurement;

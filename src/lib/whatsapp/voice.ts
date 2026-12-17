@@ -11,9 +11,11 @@ import { downloadMedia, type VoiceNote } from "./media";
 const transcript = z.object({ text: z.string().trim().min(1).max(1500) });
 const unavailable = { error: "Ich konnte dich gerade nicht verstehen. Schick mir eine kürzere Aufnahme oder schreib mir kurz." };
 
+export type VoiceTiming = { downloadMs: number; transcriptionMs: number };
+
 export async function transcribeNote(client: ReturnType<typeof createClient>, config: Config,
   auth: { actor: string; family: string }, media: VoiceNote, stillAllowed: () => Promise<boolean>,
-  onTiming?: (download: number, transcription: number) => void): Promise<{ text: string } | { error: string }> {
+  onTiming?: (sample: VoiceTiming) => void): Promise<{ text: string } | { error: string }> {
   const started = Date.now();
   let stage = "consent";
   try {
@@ -54,7 +56,7 @@ export async function transcribeNote(client: ReturnType<typeof createClient>, co
     const { text } = transcript.parse(await response.json());
     const transcriptionMs = Date.now() - transcribing;
     console.info("whatsapp.voice_processed", { downloadMs, transcriptionMs, ms: Date.now() - started });
-    onTiming?.(downloadMs, transcriptionMs);
+    onTiming?.({ downloadMs, transcriptionMs });
     // Speech recognition must never silently change preferences or account state.
     const memory = memoryCommand(text);
     if ((memory && memory.kind !== "lookup") || /^(?:stopp?|ordilo\s+[\w-]{32})[.!?]?$/i.test(text)) {
