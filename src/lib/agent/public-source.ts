@@ -1,7 +1,7 @@
 import { isSafePublicSourceUrl } from "@ordilo/chat-contract";
 
 export const restricted = /^(?:log(?:in|out|on)|sign(?:in|up|out)|sso|oauth\d*|auth|authenticate|authentication|authorize|authorization|account|admin|register|registration|password|passwort|konto|anmeld.*|abmeld.*|einlogg.*|auslogg.*|registrier.*|delete|unsubscribe|confirm|cancel|checkout|cart|warenkorb|order|bestell.*|pay|payment|book|buche|buchen|reserv(?:e|ation|ations|ier.*)|stornier.*)$/;
-export const transaction = /(?:login|logout|signin|signup|checkout|booknow|booking|bookticket|buyticket|addtocart|cartadd|placeorder|buchung|jetztbuchen|reservierung|reservation)/;
+export const transaction = /(?:login|logout|signin|signup|checkout|(?:book|buy|reserve)(?:now|ing|tickets?|flights?|seats?|rooms?|hotels?|tables?|slots?|appointments?|tours?|trips?|events?|rides?|cars?|trains?)|addtocart|cartadd|placeorder|buchung|jetztbuchen|reservierung|reservation)/;
 
 export function publicPage(url: string) {
   if (!isSafePublicSourceUrl(url) || !/^https:\/\/[^/\\?#@]+(?:\/[^?#\\]*)?$/i.test(url) || /\s/.test(url)) return false;
@@ -36,7 +36,7 @@ const publicNoun = /^(?:authors?|borders?|reserves|books)$/i;
 function unsafeDataPath(path: string) {
   const segments = path.replace(/([a-z])([A-Z])/g, "$1-$2").split(/[._~/-]+/);
   const compact = segments.join("");
-  return /(?:signin|signout|login|logout|addtocart|cartadd|bookticket|buyticket|placeorder|checkout|apikey|reservations?)/i.test(compact) ||
+  return transaction.test(compact.toLowerCase()) || /(?:signout|apikey)/i.test(compact) ||
     segments.some(s => unsafeSegment.test(s) || (!publicNoun.test(s) && unsafeRoute.test(s)) ||
       s.length > 48 || /^[a-f0-9]{16,}$/i.test(s));
 }

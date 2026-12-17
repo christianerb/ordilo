@@ -254,3 +254,11 @@ it("requires explicit public CORS permission before replaying foreign JSON", asy
     expect(JSON.parse(run.stdout)).toEqual(["*", "https://example.org"].includes(allow) ? [[target, "[]"]] : []);
   }
 });
+
+it("blocks the same booking actions on HTML links and API requests", () => {
+  for (const action of ["bookFlight", "reserveSeats", "bookTickets", "buyTicket", "addToCart", "placeOrder"]) {
+    const href = "https://data.example.org/" + action;
+    expect(publicPage(href), action).toBe(false);
+    expect(publicDataUrl(url, href, true), action).toBe(false);
+  }
+});
