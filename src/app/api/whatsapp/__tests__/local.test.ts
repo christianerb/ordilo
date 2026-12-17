@@ -2,6 +2,7 @@
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { expect, it, vi } from "vitest";
+import { silence } from "@/lib/whatsapp/__tests__/voice-fixture";
 import { POST } from "../webhook/route";
 import { digest, whatsappConfig } from "@/lib/whatsapp/config";
 import { drainWhatsApp } from "@/lib/whatsapp/worker";
@@ -11,6 +12,12 @@ vi.mock("next/server", () => ({ after: vi.fn() }));
 vi.mock("@/lib/analytics/api-usage", () => ({
   withUsageScope: (_scope: unknown, run: () => unknown) => run(),
   meteredOpenAIFetch: async (_url: string, init: RequestInit) => {
+    if (init.body instanceof FormData) {
+      expect(_url).toBe("https://api.openai.com/v1/audio/transcriptions");
+      expect(init.body.get("model")).toBe("gpt-transcribe");
+      expect(init.body.get("file")).toMatchObject({ type: "audio/ogg", name: "voice.ogg" });
+      return Response.json({ text: "Wann geht es los?" });
+    }
     const request = JSON.parse(String(init.body));
     expect(request.store).toBe(false);
     if (Array.isArray(request.input)) {
@@ -76,11 +83,21 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
   const bytes = Buffer.from("%PDF-1.7\nexample");
   const media = { id: "98765", sha256: createHash("sha256").update(bytes).digest("base64"), mime_type: "application/pdf" };
   const download = "https://lookaside.fbsbx.com/whatsapp_business/attachments/test";
+  const audio = { id: "98766", mime_type: "audio/ogg; codecs=opus", voice: true,
+    sha256: createHash("sha256").update(silence).digest("base64") };
+  let recordings = 0;
   let downloads = 0;
   const replies: { interactive?: { action: { buttons: { reply: { id: string } }[] } }; text?: { body: string } }[] = [];
   vi.stubGlobal("fetch", (input: string, init?: RequestInit) => {
     if (String(input) === "https://www.hamburg.de/leben-in-hamburg/ferien-feiertage-termine-378818") {
       return new Response("<td><strong>Herbstferien:</strong><br/>Mo., 11.10.2027 bis Fr., 22.10.2027</td>");
+    }
+    if (String(input).includes("/98766?phone_number_id=")) {
+      return Response.json({ ...audio, mime_type: "audio/ogg", url: download + "/audio", file_size: silence.length });
+    }
+    if (String(input) === download + "/audio") {
+      recordings++;
+      return new Response(new Uint8Array(silence));
     }
     if (String(input) === download) {
       downloads++;
@@ -261,7 +278,25 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
     await drainWhatsApp(admin);
     expect(replies).toHaveLength(beforeAnalysis + 1);
     expect(replies.at(-1)?.text?.body).toContain("19 Uhr");
+    const file = await admin.from("documents").update({ ocr_text: null }).eq("family_id", family)
+      .select("id").single().throwOnError();
+    await admin.from("document_pages").insert({ document_id: file.data.id, page_number: 1,
+      ocr_markdown: "Der Elternabend beginnt um 19 Uhr." }).throwOnError();
+    await ask("Suche in meinen Dateien nach Elternabend");
+    expect(replies.at(-1)?.text?.body).toContain("Der Elternabend beginnt um 19 Uhr.");
+    const hit = "sent-" + replies.length;
+    const voiceEvent = randomUUID();
+    await send({ type: "audio", audio, context: { id: hit } }, voiceEvent);
+    await send({ type: "audio", audio, context: { id: hit } }, voiceEvent);
+    expect(recordings).toBe(1);
+    expect(replies.at(-1)?.text?.body).toBe("„Der Elternabend beginnt um 19 Uhr.“");
+    await ask("Suche in meinen Dateien nach Klassenfahrt");
+    expect(replies.at(-1)?.text?.body).toContain("finde ich dazu nichts");
     vi.stubEnv("ORDILO_AGENT_LOOP", "0");
+    await ask("Suche in meinen Dateien nach Elternabend");
+    expect(replies.at(-1)?.text?.body).toContain("noch nicht aktiv");
+    await send({ type: "audio", audio });
+    expect(recordings).toBe(1);
     await ask("Merk dir: Ausflug", saved);
     expect(replies.at(-1)?.text?.body).toContain("Hab ich mir gemerkt");
     await ask("Vergiss alles", saved);

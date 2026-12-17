@@ -3,6 +3,7 @@ import { z } from "zod";
 import { taskSummarySchema, scopesSchema } from "@ordilo/action-contract";
 import type { createClient } from "@/lib/supabase/admin";
 import { conversationalPilot, extendedPilot, whatsappPilot } from "@/lib/agent/capabilities";
+import { transcribeNote } from "./voice";
 import { decideReminder } from "./reminders";
 import { holidays } from "./holidays";
 import { fileDialog } from "./documents";
@@ -30,12 +31,31 @@ async function authority(client: Backend, job: Job) {
 
 async function reply(config: Config, client: Backend, job: Job, msg: Inbound, auth?: Access): Promise<Reply | null> {
   const info = (text: string) => ({ text, private: false });
+  if (/^(hilfe|support)[?!.]?$/i.test(msg.text) && job.binding && auth?.scopes.includes("tasks.read") && conversationalPilot(job.binding, msg.to)) {
+    return { private: true, text: "Sprich mir deine Frage direkt hier ein oder schreib mir. PDFs, JPGs und PNGs bis 4 MB lege ich nach deinem Okay ab. Mit „Suche in meinen Dateien nach Elternabend“ finde ich Stellen aus den letzten 24 Stunden. „Offene Aufgaben“ zeigt deine Liste. „Stopp“ trennt WhatsApp. Hilfe gibt’s bei info@ordilo.de." };
+  }
   if (/^(hilfe|support)[?!.]?$/i.test(msg.text)) return info("Schreib „Offene Aufgaben“ oder „Stopp“ zum Trennen. Hilfe bekommst du bei info@ordilo.de.");
   if (msg.command === "stop") return info("WhatsApp ist getrennt.");
   if (msg.command === "pair" && job.binding && !auth) {
     return info("Öffne in Ordilo die Verbindungen und aktualisiere die Liste. Prüfe deine Nummer und gib den Zugriff frei.");
   }
   if (!auth || !job.binding) return info("Öffne in Ordilo die Einstellungen und verbinde WhatsApp unter „Verbindungen“.");
+  if (msg.voice || msg.unsupported === "audio") {
+    const privateReply = (text: string) => ({ private: true, text });
+    if (!conversationalPilot(job.binding, msg.to) || !auth.scopes.includes("tasks.read")) {
+      return privateReply("Sprachnachrichten sind hier noch nicht freigeschaltet. Schreib mir bitte kurz.");
+    }
+    if (!msg.voice) return privateReply("Nimm bitte direkt in WhatsApp eine Sprachnachricht auf.");
+    const result = await transcribeNote(client, config, auth, msg.voice, async () => {
+      const current = await authority(client, job);
+      return current?.actor === auth.actor && current.family === auth.family;
+    });
+    if ("error" in result) return privateReply(result.error);
+    msg = { command: "text", text: result.text, to: msg.to, context: msg.context };
+  }
+  if (msg.unsupported === "file" && extendedPilot(job.binding, msg.to)) {
+    return { private: true, text: "Schick mir bitte ein PDF, JPG oder PNG mit höchstens 4 MB." };
+  }
   if (msg.command === "button" && msg.button?.startsWith("remind:") && conversationalPilot(job.binding, msg.to)) {
     return decideReminder(client, config, job, msg);
   }
@@ -152,7 +172,7 @@ async function processJob(client: Backend, config: Config, job: Job) {
       if (consent.error) throw Error("Consent unavailable");
       if (!consent.data || (consent.data.revision ?? null) !== (output.memoryRevision ?? null)) return finish("dead");
     }
-    if (output.deferred && (!job.binding || !conversationalPilot(job.binding, output.to))) return finish("dead");
+    if ((output.deferred || output.fileSearch) && (!job.binding || !conversationalPilot(job.binding, output.to))) return finish("dead");
     if (output.reminder) {
       const active = await client.rpc("wa_reminder_active", { job: job.id, claim: job.lease });
       if (active.error) throw Error("Reminder check failed");
@@ -187,7 +207,9 @@ export async function drainWhatsApp(client: Backend) {
       if (error) throw Error("Claim failed");
       if (!data) break;
       job = jobSchema.parse(data);
+      const start = Date.now();
       await processJob(client, config, job);
+      console.info("whatsapp.job_processed", { phase: job.phase, attempt: job.attempts, ms: Date.now() - start });
     } catch {
       // The database lease handles recovery. Never log the payload or RPC error.
       console.warn("whatsapp.queue_failed", job

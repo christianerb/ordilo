@@ -1,0 +1,53 @@
+import "server-only";
+import { z } from "zod";
+import { memoryCommand } from "@/lib/agent/memory";
+import { getAiDataSharingStatus } from "@/lib/ai/consent";
+import { reserveVoiceTranscription } from "@/lib/ai/voice-rate-limit";
+import { meteredOpenAIFetch, withUsageScope } from "@/lib/analytics/api-usage";
+import type { createClient } from "@/lib/supabase/admin";
+import type { Config } from "./config";
+import { downloadMedia, type VoiceNote } from "./media";
+
+const transcript = z.object({ text: z.string().trim().min(1).max(1500) });
+const unavailable = { error: "Ich konnte dich gerade nicht verstehen. Schick mir eine kürzere Aufnahme oder schreib mir kurz." };
+
+export async function transcribeNote(client: ReturnType<typeof createClient>, config: Config,
+  auth: { actor: string; family: string }, media: VoiceNote, stillAllowed: () => Promise<boolean>): Promise<{ text: string } | { error: string }> {
+  const started = Date.now();
+  let stage = "consent";
+  try {
+    if (await getAiDataSharingStatus(auth.actor, client) !== "granted") {
+      return { error: "Für Sprachnachrichten brauche ich deine KI-Einwilligung in Ordilo." };
+    }
+    const key = process.env.OPENAI_API_KEY;
+    if (!key) throw Error();
+    stage = "quota";
+    if (!(await reserveVoiceTranscription(client, auth.family)).allowed) {
+      return { error: "Euer Tageslimit für Sprache ist erreicht. Schreib mir einfach hier weiter." };
+    }
+    stage = "download";
+    const bytes = await downloadMedia(config, media);
+    if (!bytes) return { error: "Schick mir bitte eine WhatsApp-Sprachnachricht mit höchstens zwei Minuten und 4 MB." };
+    stage = "authority";
+    if (!await stillAllowed() || await getAiDataSharingStatus(auth.actor, client) !== "granted") return unavailable;
+    stage = "transcription";
+    const body = new FormData();
+    body.append("file", new Blob([new Uint8Array(bytes)], { type: "audio/ogg" }), "voice.ogg");
+    body.append("model", "gpt-transcribe");
+    const response = await withUsageScope({ operation: "whatsapp_voice", userId: auth.actor }, () =>
+      meteredOpenAIFetch("https://api.openai.com/v1/audio/transcriptions", {
+        method: "POST", headers: { Authorization: "Bearer " + key }, body,
+        signal: AbortSignal.timeout(10000), redirect: "error", cache: "no-store",
+      }));
+    if (!response.ok) throw Error();
+    const { text } = transcript.parse(await response.json());
+    // Speech recognition must never silently change preferences or account state.
+    if (memoryCommand(text) || /^(?:stopp?|ordilo\s+[\w-]{32})[.!?]?$/i.test(text)) {
+      return { error: "Schreib mir das bitte als Text, damit ich nichts falsch verstehe." };
+    }
+    return { text };
+  } catch {
+    console.warn("whatsapp.voice_failed", { stage, ms: Date.now() - started });
+    return unavailable;
+  }
+}

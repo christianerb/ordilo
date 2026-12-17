@@ -7,6 +7,7 @@ const OPERATION_LABELS: Record<string, string> = {
   document_total: "Dokument (OCR, Analyse, Embeddings)",
   chat: "Chatfrage",
   search: "Suchanfrage",
+  whatsapp_voice: "WhatsApp-Sprachnachricht",
   voice_transcription: "Spracheingabe",
   browser_voice: "Browser-Sprachsitzung (Verbrauch offen)",
   live_conversation: "Live mit Ordilo",

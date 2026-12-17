@@ -2,10 +2,11 @@ import { plannedIntent } from "@/lib/agent/contracts";
 import { z } from "zod";
 import { digest, seal, type Config } from "./config";
 
-import { attachment } from "./media";
+import { attachment, voiceNote } from "./media";
 
+const spoken = voiceNote.extend({ voice: z.literal(true) });
 const message = z.object({
-  image: z.unknown().optional(), document: z.unknown().optional(),
+  audio: z.unknown().optional(), image: z.unknown().optional(), document: z.unknown().optional(),
   from: z.string().regex(/^[1-9]\d{6,14}$/), id: z.string().min(1).max(512),
   timestamp: z.string().regex(/^\d{10}$/), type: z.string(),
   text: z.object({ body: z.string() }).optional(),
@@ -24,7 +25,8 @@ const change = z.object({
 
 export const inbound = z.object({
   to: z.string(), text: z.string(), command: z.enum(["pair", "stop", "text", "button", "other"]),
-  media: attachment.optional(),
+  media: attachment.optional(), voice: voiceNote.optional(),
+  unsupported: z.enum(["audio", "file"]).optional(),
   afterFile: z.uuid().optional(),
   part: plannedIntent.optional(), button: z.string().optional(), context: z.string().optional(),
 });
@@ -32,6 +34,7 @@ export type Inbound = z.infer<typeof inbound>;
 export const replySchema = z.object({
   text: z.string(), private: z.boolean(),
   buttons: z.array(z.object({ id: z.string(), title: z.string() })).optional(),
+  fileSearch: z.boolean().optional(),
   fileRef: z.uuid().optional(),
   statusFile: z.uuid().optional(),
   deferred: z.boolean().optional(),
@@ -60,8 +63,12 @@ export function parseMessages(config: Config, body: unknown) {
       const command = code ? "pair" : /^(stop|stopp)$/i.test(text) ? "stop"
         : button ? "button" : text && text.length <= 1500 ? "text" : "other";
       const event_id = digest(config, "inbound", msg.id);
+      const file = msg.type === "image" || msg.type === "document";
+      const media = file ? attachment.safeParse(msg.type === "document" ? msg.document : msg.image).data : undefined;
+      const voice = msg.type === "audio" ? spoken.safeParse(msg.audio).data : undefined;
       const input: Inbound = {
-        media: msg.type === "image" || msg.type === "document" ? attachment.safeParse(msg[msg.type]).data : undefined,
+        media, voice,
+        unsupported: file && !media ? "file" : msg.type === "audio" && !voice ? "audio" : undefined,
         to: msg.from, command, text: command === "text" ? text : "", button,
         context: msg.context?.id,
       };

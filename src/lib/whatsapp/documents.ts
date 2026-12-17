@@ -1,7 +1,8 @@
 import "server-only";
 import { conversationalPilot } from "@/lib/agent/capabilities";
+import { filePassages, fileSearchTerm, searchFiles } from "./file-search";
 import { memoryCommand } from "@/lib/agent/memory";
-import { answerFromFile, passages } from "@/lib/agent/document-answer";
+import { answerFromFile } from "@/lib/agent/document-answer";
 import { hasAiDataSharingConsent } from "@/lib/ai/consent";
 import { DAILY_MESSAGE_LIMIT } from "@/lib/ai/rate-limit";
 import { buildStoragePath, documentIdForUploadKey } from "@/lib/api/storage";
@@ -18,9 +19,13 @@ type Lease = { job: number; claim: string };
 const reply = (text: string): Reply => ({ private: true, text });
 const expired = reply("Diese Auswahl ist abgelaufen. Schick mir die Datei bitte noch einmal.");
 const consent = reply("Für die Texterkennung brauche ich deine KI-Einwilligung in Ordilo.");
-const saved = (fileRef: string) => ({ ...reply("Die Datei ist in Ordilo angekommen. Ich lese sie jetzt ein. Antworte direkt auf diese Nachricht, wenn du eine Frage dazu hast."), fileRef });
+const saved = (fileRef: string, searchable: boolean) => ({
+  ...reply("Die Datei ist im Familienposteingang angekommen. Ich lese sie jetzt ein. Antworte hier, wenn du eine Frage hast." +
+    (searchable ? " Du kannst auch 24 Stunden lang suchen, etwa mit „Suche in meinen Dateien nach Elternabend“." : "")),
+  fileRef,
+});
 
-async function save(client: Client, config: Config, auth: Access, lease: Lease, source: string, context: string, media: Attachment) {
+async function save(client: Client, config: Config, auth: Access, lease: Lease, source: string, context: string, media: Attachment, searchable: boolean) {
   const operationKey = "wa_" + source;
   const doc = documentIdForUploadKey(auth.family, auth.actor, operationKey);
   const bytes = await downloadMedia(config, media);
@@ -44,7 +49,7 @@ async function save(client: Client, config: Config, auth: Access, lease: Lease, 
   if (!data) {
     return reply("Die Datei wurde nicht abgelegt. Bitte prüfe die Freigabe und das Dokumentlimit.");
   }
-  return saved(doc);
+  return saved(doc, searchable);
 }
 
 export async function waitForFile(client: Client, config: Config, job: Job, msg: Inbound, doc: string, notice: string) {
@@ -67,10 +72,7 @@ async function question(client: Client, auth: Access, lease: Lease, event: strin
   if (data.status === "failed") return reply("Ich konnte diese Datei nicht einlesen.");
   if (!["analyzed", "confirmed"].includes(data.status)) return defer ? defer() : reply("Ich lese die Datei noch ein. Antworte gleich noch mal auf die Ablagebestätigung.");
   if (data.document_type === "credentials" || data.corrections_text) return reply("Diese Datei kann ich hier nicht zuverlässig zitieren.");
-  const pages = await client.from("document_pages").select("page_number,ocr_markdown")
-    .eq("document_id", doc).order("page_number").limit(100);
-  if (pages.error) throw new Error("Cannot read pages");
-  const choices = passages(pages.data.length ? pages.data : [{ page_number: null, ocr_markdown: data.ocr_text }], text);
+  const choices = await filePassages(client, doc, data.ocr_text, text, AbortSignal.timeout(15000));
   if (!choices.length) return reply("Ich finde in dieser Datei keine lesbare Textstelle.");
   const budget = await client.rpc("wa_reserve", { ...lease, budget: DAILY_MESSAGE_LIMIT });
   if (budget.error || !budget.data || budget.data.limited) return reply("Ich kann gerade keine weitere Frage beantworten.");
@@ -92,6 +94,11 @@ export async function fileDialog(client: Client, config: Config, job: Job, auth:
     const result = await question(client, auth, lease, job.event_key, msg.afterFile, msg.text);
     return result && { ...result, deferred: true, statusFile: msg.afterFile };
   }
+  const searchable = conversationalPilot(job.binding, msg.to);
+  const term = msg.command === "text" && fileSearchTerm(msg.text);
+  if (term) return searchable
+    ? searchFiles(client, job, auth, term)
+    : reply("Die Dateisuche ist hier noch nicht aktiv. Antworte direkt auf die Ablagebestätigung.");
   const button = (action: string, source: string) => action + ":" + source + ":" + digest(config, "file", action + ":" + source);
   const label = (source: string) => JSON.stringify(["file", job.binding, auth.actor, auth.family, source]);
   if (msg.media) {
@@ -123,7 +130,7 @@ export async function fileDialog(client: Client, config: Config, job: Job, auth:
     if (wants || asksAboutFile) return reply("Schick mir die Datei oder antworte direkt auf meine Ablagebestätigung aus den letzten 24 Stunden.");
     return;
   }
-  if (action === "store" && data.source === job.event_key && data.document) return saved(data.document);
+  if (action === "store" && data.source === job.event_key && data.document) return saved(data.document, searchable);
   if (!action && data.document) {
     if (wants) return reply("Diese Datei ist schon in Ordilo.");
     const link = await client.rpc("wa_file_edit", {
@@ -145,5 +152,5 @@ export async function fileDialog(client: Client, config: Config, job: Job, auth:
     return result.data ? reply("Alles klar, ich lege die Datei nicht ab.") : expired;
   }
   const media = attachment.parse(open(config, label(data.source), data.offer));
-  return save(client, config, auth, lease, data.source, context, media);
+  return save(client, config, auth, lease, data.source, context, media, searchable);
 }

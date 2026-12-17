@@ -8,6 +8,7 @@ import { AdminUsersTab } from "./users-tab";
 import { AdminActivityTab } from "./activity-tab";
 import { AdminCostsTab } from "./costs-tab";
 import { AdminGrowthTab } from "./growth-tab";
+import { AdminWhatsAppTab } from "./whatsapp-tab";
 
 export const metadata = {
   title: "Plattformübersicht | Ordilo",
@@ -20,6 +21,7 @@ const TABS = [
   { key: "nutzer", label: "Nutzer" },
   { key: "aktivitaet", label: "Aktivität" },
   { key: "kosten", label: "Kosten" },
+  { key: "whatsapp", label: "WhatsApp" },
 ] as const;
 
 type AdminTab = (typeof TABS)[number]["key"];
@@ -99,6 +101,7 @@ export default async function AdminDashboardPage({
         {tab === "nutzer" && <AdminUsersTab page={page} />}
         {tab === "aktivitaet" && <AdminActivityTab days={days} />}
         {tab === "kosten" && <AdminCostsTab />}
+        {tab === "whatsapp" && <AdminWhatsAppTab />}
       </div>
     </main>
   );

@@ -1,0 +1,49 @@
+// @vitest-environment node
+import { afterEach, expect, it, vi } from "vitest";
+import { voiceNote } from "../media";
+import { validVoiceNote } from "../opus";
+import { transcribeNote } from "../voice";
+import { silence } from "./voice-fixture";
+
+const { consent, reserve, download, transcribe } = vi.hoisted(() => ({
+  consent: vi.fn(), reserve: vi.fn(), download: vi.fn(), transcribe: vi.fn(),
+}));
+vi.mock("@/lib/ai/consent", () => ({ getAiDataSharingStatus: consent }));
+vi.mock("@/lib/ai/voice-rate-limit", () => ({ reserveVoiceTranscription: reserve }));
+vi.mock("../media", async load => ({ ...await load<typeof import("../media")>(), downloadMedia: download }));
+vi.mock("@/lib/analytics/api-usage", () => ({
+  withUsageScope: (_: unknown, run: () => unknown) => run(), meteredOpenAIFetch: transcribe,
+}));
+afterEach(() => { vi.resetAllMocks(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+
+it("validates the stream, codec, duration and end of an Ogg voice note", () => {
+  expect(validVoiceNote(silence)).toBe(true);
+  const long = Buffer.from(silence);
+  long.writeBigInt64LE(121n * 48000n, long.lastIndexOf("OggS") + 6);
+  const wrong = Buffer.from(silence);
+  wrong.write("NotAudio", wrong.indexOf("OpusHead"));
+  for (const data of [long, wrong, Buffer.alloc(0), silence.subarray(0, -1), Buffer.concat([silence, silence])]) {
+    expect(validVoiceNote(data)).toBe(false);
+  }
+});
+
+it.each(["declined", "quota", "revoked", "lost", "timeout", "memory", "stop", "empty", "long", "ok"])(
+  "gates the transcription and never logs contents for %s", async mode => {
+    vi.stubEnv("OPENAI_API_KEY", crypto.randomUUID());
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    consent.mockResolvedValueOnce(mode === "declined" ? "declined" : "granted")
+      .mockResolvedValue(mode === "revoked" ? "declined" : "granted");
+    reserve.mockResolvedValue({ allowed: mode !== "quota" });
+    download.mockResolvedValue(silence);
+    const text = mode === "memory" ? "Vergiss alles" : mode === "stop" ? "Stopp" :
+      mode === "empty" ? " " : mode === "long" ? "a".repeat(1501) : "Pack bitte den Picknickkorb ein.";
+    if (mode === "timeout") transcribe.mockRejectedValue(Error(text));
+    else transcribe.mockResolvedValue(Response.json({ text }));
+    const media = voiceNote.parse({ id: "123", mime_type: "audio/ogg; codecs=opus", sha256: "a".repeat(64) });
+    const result = await transcribeNote({} as never, {} as never, { actor: "actor", family: "family" }, media, async () => mode !== "lost");
+    expect(download).toHaveBeenCalledTimes(["declined", "quota"].includes(mode) ? 0 : 1);
+    expect(transcribe).toHaveBeenCalledTimes(["declined", "quota", "revoked", "lost"].includes(mode) ? 0 : 1);
+    if (mode === "ok") expect(result).toEqual({ text });
+    else expect(result).toEqual({ error: expect.any(String) });
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("Picknickkorb");
+  });
