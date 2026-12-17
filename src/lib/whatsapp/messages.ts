@@ -28,6 +28,10 @@ export const inbound = z.object({
   messageId: message.shape.id.optional(),
   media: attachment.optional(), voice: voiceNote.optional(),
   unsupported: z.enum(["audio", "file"]).optional(),
+  run: z.object({
+    revision: z.uuid().nullable(),
+    results: z.array(z.string().max(960)).min(1).max(2),
+  }).optional(),
   afterFile: z.uuid().optional(),
   part: plannedIntent.optional(), button: z.string().optional(), context: z.string().optional(),
 });

@@ -14,7 +14,7 @@ import { PlanningError, runAgentTurn } from "@/lib/agent/run";
 import type { Intent, revisionPatch } from "@/lib/agent/contracts";
 import { proposalText, savedText } from "@/lib/agent/task-copy";
 import { memoryCommand } from "@/lib/agent/memory";
-import { researchCommand, researchJob } from "./background";
+import { checkpoint, researchSteps, researchCommand, researchJob } from "./background";
 import { socialTurn, socialReply, correction } from "@/lib/agent/voice";
 import { memoryStore } from "./memory";
 import { directReply, missingTaskTime, timedTaskRequest } from "@/lib/agent/replies";
@@ -208,8 +208,11 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       try {
         const { converse } = await import("@/lib/agent/assistant");
         const currentProfile = profile ?? await memoryStore(client, config, job, auth).profile();
+        const steps = job.research_parent ? researchSteps(msg.text) : [msg.text];
+        const done = job.research_parent && msg.run ? msg.run.results : [];
+        if (msg.run && (msg.run.revision !== currentProfile.revision || done.length >= steps.length)) return stale;
         const answer = await converse({
-          actor: auth.actor, received: job.received_at, text: msg.text, reads,
+          actor: auth.actor, received: job.received_at, text: steps[done.length], reads,
           researchOnly: !!job.research_parent, pendingTasks: sources.length, listedTasks: context?.visible.length,
           calendar: process.env.ORDILO_AGENT_CALENDAR_BINDING === job.binding
             ? (from, through) => busyDays(client, auth.family, from, through) : undefined,
@@ -222,6 +225,15 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         });
         if (job.research_parent) {
           if (!answer?.text) throw new PlanningError("Missing research result");
+          if (steps.length > 1) {
+            const short = answer.text.length > 960 ? answer.text.slice(0, 958) + "…" : answer.text;
+            const results = [...done, short];
+            if (results.length < steps.length) {
+              return await checkpoint(client, config, job, msg.to, msg.text, results, currentProfile.revision);
+            }
+            return { private: true, text: results.map((r, i) => (i + 1) + ". " + r).join("\n\n"),
+              conversational: true, memoryRevision: currentProfile.revision ?? undefined };
+          }
           return { private: true, text: "Zu deiner Recherche\n" + answer.text, conversational: true,
             memoryRevision: profile?.revision ?? undefined };
         }

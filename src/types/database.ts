@@ -1854,6 +1854,7 @@ export type Database = {
         Returns: boolean;
       };
       wa_calendar: { Args: { job: number; claim: string; operation: string; source_key?: string; reply_to?: string; cipher?: string; command?: Record<string, string> }; Returns: string };
+      wa_checkpoint_research: { Args: { job: number; claim: string; completed: number; sealed: string }; Returns: boolean };
       wa_research: { Args: { job: number; claim: string; operation: string; next_key?: string; sealed?: string; acknowledgement?: string }; Returns: string };
       wa_voice_latency: { Args: Record<never, never>; Returns: unknown };
       wa_health_metrics: { Args: Record<string, never>; Returns: Record<string, number | null> };

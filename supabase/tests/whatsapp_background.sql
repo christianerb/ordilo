@@ -26,6 +26,11 @@ begin
   assert public.wa_finish(n,(pending->>'lease')::uuid,'sent','digest');
   pending:=public.wa_claim_job();
   assert (pending->>'research_parent')::bigint=n;
+  assert not public.wa_checkpoint_research((pending->>'id')::bigint,(pending->>'lease')::uuid,2,'skip');
+  assert public.wa_checkpoint_research((pending->>'id')::bigint,(pending->>'lease')::uuid,1,'sealed');
+  assert not public.wa_checkpoint_research((pending->>'id')::bigint,(pending->>'lease')::uuid,1,'repeat');
+  pending:=public.wa_claim_job();
+  assert pending->>'payload'='sealed' and pending->>'attempts'='1';
   insert into public.wa_jobs(event_key,subject,binding,received_at,grants)
     values('control',h,b,now(),g) returning id into next_job;
   select (public.wa_claim_job()->>'lease')::uuid into l;
