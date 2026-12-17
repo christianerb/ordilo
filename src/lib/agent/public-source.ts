@@ -20,3 +20,21 @@ export function publicPage(url: string) {
 export function canonical(url: string) {
   return isSafePublicSourceUrl(url) ? new URL(url).href.replace(/\?utm_source=openai$/, "") : url;
 }
+
+// Only public collection reads. No arbitrary routes, identifiers or query payloads.
+export function publicDataUrl(page: string, value: string) {
+  if (value.length > 350 || !URL.canParse(value)) return false;
+  const url = new URL(value);
+  if (url.origin !== new URL(page).origin || url.username || url.password || url.hash ||
+      !publicPage(url.origin + url.pathname)) return false;
+  if (!/^\/(?:api\/|data\/)(?:v\d{1,2}\/)?(?:articles|news|posts|events|exhibitions|locations|products|prices|items|quotes|results|schedule|opening-hours|timetable|weather|forecast|ferien|termine|preise|veranstaltungen)(?:\.json)?\/?$/i.test(url.pathname)) return false;
+  const seen = new Set<string>();
+  for (const [key, val] of url.searchParams) {
+    if (seen.has(key)) return false;
+    seen.add(key);
+    if (/^(page|offset|limit|year|month|day)$/.test(key) && /^\d{1,4}$/.test(val)) continue;
+    if (/^(lang|locale)$/.test(key) && /^[a-z]{2}(?:-[A-Z]{2})?$/.test(val)) continue;
+    return false;
+  }
+  return true;
+}
