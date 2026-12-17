@@ -172,7 +172,7 @@ async function processJob(client: Backend, config: Config, job: Job) {
       if (consent.error) throw Error("Consent unavailable");
       if (!consent.data || (consent.data.revision ?? null) !== (output.memoryRevision ?? null)) return finish("dead");
     }
-    if (output.deferred && (!job.binding || !conversationalPilot(job.binding, output.to))) return finish("dead");
+    if ((output.deferred || output.fileSearch) && (!job.binding || !conversationalPilot(job.binding, output.to))) return finish("dead");
     if (output.reminder) {
       const active = await client.rpc("wa_reminder_active", { job: job.id, claim: job.lease });
       if (active.error) throw Error("Reminder check failed");

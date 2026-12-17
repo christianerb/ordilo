@@ -14,6 +14,7 @@ vi.mock("@/lib/analytics/api-usage", () => ({
   meteredOpenAIFetch: async (_url: string, init: RequestInit) => {
     if (init.body instanceof FormData) {
       expect(_url).toBe("https://api.openai.com/v1/audio/transcriptions");
+      expect(init.body.get("model")).toBe("gpt-transcribe");
       expect(init.body.get("file")).toMatchObject({ type: "audio/ogg", name: "voice.ogg" });
       return Response.json({ text: "Wann geht es los?" });
     }
@@ -277,6 +278,10 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
     await drainWhatsApp(admin);
     expect(replies).toHaveLength(beforeAnalysis + 1);
     expect(replies.at(-1)?.text?.body).toContain("19 Uhr");
+    const file = await admin.from("documents").update({ ocr_text: null }).eq("family_id", family)
+      .select("id").single().throwOnError();
+    await admin.from("document_pages").insert({ document_id: file.data.id, page_number: 1,
+      ocr_markdown: "Der Elternabend beginnt um 19 Uhr." }).throwOnError();
     await ask("Suche in meinen Dateien nach Elternabend");
     expect(replies.at(-1)?.text?.body).toContain("Der Elternabend beginnt um 19 Uhr.");
     const hit = "sent-" + replies.length;
@@ -288,6 +293,8 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
     await ask("Suche in meinen Dateien nach Klassenfahrt");
     expect(replies.at(-1)?.text?.body).toContain("finde ich dazu nichts");
     vi.stubEnv("ORDILO_AGENT_LOOP", "0");
+    await ask("Suche in meinen Dateien nach Elternabend");
+    expect(replies.at(-1)?.text?.body).toContain("noch nicht aktiv");
     await send({ type: "audio", audio });
     expect(recordings).toBe(1);
     await ask("Merk dir: Ausflug", saved);
