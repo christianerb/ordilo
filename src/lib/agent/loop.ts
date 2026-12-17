@@ -20,6 +20,7 @@ export type ReadTool = {
 export type LoopInput = {
   instructions: string;
   message: string;
+  researchOnly?: boolean;
   allowReminder?: boolean;
   allowHolidayProposal?: boolean;
   reads: Record<string, ReadTool>;
@@ -67,7 +68,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
         inputSchema: reminder,
       }) } : {}),
       finish: tool({ description: "Antwort oder Rückfrage an den Nutzer senden.", inputSchema: finish }),
-      tasks: tool({ description: "Aktuelle Nachricht an Ordilos Aufgabenplanung übergeben. Keine Ausführung.", inputSchema: handoff }),
+      ...(!input.researchOnly && { tasks: tool({ description: "Aktuelle Nachricht an Ordilos Aufgabenplanung übergeben. Keine Ausführung.", inputSchema: handoff }) }),
     },
   });
   const result = await agent.generate({ prompt: input.message, abortSignal: signal });

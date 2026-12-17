@@ -4,6 +4,7 @@ import { taskSummarySchema, scopesSchema } from "@ordilo/action-contract";
 import type { createClient } from "@/lib/supabase/admin";
 import { conversationalPilot, extendedPilot, whatsappPilot } from "@/lib/agent/capabilities";
 import { transcribeNote, type VoiceTiming } from "./voice";
+import { researchCommand } from "./background";
 import { decideReminder } from "./reminders";
 import { holidays } from "./holidays";
 import { fileDialog } from "./documents";
@@ -57,6 +58,10 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
     }, timing);
     if ("error" in result) return privateReply(result.error);
     msg = { command: "text", text: result.text, to: msg.to, context: msg.context };
+  }
+  if (msg.command === "text" && researchCommand(msg.text)) {
+    const { dialog } = await import("./dialog");
+    return dialog(client, config, { ...job, binding: job.binding }, auth, msg);
   }
   if (msg.unsupported === "file" && extendedPilot(job.binding, msg.to)) {
     return { private: true, text: "Schick mir bitte ein PDF, JPG oder PNG mit höchstens 4 MB." };

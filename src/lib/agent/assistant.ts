@@ -92,8 +92,8 @@ export async function converse(input: Input) {
   const allowReminder = !input.researchOnly && /\b(?:erinner(?:e|ung|n)?|weck(?:e)?)\b/i.test(text);
   if (!localBreak) delete reads.hamburgSchoolBreak;
   const decision = await runLoop(actor, {
-    allowReminder, allowHolidayProposal: !!known,
-    instructions: voice(received, preferences) + `
+    researchOnly: input.researchOnly, allowReminder, allowHolidayProposal: !input.researchOnly && !!known,
+    instructions: voice(received, preferences) + (input.researchOnly ? " Nur öffentliche Recherche. Nutze searchWeb und antworte mit finish. Keine Änderungen." : "") + `
 Die aktuelle Nachricht ist current. Sendezeit UTC: ${new Date(received).toISOString()}.
 Eine Uhrzeit im Auftrag zum Anlegen einer Aufgabe gehört in den Titel. Sie ist kein Erinnerungswunsch.
 Wenn für eine Erinnerung erst die Aufgabenliste gelesen werden muss, nutze tasks. Rate keine Aufgabentitel.

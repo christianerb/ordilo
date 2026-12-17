@@ -119,14 +119,18 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     if (split.error || !split.data) throw new Error("Split failed");
     return null;
   }
+  const control = researchCommand(msg.text);
+  if (control && (!conversational || !enabled || msg.part || msg.context ||
+      (control === "start" && process.env.ORDILO_AGENT_WEB !== "1"))) {
+    return reply("Die Hintergrundrecherche ist für diese Nachricht nicht verfügbar.");
+  }
   async function pilot() {
     if (conversational && msg.part?.purpose === "clock") {
       return reply("Woran und wann soll ich dich erinnern? Schreib mir bitte beides zusammen, dann kannst du es bestätigen.");
     }
     const source = { ...lease, reply_to: msg.context ? digest(config, "sent", msg.context) : undefined };
-    const research = conversational && !msg.part && !msg.context && researchCommand(msg.text);
-    if (!job.research_parent && research === "start" && process.env.ORDILO_AGENT_WEB === "1") {
-      return researchJob(client, config, job, msg.to, msg.text, research);
+    if (!job.research_parent && control === "start") {
+      return researchJob(client, config, job, msg.to, msg.text, control);
     }
     const quick = conversational && !msg.part && !msg.context ? quickRequest(msg.text, job.received_at) : undefined;
     if (quick?.kind === "reminder") {
@@ -227,10 +231,9 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
   }
   if (job.research_parent) {
     if (!conversational || !enabled || process.env.ORDILO_AGENT_WEB !== "1" || msg.context || msg.part ||
-        researchCommand(msg.text) !== "start" || !await hasAiDataSharingConsent(auth.actor, client)) return stale;
+        control !== "start" || !await hasAiDataSharingConsent(auth.actor, client)) return stale;
     return pilot();
   }
-  const control = conversational && !msg.part && !msg.context && researchCommand(msg.text);
   if (control === "cancel" || control === "status") return researchJob(client, config, job, msg.to, msg.text, control);
   let intent = msg.part;
   if (intent && enabled) {
