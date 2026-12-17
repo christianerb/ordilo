@@ -3,8 +3,12 @@ import { berlinDay, nextBerlinMidnight } from "@/lib/berlin-date";
 import { singleClockTime } from "./task-clock";
 import { displayDate, displayTitle, taskTools, type TaskReads } from "./tasks";
 
-export function briefingDay(text: string, received: string) {
+export function briefingRequest(text: string, received: string) {
   const plan = planDay(text);
+  return { day: briefingDay(text, received, plan ?? ""), planning: !!plan };
+}
+
+export function briefingDay(text: string, received: string, plan = planDay(text) ?? "") {
   if (plan) return berlinDay(new Date(plan === "morgen" ? nextBerlinMidnight(Date.parse(received)) : received));
   const request = /^(?:(?:hey )?ordilo,? )?(?:(?:zeig|gib) mir (?:bitte )?(?:den |das |meinen |mein )?)?(tagesüberblick|morgenbriefing|abendbriefing|briefing|was steht (?:bei uns )?(?:heute|morgen) an)(?: für (heute|morgen))?[.!?]*$/iu.exec(text.trim());
   if (!request) return;
@@ -15,7 +19,7 @@ export function briefingDay(text: string, received: string) {
   return berlinDay(new Date(tomorrow ? nextBerlinMidnight(time) : time));
 }
 
-export function planDay(text: string) {
+function planDay(text: string) {
   return /^(?:plan(?:e)? (?:mir )?(?:bitte )?(?:meinen |den )?tag|mach mir (?:bitte )?einen (?:tages)?plan)(?: für)? (heute|morgen)[.!?]*$/iu.exec(text.trim())?.[1].toLowerCase();
 }
 

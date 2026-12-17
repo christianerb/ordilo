@@ -17,7 +17,7 @@ import { memoryCommand } from "@/lib/agent/memory";
 import { researchCommand, researchJob } from "./background";
 import { memoryStore } from "./memory";
 import { directReply, missingTaskTime, timedTaskRequest } from "@/lib/agent/replies";
-import { planDay, briefingDay, dailyBriefing } from "@/lib/agent/briefing";
+import { briefingRequest, dailyBriefing } from "@/lib/agent/briefing";
 import { clockCorrection, retimeTitle } from "@/lib/agent/task-clock";
 import { quickRequest } from "@/lib/agent/quick";
 import { ordinaryReminder, planTurn } from "@/lib/agent/plan";
@@ -142,7 +142,8 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       if (!safe) return reply("Ich kann nur einfache Alltagserinnerungen übernehmen. Woran genau soll ich dich wann erinnern?");
       return offerReminder(client, config, job, msg.to, { at: quick.at, text: quick.subject });
     }
-    const day = conversational && !msg.part && !msg.context ? briefingDay(msg.text, job.received_at) : undefined;
+    const { day, planning } = conversational && !msg.part && !msg.context
+      ? briefingRequest(msg.text, job.received_at) : { day: undefined, planning: false };
     const standalone = quick?.kind === "direct";
     const clock = conversational && !msg.part ? clockCorrection(msg.text) : undefined;
     const chat = !!job.research_parent || conversational && !day && !quick && !msg.part && (msg.context || !timedTaskRequest(msg.text));
@@ -182,7 +183,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       const routines = await memoryStore(client, config, job, auth).routines(day);
       const calendarRead = process.env.ORDILO_AGENT_CALENDAR_BINDING === job.binding;
       const result = await dailyBriefing(day, reads, routines.items,
-        calendarRead ? () => busyDays(client, auth.family, day, day) : undefined, !!planDay(msg.text));
+        calendarRead ? () => busyDays(client, auth.family, day, day) : undefined, planning);
       return { ...result, private: true, conversational: true, calendarRead, memoryRevision: routines.revision };
     }
     if (chat && (!msg.context || context?.exchange)) {
