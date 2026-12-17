@@ -63,3 +63,24 @@ export async function checkSlot(client: ReturnType<typeof createClient>, family:
   }
   return "Ich konnte Überschneidungen gerade nicht prüfen. ";
 }
+
+export function calendarEventsForDay(rows: unknown, day: string) {
+  z.iso.date().parse(day);
+  const items = timedEvent.array().max(maxEvents).parse(rows).filter(row => eventOccursOn(row, day));
+  return {
+    dates: items.length ? [day] : [],
+    events: items.flatMap(row => {
+      if (row.all_day || row.starts_on !== row.ends_on || !row.starts_time || !row.ends_time) return [];
+      return [{ kind: "calendar" as const, day, start: row.starts_time.slice(0,5), end: row.ends_time.slice(0,5) }];
+    }),
+  };
+}
+
+export async function briefingCalendar(client: ReturnType<typeof createClient>, family: string, day: string) {
+  const { data,error } = await client.from("calendar_events")
+    .select("id,starts_on,ends_on,recurrence,recurrence_until,recurrence_exceptions,all_day,starts_time,ends_time")
+    .eq("family_id",family).lte("starts_on",day).or(activeFrom(day))
+    .limit(maxEvents + 1).abortSignal(AbortSignal.timeout(2500));
+  if (error || !data) throw Error("Calendar unavailable");
+  return calendarEventsForDay(data, day);
+}

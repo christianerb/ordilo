@@ -23,7 +23,7 @@ import { draftFollowUp, resolveDraftClock, retimeTitle } from "@/lib/agent/task-
 import { quickRequest } from "@/lib/agent/quick";
 import { ordinaryReminder, planTurn } from "@/lib/agent/plan";
 import { readContext } from "./context";
-import { busyDays } from "@/lib/agent/availability";
+import { briefingCalendar, busyDays } from "@/lib/agent/availability";
 import { holidays } from "./holidays";
 import { offerReminder, offerSeries, scheduledBriefing } from "./reminders";
 import { understand } from "./intent";
@@ -206,7 +206,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       const routines = await memoryStore(client, config, job, auth).routines(day);
       const calendarRead = process.env.ORDILO_AGENT_CALENDAR_BINDING === job.binding;
       const result = await dailyBriefing(day, reads, routines.items,
-        calendarRead ? () => busyDays(client, auth.family, day, day) : undefined, planning);
+        calendarRead ? () => briefingCalendar(client, auth.family, day) : undefined, planning);
       return { ...result, private: true, conversational: true, calendarRead, memoryRevision: routines.revision };
     }
     if (chat && (!msg.context || context?.exchange)) {

@@ -1,5 +1,6 @@
 import "server-only";
 import { berlinDay, nextBerlinMidnight } from "@/lib/berlin-date";
+import { familyEvents, conflictingTimes, type FamilyEvent } from "./family-events";
 import { singleClockTime } from "./task-clock";
 import { displayDate, displayTitle, taskTools, type TaskReads } from "./tasks";
 
@@ -33,12 +34,13 @@ export function routinesForDay(notes: string[], day: string) {
   });
 }
 
-export async function dailyBriefing(day: string, reads: TaskReads, routines: string[], calendar?: () => Promise<string[]>, planning = false) {
+export async function dailyBriefing(day: string, reads: TaskReads, routines: string[], calendar?: () => Promise<string[] | { dates: string[]; events: FamilyEvent[] }>, planning = false) {
   const filter = { from: day, through: day, match: null };
-  const [tasks, dates] = await Promise.all([
+  const [tasks, calendarResult] = await Promise.all([
     taskTools(reads, true).search(filter).catch(() => null),
     calendar?.().catch(() => null),
   ]);
+  const dates = Array.isArray(calendarResult) || !calendarResult ? calendarResult : calendarResult.dates;
   if (planning && tasks) {
     tasks.visible.sort((a,b) => (singleClockTime(a.title) ?? "99").localeCompare(singleClockTime(b.title) ?? "99"));
   }
@@ -54,12 +56,9 @@ export async function dailyBriefing(day: string, reads: TaskReads, routines: str
   lines.push("", dates === undefined ? "Den Kalender habe ich nicht geprüft." :
     dates === null ? "Den Kalender konnte ich gerade nicht lesen." :
     dates.includes(day) ? "Im Familienkalender steht mindestens ein Termin." : "Im Familienkalender steht kein Termin.");
-  const times = new Map<string, number>();
-  for (const item of [...(tasks?.visible.map(task => task.title) ?? []), ...routines]) {
-    const at = singleClockTime(item);
-    if (at) times.set(at, (times.get(at) ?? 0) + 1);
-  }
-  const conflicts = [...times].filter(([, count]) => count > 1).map(([at]) => at).sort();
+  const slots = calendarResult && !Array.isArray(calendarResult) ? calendarResult.events : [];
+  const events = familyEvents(day, tasks?.visible.map(task => task.title) ?? [], routines, slots);
+  const conflicts = conflictingTimes(events);
   if (conflicts.length) lines.push("Um " + conflicts.join(" Uhr und um ") + " Uhr stehen mehrere Dinge gleichzeitig an. Passt das für euch?");
   if (planning) {
     if (conflicts.length) lines.push("Ich würde zuerst die Überschneidungen klären. Was davon ist verschiebbar?");
