@@ -172,6 +172,7 @@ async function processJob(client: Backend, config: Config, job: Job) {
     const sent = await deliver(config, output.to, output, job.attempts);
     return sent ? finish("sent", sent) : finish("retry");
   } catch {
+    console.warn("whatsapp.queue_failed", { stage: "process", phase: job.phase, attempt: job.attempts });
     return finish("retry");
   }
 }
@@ -180,8 +181,19 @@ export async function drainWhatsApp(client: Backend) {
   const config = whatsappConfig();
   if (!config) return;
   for (let i = 0; i < 12; i++) {
-    const { data, error } = await client.rpc("wa_claim_job", {});
-    if (error || !data) break;
-    await processJob(client, config, jobSchema.parse(data));
+    let job: Job | undefined;
+    try {
+      const { data, error } = await client.rpc("wa_claim_job", {});
+      if (error) throw Error("Claim failed");
+      if (!data) break;
+      job = jobSchema.parse(data);
+      await processJob(client, config, job);
+    } catch {
+      // The database lease handles recovery. Never log the payload or RPC error.
+      console.warn("whatsapp.queue_failed", job
+        ? { stage: "checkpoint", phase: job.phase, attempt: job.attempts }
+        : { stage: "claim" });
+      break;
+    }
   }
 }

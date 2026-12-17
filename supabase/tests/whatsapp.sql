@@ -25,6 +25,18 @@ begin
   assert j->>'phase'='outbox';
   assert public.wa_finish((j->>'id')::bigint,(j->>'lease')::uuid,'sent','1');
   perform public.manage_channels(f,'allow',k,array['tasks.read','tasks.propose']);
+  -- A failed job backs off, loses its previous lease and cannot block the next message forever.
+  assert public.wa_enqueue('retry',h,clock_timestamp(),'sealed','text',null,'Test');
+  for attempt in 1..4 loop
+    j:=public.wa_claim_job();
+    assert (j->>'attempts')::int=attempt;
+    assert public.wa_finish((j->>'id')::bigint,(j->>'lease')::uuid,'retry');
+    assert not public.wa_finish((j->>'id')::bigint,(j->>'lease')::uuid,'outbox','stale');
+    assert public.wa_claim_job() is null;
+    update public.wa_jobs set available_at=now() where id=(j->>'id')::bigint;
+  end loop;
+  assert public.wa_claim_job() is null;
+  assert (select phase='dead' and payload is null from public.wa_jobs where id=(j->>'id')::bigint);
   assert public.wa_enqueue('2',h,clock_timestamp(),'sealed','text',null,'Test');
   assert public.wa_enqueue('3',h,clock_timestamp(),'sealed','text',null,'Test');
   j:=public.wa_claim_job();

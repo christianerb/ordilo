@@ -153,3 +153,25 @@ it("drops a queued note list when its revision has been erased", async () => {
   expect(rpc.mock.calls[2][0]).toBe("wa_memory_read");
   expect(rpc.mock.calls[3][1].outcome).toBe("dead");
 });
+
+it.each(["claim", "process", "checkpoint"])("reports a redacted %s failure without immediately reclaiming the job", async stage => {
+  const log = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const job = {
+      id: 1, subject: digest(whatsappConfig()!, "sender", number), binding: null, event_key: "test",
+      lease: id, received_at: new Date().toISOString(), phase: "inbox", attempts: 2, payload: "invalid",
+    };
+    const error = { message: secret + number };
+    if (stage === "claim") rpc.mockResolvedValueOnce({ error });
+    else rpc.mockResolvedValueOnce({ data: job })
+      .mockResolvedValueOnce(stage === "checkpoint" ? { error } : { data: true })
+      .mockResolvedValueOnce({ data: null });
+    await drainWhatsApp({ rpc } as never);
+    expect(log).toHaveBeenLastCalledWith("whatsapp.queue_failed", stage === "claim"
+      ? { stage } : { stage, phase: "inbox", attempt: 2 });
+    expect(JSON.stringify(log.mock.calls)).not.toContain(number);
+    expect(JSON.stringify(log.mock.calls)).not.toContain(secret);
+    expect(rpc.mock.calls.filter(([name]) => name === "wa_finish")).toHaveLength(stage === "claim" ? 0 : 1);
+    if (stage !== "claim") expect(rpc.mock.calls[1][1].outcome).toBe("retry");
+  } finally { log.mockRestore(); }
+});
