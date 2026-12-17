@@ -120,6 +120,9 @@ export async function fileDialog(client: Client, config: Config, job: Job, auth:
   }
   const action = msg.command === "button" && /^(store|discard):/.exec(msg.button ?? "")?.[1];
   const wants = msg.command === "text" && /^(leg(e)? (das|es) (mal )?(an|ab)|speicher(e)? (das|es))[.!]?$/i.test(msg.text);
+  if (msg.command === "text" && !msg.context && wantsPlan(msg.text) && /brief|dokument/iu.test(msg.text)) {
+    return reply("Antworte bitte direkt auf die Ablagebestätigung, damit ich den richtigen Brief prüfe.");
+  }
   const asksAboutFile = /\b(dokument|datei|brief|pdf|schreiben|darin|da drin)\b/iu.test(msg.text) &&
     /^(wer|was|wieso|wann|wo|wie|bis|ab|welch|steht|ist|gibt)|\?$/iu.test(msg.text);
   if (!action && (msg.command !== "text" || (!msg.context && !wants && !asksAboutFile))) return;

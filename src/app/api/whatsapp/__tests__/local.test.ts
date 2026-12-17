@@ -298,7 +298,9 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
     expect(replies.at(-1)?.text?.body).toContain("19 Uhr");
     await admin.from("documents").update({ ocr_text: "Bitte bis zum 11.01.2027 unterschreiben." })
       .eq("family_id", family).throwOnError();
-    await ask("Was muss ich tun?", saved);
+    await ask("Was muss ich laut dem Brief tun?");
+    expect(replies.at(-1)?.text?.body).toContain("direkt auf die Ablagebestätigung");
+    await ask("Was muss ich laut dem Brief tun?", saved);
     expect(replies.at(-1)?.text?.body).toContain("11.01.2027 unterschreiben");
     expect(replies.at(-1)?.interactive).toBeUndefined();
     const file = await admin.from("documents").update({ ocr_text: null }).eq("family_id", family)
