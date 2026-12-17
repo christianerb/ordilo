@@ -11,11 +11,12 @@ import type { Inbound, Reply } from "./messages";
 import { conversationalPilot, whatsappPilot } from "@/lib/agent/capabilities";
 import { protectedNames } from "@/lib/agent/research";
 import { PlanningError, runAgentTurn } from "@/lib/agent/run";
-import type { Intent } from "@/lib/agent/contracts";
+import type { Intent, revisionPatch } from "@/lib/agent/contracts";
 import { proposalText, savedText } from "@/lib/agent/task-copy";
 import { memoryCommand } from "@/lib/agent/memory";
 import { memoryStore } from "./memory";
 import { directReply, missingTaskTime, timedTaskRequest } from "@/lib/agent/replies";
+import { clockCorrection, retimeTitle } from "@/lib/agent/task-clock";
 import { quickRequest } from "@/lib/agent/quick";
 import { ordinaryReminder, planTurn } from "@/lib/agent/plan";
 import { readContext } from "./context";
@@ -80,7 +81,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     if (!data) return stale;
     return renderProposal(data);
   }
-  function renderProposal(data: unknown) {
+  function renderProposal(data: unknown, corrected = false): Reply {
     const p = preview.parse(data);
     const move = enabled && p.action === "tasks.update" && p.values.due_date && !p.values.title && p.title;
     const label = move ? "Verschieben" : labels[p.action];
@@ -90,7 +91,10 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     if (p.values.due_date === null) lines.push("Frist entfernen");
     if (p.values.due_date) lines.push("Fällig am " + p.values.due_date.split("-").reverse().join("."));
     const text = enabled ? proposalText(p, job.received_at) : lines.join("\n");
-    return { ...reply(text), expires: p.expires, buttons: [
+    const refs = conversational && p.action === "tasks.create" && p.values.title && !msg.part
+      ? { draftTitle: p.values.title, visible: [], more: false, filter: { match: null, from: null, through: null } }
+      : undefined;
+    return { ...reply(corrected ? "Alles klar, dann so. " + text : text), refs, expires: p.expires, buttons: [
       { id: button("confirm", job.event_key), title: label },
       { id: button("reject", job.event_key), title: "Abbrechen" },
     ] };
@@ -125,6 +129,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       return offerReminder(client, config, job, msg.to, { at: quick.at, text: quick.subject });
     }
     const standalone = quick?.kind === "direct";
+    const clock = conversational && !msg.part ? clockCorrection(msg.text) : undefined;
     const chat = conversational && !quick && !msg.part && (msg.context || !timedTaskRequest(msg.text));
     const [history, pending, profile] = await Promise.all([
       !standalone && auth.scopes.includes("tasks.read") ? client.rpc("wa_agent_context", source) : null,
@@ -135,6 +140,21 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     const sources = pending?.data ?? [];
     if (history?.error || pending?.error) throw new PlanningError("Context unavailable");
     const context = history?.data ? readContext(config, job.binding, auth, history.data) : undefined;
+    async function revise(patch: z.infer<typeof revisionPatch>, corrected = false) {
+      if (sources.length !== 1 || !propose) return stale;
+      const { data, error } = await client.rpc("wa_revise", {
+        ...source, source_key: sources[0], patch,
+      });
+      if (error) throw new Error("Revision failed");
+      return data ? renderProposal(data, corrected) : reply("Ich konnte den Vorschlag nicht ändern. Bitte prüfe ihn noch einmal.");
+    }
+    if (clock && context?.draftTitle) {
+      if (sources.length > 1) return reply("Ich habe mehrere Vorschläge offen. Antworte direkt auf den, den du ändern möchtest.");
+      if (history?.data?.source !== sources[0]) return stale;
+      const title = retimeTitle(context.draftTitle, clock);
+      if (!title) return reply("Wie soll die Aufgabe mit der neuen Uhrzeit genau heißen?");
+      return revise({ title }, true);
+    }
     const reads: import("@/lib/agent/tasks").TaskReads = {
       get: input => invokeChannelTask(client, {
         provider: "whatsapp", binding: job.binding, digest: job.subject,
@@ -169,19 +189,12 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     }
     const result = await runAgentTurn({
       pendingCount: sources.length, text: msg.text, received: job.received_at,
-      context: context?.exchange ? undefined : context, quoted: !!msg.context, part: msg.part, scopes: auth.scopes,
+      context: context?.exchange || context?.draftTitle ? undefined : context, quoted: !!msg.context, part: msg.part, scopes: auth.scopes,
     }, {
       plan: async input => standalone ? [quick.intent] : planTurn(auth.actor, input, quick?.kind === "planCreate"), ...reads,
     });
     switch (result.kind) {
-      case "revise": {
-        if (sources.length !== 1 || !propose) return stale;
-        const { data, error } = await client.rpc("wa_revise", {
-          ...source, source_key: sources[0], patch: result.patch,
-        });
-        if (error) throw new Error("Revision failed");
-        return data ? renderProposal(data) : reply("Ich konnte den Vorschlag nicht ändern. Bitte prüfe ihn noch einmal.");
-      }
+      case "revise": return revise(result.patch);
       case "split": return splitRequests(result.requests);
       case "clarify":
       case "answer": return { ...reply(result.text), refs: result.refs };
