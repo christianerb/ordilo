@@ -38,7 +38,8 @@ try {
   const page = await browser.newPage({ javaScriptEnabled: false, serviceWorkers: "block", acceptDownloads: false });
   page.setDefaultTimeout(4000);
   await page.route("**/*", route => route.abort());
-  await page.setContent(await readFile("source.html", "utf8"), { waitUntil: "domcontentloaded" });
+  const html = await readFile("source.html", "utf8");
+  await page.setContent(html, { waitUntil: "domcontentloaded" });
   const main = page.locator("main, [role=main], article").first();
   const root = await main.count() ? main : page.locator("body");
   const summaries = root.locator("details:not([open]) > summary");
@@ -46,7 +47,11 @@ try {
     if (!await summaries.first().isVisible()) break;
     await summaries.first().click({ timeout: 600 });
   }
-  await writeFile("result.txt", (await root.innerText()).replace(/\\s+/g," ").trim().slice(0,4000));
+  const result = (await root.innerText()).replace(/\\s+/g," ").trim().slice(0,4000);
+  if (!result) {
+    console.error("empty-page", html.length, await main.count(), /captcha|challenge|robot/i.test(html), /Schulgruppen/i.test(html));
+    process.exitCode = 4;
+  } else await writeFile("/tmp/result.txt", result);
 } finally { await browser.close(); }
 `;
 
@@ -94,12 +99,13 @@ export async function inspectSandbox(url: string, parent: AbortSignal) {
     const rendered = await run(renderPage);
     if (rendered.exitCode) {
       const stderr = await rendered.stderr();
-      console.warn("ordilo.browser_render", { dependencies: stderr.match(/shared libraries: (lib[\w.-]{2,40}\.so[\d.]*)/)?.[1], timeout: /Timeout/.test(stderr) });
+      console.warn("ordilo.browser_render", { empty: stderr.match(/empty-page [0-9]+ [0-9]+ (?:true|false) (?:true|false)/)?.[0], dependencies: stderr.match(/shared libraries: (lib[\w.-]{2,40}\.so[\d.]*)/)?.[1], timeout: /Timeout/.test(stderr) });
       throw Error("Browser failed");
     }
     stage = "result";
-    const bytes = await vm.readFileToBuffer({ path: "result.txt" }, { signal });
+    const bytes = await vm.readFileToBuffer({ path: "/tmp/result.txt" }, { signal });
     const text = bytes?.toString("utf8").trim();
+    stage = !bytes ? "absent" : !text ? "empty" : "size";
     if (!text || text.length > 4000) throw Error("Invalid page");
     return text;
   } catch {
