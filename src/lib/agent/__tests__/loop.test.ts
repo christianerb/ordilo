@@ -50,3 +50,12 @@ it("prevents a web result from triggering a private read or task handoff", async
   await expect(decide(model, search, new AbortController().signal)).rejects.toThrow();
   expect(privateRead).not.toHaveBeenCalled();
 });
+
+it("supports a comparison followed by two link reads and a final answer", async () => {
+  const spec = { ...input.reads.count, read: vi.fn(async () => "public") };
+  const model = new MockLanguageModelV3({ doGenerate: [call("searchWeb"), call("openSource"),
+    call("openSource"), call("openSource"), call("finish", { text: "Verglichen." })] });
+  await expect(decide(model, { ...input, reads: { searchWeb: spec, openSource: spec } }, new AbortController().signal))
+    .resolves.toEqual({ kind: "answer", text: "Verglichen." });
+  expect(spec.read).toHaveBeenCalledTimes(4);
+});

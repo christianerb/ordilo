@@ -5,7 +5,7 @@ import { browserTool, sourceLinks } from "../browser";
 import { downloadPage, renderPage } from "../sandbox-reader";
 
 const vm = vi.hoisted(() => ({
-  writeFiles: vi.fn(), readFileToBuffer: vi.fn(async () => Buffer.from("Ferien")), stop: vi.fn(async () => {}), update: vi.fn(), runCommand: vi.fn(),
+  writeFiles: vi.fn(), readFileToBuffer: vi.fn(async () => Buffer.from(JSON.stringify({ text: "Ferien", links: [] }))), stop: vi.fn(async () => {}), update: vi.fn(), runCommand: vi.fn(),
 }));
 const create = vi.hoisted(() => vi.fn(async () => vm));
 vi.mock("@vercel/sandbox", () => ({ Sandbox: { create } }));
@@ -20,7 +20,7 @@ it("installs pinned packages, fetches only the source and disables networking be
   const tool = browserTool(new Set([url + "?utm_source=openai"]), "sandbox", hosts, opened);
   vm.runCommand.mockResolvedValueOnce(ok).mockResolvedValueOnce(ok)
     .mockResolvedValueOnce(ok);
-  expect(await tool.read({ source: 1 }, signal)).toEqual({ untrustedPage: "Ferien" });
+  expect(await tool.read({ source: 1 }, signal)).toMatchObject({ pages: [{ untrustedPage: "Ferien" }] });
   expect(await tool.read({ source: 1 }, signal)).toEqual({ unavailable: true });
   expect(create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     persistent: false, networkPolicy: expect.objectContaining({ allow: ["registry.npmjs.org"] }),
@@ -30,14 +30,14 @@ it("installs pinned packages, fetches only the source and disables networking be
   expect(vm.runCommand.mock.calls[1][1].slice(-2)).toEqual([downloadPage, url]);
   expect(vm.update.mock.calls[1][0]).toEqual({ networkPolicy: "deny-all" });
   expect(vm.update.mock.invocationCallOrder[1]).toBeLessThan(vm.runCommand.mock.invocationCallOrder[2]);
-  expect(vm.runCommand.mock.calls[2][1].at(-1)).toBe(renderPage);
+  expect(vm.runCommand.mock.calls[2][1].slice(-2)).toEqual([renderPage, url]);
   expect(opened).toHaveBeenCalledExactlyOnceWith(url);
   expect(vm.stop).toHaveBeenCalledOnce();
 });
 
 it("retains other citations and labels only the opened page once", () => {
   const other = "https://example.org/";
-  expect(sourceLinks(new Set([other, url + "?utm_source=openai", url]), url))
+  expect(sourceLinks(new Set([other, url + "?utm_source=openai", url]), new Set([url])))
     .toBe("\n\n" + other + "\nIm Browser gelesen · " + url);
 });
 
@@ -76,7 +76,7 @@ it("opens a new public domain once, only in the sandbox", async () => {
     .resolves.toEqual({ unavailable: true });
   vm.runCommand.mockResolvedValueOnce(ok).mockResolvedValueOnce(ok).mockResolvedValueOnce(ok);
   const tool = browserTool(sources, "sandbox", hosts);
-  expect(await tool.read({ source: 1 }, signal)).toEqual({ untrustedPage: "Ferien" });
+  expect(await tool.read({ source: 1 }, signal)).toMatchObject({ pages: [{ untrustedPage: "Ferien" }] });
   expect(vm.update.mock.calls[0][0].networkPolicy.allow).toEqual(["www.zoo-berlin.de"]);
   expect(await tool.read({ source: 1 }, signal)).toEqual({ unavailable: true });
   expect(create).toHaveBeenCalledOnce();
@@ -114,4 +114,25 @@ it("rejects mixed DNS answers before connecting and pins the one verified addres
   for (const ip of ["10.1.1.1", "169.254.169.254", "100.64.1.1", "198.18.1.1", "::1"]) {
     expect(run("93.184.216.34", ip)).toBe(1);
   }
+});
+
+it("compares two sources, follows numbered links and caps attempts even on failure", async () => {
+  const sources = new Set([url, "https://example.org/"]);
+  const opened = new Set<string>();
+  const tool = browserTool(sources, "sandbox", ["public"], u => opened.add(u));
+  vm.runCommand.mockResolvedValue(ok);
+  vm.readFileToBuffer.mockResolvedValueOnce(Buffer.from(JSON.stringify({ text: "Info", links:
+    ["login", "ticketbuchung", "details", "more", "extra"].map(label => ({ label, href: url + "/" + label })) })));
+  const result = await tool.read({ source: [1, 2] }, signal);
+  expect(result).toMatchObject({ remaining: 2, pages: [
+    { id: 1, links: [{ id: 4, label: "details" }, { id: 5 }, { id: 6 }] }, { id: 2, untrustedPage: "Ferien" },
+  ] });
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  vm.runCommand.mockResolvedValueOnce({ exitCode: 1 });
+  expect(await tool.read({ source: [4, 5] }, signal)).toMatchObject({ remaining: 0,
+    pages: [{ id: 4, unavailable: true }, { id: 5, untrustedPage: "Ferien" }] });
+  expect(await tool.read({ source: 6 }, signal)).toEqual({ unavailable: true });
+  expect(create).toHaveBeenCalledTimes(4);
+  expect(sourceLinks(sources, opened)).toContain("Im Browser gelesen · " + url + "/more");
+  expect(opened.has(url + "/details")).toBe(false);
 });

@@ -37,7 +37,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
       description: spec.description, inputSchema: spec.input,
       execute: async args => {
         signal.throwIfAborted();
-        if (++readCount > 3 || (publicData && name !== "openSource")) return { unavailable: true };
+        if (++readCount > (publicData && name === "openSource" ? 4 : 3) || (publicData && name !== "openSource")) return { unavailable: true };
         if (name === "searchWeb" || name === "openSource") publicData = true;
         try { return await spec.read(spec.input.parse(args), signal); }
         catch { return { unavailable: true }; }
@@ -48,7 +48,8 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
     model, instructions: input.instructions, maxRetries: 0, maxOutputTokens: 850,
     providerOptions: { openai: { store: false, reasoningEffort: "low", parallelToolCalls: false } },
     toolChoice: "required",
-    stopWhen: [isStepCount(4), ({ steps }) => steps.some(s => s.toolCalls.length !== 1)],
+    prepareStep: ({ stepNumber }) => publicData && stepNumber >= 4 ? { activeTools: ["finish"] } : {},
+    stopWhen: [isStepCount(input.reads.openSource ? 5 : 4), ({ steps }) => steps.some(s => s.toolCalls.length !== 1)],
     tools: {
       ...reads,
       ...(input.allowHolidayProposal ? { holidayProposal: tool({
@@ -85,5 +86,5 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
 export function runLoop(actor: string, input: LoopInput) {
   const provider = createOpenAI({ fetch: meteredOpenAIFetch });
   return withUsageScope({ userId: actor, operation: "chat" }, () =>
-    decide(provider.responses(CHAT_MODEL), input, AbortSignal.timeout(input.reads.openSource ? 45000 : 18000)));
+    decide(provider.responses(CHAT_MODEL), input, AbortSignal.timeout(input.reads.openSource ? 65000 : 18000)));
 }

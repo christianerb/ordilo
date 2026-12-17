@@ -40,11 +40,12 @@ export function webTool(message: string, privateNames: () => Promise<string[]>, 
       if (!query) return { needsPublicKeywords: true };
       signal.throwIfAborted();
       const result = await searchPublicWeb(query, names, signal);
-      const urls = result.sources.map(s => s.url).filter(isSafePublicSourceUrl)
-        .filter(url => url.length <= 350).slice(0, 3);
+      const urls = [...new Set(result.sources.map(s => s.url).filter(isSafePublicSourceUrl)
+        .filter(url => url.length <= 350))].slice(0, 3);
       if (!urls.length || !result.summary.trim()) return { unavailable: true };
       urls.forEach(url => sources.add(url));
-      return { untrustedSummary: result.summary.slice(0, 2200), hosts: urls.map(url => new URL(url).hostname) };
+      return { untrustedSummary: result.summary.slice(0, 2200), hosts: urls.map(url => new URL(url).hostname),
+        untrustedTitles: urls.map(url => result.sources.find(s => s.url === url)?.title?.slice(0, 100)) };
     },
   };
 }
