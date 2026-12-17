@@ -382,6 +382,12 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
     await clickProposal(updated);
     expect(replies.at(-1)?.text?.body).toContain("nicht mehr gültig");
 
+    await ask("Erinnere mich 3-mal alle 10 Minuten an Wasser trinken");
+    expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("3 Mal");
+    await clickProposal(replies.length);
+    expect(replies.at(-1)?.text?.body).toContain("erinnere dich");
+    await ask("Erinnere mich 6-mal alle 4 Stunden an Wasser trinken");
+    expect(replies.at(-1)?.text?.body).toContain("23 Stunden");
     vi.stubEnv("ORDILO_AGENT_CALENDAR_WRITE_BINDING", binding.data);
     await ask("Termin Zahnarzt morgen von 15 bis 15:30 Uhr");
     expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("15:00 bis 15:30");

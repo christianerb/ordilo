@@ -56,3 +56,34 @@ export async function decideReminder(client: Client, config: Config, job: Job, m
   if (error) throw Error("Reminder decision failed");
   return data ? null : stale;
 }
+
+export async function offerSeries(client: Client, config: Config, job: Job, msg: Inbound): Promise<Reply | null | undefined> {
+  const match = /^erinnere? mich (\d{1,2})[ -]?mal alle (\d{1,3}) (minuten|stunden) an (.{1,160})$/iu.exec(msg.text);
+  if (!match) return;
+  const count = Number(match[1]);
+  const step = Number(match[2]) * (/stunden/i.test(match[3]) ? 60 : 1);
+  if (count < 2 || count > 6 || step < 10 || count * step > 23 * 60) {
+    return { private: true, text: "Ich kann dich hier zwei bis sechs Mal innerhalb von 23 Stunden erinnern, mit mindestens zehn Minuten Abstand." };
+  }
+  const start = Date.parse(job.received_at);
+  const times = Array.from({ length: count }, (_,i) => new Date(start + (i+1)*step*60000));
+  const items = times.map((when,i) => {
+    const key = digest(config,"reminder",job.event_key+":"+i);
+    const due = when.toISOString();
+    const body = seal(config,"outbox:"+key,{ private: true, to: msg.to, reminder: true, deferred: true,
+      expires: due, text: "Erinnerung "+(i+1)+" von "+count+" · "+label(when)+" Uhr\n"+match[4] });
+    return { key, due, body };
+  });
+  const proposal = {
+    private: true, to: msg.to, deferred: true, reminder: true,
+    expires: new Date(Math.min(start+900000,times[0].getTime())).toISOString(),
+    text: "Soll ich dich "+count+" Mal an „"+match[4]+"“ erinnern?\n"+times.map(t => label(t)+" Uhr").join("\n"),
+    buttons: [{ id: sign(config,"confirm",job.event_key), title: "Ja, erinner mich" },
+      { id: sign(config,"cancel",job.event_key), title: "Abbrechen" }],
+  };
+  const { data,error } = await client.rpc("wa_series",{
+    job: job.id,claim: job.lease,content: seal(config,"outbox:"+job.event_key,proposal),items,
+  });
+  if (error) throw Error("Series checkpoint failed");
+  return data ? null : stale;
+}
