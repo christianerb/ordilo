@@ -17,3 +17,12 @@ it.each(["Was steht heute an?", "Erinnere mich um 15 Uhr an die Aufgabe.",
   "Erinnere mich um 17 Uhr an Brot und schau nach dem Wetter", "Leg bitte keine Aufgabe an",
   "Leg mir eine Aufgabe an und erinnere mich", "Kannst du eine Aufgabe verschieben?", "Danke!"])
 ("leaves %s to the conversation", text => expect(quickRequest(text, received)).toBeUndefined());
+
+it("keeps dated task titles verbatim and leaves ambiguous edits to planning", () => {
+  expect(quickRequest("Aufgabe für morgen, um 15 Uhr das Paket holen. Danke!", received))
+    .toMatchObject({ kind: "direct", intent: { action: "create", title: "um 15 Uhr das Paket holen", due: "2026-12-18" } });
+  for (const text of ["Aufgabe für heute löschen", "Aufgabe für morgen, um 29 Uhr Brot kaufen",
+    "Aufgabe für heute, stattdessen morgen Brot kaufen", "Aufgabe für heute, erinnere mich ans Einkaufen"]) {
+    expect(quickRequest(text, received)?.kind).not.toBe("direct");
+  }
+});
