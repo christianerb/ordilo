@@ -63,6 +63,12 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
     const { dialog } = await import("./dialog");
     return dialog(client, config, { ...job, binding: job.binding }, auth, msg);
   }
+  if (process.env.ORDILO_AGENT_CALENDAR_WRITE_BINDING === job.binding &&
+      process.env.ORDILO_AGENT_CALENDAR_BINDING === job.binding && conversationalPilot(job.binding, msg.to)) {
+    const { calendarAction } = await import("./calendar-actions");
+    const result = await calendarAction(client, config, job, msg);
+    if (result) return result;
+  }
   if (msg.unsupported === "file" && extendedPilot(job.binding, msg.to)) {
     return { private: true, text: "Schick mir bitte ein PDF, JPG oder PNG mit höchstens 4 MB." };
   }
@@ -213,6 +219,13 @@ async function processJob(client: Backend, config: Config, job: Job) {
     if (job.research_parent && (!job.binding || !conversationalPilot(job.binding, output.to) ||
         process.env.ORDILO_AGENT_WEB !== "1")) return finish("dead");
     if (output.calendarRead && (!job.binding || process.env.ORDILO_AGENT_CALENDAR_BINDING !== job.binding)) return finish("dead");
+    if (output.calendarWrite) {
+      if (!job.binding || process.env.ORDILO_AGENT_CALENDAR_WRITE_BINDING !== job.binding ||
+          !conversationalPilot(job.binding, output.to)) return finish("dead");
+      const consent = await client.rpc("wa_memory_read", { job: job.id, claim: job.lease });
+      if (consent.error) throw Error("Consent unavailable");
+      if (!consent.data) return finish("dead");
+    }
     if (output.conversational || output.memoryRevision) {
       if (!job.binding || !(output.conversational ? conversationalPilot(job.binding, output.to) : whatsappPilot(job.binding))) return finish("dead");
       const consent = await client.rpc("wa_memory_read", { job: job.id, claim: job.lease });

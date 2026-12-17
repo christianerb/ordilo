@@ -381,6 +381,21 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
     expect(replies.at(-1)?.interactive?.action.buttons[0].reply).toMatchObject({ title: "Anlegen" });
     await clickProposal(updated);
     expect(replies.at(-1)?.text?.body).toContain("nicht mehr gültig");
+
+    vi.stubEnv("ORDILO_AGENT_CALENDAR_WRITE_BINDING", binding.data);
+    await ask("Termin Zahnarzt morgen um 15 Uhr");
+    expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("15:00 bis 16:00");
+    const creation = replies.length;
+    await clickProposal(creation);
+    expect(replies.at(-1)?.text?.body).toContain("Familienkalender");
+    await clickProposal(creation);
+    expect(replies.at(-1)?.text?.body).toContain("nicht mehr gültig");
+    await ask("Verschiebe Termin Zahnarzt morgen um 16 Uhr");
+    await clickProposal(replies.length);
+    expect(replies.at(-1)?.text?.body).toContain("verschoben");
+    await ask("Lösche Termin Zahnarzt morgen");
+    await clickProposal(replies.length);
+    expect(replies.at(-1)?.text?.body).toContain("gelöscht");
   } finally {
     await admin.from("families").delete().eq("id", family);
     await admin.auth.admin.deleteUser(actor);

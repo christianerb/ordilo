@@ -1852,6 +1852,7 @@ export type Database = {
         Args: { event_id: string; sender: string; received: string; sealed: string; command: string; code_digest: string | null; masked: string };
         Returns: boolean;
       };
+      wa_calendar: { Args: { job: number; claim: string; operation: string; source_key?: string; reply_to?: string; cipher?: string; command?: Record<string, string> }; Returns: string };
       wa_research: { Args: { job: number; claim: string; operation: string; next_key?: string; sealed?: string; acknowledgement?: string }; Returns: string };
       wa_health_metrics: { Args: Record<string, never>; Returns: Record<string, number | null> };
       wa_voice_metrics: { Args: { job: number; claim: string; download_ms: number; transcription_ms: number }; Returns: undefined };
