@@ -1831,6 +1831,7 @@ export type Database = {
       wa_removed_uploads: { Args: { paths: string[] }; Returns: undefined };
       wa_holiday: { Args: { job: number; claim: string; operation: string; offer?: Record<string, unknown>; source_key?: string; reply_to?: string }; Returns: Record<string, unknown> | null };
       wa_file_context: { Args: { job: number; claim: string; reply_to?: string }; Returns: { source: string; offer: string | null; document: string | null } | null };
+      wa_series: { Args: { job: number; claim: string; content: string; items: { due: string; key: string; body: string }[] }; Returns: boolean };
       wa_remind: { Args: { job: number; claim: string; operation: string; content: string; due_at?: string; next_event?: string; body?: string; original?: string; reply_to?: string }; Returns: boolean };
       wa_reminder_active: { Args: { job: number; claim: string }; Returns: boolean };
       wa_reminder_deadline: { Args: { job: number; claim: string }; Returns: string | null };

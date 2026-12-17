@@ -47,7 +47,7 @@ vi.mock("@/lib/analytics/api-usage", () => ({
     const message = JSON.parse(request.input);
     if (request.text.format.name === "ordilo_reminder_check") {
       expect(request.reasoning.effort).toBe("none");
-      return Response.json({ object: "response", output: [{ type: "message", content: [{ type: "output_text", text: '{"ok":true}' }] }] });
+      return Response.json({ object: "response", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({ ok: !request.input.includes("Medikamente") }) }] }] });
     }
     const first = { clearDue: false,
       action: "create", title: "TÜV", due: "2027-01-01", match: null, from: null, through: null,
@@ -382,6 +382,14 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
     await clickProposal(updated);
     expect(replies.at(-1)?.text?.body).toContain("nicht mehr gültig");
 
+    await ask("Erinnere mich 3-mal alle 10 Minuten an Medikamente");
+    expect(replies.at(-1)?.text?.body).toContain("Alltagserinnerungen");
+    await ask("Erinnere mich 3-mal alle 10 Minuten an Wasser trinken");
+    expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("3 Mal");
+    await clickProposal(replies.length);
+    expect(replies.at(-1)?.text?.body).toContain("erinnere dich");
+    await ask("Erinnere mich 6-mal alle 4 Stunden an Wasser trinken");
+    expect(replies.at(-1)?.text?.body).toContain("23 Stunden");
     vi.stubEnv("ORDILO_AGENT_CALENDAR_WRITE_BINDING", binding.data);
     await ask("Termin Zahnarzt morgen von 15 bis 15:30 Uhr");
     expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("15:00 bis 15:30");

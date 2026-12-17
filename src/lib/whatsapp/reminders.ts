@@ -15,6 +15,15 @@ function sign(config: Config, action: string, event: string) {
   return name + ":" + digest(config, "button", name);
 }
 
+function preview(config: Config, job: Job, to: string, when: Date, text: string) {
+  return {
+    private: true, to, deferred: true, reminder: true, text,
+    expires: new Date(Math.min(Date.parse(job.received_at) + 900000, when.getTime())).toISOString(),
+    buttons: [{ id: sign(config, "confirm", job.event_key), title: "Ja, erinner mich" },
+      { id: sign(config, "cancel", job.event_key), title: "Abbrechen" }],
+  };
+}
+
 export async function offerReminder(client: Client, config: Config, job: Job, to: string,
   reminder: { at: string; text: string }): Promise<Reply | null> {
   const when = new Date(reminder.at);
@@ -27,13 +36,8 @@ export async function offerReminder(client: Client, config: Config, job: Job, to
     return { private: true, text: "Das ist zu knapp. Nenn mir bitte eine Uhrzeit mit etwas mehr Vorlauf." };
   }
   const next = digest(config, "reminder", job.event_key);
-  const proposal = {
-    private: true, to, deferred: true, reminder: true,
-    expires: new Date(Math.min(start + 900000, when.getTime())).toISOString(),
-    text: "Soll ich dich am " + label(when) + " Uhr hier an „" + reminder.text + "“ erinnern?",
-    buttons: [{ id: sign(config, "confirm", job.event_key), title: "Ja, erinner mich" },
-      { id: sign(config, "cancel", job.event_key), title: "Abbrechen" }],
-  };
+  const proposal = preview(config, job, to, when,
+    "Soll ich dich am " + label(when) + " Uhr hier an „" + reminder.text + "“ erinnern?");
   const { data, error } = await client.rpc("wa_remind", {
     job: job.id, claim: job.lease, operation: "prepare", due_at: when.toISOString(), next_event: next,
     content: seal(config, "outbox:" + job.event_key, proposal),
@@ -54,5 +58,35 @@ export async function decideReminder(client: Client, config: Config, job: Job, m
     content: seal(config, "outbox:" + job.event_key, { private: true, to: msg.to, text, deferred: true, reminder: match[1] === "confirm" }),
   });
   if (error) throw Error("Reminder decision failed");
+  return data ? null : stale;
+}
+
+export async function offerSeries(client: Client, config: Config, job: Job, msg: Inbound,
+  ordinary: (request: string) => Promise<boolean>): Promise<Reply | null | undefined> {
+  const match = /^erinnere? mich (\d{1,2})[ -]?mal alle (\d{1,3}) (minuten|stunden) an (.{1,160})$/iu.exec(msg.text);
+  if (!match) return;
+  const count = Number(match[1]);
+  const step = Number(match[2]) * (/stunden/i.test(match[3]) ? 60 : 1);
+  if (count < 2 || count > 6 || step < 10 || count * step > 23 * 60) {
+    return { private: true, text: "Ich kann dich hier zwei bis sechs Mal innerhalb von 23 Stunden erinnern, mit mindestens zehn Minuten Abstand." };
+  }
+  const start = Date.parse(job.received_at);
+  if (!await ordinary("Erinnere mich in "+step+" Minuten an "+match[4]).catch(() => false)) {
+    return { private: true, text: "Ich kann nur einfache Alltagserinnerungen übernehmen." };
+  }
+  const times = Array.from({ length: count }, (_,i) => new Date(start + (i+1)*step*60000));
+  const items = times.map((when,i) => {
+    const key = digest(config,"reminder",job.event_key+":"+i);
+    const due = when.toISOString();
+    const body = seal(config,"outbox:"+key,{ private: true, to: msg.to, reminder: true, deferred: true,
+      expires: due, text: "Erinnerung "+(i+1)+" von "+count+" · "+label(when)+" Uhr\n"+match[4] });
+    return { key, due, body };
+  });
+  const proposal = preview(config, job, msg.to, times[0],
+    "Soll ich dich "+count+" Mal an „"+match[4]+"“ erinnern?\n"+times.map(t => label(t)+" Uhr").join("\n"));
+  const { data,error } = await client.rpc("wa_series",{
+    job: job.id,claim: job.lease,content: seal(config,"outbox:"+job.event_key,proposal),items,
+  });
+  if (error) throw Error("Series checkpoint failed");
   return data ? null : stale;
 }
