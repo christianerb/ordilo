@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from "vitest";
+import { publicPage } from "../public-source";
 import { browserTool, sourceLinks } from "../browser";
 import { downloadPage, renderPage } from "../sandbox-reader";
 
@@ -81,10 +82,16 @@ it("opens a new public domain once, only in the sandbox", async () => {
   expect(create).toHaveBeenCalledOnce();
 });
 
+it("keeps public book and author pages readable", () => {
+  expect(publicPage("https://books.google.com/")).toBe(true);
+  expect(publicPage("https://example.org/author/")).toBe(true);
+});
+
 it("blocks internal, authentication and transactional destinations even in public mode", async () => {
   for (const target of ["127.1", "8.8.8.8", "[::1]", "metadata.google.internal", "intranet", "*.org",
     "login.example.org", "example.org/sign-in", "example.org/%6cogin", "example.org/%256cogin",
-    "example.org/buchen", "example.org/reservieren", "example.org/checkout", "example.org/booking",
+    "example.org/ticketbuchung", "example.org/buchungsformular", "example.org/bookingform",
+    "example.org/onlinebuchung", "example.org/buchen", "example.org/reservieren", "example.org/checkout", "example.org/booking",
     "example.org:8080", "example.org/?token=x", "example.org/#login", "user@example.org"]) {
     const tool = browserTool(new Set(["https://" + target]), "sandbox", ["public"]);
     expect(await tool.read({ source: 1 }, signal), target).toEqual({ unavailable: true });

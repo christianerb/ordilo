@@ -11,7 +11,7 @@ export function publicPage(url: string) {
   try { path = decodeURIComponent(pathname).normalize("NFKC"); } catch { return false; }
   if (!/^\/[\p{L}\p{M}\d._~ /-]*$/u.test(path) || /%2f/i.test(pathname)) return false;
   const words = (hostname + path).toLowerCase().split(/[._~ /-]+/);
-  const restricted = /^(?:log(?:in|out|on)|sign(?:in|up|out)|sso|oauth\d*|auth.*|account|admin|register|registration|password|passwort|konto|anmeld.*|abmeld.*|einlogg.*|auslogg.*|registrier.*|delete|unsubscribe|confirm|cancel|checkout|cart|warenkorb|order|bestell.*|pay|payment|book(?:ing)?s?|buch(?:e|en|ung|ungen)|reserv(?:e|ation|ations|ier.*)|stornier.*)$/;
+  const restricted = /^(?:log(?:in|out|on)|sign(?:in|up|out)|sso|oauth\d*|auth|authenticate|authentication|authorize|authorization|account|admin|register|registration|password|passwort|konto|anmeld.*|abmeld.*|einlogg.*|auslogg.*|registrier.*|delete|unsubscribe|confirm|cancel|checkout|cart|warenkorb|order|bestell.*|pay|payment|book|buche|buchen|reserv(?:e|ation|ations|ier.*)|stornier.*)$/;
   return !words.some(word => restricted.test(word)) &&
-    !/(?:login|logout|signin|signup|checkout|booknow|jetztbuchen)/.test(words.join(""));
+    !/(?:login|logout|signin|signup|checkout|booknow|booking|buchung|jetztbuchen|reservierung|reservation)/.test(words.join(""));
 }
