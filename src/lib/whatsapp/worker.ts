@@ -29,7 +29,8 @@ async function authority(client: Backend, job: Job) {
   return access.safeParse(data).data;
 }
 
-async function reply(config: Config, client: Backend, job: Job, msg: Inbound, auth?: Access): Promise<Reply | null> {
+async function reply(config: Config, client: Backend, job: Job, msg: Inbound, auth: Access | undefined,
+  timing: (download: number, transcription: number) => void): Promise<Reply | null> {
   const info = (text: string) => ({ text, private: false });
   if (/^(hilfe|support)[?!.]?$/i.test(msg.text) && job.binding && auth?.scopes.includes("tasks.read") && conversationalPilot(job.binding, msg.to)) {
     return { private: true, text: "Sprich mir deine Frage direkt hier ein oder schreib mir. PDFs, JPGs und PNGs bis 4 MB lege ich nach deinem Okay ab. Mit „Suche in meinen Dateien nach Elternabend“ finde ich Stellen aus den letzten 24 Stunden. „Offene Aufgaben“ zeigt deine Liste. „Stopp“ trennt WhatsApp. Hilfe gibt’s bei info@ordilo.de." };
@@ -49,7 +50,7 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
     const result = await transcribeNote(client, config, auth, msg.voice, async () => {
       const current = await authority(client, job);
       return current?.actor === auth.actor && current.family === auth.family;
-    });
+    }, timing);
     if ("error" in result) return privateReply(result.error);
     msg = { command: "text", text: result.text, to: msg.to, context: msg.context };
   }
@@ -144,6 +145,16 @@ async function deliver(config: Config, to: string, response: Reply, attempt?: nu
   }
 }
 
+async function recordVoiceTiming(client: Backend, job: Job, download: number, transcription: number) {
+  try {
+    const result = await client.rpc("wa_voice_metrics", {
+      job: job.id, claim: job.lease, download_ms: download, transcription_ms: transcription,
+    }).abortSignal(AbortSignal.timeout(400));
+    if (!result.error) return;
+  } catch { /* Optional, including during a rolling migration. */ }
+  console.warn("whatsapp.metrics_unavailable");
+}
+
 async function processJob(client: Backend, config: Config, job: Job) {
   async function finish(outcome: string, content?: string) {
     const { data, error } = await client.rpc("wa_finish", { job: job.id, claim: job.lease, outcome, content });
@@ -165,7 +176,13 @@ async function processJob(client: Backend, config: Config, job: Job) {
         job.binding && auth?.scopes.includes("tasks.read") && conversationalPilot(job.binding, msg.to) &&
         digest(config, "inbound", msg.messageId) === job.event_key
         ? acknowledge(config, msg.messageId) : undefined;
-      const [response] = await Promise.all([reply(config, client, job, msg, auth), receipt]);
+      // Start the optional measurement alongside planning. A failed sample must never retry a turn.
+      let measurement: Promise<void> | undefined;
+      const timing = (download: number, transcription: number) => {
+        measurement = recordVoiceTiming(client, job, download, transcription);
+      };
+      const [response] = await Promise.all([reply(config, client, job, msg, auth, timing), receipt]);
+      await measurement;
       if (!response) return; // A split or memory edit already checkpointed the job.
       const { refs, ...output } = response;
       const content = seal(config, "outbox:" + job.event_key, { to: msg.to, ...output });

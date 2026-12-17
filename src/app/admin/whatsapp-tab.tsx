@@ -1,8 +1,9 @@
 import { AdminMetricCard } from "@/components/ordilo/admin-metric-card";
-import { whatsappHealth } from "@/lib/admin/whatsapp";
+import { whatsappHealth, whatsappTimings } from "@/lib/admin/whatsapp";
 
 export async function AdminWhatsAppTab() {
-  const stats = await whatsappHealth();
+  const [stats, times] = await Promise.all([whatsappHealth(), whatsappTimings()]);
+  const seconds = (ms: number | null) => ms === null ? "–" : (ms / 1000).toLocaleString("de-DE", { maximumFractionDigits: 2 }) + " s";
   if (!stats) return <p role="status">Die WhatsApp-Zahlen sind gerade nicht verfügbar.</p>;
   return (
     <section className="space-y-4" aria-label="WhatsApp">
@@ -21,6 +22,21 @@ export async function AdminWhatsAppTab() {
         <AdminMetricCard label="Dateien" value={String(stats.files)} detail="Im Familienposteingang abgelegt" />
         <AdminMetricCard label="Sprache" value={String(stats.voice)} detail="Versuche der Spracherkennung nach Startzeit" />
       </div>
+      {times ? <>
+        <h3 className="text-lg font-semibold">Antwortzeit ab Warteschlange</h3>
+        <p className="text-sm text-muted-foreground">
+          {times.samples} direkte Antworten bis zur Annahme durch Meta. Ohne Teilaufträge, geplante Nachrichten und Zustellung ans Gerät.
+        </p>
+        {times.fast < times.voice && <p role="status">Mindestens eine Sprachantwort hat fünf Sekunden oder länger gebraucht.</p>}
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <AdminMetricCard label="Typische Antwortzeit" value={seconds(times.median)} detail="Median aller gemessenen Antworten" />
+          <AdminMetricCard label="95. Perzentil" value={seconds(times.p95)} detail="95 % der Antworten waren mindestens so schnell" />
+          <AdminMetricCard label="Versand" value={seconds(times.dispatch)} detail="Median ab fertiger Antwort" />
+          <AdminMetricCard label="Sprache unter 5 Sekunden" value={times.fast + " von " + times.voice} detail="Erfolgreich transkribiert und beantwortet" />
+          <AdminMetricCard label="Audio herunterladen" value={seconds(times.download)} detail="Median für gemessene Sprachaufträge" />
+          <AdminMetricCard label="Spracherkennung" value={seconds(times.transcription)} detail="Median für gemessene Sprachaufträge" />
+        </div>
+      </> : <p role="status">Zeitmessungen sind gerade nicht verfügbar.</p>}
     </section>
   );
 }

@@ -1,10 +1,10 @@
 // @vitest-environment node
 import { expect, it, vi } from "vitest";
-import { whatsappHealth } from "../whatsapp";
+import { whatsappHealth, whatsappTimings } from "../whatsapp";
 
-const { verified, from } = vi.hoisted(() => ({ verified: vi.fn(), from: vi.fn() }));
+const { verified, from, rpc } = vi.hoisted(() => ({ verified: vi.fn(), from: vi.fn(), rpc: vi.fn() }));
 vi.mock("../access", () => ({ getVerifiedAdmin: verified }));
-vi.mock("@/lib/supabase/admin", () => ({ createClient: () => ({ from }) }));
+vi.mock("@/lib/supabase/admin", () => ({ createClient: () => ({ from, rpc }) }));
 
 it("requires a verified admin and fetches counts only, never payloads", async () => {
   verified.mockResolvedValueOnce(null).mockResolvedValue({ id: "admin" });
@@ -19,4 +19,15 @@ it("requires a verified admin and fetches counts only, never payloads", async ()
   expect(await whatsappHealth()).toEqual({ sent: 1, waiting: 2, overdue: 3, dead: 4, files: 5, voice: 6 });
   expect(await whatsappHealth()).toBeNull();
   for (const args of select.mock.calls) expect(args).toEqual(["id", { count: "exact", head: true }]);
+});
+
+it("restricts latency aggregates to admins and rejects malformed samples", async () => {
+  verified.mockResolvedValueOnce(null).mockResolvedValue({ id: "admin" });
+  expect(await whatsappTimings()).toBeNull();
+  expect(rpc).not.toHaveBeenCalled();
+  const data = { samples: 2, median: 1000, p95: 5000, dispatch: 500, voice: 1, fast: 0, download: 900, transcription: 1200 };
+  rpc.mockResolvedValueOnce({ data }).mockResolvedValueOnce({ data: { ...data, text: "private" } });
+  expect(await whatsappTimings()).toEqual(data);
+  expect(rpc).toHaveBeenCalledWith("wa_health_metrics", {});
+  expect(await whatsappTimings()).toBeNull();
 });
