@@ -7,7 +7,7 @@ const target = { title: "TÜV buchen", due: tomorrow };
 it("asks before creating and describes the actual saved task afterward", () => {
   expect(proposalText({ action: "tasks.create", title: null, due: null,
     values: { title: target.title, due_date: tomorrow } }, received))
-    .toBe("Klar, ich trag dir „TÜV buchen“ für morgen (17. Dezember) ein. Passt das so?");
+    .toBe("Soll ich dir „TÜV buchen“ für morgen (17. Dezember) auf die Liste setzen?");
   expect(savedText(day[1], received)).toContain("steht jetzt für morgen (17. Dezember)");
   expect(savedText({ ...day[1], status: "done" }, received)).toContain("abgehakt");
 });

@@ -22,9 +22,9 @@ it.runIf(process.env.ORDILO_BROWSER_LOCAL === "1").each(["https://example.org", 
       function get(url, options, ready) {
         requests.push(url.href);
         const html = '<base href="/angebote/"><main></main><form action="/booking" method="post"></form>' +
-          '<script src="/login.js"></script><script src="https://other.invalid/app.js"></script>' +
+          '<script src="/login.js"></script><script integrity="sha384-mbqwFesJGfuC4s7/qS+czTmkqce57BWClP0MPyZbgFLc5/tnozvPlQZaSSIywRoB" crossorigin="anonymous" src="https://cdn.example.org/lib.js"></script>' +
           '<script src="app.js?v=123"></script><script>document.forms[0].submit();fetch("/book",{method:"POST"}).catch(()=>{})</script>';
-        const js = 'document.querySelector("main").innerHTML = ' + JSON.stringify('<a href="info">Dynamischer Preis</a>');
+        const js = 'document.querySelector("main").innerHTML = window.renderTitle(' + JSON.stringify('<a href="info">Dynamischer Preis</a>') + ")";
         const load = 'fetch("https://data.example.com/v3/exhibits?page=1").then(r=>r.json()).then(d=>document.querySelector("main").append(d.price)).catch(()=>{});' +
           'fetch("/api/items",{headers:{Authorization:"test"}}).catch(()=>{});';
         const data = [Buffer.from(requests.length === 1 ? html : js + ";" + load)];
@@ -35,6 +35,9 @@ it.runIf(process.env.ORDILO_BROWSER_LOCAL === "1").each(["https://example.org", 
     `);
   const script = download + `
     import { chromium } from "playwright-core";
+    const [library] = JSON.parse(files.get("external.json"));
+    if (library !== "https://cdn.example.org/lib.js") throw Error("No external library");
+    files.set("libraries.json", JSON.stringify([[library, "window.renderTitle = title => title"]]));
     const browser = await chromium.launch({channel: "chrome"});
     try {
       { ${offlineReader} }
@@ -50,6 +53,6 @@ it.runIf(process.env.ORDILO_BROWSER_LOCAL === "1").each(["https://example.org", 
   expect(run.status, run.stderr.slice(0, 500)).toBe(0);
   expect(JSON.parse(run.stdout)).toEqual({
     requests: [new URL(url).href, "https://example.org/angebote/app.js?v=123"],
-    page: { requests: [], served: ["https://data.example.com/v3/exhibits?page=1"], text: "Dynamischer Preis 42 EUR", links: [{ href: "https://example.org/angebote/info", label: "Dynamischer Preis" }] },
+    page: { requests: [], text: "Dynamischer Preis 42 EUR", links: [{ href: "https://example.org/angebote/info", label: "Dynamischer Preis" }] },
   });
 }, 15000);

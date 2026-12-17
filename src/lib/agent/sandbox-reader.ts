@@ -1,7 +1,7 @@
 import "server-only";
 import { Sandbox } from "@vercel/sandbox";
 import { z } from "zod";
-import { publicDataUrl, publicPage, restricted, transaction } from "./public-source";
+import { publicDataUrl, publicLibrary, publicPage, restricted, transaction } from "./public-source";
 import lock from "./browser-runtime-lock.json";
 
 const denied = [
@@ -59,11 +59,16 @@ async function download(url, types, limit, origin) {
 `;
 
 export const downloadData = downloader + String.raw`
+const library = process.argv[4] === "library";
 const origin = process.argv[3] === url.origin ? undefined : process.argv[3];
 const entries = await Promise.all(JSON.parse(process.argv[2]).map(async href => {
   try {
     const target = new URL(href);
     if (target.origin !== url.origin || target.username || target.password) return null;
+    if (library) {
+      const body = await download(target, ["application/javascript", "text/javascript"], 750000, origin);
+      return [href, body.toString("utf8")];
+    }
     const body = await download(target, ["application/json"], 200000, origin);
     const json = body.toString("utf8");
     JSON.parse(json);
@@ -76,12 +81,13 @@ await writeFile("data.json", JSON.stringify(entries.filter(Boolean)));
 export const downloadPage = downloader + String.raw`
 const html = await download(url, ["text/html"], 2000000);
 await writeFile("source.html", html);
-// Parse inert markup. Only prefetch declared static assets on the pinned origin.
+// Parse inert markup. Foreign assets need separate validation and a separately pinned origin.
 const { parse } = await import("parse5");
 const queue = [parse(html.toString("utf8"))];
 let base = url;
 let baseSeen = false;
 const scripts = new Set();
+const external = new Set();
 while (queue.length && scripts.size < 12) {
   const node = queue.pop();
   if (node.childNodes) for (let i = node.childNodes.length - 1; i >= 0; i--) queue.push(node.childNodes[i]);
@@ -99,12 +105,17 @@ while (queue.length && scripts.size < 12) {
   const src = node.attrs.find(a => a.name === "src")?.value;
   if (!src || src.length > 350 || !URL.canParse(src, base)) continue;
   const asset = new URL(src, base);
-  if (asset.origin !== url.origin || asset.username || asset.password || (asset.search && !/^\?v=\d{1,12}$/.test(asset.search)) || asset.hash ||
+  if (asset.origin !== url.origin) {
+    if (asset.href.length <= 350 && external.size < 12) external.add(asset.href);
+    continue;
+  }
+  if (asset.username || asset.password || (asset.search && !/^\?v=\d{1,12}$/.test(asset.search)) || asset.hash ||
       !/^\/[a-zA-Z0-9._~/-]+\.m?js$/.test(asset.pathname)) continue;
   const words = asset.pathname.toLowerCase().split(/[._~/-]+/);
   if (words.some(w => ${restricted}.test(w)) || ${transaction}.test(words.join(""))) continue;
   scripts.add(asset.href);
 }
+await writeFile("external.json", JSON.stringify([...external].slice(0, 12 - scripts.size)));
 const cache = await Promise.all([...scripts].map(async href => {
   try {
     const body = await download(new URL(href), ["application/javascript", "text/javascript"], 750000);
@@ -118,13 +129,18 @@ export const offlineReader = String.raw`
 const url = new URL(process.argv[1]).href;
 const html = await readFile("source.html", "utf8");
 const cache = new Map(JSON.parse(await readFile("scripts.json", "utf8")));
+const libraries = JSON.parse(await readFile("libraries.json", "utf8"));
+const origins = new Set();
+for (const [href, body] of libraries) {
+  cache.set(href, body);
+  origins.add(new URL(href).origin);
+}
 const data = new Map(JSON.parse(await readFile("data.json", "utf8")));
 const pending = new Set();
-const served = new Set();
 const context = await browser.newContext({ serviceWorkers: "block", acceptDownloads: false });
 const page = await context.newPage();
 page.setDefaultTimeout(4000);
-const csp = "default-src 'none'; connect-src https:; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'self'; sandbox allow-scripts allow-same-origin";
+const csp = "default-src 'none'; connect-src https:; script-src 'self' 'unsafe-inline' " + [...origins].join(" ") + "; style-src 'unsafe-inline'; form-action 'none'; base-uri 'self'; sandbox allow-scripts allow-same-origin";
 let initial = true;
 await context.route("**/*", async route => {
   const req = route.request();
@@ -134,7 +150,7 @@ await context.route("**/*", async route => {
     return route.fulfill({ contentType: "text/html; charset=utf-8", headers: { "content-security-policy": csp }, body: html });
   }
   if (req.resourceType() === "script" && cache.has(req.url())) {
-    return route.fulfill({ contentType: "text/javascript", body: cache.get(req.url()) });
+    return route.fulfill({ contentType: "text/javascript", headers: { "access-control-allow-origin": "*" }, body: cache.get(req.url()) });
   }
   if (["fetch", "xhr"].includes(req.resourceType()) && req.url().startsWith("https://") &&
       req.url().length <= 350 && !req.postData() &&
@@ -142,7 +158,6 @@ await context.route("**/*", async route => {
     if (data.has(req.url())) {
       await route.fulfill({ contentType: "application/json", body: data.get(req.url()),
         headers: { "access-control-allow-origin": "*" } });
-      served.add(req.url());
       return;
     }
     if (pending.size < 12) pending.add(req.url());
@@ -163,7 +178,7 @@ const links = await page.locator("a[href]").evaluateAll(nodes => nodes.slice(0, 
   href: a.href, label: (a.innerText || a.getAttribute("aria-label") || "").trim().slice(0, 80)
 })).filter(a => typeof a.href === "string" && a.href.length <= 350 && a.label));
 const text = (await root.innerText()).replace(/\s+/g," ").trim().slice(0,4000);
-await writeFile("result.json", JSON.stringify({ text, links, requests: [...pending], served: [...served] }));
+await writeFile("result.json", JSON.stringify({ text, links, requests: [...pending] }));
 `;
 
 export const renderPage = `
@@ -192,41 +207,40 @@ const policy = (host: string) => ({
 const resultSchema = z.strictObject({
   text: z.string().trim().max(4000),
   requests: z.array(z.string().max(350)).max(12).default([]),
-  served: z.array(z.string().max(350)).max(3).default([]),
   links: z.array(z.strictObject({ href: z.string().max(350), label: z.string().max(80) })).max(80),
 });
 
 
 // Never restore networking to a VM that has run untrusted JavaScript.
-async function readOrigin(pageOrigin: string, origin: string, targets: string[], signal: AbortSignal) {
+async function readOrigin(pageOrigin: string, origin: string, targets: string[], signal: AbortSignal, kind: "library" | "json") {
   const reader = await Sandbox.create({ architecture: "amd64", persistent: false, timeout: 10000,
     networkPolicy: policy(new URL(origin).hostname), signal });
   try {
-    const result = await reader.runCommand("node", ["--input-type=module", "-e", downloadData, origin, JSON.stringify(targets), pageOrigin], { signal });
+    const result = await reader.runCommand("node", ["--input-type=module", "-e", downloadData, origin, JSON.stringify(targets), pageOrigin, kind], { signal });
     if (result.exitCode) return;
     const cache = await reader.readFileToBuffer({ path: "data.json" }, { signal });
-    if (!cache || cache.length > 1200000) return;
-    return z.array(z.tuple([z.string(), z.string().max(200000)])).max(targets.length)
+    if (!cache || cache.length > (kind === "library" ? 6000000 : 1200000)) return;
+    return z.array(z.tuple([z.string(), z.string().max(kind === "library" ? 750000 : 200000)])).max(targets.length)
       .parse(JSON.parse(cache.toString("utf8"))).filter(([href]) => targets.includes(href));
   } finally { await reader.stop().catch(() => undefined); }
 }
 
-async function dataCache(url: string, requests: string[], signal: AbortSignal, crossOrigin: boolean) {
-  const targets = [...new Set(requests)].filter(href => publicDataUrl(url, href, crossOrigin)).slice(0, 3);
+async function resourceCache(url: string, targets: string[], signal: AbortSignal, kind: "library" | "json") {
   const groups = new Map<string, string[]>();
   for (const target of targets) {
     const origin = new URL(target).origin;
+    if (!groups.has(origin) && groups.size >= 3) continue;
     groups.set(origin, [...(groups.get(origin) ?? []), target]);
   }
   const entries = await Promise.all([...groups].map(async ([origin, hrefs]) =>
-    await readOrigin(new URL(url).origin, origin, hrefs, signal).catch(() => undefined) ?? []));
+    await readOrigin(new URL(url).origin, origin, hrefs, signal, kind).catch(() => undefined) ?? []));
   return new Map(entries.flat());
 }
 
 export async function inspectSandbox(url: string, parent: AbortSignal, crossOrigin = false) {
   if (!publicPage(url)) throw Error("Invalid source");
-  const signal = AbortSignal.any([parent, AbortSignal.timeout(25000)]);
-  const vm = await Sandbox.create({ architecture: "amd64", persistent: false, timeout: 30000,
+  const signal = AbortSignal.any([parent, AbortSignal.timeout(33000)]);
+  const vm = await Sandbox.create({ architecture: "amd64", persistent: false, timeout: 38000,
     networkPolicy: policy("registry.npmjs.org"), signal }).catch((error: unknown) => {
     const status = (error as { response?: { status?: number } })?.response?.status;
     console.warn("ordilo.browser_failed", { stage: "create", status: Number.isInteger(status) ? status : undefined });
@@ -247,6 +261,17 @@ export async function inspectSandbox(url: string, parent: AbortSignal, crossOrig
     if ((await run(downloadPage, [url])).exitCode) throw Error("Source unavailable");
     stage = "isolate";
     await vm.update({ networkPolicy: "deny-all" });
+    stage = "libraries";
+    let libraries = Buffer.from("[]");
+    if (crossOrigin) {
+      const manifest = await vm.readFileToBuffer({ path: "external.json" }, { signal });
+      if (!manifest || manifest.length > 10000) throw Error("Invalid manifest");
+      const declared = z.array(z.string().max(350)).max(12).parse(JSON.parse(manifest.toString()));
+      const targets = declared.filter(publicLibrary).slice(0, 6);
+      const scripts = await resourceCache(url, targets, signal, "library");
+      libraries = Buffer.from(JSON.stringify([...scripts]));
+    }
+    await vm.writeFiles([{ path: "libraries.json", content: libraries }], { signal });
     const render = async (content: Buffer) => {
       stage = "render";
       await vm.writeFiles([{ path: "data.json", content }], { signal });
@@ -258,11 +283,11 @@ export async function inspectSandbox(url: string, parent: AbortSignal, crossOrig
     };
     const initial = await render(Buffer.from("[]"));
     stage = "data";
-    const cache = await dataCache(url, initial.requests, signal, crossOrigin);
+    const targets = [...new Set(initial.requests)].filter(href => publicDataUrl(url, href, crossOrigin)).slice(0, 3);
+    const cache = await resourceCache(url, targets, signal, "json");
     const page = cache.size ? await render(Buffer.from(JSON.stringify([...cache]))) : initial;
     if (!page.text) throw Error("No readable page");
-    const api = [...new Set(page.served.filter(href => cache.has(href)).map(href => new URL(href).hostname))];
-    return { text: page.text, links: page.links, api };
+    return { text: page.text, links: page.links };
   } catch {
     console.warn("ordilo.browser_failed", { stage });
     throw Error("Page unavailable");

@@ -2,7 +2,6 @@ import { expect, it, vi } from "vitest";
 import { day, received } from "@/lib/ai/evals/agent-dialog";
 import { converse } from "../assistant";
 import { runLoop } from "../loop";
-import { hamburgCalendar } from "../school-holidays";
 
 vi.mock("../loop", () => ({ runLoop: vi.fn() }));
 vi.mock("../school-holidays", async original => ({
@@ -35,7 +34,7 @@ it("chains public dates and private deadline counts without sending task titles,
     return { kind: "answer", text: "Wollt ihr ans Meer?" };
   });
   const result = await converse({ actor: "actor-id", profile, reads, received, text: "Wie sieht es in den Herbstferien aus?" });
-  expect(result?.text).toContain(hamburgCalendar);
+  expect(result?.text).toBe("Wollt ihr ans Meer?");
   expect(reads.list).toHaveBeenCalledOnce();
   vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
     expect(JSON.parse(input.message).previous.answer).toBe("Wollt ihr ans Meer?");
@@ -72,7 +71,7 @@ it("asks for keywords instead of inventing consent or prices after a blocked sea
 });
 
 it("keeps the chat and remembered answer free from double asterisks", async () => {
-  vi.mocked(runLoop).mockResolvedValueOnce({ kind: "answer", text: "Am **Montag** oder **Dienstag**?" });
+  vi.mocked(runLoop).mockResolvedValueOnce({ kind: "answer", text: "Am **Montag** oder **Dienstag**?\n\nQuellen: https://example.org" });
   const result = await converse({ actor: "actor", profile, reads, received, text: "Wann?" });
   expect(result?.text).toBe("Am Montag oder Dienstag?");
   expect(result?.refs?.exchange?.answer).toBe(result?.text);

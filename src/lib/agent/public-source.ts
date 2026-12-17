@@ -62,3 +62,14 @@ export function publicDataUrl(page: string, value: string, crossOrigin = false) 
   }
   return true;
 }
+
+export function publicLibrary(value: string) {
+  if (value.length > 350 || !URL.canParse(value)) return false;
+  const url = new URL(value);
+  // Scoped and versioned npm packages use @ within a path segment.
+  const path = url.pathname.replaceAll("@", "-");
+  return url.protocol === "https:" && url.href === value && !url.username && !url.password && !url.hash &&
+    (!url.search || /^\?v=\d{1,12}$/.test(url.search)) &&
+    /^\/[a-zA-Z0-9._~/-]+\.m?js$/.test(path) && publicPage(url.origin + path) &&
+    !unsafeDataPath(url.hostname) && !unsafeDataPath(path);
+}

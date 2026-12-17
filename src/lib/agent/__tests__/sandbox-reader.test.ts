@@ -1,11 +1,12 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from "vitest";
-import { publicDataUrl, publicPage } from "../public-source";
-import { browserTool, sourceLinks } from "../browser";
+import { publicDataUrl, publicLibrary, publicPage } from "../public-source";
+import { browserTool } from "../browser";
 import { downloadData, downloadPage, renderPage } from "../sandbox-reader";
 
+const resultFile = vi.hoisted(() => vi.fn(async () => Buffer.from(JSON.stringify({ text: "Ferien", links: [] }))));
 const vm = vi.hoisted(() => ({
-  writeFiles: vi.fn(), readFileToBuffer: vi.fn(async () => Buffer.from(JSON.stringify({ text: "Ferien", links: [] }))), stop: vi.fn(async () => {}), update: vi.fn(), runCommand: vi.fn(),
+  writeFiles: vi.fn(), readFileToBuffer: vi.fn(async ({ path }: { path: string }) => path === "external.json" ? Buffer.from("[]") : resultFile()), stop: vi.fn(async () => {}), update: vi.fn(), runCommand: vi.fn(),
 }));
 const create = vi.hoisted(() => vi.fn(async () => vm));
 vi.mock("@vercel/sandbox", () => ({ Sandbox: { create } }));
@@ -16,8 +17,7 @@ const ok = { exitCode: 0 };
 afterEach(() => { vi.clearAllMocks(); vi.restoreAllMocks(); });
 
 it("installs pinned packages, fetches only the source and disables networking before opening Chromium", async () => {
-  const opened = vi.fn();
-  const tool = browserTool(new Set([url + "?utm_source=openai"]), "sandbox", hosts, opened);
+  const tool = browserTool(new Set([url + "?utm_source=openai"]), "sandbox", hosts);
   vm.runCommand.mockResolvedValueOnce(ok).mockResolvedValueOnce(ok)
     .mockResolvedValueOnce(ok);
   expect(await tool.read({ source: 1 }, signal)).toMatchObject({ pages: [{ untrustedPage: "Ferien" }] });
@@ -31,14 +31,7 @@ it("installs pinned packages, fetches only the source and disables networking be
   expect(vm.update.mock.calls[1][0]).toEqual({ networkPolicy: "deny-all" });
   expect(vm.update.mock.invocationCallOrder[1]).toBeLessThan(vm.runCommand.mock.invocationCallOrder[2]);
   expect(vm.runCommand.mock.calls[2][1].slice(-2)).toEqual([renderPage, url]);
-  expect(opened).toHaveBeenCalledExactlyOnceWith(url, []);
   expect(vm.stop).toHaveBeenCalledOnce();
-});
-
-it("retains other citations and labels only the opened page once", () => {
-  const other = "https://example.org/";
-  expect(sourceLinks(new Set([other, url + "?utm_source=openai", url]), new Set([url])))
-    .toBe("\n\nIm Browser gelesen · " + url + "\n" + other);
 });
 
 it("rejects foreign hosts and arbitrary query strings before creating a sandbox", async () => {
@@ -52,11 +45,9 @@ it("never marks a failed page as read and stops the VM if the firewall cannot cl
   vi.spyOn(console, "warn").mockImplementation(() => {});
   vm.runCommand.mockResolvedValueOnce(ok).mockResolvedValueOnce(ok);
   vm.update.mockResolvedValueOnce({}).mockRejectedValueOnce(Error());
-  const opened = vi.fn();
-  expect(await browserTool(new Set([url]), "sandbox", hosts, opened).read({ source: 1 }, signal))
+  expect(await browserTool(new Set([url]), "sandbox", hosts).read({ source: 1 }, signal))
     .toEqual({ unavailable: true });
   expect(vm.runCommand).toHaveBeenCalledTimes(2);
-  expect(opened).not.toHaveBeenCalled();
   expect(vm.stop).toHaveBeenCalledOnce();
 });
 
@@ -118,10 +109,9 @@ it("rejects mixed DNS answers before connecting and pins the one verified addres
 
 it("compares two sources, follows numbered links and continues beyond four attempts despite failure", async () => {
   const sources = new Set([url, "https://example.org/"]);
-  const opened = new Set<string>();
-  const tool = browserTool(sources, "sandbox", ["public"], u => opened.add(u));
+  const tool = browserTool(sources, "sandbox", ["public"]);
   vm.runCommand.mockResolvedValue(ok);
-  vm.readFileToBuffer.mockResolvedValueOnce(Buffer.from(JSON.stringify({ text: "Info", links:
+  resultFile.mockResolvedValueOnce(Buffer.from(JSON.stringify({ text: "Info", links:
     ["login", "ticketbuchung", "details", "more", "extra"].map(label => ({ label, href: url + "/" + label })) })));
   const result = await tool.read({ source: [1, 2] }, signal);
   expect(result).toMatchObject({ pages: [
@@ -133,8 +123,6 @@ it("compares two sources, follows numbered links and continues beyond four attem
     pages: [{ id: 7, unavailable: true }, { id: 8, untrustedPage: "Ferien" }] });
   expect(await tool.read({ source: 9 }, signal)).toMatchObject({ pages: [{ id: 9, untrustedPage: "Ferien" }] });
   expect(create).toHaveBeenCalledTimes(5);
-  expect(sourceLinks(sources, opened)).toContain("Im Browser gelesen · " + url + "/more");
-  expect(opened.has(url + "/details")).toBe(false);
 });
 
 it("only permits public collections with bounded parameters on the original origin", () => {
@@ -154,40 +142,34 @@ it("replays data in the isolated renderer without reopening its network", async 
     readFileToBuffer: vi.fn(async () => cache), update: vi.fn() };
   create.mockResolvedValueOnce(vm).mockResolvedValueOnce(reader);
   vm.runCommand.mockResolvedValue(ok);
-  vm.readFileToBuffer.mockResolvedValueOnce(Buffer.from(JSON.stringify({ text: "", links: [],
+  resultFile.mockResolvedValueOnce(Buffer.from(JSON.stringify({ text: "", links: [],
     requests: [target, "https://www.hamburg.de/api/booking", "https://other.org/api/events"] })))
-    .mockResolvedValueOnce(Buffer.from(JSON.stringify({ text: "Markt", links: [], served: [target] })));
-  const opened = vi.fn();
-  const tool = browserTool(new Set([url]), "sandbox", hosts, opened);
+    .mockResolvedValueOnce(Buffer.from(JSON.stringify({ text: "Markt", links: [] })));
+  const tool = browserTool(new Set([url]), "sandbox", hosts);
   expect(await tool.read({ source: 1 }, signal)).toMatchObject({ pages: [{ untrustedPage: "Markt" }] });
   expect(reader.runCommand).toHaveBeenCalledWith("node", ["--input-type=module", "-e", downloadData, new URL(url).origin,
-    JSON.stringify([target]), new URL(url).origin], expect.anything());
+    JSON.stringify([target]), new URL(url).origin, "json"], expect.anything());
   expect(vm.update).toHaveBeenCalledTimes(2);
   expect(vm.update).toHaveBeenLastCalledWith({ networkPolicy: "deny-all" });
   expect(vm.writeFiles).toHaveBeenLastCalledWith([{ path: "data.json", content: cache }], expect.anything());
-  expect(opened).toHaveBeenCalledWith(url, ["www.hamburg.de"]);
   expect(reader.stop).toHaveBeenCalledOnce();
 });
 
-it("reads six distinct results and keeps long citations within the message budget", async () => {
+it("reads six distinct results", async () => {
   const urls = Array.from({ length: 10 }, (_, n) => url + "/" + n + "a".repeat(300));
   const sources = new Set(urls.slice(0, 6));
-  const opened = new Set<string>();
-  const tool = browserTool(sources, "sandbox", hosts, u => opened.add(u));
+  const tool = browserTool(sources, "sandbox", hosts);
   vm.runCommand.mockResolvedValue(ok);
   await tool.read({ source: [1, 2, 3] }, signal);
   await tool.read({ source: [4, 5, 6] }, signal);
-  expect(opened).toEqual(sources);
-  const links = sourceLinks(sources, new Set(urls));
-  expect(links.length).toBeLessThan(2300);
-  expect(links).toContain("Weitere Quellen gekürzt.");
+  expect(create).toHaveBeenCalledTimes(6);
 });
 
 it("strips tracking and upgrades legacy links before rechecking the target", async () => {
   const sources = new Set([url + "?trk=public_profile__posts-text&utm_source=openai&utm_id=42"]);
   const tool = browserTool(sources, "sandbox", ["public"]);
   vm.runCommand.mockResolvedValue(ok);
-  vm.readFileToBuffer.mockResolvedValueOnce(Buffer.from(JSON.stringify({ text: "Info",
+  resultFile.mockResolvedValueOnce(Buffer.from(JSON.stringify({ text: "Info",
     links: ["http://example.org/scroll", "http://example.org/login", "http://127.0.0.1/api",
       "http://example.org/booking?trk=test", "http://example.org/?token=x&utm_source=openai"]
       .map(href => ({ href, label: "Link" })) })));
@@ -218,22 +200,20 @@ it("isolates each data origin and reports only successful replays", async () => 
     readFileToBuffer: vi.fn(async () => cache), update: vi.fn() };
   create.mockResolvedValueOnce(vm).mockResolvedValueOnce(reader).mockRejectedValueOnce(Error());
   vm.runCommand.mockResolvedValue(ok);
-  vm.readFileToBuffer.mockResolvedValueOnce(Buffer.from(JSON.stringify({ text: "", links: [],
+  resultFile.mockResolvedValueOnce(Buffer.from(JSON.stringify({ text: "", links: [],
     requests: [target, "https://other.org/v3/catalog", "https://blocked.org/login"] })))
-    .mockResolvedValueOnce(Buffer.from(JSON.stringify({ text: "Markt", links: [], served: [target] })));
-  const opened = vi.fn();
-  await browserTool(new Set([url]), "sandbox", ["public"], opened).read({ source: 1 }, signal);
+    .mockResolvedValueOnce(Buffer.from(JSON.stringify({ text: "Markt", links: [] })));
+  expect(await browserTool(new Set([url]), "sandbox", ["public"]).read({ source: 1 }, signal)).toMatchObject({ pages: [{ untrustedPage: "Markt" }] });
   expect(create).toHaveBeenCalledTimes(3);
   expect(create).toHaveBeenNthCalledWith(2, expect.objectContaining({
     networkPolicy: expect.objectContaining({ allow: ["data.example.org"] }),
   }));
   expect(reader.runCommand).toHaveBeenCalledWith("node", ["--input-type=module", "-e", downloadData,
-    "https://data.example.org", JSON.stringify([target]), new URL(url).origin], expect.anything());
-  expect(opened).toHaveBeenCalledWith(url, ["data.example.org"]);
+    "https://data.example.org", JSON.stringify([target]), new URL(url).origin, "json"], expect.anything());
   expect(reader.stop).toHaveBeenCalledOnce();
 });
 
-it("requires explicit public CORS permission before replaying foreign JSON", async () => {
+it.each(["json", "library"])("requires explicit public CORS permission for %s", async kind => {
   const { spawnSync } = await import("node:child_process");
   const script = downloadData
     .replace('import { writeFile } from "node:fs/promises";', 'const writeFile = (_, data) => console.log(data);')
@@ -243,13 +223,13 @@ it("requires explicit public CORS permission before replaying foreign JSON", asy
         if (options.headers.origin !== "https://example.org" || options.headers.cookie || options.headers.authorization)
           process.exit(2);
         ready(Object.assign([Buffer.from("[]")], { complete: true, statusCode: 200, destroy() {},
-          headers: { "content-type": "application/json", "access-control-allow-origin": process.argv[4] } }));
+          headers: { "content-type": process.argv[4] === "library" ? "text/javascript" : "application/json", "access-control-allow-origin": process.argv[5] } }));
         return { on() {} };
       }`);
   const target = "https://data.example.org/v3/catalog";
   for (const allow of ["*", "https://example.org", "https://other.org", "", "null"]) {
     const run = spawnSync(process.execPath, ["--input-type=module", "-e", script, "https://data.example.org",
-      JSON.stringify([target]), "https://example.org", allow], { encoding: "utf8" });
+      JSON.stringify([target]), "https://example.org", kind, allow], { encoding: "utf8" });
     expect(run.status).toBe(0);
     expect(JSON.parse(run.stdout)).toEqual(["*", "https://example.org"].includes(allow) ? [[target, "[]"]] : []);
   }
@@ -261,4 +241,28 @@ it("blocks the same booking actions on HTML links and API requests", () => {
     expect(publicPage(href), action).toBe(false);
     expect(publicDataUrl(url, href, true), action).toBe(false);
   }
+});
+
+it("limits external scripts to public static paths and isolated readers", async () => {
+  const target = "https://cdn.jsdelivr.net/npm/bootstrap@4.5.3/dist/js/bootstrap.bundle.min.js";
+  expect(publicLibrary(target)).toBe(true);
+  expect(publicLibrary("https://code.jquery.com/jquery-3.5.1.slim.min.js")).toBe(true);
+  const blocked = ["http://cdn.example.org/file.js", "https://127.0.0.1/a.js", "https://user@cdn.example.org/a.js",
+    "https://login.example.org/a.js", "https://cdn.example.org/bookTickets.js", target + "?token=123",
+    "https://cdn.example.org/sign-in/index.js", "https://cdn.example.org/booking.js", "https://cdn.example.org/api"];
+  for (const href of blocked) expect(publicLibrary(href), href).toBe(false);
+  const cache = Buffer.from(JSON.stringify([[target, "void 0"]]));
+  const reader = { ...vm, runCommand: vi.fn(async () => ok), stop: vi.fn(async () => {}),
+    readFileToBuffer: vi.fn(async () => cache), update: vi.fn() };
+  create.mockResolvedValueOnce(vm).mockResolvedValueOnce(reader);
+  vm.runCommand.mockResolvedValue(ok);
+  vm.readFileToBuffer.mockResolvedValueOnce(Buffer.from(JSON.stringify([...blocked, target])));
+  await browserTool(new Set([url]), "sandbox", ["public"]).read({ source: 1 }, signal);
+  expect(create).toHaveBeenCalledTimes(2);
+  expect(reader.runCommand).toHaveBeenCalledWith("node", ["--input-type=module", "-e", downloadData,
+    "https://cdn.jsdelivr.net", JSON.stringify([target]), new URL(url).origin, "library"], expect.anything());
+  expect(vm.writeFiles).toHaveBeenCalledWith([{ path: "libraries.json", content: cache }], expect.anything());
+  expect(vm.update).toHaveBeenLastCalledWith({ networkPolicy: "deny-all" });
+  expect(vm.update.mock.invocationCallOrder[1]).toBeLessThan(reader.runCommand.mock.invocationCallOrder[0]);
+  expect(reader.stop).toHaveBeenCalledOnce();
 });

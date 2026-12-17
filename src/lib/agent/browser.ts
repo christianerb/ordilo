@@ -59,22 +59,6 @@ export async function inspectPage(browser: Browser, url: string, signal: AbortSi
   }
 }
 
-export function sourceLinks(sources: Set<string>, opened: Set<string>, api = new Map<string, string[]>()) {
-  const links: string[] = [];
-  let remaining = 2250;
-  for (const url of new Set([...opened, ...[...sources].map(canonical)])) {
-    const prefix = api.has(url) ? "Im Browser gelesen (API " + api.get(url)?.join(", ") + ") · " : opened.has(url) ? "Im Browser gelesen · " : "";
-    const line = prefix + url;
-    if (line.length + 1 > remaining) {
-      links.push("Weitere Quellen gekürzt.");
-      break;
-    }
-    remaining -= line.length + 1;
-    links.push(line);
-  }
-  return links.length ? "\n\n" + links.join("\n") : "";
-}
-
 async function readPage(url: string, endpoint: string, signal: AbortSignal, crossOrigin: boolean) {
   if (endpoint === "sandbox") {
     const { inspectSandbox } = await import("./sandbox-reader");
@@ -84,11 +68,11 @@ async function readPage(url: string, endpoint: string, signal: AbortSignal, cros
   signal.throwIfAborted();
   const browser = await chromium.connect(endpoint, { timeout: 2500 });
   try {
-    return { text: await inspectPage(browser, url, signal), links: [], api: [] };
+    return { text: await inspectPage(browser, url, signal), links: [] };
   } finally { await browser.close().catch(() => undefined); }
 }
 
-export function browserTool(sources: Set<string>, endpoint: string, hosts: string[], onRead?: (url: string, api: string[]) => void): ReadTool {
+export function browserTool(sources: Set<string>, endpoint: string, hosts: string[]): ReadTool {
   const unrestrictedHosts = endpoint === "sandbox" && hosts.length === 1 && hosts[0] === "public";
   const allowed = (url: string) => unrestrictedHosts ? publicPage(url) : approvedSource(url, hosts);
   const attempted = new Set<string>();
@@ -111,7 +95,6 @@ export function browserTool(sources: Set<string>, endpoint: string, hosts: strin
           if (!page.text || characters <= 0) return { id, unavailable: true };
           const untrustedPage = page.text.slice(0, characters);
           characters -= untrustedPage.length;
-          onRead?.(url, page.api);
           const links: { id: number; label: string; host: string }[] = [];
           for (const { href, label } of page.links) {
             // Legacy links may be tried over TLS only. Never fall back to plaintext.
