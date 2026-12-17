@@ -4,6 +4,7 @@ import { taskSummarySchema, scopesSchema } from "@ordilo/action-contract";
 import type { createClient } from "@/lib/supabase/admin";
 import { conversationalPilot, extendedPilot, whatsappPilot } from "@/lib/agent/capabilities";
 import { transcribeNote, type VoiceTiming } from "./voice";
+import { archiveAllowed, archiveSearch } from "./selected-archive";
 import { researchCommand } from "./background";
 import { decideReminder } from "./reminders";
 import { holidays } from "./holidays";
@@ -62,6 +63,10 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
   if (msg.command === "text" && researchCommand(msg.text)) {
     const { dialog } = await import("./dialog");
     return dialog(client, config, { ...job, binding: job.binding }, auth, msg);
+  }
+  if (msg.command === "text" && !msg.part && !msg.afterFile && !msg.context && conversationalPilot(job.binding, msg.to)) {
+    const result = await archiveSearch(client, { ...job, binding: job.binding }, auth, msg.text);
+    if (result) return result;
   }
   if (process.env.ORDILO_AGENT_CALENDAR_WRITE_BINDING === job.binding &&
       process.env.ORDILO_AGENT_CALENDAR_BINDING === job.binding && conversationalPilot(job.binding, msg.to)) {
@@ -233,6 +238,11 @@ async function processJob(client: Backend, config: Config, job: Job) {
       if (!consent.data || (consent.data.revision ?? null) !== (output.memoryRevision ?? null)) return finish("dead");
     }
     if ((output.deferred || output.fileSearch) && (!job.binding || !conversationalPilot(job.binding, output.to))) return finish("dead");
+    if (output.archiveDoc) {
+      const current = await authority(client, job);
+      if (!current || !job.binding || !await archiveAllowed(client, { ...job, binding: job.binding }, current,
+        output.archiveDoc, output.text.slice(1, -1))) return finish("dead");
+    }
     if (output.statusFile) {
       const status = await client.rpc("wa_file_status_allowed", { job: job.id, claim: job.lease, doc: output.statusFile });
       if (status.error) throw Error("File status check failed");
