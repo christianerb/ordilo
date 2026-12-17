@@ -114,7 +114,8 @@ export function browserTool(sources: Set<string>, endpoint: string, hosts: strin
           onRead?.(url, page.api);
           const links: { id: number; label: string; host: string }[] = [];
           for (const { href, label } of page.links) {
-            const target = canonical(href);
+            // Legacy links may be tried over TLS only. Never fall back to plaintext.
+            const target = canonical(href.replace(/^http:\/\//i, "https://"));
             if (!allowed(target) || attempted.has(target)) continue;
             const searchIndex = urls.indexOf(target);
             if (searchIndex < 0 && !discovered.includes(target)) discovered.push(target);

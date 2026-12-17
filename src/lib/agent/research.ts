@@ -20,7 +20,7 @@ export function publicQuery(message: string, keywords: string[], names: string[]
   const cleanMessage = sanitizeWebSearchQuery(message, names);
   if (!cleanMessage.ok) return;
   const allowed = new Set(terms(cleanMessage.query));
-  const selected = keywords.flatMap(terms);
+  const selected = [...new Set(keywords.flatMap(terms))];
   if (selected.length > 10 || !selected.some(t => allowed.has(t) && t.length >= 3)) return;
   if (selected.some(t => !/^(?:\p{L}{2,32}|20\d\d)$/u.test(t) || (!allowed.has(t) && !publicWords.has(t)))) return;
   const query = selected.join(" ");
@@ -31,7 +31,7 @@ export function publicQuery(message: string, keywords: string[], names: string[]
 export function webTool(message: string, privateNames: () => Promise<string[]>, sources: Set<string>): ReadTool {
   let used = false;
   return {
-    description: "Öffentlich recherchieren. Kopiere wenige öffentliche Wörter exakt aus der aktuellen Nachricht, auch bei gebeugten Wörtern. Keine Synonyme, Personennamen oder persönlichen Angaben. Einmal pro Nachricht.",
+    description: "Öffentlich recherchieren. Höchstens zehn unterschiedliche Wörter. Nenne jedes nur einmal. Kopiere wenige öffentliche Wörter exakt aus der aktuellen Nachricht, auch bei gebeugten Wörtern. Keine Synonyme, Personennamen oder persönlichen Angaben. Einmal pro Nachricht.",
     input: request,
     async read(args, signal) {
       if (used) return { unavailable: true };

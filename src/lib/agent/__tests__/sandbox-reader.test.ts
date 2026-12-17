@@ -182,3 +182,17 @@ it("reads six distinct results and keeps long citations within the message budge
   expect(links.length).toBeLessThan(2300);
   expect(links).toContain("Weitere Quellen gekürzt.");
 });
+
+it("strips tracking and upgrades legacy links before rechecking the target", async () => {
+  const sources = new Set([url + "?trk=public_profile__posts-text&utm_source=openai&utm_id=42"]);
+  const tool = browserTool(sources, "sandbox", ["public"]);
+  vm.runCommand.mockResolvedValue(ok);
+  vm.readFileToBuffer.mockResolvedValueOnce(Buffer.from(JSON.stringify({ text: "Info",
+    links: ["http://example.org/scroll", "http://example.org/login", "http://127.0.0.1/api",
+      "http://example.org/booking?trk=test", "http://example.org/?token=x&utm_source=openai"]
+      .map(href => ({ href, label: "Link" })) })));
+  expect(await tool.read({ source: 1 }, signal)).toMatchObject({ pages: [{ links: [{ id: 7, host: "example.org" }] }] });
+  await tool.read({ source: 7 }, signal);
+  expect(vm.runCommand.mock.calls[1][1].at(-1)).toBe(url);
+  expect(vm.runCommand.mock.calls[4][1].at(-1)).toBe("https://example.org/scroll");
+});
