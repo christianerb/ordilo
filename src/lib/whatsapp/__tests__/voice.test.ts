@@ -39,6 +39,14 @@ it("accepts a WhatsApp stream without EOS only at a complete packet boundary", (
   }
 });
 
+it.each([silence, whatsappSilence])("distinguishes empty packets from zero terminators", note => {
+  const page = note.lastIndexOf("OggS");
+  const header = Buffer.from(note.subarray(0, page + 27));
+  header[page + 26] = 2;
+  expect(validVoiceNote(Buffer.concat([header, Buffer.from([3, 0]), Buffer.alloc(3)]))).toBe(false);
+  expect(validVoiceNote(Buffer.concat([header, Buffer.from([255, 0]), Buffer.alloc(255)]))).toBe(true);
+});
+
 it.each(["declined", "quota", "revoked", "lost", "timeout", "provider", "validation", "memory", "stop", "empty", "long", "ok"])(
   "gates the transcription and never logs contents for %s", async mode => {
     vi.stubEnv("OPENAI_API_KEY", crypto.randomUUID());
@@ -57,5 +65,9 @@ it.each(["declined", "quota", "revoked", "lost", "timeout", "provider", "validat
     expect(transcribe).toHaveBeenCalledTimes(["declined", "quota", "revoked", "lost", "validation"].includes(mode) ? 0 : 1);
     if (mode === "ok") expect(result).toEqual({ text });
     else expect(result).toEqual({ error: expect.any(String) });
+    if (mode === "provider" || mode === "validation") {
+      const fields = mode === "provider" ? { stage: "transcription", status: 503 } : { stage: "validation" };
+      expect(warn.mock.calls).toEqual([["whatsapp.voice_failed", { ...fields, ms: expect.any(Number) }]]);
+    }
     expect(JSON.stringify(warn.mock.calls)).not.toContain("Picknickkorb");
   });

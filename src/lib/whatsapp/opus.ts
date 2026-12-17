@@ -16,9 +16,13 @@ export function validVoiceNote(bytes: Buffer) {
     const body = offset + 27 + segments;
     if (!segments || body > bytes.length || flags > 7) return false;
     let end = body;
-    for (let i = offset + 27; i < body; i++) end += bytes[i];
+    for (let i = offset + 27; i < body; i++) {
+      // A zero lace can terminate a multiple of 255 bytes, never an empty packet.
+      if (!bytes[i] && !continued) return false;
+      end += bytes[i];
+      continued = bytes[i] === 255;
+    }
     if (end > bytes.length) return false;
-    continued = bytes[body - 1] === 255;
     if (!sequence) {
       if (flags !== 2 || end - body < 19 || bytes.toString("latin1", body, body + 8) !== "OpusHead" ||
           bytes[body + 8] !== 1 || ![1, 2].includes(bytes[body + 9])) return false;
