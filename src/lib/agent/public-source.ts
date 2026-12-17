@@ -18,7 +18,12 @@ export function publicPage(url: string) {
 }
 
 export function canonical(url: string) {
-  return isSafePublicSourceUrl(url) ? new URL(url).href.replace(/\?utm_source=openai$/, "") : url;
+  if (!isSafePublicSourceUrl(url)) return url;
+  const parsed = new URL(url);
+  if (parsed.search && [...parsed.searchParams.keys()].every(key => /^(?:utm_(?:source|medium|campaign|term|content)|trk)$/.test(key))) {
+    parsed.search = "";
+  }
+  return parsed.href;
 }
 
 // Only public collection reads. No arbitrary routes, identifiers or query payloads.

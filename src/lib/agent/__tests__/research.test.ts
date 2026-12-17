@@ -32,3 +32,9 @@ it("requires a verified speaker and filters their name before searching", () => 
   expect(publicQuery("Suche Flüge für Jens", ["Flüge", "Jens"], [])).toBeUndefined();
   expect(publicQuery("Suche Flüge für Jens", ["Flüge", "Jens"], protectedNames("actor", members))).toBeUndefined();
 });
+
+it("deduplicates repeated provider words before applying the search limit", () => {
+  const message = "Zoo Tierpark Berlin Leipzig Dresden Hannover Öffnungszeiten Dezember";
+  expect(publicQuery(message, ["Zoo Berlin", "Tierpark Berlin", "Zoo Leipzig", "Zoo Dresden", "Zoo Hannover", "Öffnungszeiten", "Dezember"], ["Jens"]))
+    .toBe("zoo berlin tierpark leipzig dresden hannover öffnungszeiten dezember");
+});
