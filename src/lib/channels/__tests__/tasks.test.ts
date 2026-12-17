@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { invokeChannelTask, stageConnection } from "../tasks";
+import { channelTaskReads, invokeChannelTask, stageConnection } from "../tasks";
 
 const id = "660e8400-e29b-41d4-a716-446655440001";
 const binding = { binding: id, provider: "mcp", digest: "a".repeat(64) } as const;
@@ -28,4 +28,14 @@ it("uses the verified binding and only a scoped status lookup", async () => {
   const rpc = vi.fn().mockResolvedValue({ data: { state: "pending" } });
   await invokeChannelTask({ rpc } as never, binding, { action: "proposal_status", proposalId: "task-v2:" + id });
   expect(rpc).toHaveBeenCalledWith("channel_tasks", { ...binding, operation: "proposal_status", input: { id } });
+});
+
+it("binds tools once and checks authorization again on every call", async () => {
+  const rpc = vi.fn().mockResolvedValueOnce({ data: { tasks: [] } }).mockResolvedValueOnce({ data: { error: "FORBIDDEN" } });
+  const actor = { ...binding };
+  const tools = channelTaskReads({ rpc } as never, actor);
+  actor.digest = "b".repeat(64);
+  expect(await tools.list({ status: "open", limit: 8 })).toEqual({ tasks: [] });
+  expect(await tools.get({ id })).toEqual({ error: "FORBIDDEN" });
+  expect(rpc.mock.calls.map(c => c[1].digest)).toEqual([binding.digest, binding.digest]);
 });

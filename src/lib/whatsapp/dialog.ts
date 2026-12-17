@@ -5,7 +5,7 @@ import type { createClient } from "@/lib/supabase/admin";
 import { hasAiDataSharingConsent } from "@/lib/ai/consent";
 import { billingEntitlementsEnabled, reserveMonthlyUsage, releaseMonthlyUsage } from "@/lib/billing/quota";
 import { DAILY_MESSAGE_LIMIT } from "@/lib/ai/rate-limit";
-import { invokeChannelTask } from "@/lib/channels/tasks";
+import { channelTaskReads } from "@/lib/channels/tasks";
 import { digest, equals, open, seal, type Config } from "./config";
 import type { Inbound, Reply } from "./messages";
 import { conversationalPilot, whatsappPilot } from "@/lib/agent/capabilities";
@@ -45,6 +45,7 @@ const stale = reply("Diese Auswahl ist nicht mehr gültig. Bitte frag noch einma
 
 export async function dialog(client: ReturnType<typeof createClient>, config: Config, job: Job,
   auth: { actor: string; family: string; scopes: string[] }, msg: Inbound): Promise<Reply | null> {
+  const reads = channelTaskReads(client, { provider: "whatsapp", binding: job.binding, digest: job.subject });
   const enabled = whatsappPilot(job.binding);
   const conversational = conversationalPilot(job.binding, msg.to) && auth.scopes.includes("tasks.read");
   const lease = { job: job.id, claim: job.lease };
@@ -64,9 +65,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       // The write has committed. A failed read must never trigger another decision.
       const id = z.uuid().safeParse(data.taskId);
       if (id.success && auth.scopes.includes("tasks.read")) {
-        const result = await invokeChannelTask(client, {
-          provider: "whatsapp", binding: job.binding, digest: job.subject,
-        }, { action: "tasks.get", input: { id: id.data } }).catch(() => null);
+        const result = await reads.get({ id: id.data }).catch(() => null);
         const task = taskSummarySchema.safeParse(result?.task);
         if (task.success && task.data.id === id.data) return reply(savedText(task.data, job.received_at,
           await memoryStore(client, config, job, auth).preferences()));
@@ -189,14 +188,6 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       if (!title) return reply("Wie soll die Aufgabe mit der neuen Uhrzeit genau heißen?");
       return revise(clock.due ? { title, due_date: clock.due } : { title }, true);
     }
-    const reads: import("@/lib/agent/tasks").TaskReads = {
-      get: input => invokeChannelTask(client, {
-        provider: "whatsapp", binding: job.binding, digest: job.subject,
-      }, { action: "tasks.get", input }),
-      list: input => invokeChannelTask(client, {
-        provider: "whatsapp", binding: job.binding, digest: job.subject,
-      }, { action: "tasks.list", input }),
-    };
     if (day) {
       const routines = await memoryStore(client, config, job, auth).routines(day);
       const calendarRead = process.env.ORDILO_AGENT_CALENDAR_BINDING === job.binding;
@@ -329,9 +320,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
   if (action !== "create") {
     if (!auth.scopes.includes("tasks.read")) return reply("Bitte erlaube in Ordilo das Lesen von Aufgaben.");
     if (action !== "list" && !match?.trim()) return clarify("Wie heißt die Aufgabe?");
-    const result = await invokeChannelTask(client, {
-      provider: "whatsapp", binding: job.binding, digest: job.subject,
-    }, { action: "tasks.list", input: { status: "open", limit: 100, from: from ?? undefined, through: through ?? undefined } });
+    const result = await reads.list({ status: "open", limit: 100, from: from ?? undefined, through: through ?? undefined });
     if (result.error) return reply("Ich konnte die Aufgaben nicht lesen. Bitte prüfe die Verbindung und das Datum.");
     const tasks = taskSummarySchema.array().parse(result.tasks)
       .filter(t => !match || t.title.toLowerCase().includes(match.trim().toLowerCase()));
