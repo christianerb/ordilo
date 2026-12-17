@@ -17,7 +17,7 @@ import { memoryCommand } from "@/lib/agent/memory";
 import { researchCommand, researchJob } from "./background";
 import { memoryStore } from "./memory";
 import { directReply, missingTaskTime, timedTaskRequest } from "@/lib/agent/replies";
-import { briefingDay, dailyBriefing } from "@/lib/agent/briefing";
+import { planDay, briefingDay, dailyBriefing } from "@/lib/agent/briefing";
 import { clockCorrection, retimeTitle } from "@/lib/agent/task-clock";
 import { quickRequest } from "@/lib/agent/quick";
 import { ordinaryReminder, planTurn } from "@/lib/agent/plan";
@@ -182,7 +182,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       const routines = await memoryStore(client, config, job, auth).routines(day);
       const calendarRead = process.env.ORDILO_AGENT_CALENDAR_BINDING === job.binding;
       const result = await dailyBriefing(day, reads, routines.items,
-        calendarRead ? () => busyDays(client, auth.family, day, day) : undefined);
+        calendarRead ? () => busyDays(client, auth.family, day, day) : undefined, !!planDay(msg.text));
       return { ...result, private: true, conversational: true, calendarRead, memoryRevision: routines.revision };
     }
     if (chat && (!msg.context || context?.exchange)) {
