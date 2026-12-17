@@ -64,7 +64,7 @@ $$;
 create or replace function public.wa_reminder_active(job bigint,claim uuid)
 returns boolean language sql stable security invoker set search_path='' as $$
   select exists(select from public.wa_jobs j join public.wa_reminders r on r.binding=j.binding and (
-      (r.source=j.id and r.confirmed_by is null and r.send_at>now() and j.received_at>now()-interval '15 minutes')
+      (r.source=j.id and r.confirmed_by is null and r.send_at>now()+interval '30 seconds' and j.received_at>now()-interval '15 minutes')
       or (r.confirmed_by=j.id and not r.queued and r.send_at>now())
       or (r.next_key=j.event_key and r.queued and r.send_at>now() and r.send_at<=now()+interval '30 seconds'))
     join public.channel_connections c on c.id=r.binding
@@ -106,7 +106,8 @@ $job$);
 -- Include the authoritative cutoff even for previously sealed reminders.
 create or replace function public.wa_reminder_deadline(job bigint,claim uuid)
 returns timestamptz language sql stable security invoker set search_path='' as $$
-  select r.send_at from public.wa_jobs j join public.wa_reminders r on r.binding=j.binding
+  select case when r.source=j.id then least(r.send_at-interval '30 seconds',j.received_at+interval '15 minutes')
+    else r.send_at end from public.wa_jobs j join public.wa_reminders r on r.binding=j.binding
     and (r.source=j.id or r.confirmed_by=j.id or r.next_key=j.event_key)
     where j.id=job and public.wa_reminder_active(job,claim);
 $$;

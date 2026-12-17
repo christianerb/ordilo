@@ -203,13 +203,19 @@ async function processJob(client: Backend, config: Config, job: Job) {
       if (error) throw new Error("File check failed");
       if (!data) return finish("dead");
     }
+    let reminderDue = 0;
     if (output.reminder) {
       const deadline = await client.rpc("wa_reminder_deadline", { job: job.id, claim: job.lease });
       if (deadline.error) throw Error("Reminder check failed");
-      if (!deadline.data || !(Date.parse(deadline.data) > Date.now())) return finish("dead");
+      reminderDue = Date.parse(deadline.data ?? "");
+      if (!(reminderDue > Date.now())) return finish("dead");
     }
     const sent = await deliver(config, output.to, output, job.attempts);
-    return sent ? finish("sent", sent) : finish("retry");
+    if (!sent) return finish("retry");
+    // A delayed confirmation can land inside the dispatch window. Wake only
+    // after its sent checkpoint, never replay the acknowledgement on failure.
+    return finish("sent", sent).then(() => output.reminder && !output.buttons && !output.expires &&
+      reminderDue <= Date.now() + 30000 ? "wake" as const : undefined);
   } catch {
     console.warn("whatsapp.queue_failed", { stage: "process", phase: job.phase, attempt: job.attempts });
     return finish("retry");
@@ -227,7 +233,12 @@ export async function drainWhatsApp(client: Backend, remindersOnly = false) {
       if (!data) break;
       job = jobSchema.parse(data);
       const start = Date.now();
-      await processJob(client, config, job);
+      const result = await processJob(client, config, job);
+      if (result === "wake" && !remindersOnly) {
+        const released = await client.rpc("wa_release_reminders", {});
+        if (released.error) throw Error("Reminder release failed");
+        await drainWhatsApp(client, true);
+      }
       console.info("whatsapp.job_processed", { phase: job.phase, attempt: job.attempts, ms: Date.now() - start });
     } catch {
       // The database lease handles recovery. Never log the payload or RPC error.

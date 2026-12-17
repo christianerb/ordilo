@@ -227,3 +227,25 @@ it("does not start delivery when a reminder expires during its final check", asy
     expect(send).not.toHaveBeenCalled();
   } finally { vi.useRealTimers(); }
 });
+
+it("wakes the sender immediately after checkpointing a delayed confirmation", async () => {
+  const config = whatsappConfig()!;
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ messages: [{ id: "ack" }] })));
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP", "1");
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", id);
+  vi.stubEnv("ORDILO_AGENT_LOOP", "1");
+  vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", number);
+  const jobs = [{ id: 1, subject: digest(config, "sender", number), binding: id, event_key: "e", lease: id,
+    received_at: new Date().toISOString(), phase: "outbox", payload: seal(config, "outbox:e",
+      { deferred: true, reminder: true, text: "Test", to: number, private: true }) }];
+  rpc.mockImplementation(name => {
+    if (name === "wa_claim_job" || name === "wa_claim_reminder") return { data: jobs.shift() };
+    if (name === "wa_authority") return { data: { actor: id, family: id, scopes: ["tasks.read"] } };
+    if (name === "wa_reminder_deadline") return { data: new Date(Date.now() + 5000).toISOString() };
+    return { data: true };
+  });
+  await drainWhatsApp({ rpc } as never);
+  expect(rpc.mock.calls.map(([name]) => name).slice(-4)).toEqual([
+    "wa_finish", "wa_release_reminders", "wa_claim_reminder", "wa_claim_job",
+  ]);
+});

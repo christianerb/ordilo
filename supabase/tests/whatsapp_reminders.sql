@@ -22,6 +22,11 @@ begin
   update public.family_memberships set role=role where user_id=a and family_id=f;
   update public.user_consents set ai_data_sharing='granted' where user_id=a;
   assert public.wa_reminder_active(n,l);
+  update public.wa_reminders set send_at=now()+interval '40 seconds' where source=n;
+  assert public.wa_reminder_deadline(n,l)=now()+interval '10 seconds';
+  update public.wa_reminders set send_at=now()+interval '30 seconds' where source=n;
+  assert not public.wa_reminder_active(n,l);
+  update public.wa_reminders set send_at=now()+interval '1 hour' where source=n;
   begin
     update public.user_consents set ai_data_sharing='declined' where user_id=a;
     update public.user_consents set ai_data_sharing='granted' where user_id=a;
