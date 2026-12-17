@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { checkSlot } from "@/lib/agent/availability";
 import { berlinDay } from "@/lib/berlin-date";
 import type { createClient } from "@/lib/supabase/admin";
 import { digest, open, seal, type Config } from "./config";
@@ -37,7 +38,7 @@ const results: Record<string,string> = {
 };
 const stale = "Der Vorschlag ist nicht mehr gültig. Schick mir den Termin bitte noch mal.";
 
-export async function calendarAction(client: ReturnType<typeof createClient>, config: Config, job: Job, msg: Inbound): Promise<Reply | undefined> {
+export async function calendarAction(client: ReturnType<typeof createClient>, config: Config, job: Job, msg: Inbound, family: string): Promise<Reply | undefined> {
   const reply = (text: string): Reply => ({ private: true, calendarRead: true, calendarWrite: true, text });
   const rpc = async (operation: string, args: { source_key?: string; reply_to?: string; cipher?: string; command?: Record<string,string> }) => {
     const { data, error } = await client.rpc("wa_calendar", { job: job.id, claim: job.lease, operation, ...args });
@@ -86,7 +87,9 @@ export async function calendarAction(client: ReturnType<typeof createClient>, co
     : "am "+when+(frequency ? ", "+rhythms[command.repeat] : "")+(action === "delete" ? " löschen" : " eintragen");
   const cipher = seal(config,"calendar:"+job.event_key,command);
   if (await rpc("prepare",{ cipher }) !== "prepared") return reply(stale);
+  const warning = action === "delete" ? "" : await checkSlot(client, family, command);
+  const scope = command.repeat === "none" ? "" : "Ich prüfe nur den ersten Termin der Serie. ";
   const button = (op: string,title: string) => ({ title,id: "cal:"+op+":"+job.event_key+":"+digest(config,"calendar",op+":"+job.event_key) });
-  return { ...reply("Soll ich „"+command.title+"“ "+change+"?"), expires: new Date(Date.parse(job.received_at)+900000).toISOString(),
+  return { ...reply(scope+warning+"Soll ich „"+command.title+"“ "+change+"?"), expires: new Date(Date.parse(job.received_at)+900000).toISOString(),
     buttons: [button("apply",action === "delete" ? "Löschen" : action === "move" ? "Verschieben" : "Eintragen"),button("cancel","Abbrechen")] };
 }

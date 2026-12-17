@@ -71,7 +71,7 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
   if (process.env.ORDILO_AGENT_CALENDAR_WRITE_BINDING === job.binding &&
       process.env.ORDILO_AGENT_CALENDAR_BINDING === job.binding && conversationalPilot(job.binding, msg.to)) {
     const { calendarAction } = await import("./calendar-actions");
-    const result = await calendarAction(client, config, job, msg);
+    const result = await calendarAction(client, config, job, msg, auth.family);
     if (result) return result;
   }
   if (msg.unsupported === "file" && extendedPilot(job.binding, msg.to)) {
