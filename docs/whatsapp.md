@@ -42,3 +42,9 @@ Der Dokumentenpilot bleibt standardmäßig aus. Erst Migration 0109 nach 0108 an
 Die Archivbestätigung samt Übernahme erkannter Aufgaben und Termine bleibt ein eigener Schritt in der App. Ohne diesen Schritt ist die Datei im Posteingang und bereits nach der Analyse im Chat befragbar. Ein Widerruf trennt den Chat, löscht aber keine angelegten Familiendokumente. Nach unklaren Speicherfehlern vor dem Aufräumen immer den Eintrag in documents prüfen.
 
 Lokale Abnahme mit `supabase/tests/whatsapp_documents.sql` und dem signierten Test aus dem Abschnitt oben. Dieser simuliert Meta, Storage, OCR-Ergebnis und Modell. Für den Live-Test zusätzlich den realen Download, den Hintergrunddienst und die Antwortzustellung prüfen.
+
+## Automatische Abnahme
+
+`bash scripts/test-whatsapp.sh` startet eine eigene lokale Supabase-Instanz mit temporärer Projektkennung auf den Ports 57420–57422. Benötigt werden Docker, Supabase CLI 2.75.0, jq und die installierten npm-Pakete. Die CI führt alle sieben WhatsApp-SQL-Verträge sowie den signierten Test mit simulierten externen Diensten aus. Die lokale Kopie der Scheduler-Migration verweist auf Loopback. Die Testdatenbank wird nach dem Lauf entfernt.
+
+Bei ausbleibenden Antworten zuerst nach `whatsapp.queue_failed` suchen. Bei `claim` die Datenbankverbindung und Migrationen prüfen, bei `process` oder `checkpoint` die betroffene Phase und Versuchszahl. Für `whatsapp.delivery_failed` den Status und numerischen Meta-Fehler prüfen. Keine Nachrichteninhalte oder Nummern protokollieren. Bei unklarem Versandstatus keine manuelle Wiederholung auslösen. Eine nach dem Versand unterbrochene Verbindung kann zu einer doppelten Antwort führen.

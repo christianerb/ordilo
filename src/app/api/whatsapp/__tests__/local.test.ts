@@ -284,7 +284,7 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
       title: "Privat", starts_on: "2027-10-13", ends_on: "2027-10-13", all_day: true }).select("id").single().throwOnError();
     await ask("Wir müssen langsam die Herbstferien planen.");
     expect(replies.at(-1)?.text?.body).toContain("Am 13. Oktober steht schon etwas an.");
-    expect(replies.at(-1)?.text?.body).toContain("hamburg.de");
+    expect(replies.at(-1)?.text?.body).not.toMatch(/hamburg\.de|https?:|Quellen?\s*:/i);
     await admin.from("calendar_events").delete().eq("id", occupied.data.id).throwOnError();
     await ask("Trag die bitte ein");
     expect(replies.at(-1)?.interactive?.action.buttons[0].reply).toMatchObject({ title: "Eintragen" });

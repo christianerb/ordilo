@@ -149,3 +149,22 @@ jobs:
           psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/family_entitlements.sql
           psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/family_entitlements_concurrency.sql
           psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/task_recurrence.sql
+
+  whatsapp-contracts:
+    name: WhatsApp integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - uses: supabase/setup-cli@v2
+        with:
+          version: 2.75.0
+      - run: npm ci
+      - name: Check signed webhooks and SQL contracts in disposable Supabase
+        run: bash scripts/test-whatsapp.sh
