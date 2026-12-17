@@ -2,8 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { masked, previousExchange, remember, type publicProfile } from "./conversation";
 import { runLoop, type ReadTool } from "./loop";
-import { renderList } from "./replies";
-import { displayTitle, taskTools, type TaskReads } from "./tasks";
+import { taskTools, type TaskReads } from "./tasks";
 import { browserTool } from "./browser";
 import { webTool } from "./research";
 import { holidayIntent, holidayRequest, researchHamburg } from "./school-holidays";
@@ -94,8 +93,7 @@ export async function converse(input: Input) {
     instructions: voice(received, preferences) + `
 Die aktuelle Nachricht ist current. Sendezeit UTC: ${new Date(received).toISOString()}.
 Eine Uhrzeit im Auftrag zum Anlegen einer Aufgabe gehört in den Titel. Sie ist kein Erinnerungswunsch.
-Für „Welche Aufgaben habe ich heute und erinner mich daran um 15 Uhr“ direkt taskReminder mit dem abgefragten Tag und ISO-Zeit in Berlin.
-Nur bei ausdrücklichem Bezug auf die Tagesliste und eindeutiger Uhrzeit innerhalb 23 Stunden. Keine medizinischen oder sicherheitskritischen Alarme.
+Wenn für eine Erinnerung erst die Aufgabenliste gelesen werden muss, nutze tasks. Rate keine Aufgabentitel.
 Wenn reminder verfügbar ist, nur bei ausdrücklichem Wunsch und klarer Uhrzeit innerhalb 23 Stunden direkt reminder wählen.
 Rückfragen bei Unklarheit. Keine Zeitgarantie. Keine medizinischen oder sicherheitskritischen Alarme.
 Bei Korrekturen und Bezügen auf eine Aufgabenliste direkt tasks aufrufen. pendingTasks und listedTasks sind nur Anzahlen.
@@ -118,21 +116,6 @@ Für Ferien im Kalender kann man direkt „Trag die Herbstferien ein“ schreibe
   if (decision.kind === "holidayProposal") {
     if (!known) throw Error("No verified holiday");
     return { holidayOffer: known };
-  }
-  if (decision.kind === "taskReminder") {
-    if (!allowReminder) throw Error("Reminder unavailable");
-    const filter = { from: decision.day, through: decision.day, match: null };
-    const result = await tasks.search(filter);
-    if (!result) return { private: true, text: "Ich konnte die Aufgaben gerade nicht laden. Woran soll ich dich erinnern?" };
-    const [task] = result.visible;
-    if (task && !result.more && result.visible.length === 1 && task.due_date === decision.day) {
-      const title = displayTitle(task.title);
-      if (title && title.length <= 180 && !/[\p{Cc}\p{Cf}]/u.test(title)) {
-        return { reminderOffer: { at: decision.at, text: title } };
-      }
-    }
-    const list = renderList({ ...result, filter }, received, "compact");
-    return { private: true, text: list + "\nWoran und wann soll ich dich erinnern?" };
   }
   if (decision.kind === "reminder") return { reminderOffer: decision.reminder };
   if (searchFallback && !sources.size) return { private: true, text: searchFallback };

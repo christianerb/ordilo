@@ -72,13 +72,3 @@ it("reserves time for the answer when web search starts late", async () => {
     expect(timeout).toHaveBeenCalledWith(2000);
   } finally { now.mockRestore(); timeout.mockRestore(); }
 });
-
-it("only accepts explicit task reminder lookups on the first step", async () => {
-  const lookup = call("taskReminder", { day: "2026-12-17", at: "2026-12-17T15:00:00+01:00" });
-  await expect(run(lookup)).rejects.toThrow();
-  const enabled = { ...input, allowReminder: true };
-  await expect(decide(new MockLanguageModelV3({ doGenerate: [lookup] }), enabled, new AbortController().signal))
-    .resolves.toMatchObject({ kind: "taskReminder" });
-  await expect(decide(new MockLanguageModelV3({ doGenerate: [call("count"), lookup] }), enabled, new AbortController().signal))
-    .rejects.toThrow();
-});

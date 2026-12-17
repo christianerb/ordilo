@@ -80,6 +80,6 @@ Im Gesprächspiloten mit Leserecht für Aufgaben, gültiger Verbindung und KI-Ei
 
 Unter `/admin?tab=whatsapp` sehen verifizierte Admins Zähler für das zurückliegende Tagesfenster. `whatsapp.job_processed` erfasst die Dauer eines Bearbeitungsschritts einschließlich Wiederholungen, keine Zustellbestätigung. Bei `whatsapp.voice_failed` nur die Verarbeitungsphase, die Dauer und bei einer Fehlerantwort der Spracherkennung den numerischen HTTP-Status erfassen. Keine Audioinhalte, Transkripte oder Suchbegriffe protokollieren.
 
-Bei „Aufgabe für heute, um 15 Uhr das Paket holen“ bleibt die Zeit im Titel. Eine Benachrichtigung erfordert einen eigenen Wunsch und eine Bestätigung. Bei „Was steht heute auf meiner Liste und erinner mich daran um 15 Uhr“ nur eine eindeutige offene Tagesaufgabe vorschlagen. Bei mehreren nachfragen.
+Bei „Aufgabe für heute, um 15 Uhr das Paket holen“ bleibt die Zeit im Titel. Eine Benachrichtigung erfordert einen eigenen Wunsch und eine Bestätigung. Bei „Was steht heute auf meiner Liste und erinner mich daran um 15 Uhr“ nach dem konkreten Erinnerungswunsch fragen. Keine Erinnerung aus einem gelesenen Titel ableiten.
 
 `whatsapp.voice_processed` misst Download, Transkription und die gesamte Sprachverarbeitung in Millisekunden. Die anschließende Planung und Zustellung sind darin nicht enthalten.

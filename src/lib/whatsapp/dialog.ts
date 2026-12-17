@@ -15,7 +15,7 @@ import type { Intent } from "@/lib/agent/contracts";
 import { proposalText, savedText } from "@/lib/agent/task-copy";
 import { memoryCommand } from "@/lib/agent/memory";
 import { memoryStore } from "./memory";
-import { directReply, timedTaskRequest } from "@/lib/agent/replies";
+import { directReply, missingTaskTime, timedTaskRequest } from "@/lib/agent/replies";
 import { planTurn } from "@/lib/agent/plan";
 import { readContext } from "./context";
 import { busyDays } from "@/lib/agent/availability";
@@ -175,7 +175,11 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       case "split": return splitRequests(result.requests);
       case "clarify":
       case "answer": return { ...reply(result.text), refs: result.refs };
-      case "propose": return prepare(result.command);
+      case "propose":
+        if (result.command.action === "tasks.create" && missingTaskTime(msg.text, result.command.values.title)) {
+          return reply("Bei der Uhrzeit bin ich unsicher. Wie soll die Aufgabe mit Uhrzeit genau heißen?");
+        }
+        return prepare(result.command);
       default: return reply(result.text);
     }
   }

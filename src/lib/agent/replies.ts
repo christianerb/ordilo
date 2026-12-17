@@ -20,6 +20,19 @@ export function timedTaskRequest(text: string) {
     !/erinner|weck|benachrichtig|kalender|termin|recherch|suche? im (?:web|internet)/iu.test(text);
 }
 
+function clockTimes(text: string) {
+  return Array.from(text.matchAll(/\b([01]?\d|2[0-3])(?::([0-5]\d)(?:\s*Uhr)?|\s*Uhr)\b/giu),
+    match => Number(match[1]) * 60 + Number(match[2] ?? 0));
+}
+
+export function missingTaskTime(text: string, title: string) {
+  const requested = clockTimes(text);
+  if (!requested.length || !timedTaskRequest(text)) return false;
+  const proposed = clockTimes(title);
+  return !proposed.length || proposed.some(time => !requested.includes(time)) ||
+    (requested.length === 1 && proposed.length !== 1);
+}
+
 export function directReply(text: string) {
   if (/^(danke( schön)?|vielen dank|dankeschön)[!. ]*$/i.test(text.trim())) return smallTalk.thanks;
   if (/^(hi|hallo|hey|moin)[!. ]*$/i.test(text.trim())) return smallTalk.hello;
