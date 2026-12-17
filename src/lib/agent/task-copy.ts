@@ -28,7 +28,7 @@ export function proposalText(p: Preview, received: string) {
   const when = next ? dayLabel(next, received) : null;
   if (p.action === "tasks.create") {
     if (!p.values.title) throw new Error("Missing task title");
-    return "Klar, ich trag dir " + quote(p.values.title) + (when ? " für " + when : " ohne Datum") + " ein. Passt das so?";
+    return "Soll ich dir " + quote(p.values.title) + (when ? " für " + when : " ohne Datum") + " auf die Liste setzen?";
   }
   if (!p.title) throw new Error("Missing task target");
   const task = quote(p.title);
@@ -50,12 +50,12 @@ export function proposalText(p: Preview, received: string) {
 
 export function savedText(task: TaskSummary, received: string, preferences: Preferences = {}) {
   const title = quote(task.title);
-  if (task.status === "done") return (preferences.short ? "" : "Erledigt! ") + title + " ist abgehakt." +
+  if (task.status === "done") return title + " ist abgehakt." +
     (preferences.emojis === false ? "" : " ✅");
   if (task.status !== "open") return "Alles klar, die Änderung ist gespeichert.";
   if (preferences.short) return title + " ist eingetragen" +
     (task.due_date ? " für " + dayLabel(task.due_date, received) : " ohne Datum") + ".";
   return task.due_date
-    ? "Passt! " + title + " steht jetzt für " + dayLabel(task.due_date, received) + " auf deiner Liste."
-    : "Alles klar, " + title + " steht jetzt ohne Datum auf deiner Liste.";
+    ? title + " steht jetzt für " + dayLabel(task.due_date, received) + " auf deiner Liste."
+    : title + " steht jetzt ohne Datum auf deiner Liste.";
 }

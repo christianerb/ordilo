@@ -101,7 +101,7 @@ it.each(["open", "done", "unavailable", "no-read"])("checks the saved result aft
   vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", job.binding);
   vi.mocked(understand).mockResolvedValue([{ ...list, action: "create", title: day[1].title, due: tomorrow }]);
   const proposal = await text("TÜV buchen morgen");
-  expect(proposal?.text).toContain("Passt das so?");
+  expect(proposal?.text).toContain("auf die Liste setzen?");
   rpc.mockResolvedValueOnce({ data: { state: "completed", taskId: day[1].id } });
   if (status === "unavailable") rpc.mockRejectedValueOnce(new Error("offline"));
   else rpc.mockResolvedValueOnce({ data: { task: { ...day[1], status } } });

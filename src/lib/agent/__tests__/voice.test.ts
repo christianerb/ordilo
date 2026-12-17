@@ -9,8 +9,8 @@ it("applies personal style and local date without inventing a location", () => {
   expect(prompt).toContain("zwei kurze Sätze");
 });
 it("puts the exact evidence first and avoids double punctuation", () => {
-  expect(evidenceText({ page: 1, text: "Die Vorstellung dauert 45 Minuten." }))
-    .toBe("„Die Vorstellung dauert 45 Minuten.“\nSeite 1");
-  expect(evidenceText({ page: null, text: "Ohne Seite" })).not.toContain("Seite 0");
+  expect(evidenceText({ text: "Die Vorstellung dauert 45 Minuten." }))
+    .toBe("„Die Vorstellung dauert 45 Minuten.“");
+  expect(evidenceText({ text: "Ohne Seite" })).not.toContain("Seite 0");
   expect(evidenceText()).toContain("keine eindeutige Antwort");
 });

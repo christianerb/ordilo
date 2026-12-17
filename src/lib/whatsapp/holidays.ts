@@ -1,6 +1,6 @@
 import "server-only";
 import { memoryCommand } from "@/lib/agent/memory";
-import { type HolidayRequest, holidayIntent, holidayRequest, hamburgCalendar, researchHamburg } from "@/lib/agent/school-holidays";
+import { type HolidayRequest, holidayIntent, holidayRequest, researchHamburg } from "@/lib/agent/school-holidays";
 import { conversationalPilot, extendedPilot } from "@/lib/agent/capabilities";
 import { hasAiDataSharingConsent } from "@/lib/ai/consent";
 import type { createClient } from "@/lib/supabase/admin";
@@ -64,12 +64,11 @@ export async function holidays(client: ReturnType<typeof createClient>, config: 
   }
   if (!place && !request.write && conversationalPilot(job.binding, msg.to) && auth.scopes.includes("tasks.read")) return;
   const range = await researchHamburg(request, job.received_at).catch(() => undefined);
-  const source = "\n\nStadt Hamburg · " + hamburgCalendar;
-  if (!range) return reply("Ich konnte die " + request.name + " für diesen Zeitraum gerade nicht sicher bestätigen. Der Kalender bleibt unverändert." + source);
+  if (!range) return reply("Ich konnte die " + request.name + " für diesen Zeitraum gerade nicht sicher bestätigen. Der Kalender bleibt unverändert.");
   const details = "In Hamburg sind die " + request.name + " vom " + showDay(range.start) + " bis einschließlich " + showDay(range.end) + ".";
-  if (!request.write) return reply(details + source);
+  if (!request.write) return reply(details);
   if (!await prepare({ kind: "confirm", name: request.name, ...range })) return stale;
-  return { ...reply(details + " Soll ich den ganzen Zeitraum in euren Familienkalender eintragen?" + source),
+  return { ...reply(details + " Soll ich den ganzen Zeitraum in euren Familienkalender eintragen?"),
     buttons: [{ id: button("confirm", job.event_key), title: "Eintragen" },
       { id: button("cancel", job.event_key), title: "Abbrechen" }] };
 }
