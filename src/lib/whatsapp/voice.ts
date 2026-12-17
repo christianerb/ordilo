@@ -27,7 +27,10 @@ export async function transcribeNote(client: ReturnType<typeof createClient>, co
     }
     stage = "download";
     const bytes = await downloadMedia(config, media);
-    if (!bytes) return { error: "Schick mir bitte eine WhatsApp-Sprachnachricht mit höchstens zwei Minuten und 4 MB." };
+    if (!bytes) {
+      console.warn("whatsapp.voice_failed", { stage: "validation", ms: Date.now() - started });
+      return { error: "Ich konnte die Aufnahme nicht lesen. Nimm sie bitte noch mal direkt in WhatsApp auf. Bis zu zwei Minuten und 4 MB gehen." };
+    }
     stage = "authority";
     if (!await stillAllowed() || await getAiDataSharingStatus(auth.actor, client) !== "granted") return unavailable;
     stage = "transcription";
@@ -39,7 +42,10 @@ export async function transcribeNote(client: ReturnType<typeof createClient>, co
         method: "POST", headers: { Authorization: "Bearer " + key }, body,
         signal: AbortSignal.timeout(10000), redirect: "error", cache: "no-store",
       }));
-    if (!response.ok) throw Error();
+    if (!response.ok) {
+      console.warn("whatsapp.voice_failed", { stage, status: response.status, ms: Date.now() - started });
+      return { error: "Die Spracherkennung ist gerade nicht erreichbar. Schreib mir kurz oder versuch es später noch mal." };
+    }
     const { text } = transcript.parse(await response.json());
     // Speech recognition must never silently change preferences or account state.
     if (memoryCommand(text) || /^(?:stopp?|ordilo\s+[\w-]{32})[.!?]?$/i.test(text)) {

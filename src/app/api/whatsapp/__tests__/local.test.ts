@@ -2,7 +2,7 @@
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { expect, it, vi } from "vitest";
-import { silence } from "@/lib/whatsapp/__tests__/voice-fixture";
+import { whatsappSilence as silence } from "@/lib/whatsapp/__tests__/voice-fixture";
 import { POST } from "../webhook/route";
 import { digest, whatsappConfig } from "@/lib/whatsapp/config";
 import { drainWhatsApp } from "@/lib/whatsapp/worker";
