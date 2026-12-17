@@ -6,10 +6,7 @@ import type { Reply } from "./messages";
 type Client = ReturnType<typeof createClient>;
 type Job = { id: number; lease: string; event_key: string };
 
-export function researchSteps(text: string) {
-  const parts = text.replace(/^(?:bitte )?recherchiere? (?:bitte )?im hintergrund[,:]? /iu, "").split(/;\s+/).map(s => s.trim());
-  return parts.length >= 2 && parts.length <= 3 && parts.every(p => p.length >= 5) ? parts : [text];
-}
+export { researchSteps } from "@/lib/agent/research-plan";
 
 export async function checkpoint(client: Client, config: Config, job: Job, to: string, text: string,
   results: string[], revision: string | null) {

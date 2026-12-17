@@ -213,7 +213,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         if (msg.run && (msg.run.revision !== currentProfile.revision || done.length >= steps.length)) return stale;
         const answer = await converse({
           actor: auth.actor, received: job.received_at, text: steps[done.length], reads,
-          researchOnly: !!job.research_parent, pendingTasks: sources.length, listedTasks: context?.visible.length,
+          researchOnly: !!job.research_parent, originalRequest: job.research_parent ? msg.text : undefined, pendingTasks: sources.length, listedTasks: context?.visible.length,
           calendar: process.env.ORDILO_AGENT_CALENDAR_BINDING === job.binding
             ? (from, through) => busyDays(client, auth.family, from, through) : undefined,
           privateNames: async () => {
