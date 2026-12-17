@@ -25,4 +25,9 @@ it("reports inconsistent rollout settings without identifiers to verified admins
   expect(text).not.toContain(number);
   expect(text).not.toContain(id);
   expect(text).not.toContain("invalid");
+  vi.stubEnv("ORDILO_AGENT_CALENDAR_WRITE_BINDING","");
+  vi.stubEnv("ORDILO_AGENT_CALENDAR_BINDING",randomUUID());
+  expect(JSON.stringify(await pilotWarnings())).toContain("Kalenderfreigaben");
+  vi.stubEnv("ORDILO_AGENT_CALENDAR_BINDING",id);
+  expect(JSON.stringify(await pilotWarnings())).not.toContain("Kalenderfreigaben");
 });

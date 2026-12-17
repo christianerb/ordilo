@@ -1,5 +1,5 @@
 import "server-only";
-import { z } from "zod";
+import { archiveEnabled } from "@/lib/whatsapp/selected-archive";
 import { whatsappConfig } from "@/lib/whatsapp/config";
 import { conversationalPilot } from "@/lib/agent/capabilities";
 import { getVerifiedAdmin } from "./access";
@@ -15,14 +15,13 @@ export async function pilotWarnings() {
   if (ids.length !== 1 || !conversationalPilot(ids[0],recipient)) {
     warnings.push("Der Gesprächspilot ist aus oder nicht auf genau eine Verbindung eingestellt.");
   }
-  if (env.ORDILO_AGENT_CALENDAR_WRITE_BINDING &&
-      (env.ORDILO_AGENT_CALENDAR_WRITE_BINDING !== env.ORDILO_AGENT_CALENDAR_BINDING ||
-       !ids.includes(env.ORDILO_AGENT_CALENDAR_WRITE_BINDING))) {
+  const read = env.ORDILO_AGENT_CALENDAR_BINDING;
+  const write = env.ORDILO_AGENT_CALENDAR_WRITE_BINDING;
+  if ((read && !ids.includes(read)) || (write && write !== read)) {
     warnings.push("Kalenderfreigaben passen nicht zur Testverbindung.");
   }
   if ((env.ORDILO_AGENT_ARCHIVE_BINDING || env.ORDILO_AGENT_ARCHIVE_IDS) &&
-      (!ids.includes(env.ORDILO_AGENT_ARCHIVE_BINDING ?? "") ||
-       !z.array(z.uuid()).min(1).max(20).safeParse(env.ORDILO_AGENT_ARCHIVE_IDS?.split(",")).success)) {
+      !ids.some(archiveEnabled)) {
     warnings.push("Prüfe die Archivfreigabe und die Auswahl der Dokumente.");
   }
   return warnings;
