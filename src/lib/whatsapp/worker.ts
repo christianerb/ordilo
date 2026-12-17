@@ -241,7 +241,7 @@ async function processJob(client: Backend, config: Config, job: Job) {
     if (output.archiveDoc) {
       const current = await authority(client, job);
       if (!current || !job.binding || !await archiveAllowed(client, { ...job, binding: job.binding }, current,
-        output.archiveDoc, output.text.slice(1, -1))) return finish("dead");
+        output.archiveDoc, output.text)) return finish("dead");
     }
     if (output.statusFile) {
       const status = await client.rpc("wa_file_status_allowed", { job: job.id, claim: job.lease, doc: output.statusFile });

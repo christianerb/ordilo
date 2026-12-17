@@ -26,10 +26,13 @@ async function eligible(client: Client, job: Job, owner: Owner, ids: string[]) {
   return data;
 }
 
+const quote = (text: string) => "„"+text+"“";
+
 export async function archiveAllowed(client: Client, job: Job, owner: Owner, id: string, text: string) {
   if (!selected(job.binding).includes(id)) return false;
   const [doc] = await eligible(client,job,owner,[id]);
-  return !!doc?.ocr_text && doc.ocr_text.includes(text);
+  const line = text.slice(1,-1);
+  return !!line && quote(line) === text && !!doc?.ocr_text && doc.ocr_text.includes(line);
 }
 
 export async function archiveSearch(client: Client, job: Job, owner: Owner, input: string): Promise<Reply | undefined> {
@@ -38,14 +41,14 @@ export async function archiveSearch(client: Client, job: Job, owner: Owner, inpu
   const reply = (text: string) => ({ private: true, fileSearch: true, text });
   const ids = selected(job.binding);
   if (!ids.length) return reply("Dein Archiv ist für diesen Chat gesperrt.");
-  const terms = match[1].toLowerCase().match(/[\p{L}\d]{4,}/gu)?.filter(word => !["wann","steht","meine","mein","über","welche","wird","muss","soll"].includes(word));
+  const terms = match[1].toLowerCase().match(/[\p{L}\d]+/gu)?.filter(word => !["der","die","das","ist","im","am","zu","in","wie","wo","wann","steht","meine","mein","über","welche","wird","muss","soll"].includes(word));
   if (!terms?.length) return reply("Nenn mir ein Stichwort aus dem Dokument.");
   const docs = await eligible(client,job,owner,ids);
   for (const doc of docs) {
     if (!doc.ocr_text) continue;
     const choices = passages([{ page_number: null, ocr_markdown: doc.ocr_text.slice(0,100000) }],match[1]);
-    const hit = choices.find(line => terms.every(word => line.text.toLowerCase().includes(word)) && doc.ocr_text?.includes(line.text));
-    if (hit) return { ...reply("„"+hit.text+"“"), archiveDoc: doc.id };
+    const hit = choices.find(line => terms.every(word => line.text.toLowerCase().match(/[\p{L}\d]+/gu)?.includes(word)) && doc.ocr_text?.includes(line.text));
+    if (hit) return { ...reply(quote(hit.text)), archiveDoc: doc.id };
   }
   return reply("In den freigegebenen Texten finde ich dazu keine eindeutige Stelle. Hast du ein anderes Stichwort?");
 }

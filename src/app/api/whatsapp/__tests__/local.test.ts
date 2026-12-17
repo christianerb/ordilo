@@ -398,6 +398,14 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
       ocr_text: "Der Elternabend beginnt um 19 Uhr." }).eq("id", file.data.id).throwOnError();
     await ask("Archiv, wann beginnt der Elternabend?");
     expect(replies.at(-1)?.text?.body).toContain("19 Uhr");
+    const secondDoc = await admin.from("documents").insert({ family_id: family, uploaded_by: actor,
+      status: "confirmed", document_type: "letter", ocr_text: "Elternabend Max ist um 18 Uhr." }).select("id").single().throwOnError();
+    vi.stubEnv("ORDILO_AGENT_ARCHIVE_IDS", file.data.id + "," + secondDoc.data.id);
+    await ask("Suche im Archiv nach Elternabend Max");
+    expect(replies.at(-1)?.text?.body).toContain("18 Uhr");
+    await ask("Suche im Archiv nach Elternabend Mia");
+    expect(replies.at(-1)?.text?.body).toContain("keine eindeutige Stelle");
+    vi.stubEnv("ORDILO_AGENT_ARCHIVE_IDS", file.data.id);
     await admin.from("documents").update({ document_type: "credentials" }).eq("id", file.data.id).throwOnError();
     await ask("Suche im Archiv nach Elternabend");
     expect(replies.at(-1)?.text?.body).toContain("keine eindeutige Stelle");
