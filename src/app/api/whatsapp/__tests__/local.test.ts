@@ -399,6 +399,15 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
     await ask("Vergiss Hanna hat mittwochs um 16 Uhr Schwimmen");
     await ask("Wann hat Hanna Schwimmen?");
     expect(replies.at(-1)?.text?.body).toContain("keine passende");
+    await ask("Merk dir zum Thema Klassenfahrt: Zugverbindungen prüfen");
+    expect(replies.at(-1)?.text?.body).toContain("Stand gemerkt");
+    await ask("Offene Aufgaben");
+    await ask("Weiter mit Klassenfahrt");
+    expect(replies.at(-1)?.text?.body).toContain("Zugverbindungen prüfen");
+    expect(replies.at(-1)?.interactive).toBeUndefined();
+    await ask("Vergiss das Thema Klassenfahrt");
+    await ask("Wo waren wir bei Klassenfahrt?");
+    expect(replies.at(-1)?.text?.body).toContain("keinen Stand");
     const deliveryDay = berlinDay(new Date(Date.now()+20*60000));
     const weekday = new Intl.DateTimeFormat("de-DE", { weekday: "long", timeZone: "Europe/Berlin" }).format(new Date(deliveryDay));
     await session.from("tasks").update({ title: "Vorher", due_date: deliveryDay }).eq("id", task.data.id).throwOnError();
