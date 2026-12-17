@@ -14,10 +14,10 @@ it("limits local routines to the right weekday and flags matching clocks", async
   const items = routinesForDay(["Donnerstags um 15 Uhr Schwimmen", "Jeden Donnerstag 14:30 Musik",
     "Freitags um 14 Uhr Lesen", "Unsere private Notiz"], date);
   expect(items).toEqual(["Donnerstags um 15 Uhr Schwimmen", "Jeden Donnerstag 14:30 Musik"]);
-  const list = vi.fn().mockResolvedValue({ tasks: [fixtureTask(1, "15:00 Paket abholen")], nextOffset: null });
+  const list = vi.fn().mockResolvedValue({ tasks: [fixtureTask(1, "15:00 Paket abholen"), fixtureTask(2, "14:30 Post")], nextOffset: null });
   const result = await dailyBriefing(date, { list, get: vi.fn() }, items, async () => [date]);
   expect(list).toHaveBeenCalledWith(expect.objectContaining({ from: date, through: date, status: "open" }));
-  expect(result.text).toContain("15:00 Uhr stehen zwei Dinge");
+  expect(result.text).toContain("14:30 Uhr und um 15:00 Uhr stehen mehrere Dinge");
   expect(result.text).toContain("mindestens ein Termin");
   expect(JSON.stringify(result.refs)).not.toContain("Schwimmen");
 });

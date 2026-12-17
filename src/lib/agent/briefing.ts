@@ -1,5 +1,6 @@
 import "server-only";
 import { berlinDay, nextBerlinMidnight } from "@/lib/berlin-date";
+import { singleClockTime } from "./task-clock";
 import { displayDate, displayTitle, taskTools, type TaskReads } from "./tasks";
 
 export function briefingDay(text: string, received: string) {
@@ -21,11 +22,6 @@ export function routinesForDay(notes: string[], day: string) {
   });
 }
 
-function clock(value: string) {
-  const times = [...value.matchAll(/\b([01]?\d|2[0-3])(?::([0-5]\d)(?:\s*Uhr)?|\s*Uhr)\b/giu)];
-  if (times.length === 1) return times[0][1].padStart(2, "0") + ":" + (times[0][2] ?? "00");
-}
-
 export async function dailyBriefing(day: string, reads: TaskReads, routines: string[], calendar?: () => Promise<string[]>) {
   const filter = { from: day, through: day, match: null };
   const [tasks, dates] = await Promise.all([
@@ -43,15 +39,12 @@ export async function dailyBriefing(day: string, reads: TaskReads, routines: str
   lines.push("", dates === undefined ? "Den Kalender habe ich nicht geprüft." :
     dates === null ? "Den Kalender konnte ich gerade nicht lesen." :
     dates.includes(day) ? "Im Familienkalender steht mindestens ein Termin." : "Im Familienkalender steht kein Termin.");
-  const times = new Set<string>();
+  const times = new Map<string, number>();
   for (const item of [...(tasks?.visible.map(task => task.title) ?? []), ...routines]) {
-    const at = clock(item);
-    if (!at) continue;
-    if (times.has(at)) {
-      lines.push("Um " + at + " Uhr stehen zwei Dinge gleichzeitig an. Passt das für euch?");
-      break;
-    }
-    times.add(at);
+    const at = singleClockTime(item);
+    if (at) times.set(at, (times.get(at) ?? 0) + 1);
   }
+  const conflicts = [...times].filter(([, count]) => count > 1).map(([at]) => at).sort();
+  if (conflicts.length) lines.push("Um " + conflicts.join(" Uhr und um ") + " Uhr stehen mehrere Dinge gleichzeitig an. Passt das für euch?");
   return { text: lines.join("\n"), refs: tasks ? { ...tasks, filter } : undefined };
 }

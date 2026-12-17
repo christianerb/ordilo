@@ -1,4 +1,9 @@
-const time = /\b(?:[01]?\d|2[0-3])(?::[0-5]\d(?:\s*Uhr)?|\s*Uhr)\b/giu;
+const time = /\b([01]?\d|2[0-3])(?::([0-5]\d)(?:\s*Uhr)?|\s*Uhr)\b/giu;
+
+export function singleClockTime(title: string) {
+  const times = [...title.matchAll(time)];
+  if (times.length === 1) return times[0][1].padStart(2, "0") + ":" + (times[0][2] ?? "00");
+}
 
 export function hasClockTime(title: string) {
   return title.match(time) !== null;
