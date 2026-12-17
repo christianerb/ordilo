@@ -1,4 +1,9 @@
 {
+  "functions": {
+    "src/app/api/whatsapp/webhook/route.ts": {
+      "regions": ["fra1"]
+    }
+  },
   "crons": [
     {
       "path": "/api/digest/run",
