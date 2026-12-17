@@ -1,0 +1,10 @@
+import { expect, it } from "vitest";
+import { researchCommand } from "../background";
+
+it("requires an explicit background research request or a precise control", () => {
+  expect(researchCommand("Recherchiere im Hintergrund: Ausflüge in Hamburg")).toBe("start");
+  expect(researchCommand("Wie weit ist die Recherche?")).toBe("status");
+  expect(researchCommand("Recherche abbrechen!")).toBe("cancel");
+  expect(researchCommand("Recherche abbrechen und dann buchen")).toBeUndefined();
+  expect(researchCommand("Bitte nicht im Hintergrund recherchieren")).toBeUndefined();
+});

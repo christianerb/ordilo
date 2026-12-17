@@ -15,7 +15,7 @@ import { inbound, replySchema, type Inbound, type Reply } from "./messages";
 
 type Backend = ReturnType<typeof createClient>;
 const jobSchema = z.object({
-  attempts: z.number().int().positive().optional(), proposal_id: z.uuid().nullish(), id: z.number(), event_key: z.string(), subject: z.string(), binding: z.uuid().nullable(),
+  research_parent: z.number().positive().nullish(), attempts: z.number().int().positive().optional(), proposal_id: z.uuid().nullish(), id: z.number(), event_key: z.string(), subject: z.string(), binding: z.uuid().nullable(),
   received_at: z.string(), payload: z.string(), phase: z.enum(["inbox", "outbox"]), lease: z.uuid(),
 });
 type Job = z.infer<typeof jobSchema>;
@@ -41,6 +41,10 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
     return info("Öffne in Ordilo die Verbindungen und aktualisiere die Liste. Prüfe deine Nummer und gib den Zugriff frei.");
   }
   if (!auth || !job.binding) return info("Öffne in Ordilo die Einstellungen und verbinde WhatsApp unter „Verbindungen“.");
+  if (job.research_parent) {
+    const { dialog } = await import("./dialog");
+    return dialog(client, config, { ...job, binding: job.binding }, auth, msg);
+  }
   if (msg.voice || msg.unsupported === "audio") {
     const privateReply = (text: string) => ({ private: true, text });
     if (!conversationalPilot(job.binding, msg.to) || !auth.scopes.includes("tasks.read")) {
@@ -201,6 +205,8 @@ async function processJob(client: Backend, config: Config, job: Job) {
         (output.private && !await authority(client, job)) ||
         Date.now() >= Date.parse(job.received_at) + 86400000 - 10000) return finish("dead");
     if (output.expires && Date.parse(output.expires) <= Date.now()) return finish("dead");
+    if (job.research_parent && (!job.binding || !conversationalPilot(job.binding, output.to) ||
+        process.env.ORDILO_AGENT_WEB !== "1")) return finish("dead");
     if (output.calendarRead && (!job.binding || process.env.ORDILO_AGENT_CALENDAR_BINDING !== job.binding)) return finish("dead");
     if (output.conversational || output.memoryRevision) {
       if (!job.binding || !(output.conversational ? conversationalPilot(job.binding, output.to) : whatsappPilot(job.binding))) return finish("dead");

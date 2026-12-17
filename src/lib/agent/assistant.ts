@@ -14,7 +14,7 @@ const holiday = holidayRequest.omit({ write: true });
 type Profile = { preferences: ReturnType<typeof publicProfile>; revision: string | null };
 type Input = {
   actor: string; received: string; text: string; profile: Profile;
-  pendingTasks?: number; listedTasks?: number;
+  researchOnly?: boolean; pendingTasks?: number; listedTasks?: number;
   calendar?: (from: string, through: string) => Promise<string[]>;
   privateNames?: () => Promise<string[]>; previous?: Exchange; reads: TaskReads;
 };
@@ -86,7 +86,10 @@ export async function converse(input: Input) {
     const hosts = process.env.ORDILO_BROWSER_HOSTS?.split(",").map(host => host.trim()).filter(Boolean);
     if (endpoint && hosts?.length) reads.openSource = browserTool(sources, endpoint, hosts);
   }
-  const allowReminder = /\b(?:erinner(?:e|ung|n)?|weck(?:e)?)\b/i.test(text);
+  if (input.researchOnly) {
+    for (const name of Object.keys(reads)) if (!["searchWeb", "openSource"].includes(name)) delete reads[name];
+  }
+  const allowReminder = !input.researchOnly && /\b(?:erinner(?:e|ung|n)?|weck(?:e)?)\b/i.test(text);
   if (!localBreak) delete reads.hamburgSchoolBreak;
   const decision = await runLoop(actor, {
     allowReminder, allowHolidayProposal: !!known,
@@ -112,6 +115,9 @@ Für Ferien im Kalender kann man direkt „Trag die Herbstferien ein“ schreibe
     message: JSON.stringify({ current: masked(text), previous, home: preferences.home, pendingTasks: input.pendingTasks, listedTasks: input.listedTasks }),
     reads,
   });
+  if (input.researchOnly && (!sources.size || decision.kind !== "answer")) {
+    return { private: true, text: searchFallback || "Ich konnte dafür keine verlässlichen öffentlichen Informationen finden." };
+  }
   if (decision.kind === "tasks") return;
   if (decision.kind === "holidayProposal") {
     if (!known) throw Error("No verified holiday");
