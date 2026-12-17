@@ -1,3 +1,39 @@
+create or replace function public.wa_remind(job bigint,claim uuid,operation text,content text,
+  due_at timestamptz default null,next_event text default null,body text default null,
+  original text default null,reply_to text default null)
+returns boolean language plpgsql security invoker set search_path='' as $$
+declare j public.wa_jobs; r public.wa_reminders;
+begin
+  select * into j from public.wa_jobs where id=job and lease=claim and phase='inbox' for update;
+  if not found or content is null or public.wa_authority(job,claim) is null then return false; end if;
+  perform 1 from public.channel_connections c join public.user_consents u on u.user_id=c.actor_id
+    where c.id=j.binding and u.ai_data_sharing='granted' for share of c,u;
+  if not found or public.wa_authority(job,claim) is null then return false; end if;
+  if operation='prepare' then
+    if due_at is null or due_at<=now() or due_at>j.received_at+interval '23 hours'
+       or next_event is null or next_event !~ '^[a-f0-9]{64}$' or body is null or length(body) not between 1 and 8192
+       then return false; end if;
+    insert into public.wa_reminders(source,binding,send_at,next_key,sealed)
+      values(j.id,j.binding,due_at,next_event,body);
+  elsif operation in ('confirm','cancel') then
+    select m.* into r from public.wa_reminders m join public.wa_jobs s on s.id=m.source
+      where s.id<job and s.binding=j.binding and s.subject=j.subject and s.grants=j.grants and s.phase='sent'
+        and s.event_key=original and s.sent_digest=reply_to and s.received_at>now()-interval '15 minutes'
+        and m.confirmed_by is null and m.send_at>now() for update of m;
+    if not found then return false; end if;
+    if operation='confirm' then
+      if r.send_at<=clock_timestamp()+interval '30 seconds' then return false; end if;
+      update public.wa_reminders set confirmed_by=job where source=r.source;
+    else
+      delete from public.wa_reminders where source=r.source;
+    end if;
+  else return false;
+  end if;
+  if not public.wa_finish(job,claim,'outbox',content) then raise exception 'Lost reminder lease'; end if;
+  return true;
+end;
+$$;
+
 create or replace function public.wa_release_reminders()
 returns void language plpgsql security invoker set search_path='' as $$
 begin
@@ -66,3 +102,13 @@ select cron.schedule('ordilo-wa-reminders','10 seconds',$job$
       where r.queued and r.send_at>now() and r.send_at<=now()+interval '30 seconds'
         and j.phase='outbox' and j.available_at<=now() and j.attempts<4);
 $job$);
+
+-- Include the authoritative cutoff even for previously sealed reminders.
+create or replace function public.wa_reminder_deadline(job bigint,claim uuid)
+returns timestamptz language sql stable security invoker set search_path='' as $$
+  select r.send_at from public.wa_jobs j join public.wa_reminders r on r.binding=j.binding
+    and (r.source=j.id or r.confirmed_by=j.id or r.next_key=j.event_key)
+    where j.id=job and public.wa_reminder_active(job,claim);
+$$;
+revoke all on function public.wa_reminder_deadline(bigint,uuid) from public,anon,authenticated;
+grant execute on function public.wa_reminder_deadline(bigint,uuid) to service_role;

@@ -5,7 +5,7 @@ import type { Inbound, Reply } from "./messages";
 
 type Client = ReturnType<typeof createClient>;
 type Job = { id: number; lease: string; received_at: string; event_key: string };
-const stale = { private: true, text: "Der Vorschlag gilt nicht mehr. Wann soll ich dich erinnern?" };
+const stale = { private: true, text: "Der Vorschlag ist abgelaufen oder die Zeit ist zu knapp. Nenn mir bitte eine neue Uhrzeit." };
 const label = (when: Date) => new Intl.DateTimeFormat("de-DE", {
   timeZone: "Europe/Berlin", weekday: "short", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit",
 }).format(when);
@@ -22,6 +22,9 @@ export async function offerReminder(client: Client, config: Config, job: Job, to
   if (!Number.isFinite(when.getTime()) || when.getTime() <= Date.now() ||
       when.getTime() > start + 23 * 3600000) {
     return { private: true, text: "Ich kann dich hier nur innerhalb der nächsten 23 Stunden erinnern. Welche Uhrzeit passt?" };
+  }
+  if (when.getTime() <= Date.now() + 30000) {
+    return { private: true, text: "Das ist zu knapp. Nenn mir bitte eine Uhrzeit mit etwas mehr Vorlauf." };
   }
   const next = digest(config, "reminder", job.event_key);
   const proposal = {

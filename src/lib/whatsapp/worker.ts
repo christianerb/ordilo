@@ -192,11 +192,6 @@ async function processJob(client: Backend, config: Config, job: Job) {
       if (!consent.data || (consent.data.revision ?? null) !== (output.memoryRevision ?? null)) return finish("dead");
     }
     if ((output.deferred || output.fileSearch) && (!job.binding || !conversationalPilot(job.binding, output.to))) return finish("dead");
-    if (output.reminder) {
-      const active = await client.rpc("wa_reminder_active", { job: job.id, claim: job.lease });
-      if (active.error) throw Error("Reminder check failed");
-      if (!active.data) return finish("dead");
-    }
     if (output.statusFile) {
       const status = await client.rpc("wa_file_status_allowed", { job: job.id, claim: job.lease, doc: output.statusFile });
       if (status.error) throw Error("File status check failed");
@@ -207,6 +202,11 @@ async function processJob(client: Backend, config: Config, job: Job) {
       const { data, error } = await client.rpc("wa_file_access", { job: job.id, claim: job.lease, doc: output.fileRef });
       if (error) throw new Error("File check failed");
       if (!data) return finish("dead");
+    }
+    if (output.reminder) {
+      const deadline = await client.rpc("wa_reminder_deadline", { job: job.id, claim: job.lease });
+      if (deadline.error) throw Error("Reminder check failed");
+      if (!deadline.data || !(Date.parse(deadline.data) > Date.now())) return finish("dead");
     }
     const sent = await deliver(config, output.to, output, job.attempts);
     return sent ? finish("sent", sent) : finish("retry");

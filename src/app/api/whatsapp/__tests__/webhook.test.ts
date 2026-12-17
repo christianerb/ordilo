@@ -195,3 +195,35 @@ it("does not resend after Meta accepted a message and the database refused the l
       { stage: "checkpoint", phase: "outbox", attempt: 1 });
   } finally { log.mockRestore(); }
 });
+
+it("does not start delivery when a reminder expires during its final check", async () => {
+  const config = whatsappConfig()!;
+  const send = vi.fn();
+  vi.stubGlobal("fetch", send);
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP", "1");
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", id);
+  vi.stubEnv("ORDILO_AGENT_LOOP", "1");
+  vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", number);
+  const now = Date.now();
+  const expires = new Date(now + 1000).toISOString();
+  const jobs = [{ id: 1, subject: digest(config, "sender", number), binding: id, event_key: "e", lease: id,
+    received_at: new Date(now).toISOString(), phase: "outbox", payload: seal(config, "outbox:e",
+      { deferred: true, reminder: true, text: "Test", to: number, private: true, expires }) }];
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(now);
+    rpc.mockImplementation(name => {
+      if (name === "wa_claim_reminder") return { data: jobs.shift() };
+      if (name === "wa_authority") return { data: { actor: id, family: id, scopes: ["tasks.read"] } };
+      if (name === "wa_reminder_deadline") {
+        vi.setSystemTime(now + 1001);
+        return { data: expires };
+      }
+      return { data: true };
+    });
+    await drainWhatsApp({ rpc } as never, true);
+    expect(rpc).toHaveBeenCalledWith("wa_reminder_deadline", { job: 1, claim: id });
+    expect(rpc).toHaveBeenCalledWith("wa_finish", expect.objectContaining({ outcome: "dead" }));
+    expect(send).not.toHaveBeenCalled();
+  } finally { vi.useRealTimers(); }
+});

@@ -33,6 +33,9 @@ begin
   insert into public.wa_jobs(event_key,subject,binding,received_at,available_at,lease,grants)
     values('click',h,b,now(),now()+interval '60 seconds',l,g) returning id into click;
   assert not public.wa_remind(click,l,'confirm','ack',original=>'first',reply_to=>'unrelated');
+  update public.wa_reminders set send_at=now()+interval '10 seconds' where source=n;
+  assert not public.wa_remind(click,l,'confirm','ack',original=>'first',reply_to=>'sent1');
+  update public.wa_reminders set send_at=now()+interval '1 hour' where source=n;
   assert public.wa_remind(click,l,'confirm','ack',original=>'first',reply_to=>'sent1');
   assert not public.wa_remind(click,l,'confirm','ack',original=>'first',reply_to=>'sent1');
   update public.wa_jobs set lease=l,available_at=now()+interval '60 seconds' where id=click;
@@ -63,6 +66,7 @@ begin
   assert not public.wa_reminder_active(delivery,l);
   update public.wa_reminders set send_at=now()+interval '20 seconds' where source=n;
   assert public.wa_reminder_active(delivery,l);
+  assert public.wa_reminder_deadline(delivery,l)=now()+interval '20 seconds';
   update public.user_consents set ai_data_sharing='declined' where user_id=a;
   update public.user_consents set ai_data_sharing='granted' where user_id=a;
   assert not public.wa_reminder_active(delivery,l);
