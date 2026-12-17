@@ -1,17 +1,13 @@
 import "server-only";
 import { z } from "zod";
 import type { Browser } from "playwright-core";
-import { isSafePublicSourceUrl } from "@ordilo/chat-contract";
+import { publicPage } from "./public-source";
 import type { ReadTool } from "./loop";
 
 const choice = z.strictObject({ source: z.number().int().min(1).max(3) });
 
 export function approvedSource(url: string, hosts: string[]) {
-  if (!isSafePublicSourceUrl(url)) return false;
-  const parsed = new URL(url);
-  return hosts.includes(parsed.hostname) && !parsed.port && !parsed.search &&
-    !parsed.hash && /^\/[\p{L}\d._/-]*$/u.test(parsed.pathname) &&
-    !/\b(login|logout|auth|oauth|account|admin|delete|unsubscribe)\b/i.test(parsed.pathname);
+  return publicPage(url) && hosts.includes(new URL(url).hostname);
 }
 
 export function boundedHtml(headers: Record<string, string>) {
@@ -71,6 +67,7 @@ export function sourceLinks(sources: Set<string>, opened: string) {
 }
 
 export function browserTool(sources: Set<string>, endpoint: string, hosts: string[], onRead?: (url: string) => void): ReadTool {
+  const unrestrictedHosts = endpoint === "sandbox" && hosts.length === 1 && hosts[0] === "public";
   let opened = false;
   return {
     description: "Öffne eine öffentliche Quelle aus searchWeb per Nummer (ab 1) für mehr Details. Nur einmal.",
@@ -78,7 +75,7 @@ export function browserTool(sources: Set<string>, endpoint: string, hosts: strin
     async read(args, signal) {
       const raw = [...sources][choice.parse(args).source - 1];
       const url = raw && canonical(raw);
-      if (opened || !url || !approvedSource(url, hosts) || (endpoint !== "sandbox" && new URL(endpoint).protocol !== "wss:")) return { unavailable: true };
+      if (opened || !url || !(unrestrictedHosts ? publicPage(url) : approvedSource(url, hosts)) || (endpoint !== "sandbox" && new URL(endpoint).protocol !== "wss:")) return { unavailable: true };
       opened = true;
       if (endpoint === "sandbox") {
         try {

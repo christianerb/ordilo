@@ -1,23 +1,48 @@
 import "server-only";
+import { publicPage } from "./public-source";
 import lock from "./browser-runtime-lock.json";
+
+const denied = [
+  "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16",
+  "172.16.0.0/12", "192.0.0.0/24", "192.0.2.0/24", "192.88.99.0/24", "192.168.0.0/16",
+  "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "224.0.0.0/4", "240.0.0.0/4",
+];
 
 // Executed inside an empty VM. No application files, credentials or chat history.
 export const downloadPage = String.raw`
 import { writeFile } from "node:fs/promises";
-const response = await fetch(process.argv[1], {
-  redirect: "error", signal: AbortSignal.timeout(6000),
-  headers: { accept: "text/html", "accept-encoding": "identity" }
+import { lookup } from "node:dns/promises";
+import { get } from "node:https";
+import { BlockList, isIPv4 } from "node:net";
+const blocked = new BlockList();
+for (const range of ${JSON.stringify(denied)}) {
+  const [base, bits] = range.split("/");
+  blocked.addSubnet(base, Number(bits));
+}
+const url = new URL(process.argv[1]);
+const signal = AbortSignal.timeout(6000);
+const records = await lookup(url.hostname + ".", { family: 4, all: true });
+if (!records.length || records.some(({address}) => !isIPv4(address) || blocked.check(address))) process.exit(1);
+// Pin the checked address without changing SNI, Host or certificate verification.
+const response = await new Promise((resolve, reject) => {
+  get(url, {
+    agent: false, family: 4, signal,
+    lookup: (_, options, done) => done(null, records[0].address, 4),
+    headers: { accept: "text/html", "accept-encoding": "identity" }
+  }, resolve).on("error", reject);
 });
-if (response.status !== 200 || !/^text\/html\b/i.test(response.headers.get("content-type") || "") ||
-    Number(response.headers.get("content-length")) > 2000000) process.exit(1);
+const headers = response.headers;
+if (response.statusCode !== 200 || !/^text\/html(?:;|$)/i.test(headers["content-type"] || "") ||
+    (headers["content-encoding"] || "identity") !== "identity" ||
+    Number(headers["content-length"]) > 2000000) process.exit(1);
 const bytes = [];
 let size = 0;
-for await (const part of response.body) {
+for await (const part of response) {
   size += part.length;
   if (size > 2000000) process.exit(1);
   bytes.push(part);
 }
-if (!size) process.exit(1);
+if (!size || !response.complete) process.exit(1);
 await writeFile("source.html", Buffer.concat(bytes));
 `;
 
@@ -42,11 +67,9 @@ try {
   await page.setContent(html, { waitUntil: "domcontentloaded" });
   const main = page.locator("main, [role=main], article").first();
   const root = await main.count() ? main : page.locator("body");
-  const summaries = root.locator("details:not([open]) > summary");
-  for (let i = 0; i < 3 && await summaries.count(); i++) {
-    if (!await summaries.first().isVisible()) break;
-    await summaries.first().click({ timeout: 600 });
-  }
+  await root.locator("details").evaluateAll(nodes => {
+    for (const node of nodes.slice(0, 3)) node.setAttribute("open", "");
+  });
   const result = (await root.innerText()).replace(/\\s+/g," ").trim().slice(0,4000);
   if (!result) throw Error("No readable page");
   await writeFile("/tmp/result.txt", result);
@@ -55,12 +78,11 @@ try {
 
 const policy = (host: string) => ({
   allow: [host],
-  subnets: { deny: ["0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16",
-    "172.16.0.0/12", "192.168.0.0/16", "224.0.0.0/4", "240.0.0.0/4"] },
+  subnets: { deny: denied },
 });
 
-// The caller supplies only a previously validated search result on the configured host list.
 export async function inspectSandbox(url: string, parent: AbortSignal) {
+  if (!publicPage(url)) throw Error("Invalid source");
   const { Sandbox } = await import("@vercel/sandbox");
   const signal = AbortSignal.any([parent, AbortSignal.timeout(25000)]);
   const vm = await Sandbox.create({ architecture: "amd64", persistent: false, timeout: 30000,

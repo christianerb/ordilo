@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from "vitest";
+import { publicPage } from "../public-source";
 import { browserTool, sourceLinks } from "../browser";
 import { downloadPage, renderPage } from "../sandbox-reader";
 
@@ -66,4 +67,51 @@ it("reports only the startup stage and HTTP status if the image is unavailable",
   expect(result).toEqual({ unavailable: true });
   expect(warn).toHaveBeenCalledWith("ordilo.browser_failed", { stage: "create", status: 404 });
   expect(JSON.stringify(warn.mock.calls)).not.toContain("private details");
+});
+
+it("opens a new public domain once, only in the sandbox", async () => {
+  const sources = new Set(["https://www.zoo-berlin.de/de/%C3%B6ffnungszeiten"]);
+  const hosts = ["public"];
+  await expect(browserTool(sources, "wss://example.org", hosts).read({ source: 1 }, signal))
+    .resolves.toEqual({ unavailable: true });
+  vm.runCommand.mockResolvedValueOnce(ok).mockResolvedValueOnce(ok).mockResolvedValueOnce(ok);
+  const tool = browserTool(sources, "sandbox", hosts);
+  expect(await tool.read({ source: 1 }, signal)).toEqual({ untrustedPage: "Ferien" });
+  expect(vm.update.mock.calls[0][0].networkPolicy.allow).toEqual(["www.zoo-berlin.de"]);
+  expect(await tool.read({ source: 1 }, signal)).toEqual({ unavailable: true });
+  expect(create).toHaveBeenCalledOnce();
+});
+
+it("keeps public book and author pages readable", () => {
+  expect(publicPage("https://books.google.com/")).toBe(true);
+  expect(publicPage("https://example.org/author/")).toBe(true);
+});
+
+it("blocks internal, authentication and transactional destinations even in public mode", async () => {
+  for (const target of ["127.1", "8.8.8.8", "[::1]", "metadata.google.internal", "intranet", "*.org",
+    "login.example.org", "example.org/sign-in", "example.org/%6cogin", "example.org/%256cogin",
+    "example.org/ticketbuchung", "example.org/buchungsformular", "example.org/bookingform",
+    "example.org/onlinebuchung", "example.org/buchen", "example.org/reservieren", "example.org/checkout", "example.org/booking",
+    "example.org:8080", "example.org/?token=x", "example.org/#login", "user@example.org"]) {
+    const tool = browserTool(new Set(["https://" + target]), "sandbox", ["public"]);
+    expect(await tool.read({ source: 1 }, signal), target).toEqual({ unavailable: true });
+  }
+  expect(create).not.toHaveBeenCalled();
+});
+
+it("rejects mixed DNS answers before connecting and pins the one verified address", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const script = downloadPage
+    .replace('import { lookup } from "node:dns/promises";',
+      'const lookup = async () => process.argv.slice(2).map(address => ({address}));')
+    .replace('import { get } from "node:https";', `
+      function get(url, options) {
+        options.lookup(url.hostname, {}, (_, ip, family) =>
+          process.exit(ip === "93.184.216.34" && family === 4 && url.hostname === "www.hamburg.de" ? 0 : 2));
+      }`);
+  const run = (...ips: string[]) => spawnSync(process.execPath, ["--input-type=module", "-e", script, url, ...ips]).status;
+  expect(run("93.184.216.34")).toBe(0);
+  for (const ip of ["10.1.1.1", "169.254.169.254", "100.64.1.1", "198.18.1.1", "::1"]) {
+    expect(run("93.184.216.34", ip)).toBe(1);
+  }
 });
