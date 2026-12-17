@@ -14,6 +14,8 @@ export function memoryCommand(input: string) {
   if (/^(was hast du dir gemerkt|was weißt du über mich|zeige? (?:mir )?meine notizen)[?!.]*$/i.test(text))
     return { kind: "show" } as const;
   if (/^vergiss alles(?:,? was du dir gemerkt hast)?[.!]*$/i.test(text)) return { kind: "clear" } as const;
+  const lookup = /^(?:was hast du dir (?:noch )?(?:über|zu)|was steht in meinen notizen (?:über|zu)|such(?:e)? in meinen notizen nach) (.{2,100}?)\s*(?: gemerkt)?[?!.]*$/iu.exec(text);
+  if (lookup) return { kind: "lookup", topic: lookup[1] } as const;
   const emojis = /^(?:antworte (?:mir )?(?:bitte )?(?:ab jetzt )?)?(mit|ohne) emojis?[.!]*$/i.exec(text);
   if (emojis) return { kind: "style", emojis: emojis[1].toLowerCase() === "mit" } as const;
   const length = /^antworte (?:mir )?(?:bitte )?(?:ab jetzt |immer |wieder )?(kurz|knapp|normal)[.!]*$/i.exec(text);
@@ -26,6 +28,19 @@ export type MemoryCommand = NonNullable<ReturnType<typeof memoryCommand>>;
 export function editMemory(current: Memory, command: MemoryCommand): { text: string; next?: Memory | null } {
   const { notes, short, emojis } = current;
   switch (command.kind) {
+    case "lookup": {
+      // Only local matching. Never include a stored note in the model prompt.
+      const words = (value: string) => value.normalize("NFC").toLocaleLowerCase("de")
+        .match(/[\p{L}\p{N}]+/gu) ?? [];
+      const terms = words(command.topic).filter(word => !["der", "die", "das", "den", "dem", "unser", "unsere", "meine"].includes(word));
+      const hits = terms.length ? notes.filter(note => {
+        const tokens = new Set(words(note));
+        return terms.every(term => tokens.has(term));
+      }) : [];
+      if (!hits.length) return { text: "Dazu finde ich in deinen Notizen nichts. Was soll ich mir dazu merken?" };
+      return { text: hits.length === 1 ? "Du hast mir das hier gesagt\n„" + hits[0] + "“"
+        : "Das habe ich mir dazu gemerkt\n• " + hits.join("\n• ") };
+    }
     case "show": {
       const items = [...notes];
       if (short !== undefined) items.push(short ? "Kurze Bestätigungen" : "Normale Bestätigungen");

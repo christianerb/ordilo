@@ -28,6 +28,9 @@ export function proposalText(p: Preview, received: string) {
   const when = next ? dayLabel(next, received) : null;
   if (p.action === "tasks.create") {
     if (!p.values.title) throw new Error("Missing task title");
+    if (when && /\b(?:[01]?\d|2[0-3])(?::[0-5]\d|\s*Uhr)\b/iu.test(p.values.title)) {
+      return "Für " + when + " habe ich „" + displayTitle(p.values.title) + "“ verstanden. Passt das so für deine Liste?";
+    }
     return "Soll ich dir " + quote(p.values.title) + (when ? " für " + when : " ohne Datum") + " auf die Liste setzen?";
   }
   if (!p.title) throw new Error("Missing task target");
