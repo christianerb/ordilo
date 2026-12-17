@@ -33,11 +33,11 @@ describe("Ordilo pilot scenarios", () => {
     expect(briefingRequest(input,received).day).toBeUndefined();
   });
 
-  it.each(["recipient","binding","loop","consent","propose","read","writeFlag","calendarFlag","enabled"])(
+  it.each(["disabled","recipient","binding","loop","consent","propose","read","writeFlag","calendarFlag","enabled"])(
     "requires every permission before offering calendar changes (%s)", variant => {
       const binding = randomUUID();
       const recipient = "49123456789";
-      vi.stubEnv("ORDILO_AGENT_WHATSAPP","1");
+      vi.stubEnv("ORDILO_AGENT_WHATSAPP",variant === "disabled" ? "0" : "1");
       vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS",variant === "binding" ? randomUUID() : binding);
       vi.stubEnv("ORDILO_AGENT_LOOP",variant === "loop" ? "0" : "1");
       vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT",variant === "recipient" ? "" : recipient);
