@@ -82,7 +82,7 @@ const queue = [parse(html.toString("utf8"))];
 let base = url;
 let baseSeen = false;
 const scripts = new Set();
-while (queue.length && scripts.size < 8) {
+while (queue.length && scripts.size < 12) {
   const node = queue.pop();
   if (node.childNodes) for (let i = node.childNodes.length - 1; i >= 0; i--) queue.push(node.childNodes[i]);
   if (node.tagName === "base" && !baseSeen) {

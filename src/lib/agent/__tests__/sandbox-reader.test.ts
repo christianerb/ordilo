@@ -198,10 +198,10 @@ it("strips tracking and upgrades legacy links before rechecking the target", asy
 });
 
 it("discovers public resources beyond fixed paths without allowing actions or secrets", () => {
-  for (const path of ["v3/museums/42/hours.json", "api/v2/pokemon/?limit=151", "v2/rates?base=EUR&quotes=USD,JPY"]) {
+  for (const path of ["api/authors", "api/borders", "api/nature-reserves", "v3/museums/42/hours.json", "api/v2/pokemon/?limit=151", "v2/rates?base=EUR&quotes=USD,JPY"]) {
     expect(publicDataUrl(url, "https://data.example.org/" + path, true)).toBe(true);
   }
-  for (const path of ["v3/auth/start", "v3/makeBooking", "confirm-reservation", "api/session", "tickets/buchen",
+  for (const path of ["api/bookTickets", "api/buyTicket", "api/addToCart", "api/addtocart", "api/placeOrder", "api/bookflight", "v3/auth/start", "v3/makeBooking", "confirm-reservation", "api/session", "tickets/buchen",
     "v2/order", "api/items?key=hidden", "oauth2", "v1/login", "v1/create", "v1/redirect", "v2/%6cogin"]) {
     expect(publicDataUrl(url, "https://data.example.org/" + path, true), path).toBe(false);
   }
