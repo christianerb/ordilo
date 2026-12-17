@@ -279,3 +279,12 @@ it("prepares a single spoken pickup without planning, background work or an alar
   expect(understand).not.toHaveBeenCalled();
   expect(calls()).toEqual(["wa_reserve","wa_prepare"]);
 });
+
+it("never guesses which task to undo", async () => {
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP", "1");
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", job.binding);
+  vi.stubEnv("ORDILO_AGENT_LOOP", "1");
+  vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", config.number);
+  expect((await text("Rückgängig"))?.text).toContain("ursprünglichen");
+  expect(calls()).not.toContain("wa_undo_update");
+});
