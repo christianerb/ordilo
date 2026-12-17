@@ -4,7 +4,7 @@ import { taskSummarySchema, scopesSchema } from "@ordilo/action-contract";
 import type { createClient } from "@/lib/supabase/admin";
 import { conversationalPilot, extendedPilot, whatsappPilot } from "@/lib/agent/capabilities";
 import { transcribeNote, type VoiceTiming } from "./voice";
-import { permissions, calendarWrites } from "./permissions";
+import { permissions, calendarWrites, calendarPrefix } from "./permissions";
 import { archiveAllowed, archiveSearch } from "./selected-archive";
 import { researchCommand } from "./background";
 import { decideReminder } from "./reminders";
@@ -78,7 +78,7 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
     const result = await calendarAction(client, config, job, msg, auth.family);
     if (result) return result;
   }
-  if (msg.command === "text" && !msg.part && !msg.afterFile && /^(?:(?:verschiebe|lösche) (?:den )?)?termin /iu.test(msg.text)) {
+  if (msg.command === "text" && !msg.part && !msg.afterFile && calendarPrefix.test(msg.text)) {
     return { private: true, text: "Ich habe keinen Termin geändert. Prüfe „Meine Freigaben“ oder nenne Titel, Datum und Uhrzeit, etwa „Termin Zahnarzt morgen um 15 Uhr“." };
   }
   if (msg.unsupported === "file" && extendedPilot(job.binding, msg.to)) {

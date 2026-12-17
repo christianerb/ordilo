@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { calendarPrefix } from "./permissions";
 import { checkSlot } from "@/lib/agent/availability";
 import { berlinDay } from "@/lib/berlin-date";
 import type { createClient } from "@/lib/supabase/admin";
@@ -57,9 +58,12 @@ export async function calendarAction(client: ReturnType<typeof createClient>, co
     return reply(results[outcome] ?? stale);
   }
   if (msg.command !== "text" || msg.part || msg.afterFile) return;
-  const match = /^(?:(verschiebe|lösche) (?:den )?)?termin\s+(.+?)\s+(?:am )?(heute|morgen|\d{2}\.\d{2}\.\d{4})(?: auf (?:den )?(heute|morgen|\d{2}\.\d{2}\.\d{4}))?(?: (?:um|von) (\d{1,2}(?::\d\d)?)(?: uhr)?(?: bis (\d{1,2}(?::\d\d)?)(?: uhr)?)?)?(?: (wöchentlich|alle zwei wochen|monatlich|jährlich))?[.!]?$/iu.exec(msg.text);
+  const prefix = calendarPrefix.exec(msg.text);
+  if (!prefix) return;
+  const verb = prefix[1];
+  const match = /^(.+?)\s+(?:am )?(heute|morgen|\d{2}\.\d{2}\.\d{4})(?: auf (?:den )?(heute|morgen|\d{2}\.\d{2}\.\d{4}))?(?: (?:um|von) (\d{1,2}(?::\d\d)?)(?: uhr)?(?: bis (\d{1,2}(?::\d\d)?)(?: uhr)?)?)?(?: (wöchentlich|alle zwei wochen|monatlich|jährlich))?[.!]?$/iu.exec(msg.text.slice(prefix[0].length));
   if (!match) return;
-  const [,verb,title,first,next,from,to,frequency] = match;
+  const [,title,first,next,from,to,frequency] = match;
   const action = verb?.toLowerCase() === "lösche" ? "delete" : verb ? "move" : "create";
   const day = date(first.toLowerCase(),job.received_at);
   const help = reply("Wie soll der Termin aussehen? Zum Beispiel „Termin Zahnarzt morgen um 15 Uhr“ oder „Verschiebe Termin Zahnarzt morgen auf 22.12.2026 um 16 Uhr“.");
