@@ -58,3 +58,12 @@ it("never marks a failed page as read and stops the VM if the firewall cannot cl
   expect(opened).not.toHaveBeenCalled();
   expect(vm.stop).toHaveBeenCalledOnce();
 });
+
+it("reports only the startup stage and HTTP status if the image is unavailable", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  create.mockRejectedValueOnce({ response: { status: 404 }, message: "private details" });
+  const result = await browserTool(new Set([url]), "sandbox", hosts).read({ source: 1 }, signal);
+  expect(result).toEqual({ unavailable: true });
+  expect(warn).toHaveBeenCalledWith("ordilo.browser_failed", { stage: "create", status: 404 });
+  expect(JSON.stringify(warn.mock.calls)).not.toContain("private details");
+});

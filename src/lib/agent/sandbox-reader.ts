@@ -48,10 +48,8 @@ try {
     await summaries.first().click({ timeout: 600 });
   }
   const result = (await root.innerText()).replace(/\\s+/g," ").trim().slice(0,4000);
-  if (!result) {
-    console.error("empty-page", html.length, await main.count(), /captcha|challenge|robot/i.test(html), /Schulgruppen/i.test(html));
-    process.exitCode = 4;
-  } else await writeFile("/tmp/result.txt", result);
+  if (!result) throw Error("No readable page");
+  await writeFile("/tmp/result.txt", result);
 } finally { await browser.close(); }
 `;
 
@@ -67,17 +65,8 @@ export async function inspectSandbox(url: string, parent: AbortSignal) {
   const signal = AbortSignal.any([parent, AbortSignal.timeout(25000)]);
   const vm = await Sandbox.create({ architecture: "amd64", persistent: false, timeout: 30000,
     networkPolicy: policy("registry.npmjs.org"), signal }).catch((error: unknown) => {
-    const err = error as { name?: string; response?: { status?: number }; json?: { error?: { code?: string } } };
-    const code = err?.json?.error?.code;
-    const status = err?.response?.status;
-    console.warn("ordilo.browser_failed", {
-      stage: "create",
-      hint: ["image", "runtime", "timeout", "subnet", "cidr", "network", "architecture", "region", "limit", "firewall", "oidc", "billing", "plan", "permission", "token", "schema"].filter(
-        word => error instanceof Error && error.message.toLowerCase().includes(word)),
-      status: Number.isInteger(status) ? status : undefined,
-      reason: err?.name === "VercelOidcContextError" ? "identity" :
-        code && /^(?:forbidden|not_found|bad_request|invalid_[a-z_]{1,24}|unauthorized|rate_limit_exceeded|payment_required)$/.test(code) ? code : "unavailable",
-    });
+    const status = (error as { response?: { status?: number } })?.response?.status;
+    console.warn("ordilo.browser_failed", { stage: "create", status: Number.isInteger(status) ? status : undefined });
     throw Error("Browser initialization failed");
   });
   let stage = "install";
@@ -97,15 +86,10 @@ export async function inspectSandbox(url: string, parent: AbortSignal) {
     await vm.update({ networkPolicy: "deny-all" });
     stage = "render";
     const rendered = await run(renderPage);
-    if (rendered.exitCode) {
-      const stderr = await rendered.stderr();
-      console.warn("ordilo.browser_render", { empty: stderr.match(/empty-page [0-9]+ [0-9]+ (?:true|false) (?:true|false)/)?.[0], dependencies: stderr.match(/shared libraries: (lib[\w.-]{2,40}\.so[\d.]*)/)?.[1], timeout: /Timeout/.test(stderr) });
-      throw Error("Browser failed");
-    }
+    if (rendered.exitCode) throw Error("Browser failed");
     stage = "result";
     const bytes = await vm.readFileToBuffer({ path: "/tmp/result.txt" }, { signal });
     const text = bytes?.toString("utf8").trim();
-    stage = !bytes ? "absent" : !text ? "empty" : "size";
     if (!text || text.length > 4000) throw Error("Invalid page");
     return text;
   } catch {
