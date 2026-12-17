@@ -28,7 +28,14 @@ vi.mock("@/lib/analytics/api-usage", () => ({
         expect(JSON.parse(output)).toEqual({ from: "2027-10-11", through: "2027-10-22", occupied: ["2027-10-13"] });
       }
       const reminder = JSON.stringify(request.input).includes("Koffer packen");
-      const [name, args] = JSON.stringify(request.input).includes("Trag die bitte ein") ? ["holidayProposal", {}]
+      const background = JSON.stringify(request.input).includes("Recherchiere im Hintergrund");
+      if (background) {
+        expect(request.tools.map((tool: { name: string }) => tool.name)).not.toEqual(
+          expect.arrayContaining(["tasks", "holidayProposal"]));
+        expect(request.tools.every((tool: { name: string }) => ["searchWeb", "openSource", "finish"].includes(tool.name))).toBe(true);
+      }
+      const [name, args] = background ? ["finish", { text: "Ungeprüft" }]
+        : JSON.stringify(request.input).includes("Trag die bitte ein") ? ["holidayProposal", {}]
         : reminder ? ["reminder", { text: "Koffer packen", at: new Date(Date.now() + 3600000).toISOString() }]
         : completed === 0 ? ["hamburgSchoolBreak", { name: "Herbstferien", year: 2027 }]
         : completed === 1 ? ["busyDays", { from: "2027-10-11", through: "2027-10-22" }]
@@ -355,6 +362,15 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
     expect(replies.at(-1)?.text?.body).toContain("Familienkalender");
     await clickProposal(holidays);
     expect(await calendar()).toEqual([{ title: "Herbstferien Hamburg", starts_on: "2027-10-11", ends_on: "2027-10-22", all_day: true }]);
+    const research = "Recherchiere im Hintergrund die Herbstferien in Hamburg und trag sie ein";
+    vi.stubEnv("ORDILO_AGENT_WEB", "0");
+    await ask(research);
+    expect(replies.at(-1)?.text?.body).toContain("nicht verfügbar");
+    vi.stubEnv("ORDILO_AGENT_WEB", "1");
+    await ask(research);
+    expect(replies.at(-2)?.text?.body).toContain("Recherche abbrechen");
+    expect(replies.at(-1)?.text?.body).toContain("keine verlässlichen");
+    expect(await calendar()).toHaveLength(1);
     await ask("Aufgabe für morgen, das Paket holen.");
     const original = replies.length;
     await ask("15 Uhr", "sent-" + original);

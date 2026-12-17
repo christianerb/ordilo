@@ -14,6 +14,7 @@ import { PlanningError, runAgentTurn } from "@/lib/agent/run";
 import type { Intent, revisionPatch } from "@/lib/agent/contracts";
 import { proposalText, savedText } from "@/lib/agent/task-copy";
 import { memoryCommand } from "@/lib/agent/memory";
+import { researchCommand, researchJob } from "./background";
 import { memoryStore } from "./memory";
 import { directReply, missingTaskTime, timedTaskRequest } from "@/lib/agent/replies";
 import { briefingDay, dailyBriefing } from "@/lib/agent/briefing";
@@ -28,7 +29,7 @@ import { understand } from "./intent";
 
 type Job = {
   id: number; lease: string; event_key: string; subject: string; binding: string;
-  received_at: string; proposal_id?: string | null;
+  research_parent?: number | null; received_at: string; proposal_id?: string | null;
 };
 const preview = z.object({
   action: z.enum(["tasks.create", "tasks.update", "tasks.complete"]),
@@ -118,11 +119,19 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     if (split.error || !split.data) throw new Error("Split failed");
     return null;
   }
+  const control = researchCommand(msg.text);
+  if (control && (!conversational || !enabled || msg.part || msg.context ||
+      (control === "start" && process.env.ORDILO_AGENT_WEB !== "1"))) {
+    return reply("Die Hintergrundrecherche ist für diese Nachricht nicht verfügbar.");
+  }
   async function pilot() {
     if (conversational && msg.part?.purpose === "clock") {
       return reply("Woran und wann soll ich dich erinnern? Schreib mir bitte beides zusammen, dann kannst du es bestätigen.");
     }
     const source = { ...lease, reply_to: msg.context ? digest(config, "sent", msg.context) : undefined };
+    if (!job.research_parent && control === "start") {
+      return researchJob(client, config, job, msg.to, msg.text, control);
+    }
     const quick = conversational && !msg.part && !msg.context ? quickRequest(msg.text, job.received_at) : undefined;
     if (quick?.kind === "reminder") {
       const safe = await ordinaryReminder(auth.actor, msg.text).catch(() => { throw new PlanningError("Check failed"); });
@@ -132,10 +141,10 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     const day = conversational && !msg.part && !msg.context ? briefingDay(msg.text, job.received_at) : undefined;
     const standalone = quick?.kind === "direct";
     const clock = conversational && !msg.part ? clockCorrection(msg.text) : undefined;
-    const chat = conversational && !day && !quick && !msg.part && (msg.context || !timedTaskRequest(msg.text));
+    const chat = !!job.research_parent || conversational && !day && !quick && !msg.part && (msg.context || !timedTaskRequest(msg.text));
     const [history, pending, profile] = await Promise.all([
-      !day && !standalone && auth.scopes.includes("tasks.read") ? client.rpc("wa_agent_context", source) : null,
-      !day && !standalone && propose && !msg.part ? client.rpc("wa_revision_sources", source) : null,
+      !job.research_parent && !day && !standalone && auth.scopes.includes("tasks.read") ? client.rpc("wa_agent_context", source) : null,
+      !job.research_parent && !day && !standalone && propose && !msg.part ? client.rpc("wa_revision_sources", source) : null,
       chat && !msg.context ? memoryStore(client, config, job, auth).profile()
         .catch(() => { throw new PlanningError("Profile unavailable"); }) : null,
     ]);
@@ -177,7 +186,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         const { converse } = await import("@/lib/agent/assistant");
         const answer = await converse({
           actor: auth.actor, received: job.received_at, text: msg.text, reads,
-          pendingTasks: sources.length, listedTasks: context?.visible.length,
+          researchOnly: !!job.research_parent, pendingTasks: sources.length, listedTasks: context?.visible.length,
           calendar: process.env.ORDILO_AGENT_CALENDAR_BINDING === job.binding
             ? (from, through) => busyDays(client, auth.family, from, through) : undefined,
           privateNames: async () => {
@@ -187,6 +196,11 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           },
           previous: context?.exchange, profile: profile ?? await memoryStore(client, config, job, auth).profile(),
         });
+        if (job.research_parent) {
+          if (!answer?.text) throw new PlanningError("Missing research result");
+          return { private: true, text: "Zu deiner Recherche\n" + answer.text, conversational: true,
+            memoryRevision: profile?.revision ?? undefined };
+        }
         if (answer?.holidayOffer) {
           return await holidays(client, config, { ...job, binding: job.binding }, auth, msg, answer.holidayOffer) ?? stale;
         }
@@ -215,6 +229,12 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       default: return reply(result.text);
     }
   }
+  if (job.research_parent) {
+    if (!conversational || !enabled || process.env.ORDILO_AGENT_WEB !== "1" || msg.context || msg.part ||
+        control !== "start" || !await hasAiDataSharingConsent(auth.actor, client)) return stale;
+    return pilot();
+  }
+  if (control === "cancel" || control === "status") return researchJob(client, config, job, msg.to, msg.text, control);
   let intent = msg.part;
   if (intent && enabled) {
     if (!await hasAiDataSharingConsent(auth.actor, client)) return stale;

@@ -84,3 +84,19 @@ it.each([" (Quelle: hamburg.de).", ". [1]", ".\nQuellen\n• hamburg.de",
   expect(result?.text).toBe("Geöffnet bis 18 Uhr.");
   expect(result?.refs?.exchange?.answer).toBe(result?.text);
 });
+
+it("isolates background research from private tools and rejects ungrounded results", async () => {
+  vi.stubEnv("ORDILO_AGENT_WEB", "1");
+  try {
+    vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+      expect(input.reads.searchWeb).toBeDefined();
+      expect(input.reads.deadlines).toBeUndefined();
+      expect(input.reads.busyDays).toBeUndefined();
+      expect(input.allowReminder).toBe(false);
+      return { kind: "answer", text: "Erfunden" };
+    });
+    const answer = await converse({ actor: "actor", received, profile, reads, researchOnly: true,
+      text: "Recherchiere im Hintergrund: Erinnere mich an den Ausflug", calendar: async () => [], privateNames: async () => [] });
+    expect(answer?.text).toContain("keine verlässlichen");
+  } finally { vi.unstubAllEnvs(); }
+});
