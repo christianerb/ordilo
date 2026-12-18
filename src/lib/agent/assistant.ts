@@ -98,7 +98,8 @@ export async function converse(input: Input) {
       } };
     }
   }
-  const allowReminder = !input.researchOnly && /\b(?:erinner(?:e|ung|n)?|weck(?:e)?)\b/i.test(text);
+  // The model identifies the intent; the channel independently validates the offer.
+  const allowReminder = !input.researchOnly;
   if (!localBreak) delete reads.hamburgSchoolBreak;
   const decision = await runLoop(actor, {
     allowFamilyFollowUp: input.allowFamilyFollowUp,
@@ -107,7 +108,7 @@ export async function converse(input: Input) {
 Die aktuelle Nachricht ist current. Sendezeit UTC: ${new Date(received).toISOString()}.
 Eine Uhrzeit im Auftrag zum Anlegen einer Aufgabe gehört in den Titel. Sie ist kein Erinnerungswunsch.
 Wenn für eine Erinnerung erst die Aufgabenliste gelesen werden muss, nutze tasks. Rate keine Aufgabentitel.
-Wenn reminder verfügbar ist, nur bei ausdrücklichem Wunsch und klarer Uhrzeit innerhalb 23 Stunden direkt reminder wählen.
+Unabhängig von der Sprache bei ausdrücklichem Wunsch nach einer einmaligen Erinnerung mit klarem Anlass und Zeitpunkt innerhalb von 23 Stunden direkt reminder wählen. Relative Zeiten ab Sendezeit berechnen. Eine Aufgabe mit Fälligkeit ist keine Erinnerung.
 Rückfragen bei Unklarheit. Keine Zeitgarantie. Keine medizinischen oder sicherheitskritischen Alarme.
 Bei Korrekturen und Bezügen auf eine Aufgabenliste direkt tasks aufrufen. pendingTasks und listedTasks sind nur Anzahlen.
 previous ist ein früherer Austausch, home der gespeicherte Wohnort.
