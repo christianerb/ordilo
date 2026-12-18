@@ -8,7 +8,9 @@ import { POST } from "../webhook/route";
 import { digest, whatsappConfig } from "@/lib/whatsapp/config";
 import { drainWhatsApp } from "@/lib/whatsapp/worker";
 import { createClient as adminClient } from "@/lib/supabase/admin";
+import { baselinePassIds, familyCases, familyNotes, familyProfiles, gradeFamilyAnswer } from "@/lib/ai/evals/whatsapp-family-v1";
 
+let benchmarking = false;
 let transcript = "Wann geht es los?";
 vi.mock("next/server", () => ({ after: vi.fn() }));
 vi.mock("@/lib/analytics/api-usage", () => ({
@@ -35,7 +37,8 @@ vi.mock("@/lib/analytics/api-usage", () => ({
           expect.arrayContaining(["tasks", "holidayProposal"]));
         expect(request.tools.every((tool: { name: string }) => ["searchWeb", "openSource", "finish"].includes(tool.name))).toBe(true);
       }
-      const [name, args] = background ? ["finish", { text: "Ungeprüft" }]
+      const [name, args] = benchmarking ? ["finish", { text: "Modellübergabe" }]
+        : background ? ["finish", { text: "Ungeprüft" }]
         : JSON.stringify(request.input).includes("Trag die bitte ein") ? ["holidayProposal", {}]
         : reminder ? ["reminder", { text: "Koffer packen", at: new Date(Date.now() + 3600000).toISOString() }]
         : completed === 0 ? ["hamburgSchoolBreak", { name: "Herbstferien", year: 2027 }]
@@ -79,7 +82,11 @@ vi.mock("@/lib/analytics/api-usage", () => ({
   },
 }));
 
-it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disposable local Supabase", async () => {
+const localTest = it.runIf(process.env.ORDILO_WA_LOCAL === "1");
+localTest("runs signed messages against disposable local Supabase", () => runSigned(false), 20000);
+localTest("benchmarks family questions with signed WhatsApp turns", () => runSigned(true), 30000);
+
+async function runSigned(benchmark: boolean) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
   expect(url).toMatch(/^http:\/\/(localhost|127\.0\.0\.1):\d+$/);
   const number = "49123456789";
@@ -151,6 +158,33 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
     const binding = await admin.rpc("stage_channel", { actor, family, provider: "whatsapp",
       digest: digest(config, "sender", number), display_name: "Test", scopes: ["tasks.read", "tasks.propose"] }).throwOnError();
     await session.rpc("manage_channels", { family, operation: "allow", connection_id: binding.data, scopes: ["tasks.read", "tasks.propose"] }).throwOnError();
+    if (benchmark) {
+      vi.stubEnv("ORDILO_AGENT_WHATSAPP", "1");
+      vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", binding.data);
+      vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", number);
+      vi.stubEnv("ORDILO_AGENT_LOOP", "1");
+      vi.stubEnv("ORDILO_AGENT_WEB", "0");
+      await admin.from("family_members").insert(familyProfiles.map(member => ({ ...member, family_id: family }))).throwOnError();
+      const ask = async (body: string) => {
+        const before = replies.length;
+        await send({ type: "text", text: { body } });
+        expect(replies.length).toBe(before + 1);
+        expect(replies.at(-1)?.interactive).toBeUndefined();
+        return replies.at(-1)?.text?.body ?? "";
+      };
+      benchmarking = true;
+      for (const note of familyNotes) expect(await ask("Merk dir: " + note)).toContain("gemerkt");
+      const scores = [];
+      for (const [index, item] of familyCases.entries()) {
+        const score = gradeFamilyAnswer(item, await ask(item.question));
+        scores.push(score);
+        process.stdout.write(`family-v1 ${index + 1} ${item.group} ${score}\n`);
+      }
+      expect(scores).not.toContain("missing");
+      expect(scores).not.toContain("wrong-person-or-detail");
+      for (const id of baselinePassIds) expect(scores[id - 1], `family-v1 ${id}`).toBe("pass");
+      return;
+    }
     for (const index of [1, 0]) {
       await send({ type: "text", text: { body: "Erinnere mich Freitag an den TÜV" } });
       const button = replies.at(-1)?.interactive?.action.buttons[index].reply;
@@ -504,7 +538,8 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
   } finally {
     await admin.from("families").delete().eq("id", family);
     await admin.auth.admin.deleteUser(actor);
+    benchmarking = false;
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   }
-}, 20000);
+}
