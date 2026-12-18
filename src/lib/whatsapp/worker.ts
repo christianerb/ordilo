@@ -9,6 +9,7 @@ import { loadFamily } from "./family";
 import { permissions, calendarWrites, calendarPrefix } from "./permissions";
 import { archiveAllowed, archiveSearch } from "./selected-archive";
 import { researchCommand } from "./background";
+import {proposalHint} from "./initiative";
 import { watchDispatch } from "@/lib/agent/watch";
 import { decideReminder, watchRequest, watchesEnabled } from "./reminders";
 import { holidays } from "./holidays";
@@ -43,7 +44,7 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
   timing: (sample: VoiceTiming) => void, capture:(text:string)=>void): Promise<Reply | null> {
   const info = (text: string) => ({ text, private: false });
   if (/^(hilfe|support)[?!.]?$/i.test(msg.text) && job.binding && auth?.scopes.includes("tasks.read") && conversationalPilot(job.binding, msg.to)) {
-    return { private: true, text: "Sprich mir deine Frage direkt hier ein oder schreib mir. PDFs, JPGs und PNGs bis 4 MB lege ich nach deinem Okay ab. Mit „Suche in meinen Dateien nach Elternabend“ finde ich Stellen aus den letzten 24 Stunden. „Offene Aufgaben“ zeigt deine Liste. Mit „Antwortstil direkt“, „Antwortstil locker“ oder „Antwortstil Standard“ wählst du den Ton. „Gedächtnis einrichten“ öffnet die Auswahl. „Automatisches Lernen“ zeigt dir, was ich mir merken darf. " + (watchesEnabled(job.binding,msg.to)?"Mit „Tagescheck“ kannst du Überschneidungen prüfen lassen. ":"") + "„Stopp“ trennt WhatsApp. Hilfe gibt’s bei info@ordilo.de." };
+    return { private: true, text: "Sprich mir deine Frage direkt hier ein oder schreib mir. PDFs, JPGs und PNGs bis 4 MB lege ich nach deinem Okay ab. Mit „Suche in meinen Dateien nach Elternabend“ finde ich Stellen aus den letzten 24 Stunden. „Offene Aufgaben“ zeigt deine Liste. Mit „Antwortstil direkt“, „Antwortstil locker“ oder „Antwortstil Standard“ wählst du den Ton. „Gedächtnis einrichten“ öffnet die Auswahl. „Automatisches Lernen“ zeigt dir, was ich mir merken darf. " + (watchesEnabled(job.binding,msg.to)?"„Mitdenken an“ prüft bei neuen Aufgaben Uhrzeiten gegen Aufgaben, Routinen und freigegebene Termine. „Tagescheck“ prüft einmalig. ":"") + "„Stopp“ trennt WhatsApp. Hilfe gibt’s bei info@ordilo.de." };
   }
   if (/^(hilfe|support)[?!.]?$/i.test(msg.text)) return info("Schreib „Offene Aufgaben“ oder „Stopp“ zum Trennen. Hilfe bekommst du bei info@ordilo.de.");
   if (msg.command === "stop") return info("WhatsApp ist getrennt.");
@@ -302,8 +303,9 @@ async function processJob(client: Backend, config: Config, job: Job) {
       return finish("outbox", content);
     }
     const output = outbound.parse(payload);
+    const recipient=output.private ? await authority(client,job) : undefined;
     if (digest(config, "sender", output.to) !== job.subject ||
-        (output.private && !await authority(client, job)) ||
+        (output.private && !recipient) ||
         Date.now() >= Date.parse(job.received_at) + 86400000 - 10000) return finish("dead");
     if (output.expires && Date.parse(output.expires) <= Date.now()) return finish("dead");
     if (output.permissionStatus) {
@@ -384,6 +386,14 @@ async function processJob(client: Backend, config: Config, job: Job) {
       if (!(reminderDue > Date.now())) return finish("dead");
     }
     if (output.watch && output.briefing && !watchDispatch(new Date())) return finish("dead");
+    if (output.proposedSlot && output.buttons && recipient && job.binding && watchesEnabled(job.binding,output.to)) {
+      const hint=await proposalHint(client,config,{...job,binding:job.binding},recipient,output.to,output.proposedSlot);
+      if (output.expires && Date.parse(output.expires)<=Date.now()) return finish("dead");
+      if (hint && output.text.length+hint.length+2<=1024) {
+        output.text=hint+"\n\n"+output.text;
+        console.info("whatsapp.proposal_hint",{outcome:"included"});
+      }
+    }
     const sent = await deliver(config, output.to, output, job.attempts);
     if (!sent) return finish("retry");
     // A delayed confirmation can land inside the dispatch window. Wake only

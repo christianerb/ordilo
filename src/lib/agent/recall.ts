@@ -42,7 +42,7 @@ for(const locale of ["de","en","es","it"]){
     if(locale==="de" || locale==="en") weekdayLabels.set(label+"s",day);
   }
 }
-function days(text:string) {
+export function days(text:string) {
   return new Set((key(text).match(/[\p{L}\p{M}-]+/gu)??[]).flatMap(word=>weekdayLabels.get(word)??[]));
 }
 

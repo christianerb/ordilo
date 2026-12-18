@@ -29,7 +29,8 @@ import { ordinaryReminder, planTurn } from "@/lib/agent/plan";
 import { readContext } from "./context";
 import { briefingCalendar, busyDays } from "@/lib/agent/availability";
 import { holidays } from "./holidays";
-import { offerReminder, offerSeries, scheduledBriefing } from "./reminders";
+import { pointTime } from "@/lib/agent/initiative";
+import { watchesEnabled, offerReminder, offerSeries, scheduledBriefing } from "./reminders";
 import { understand } from "./intent";
 
 type Job = {
@@ -104,7 +105,11 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         ? { undo: { ...(p.values.title && { title: p.title }), ...(p.values.due_date !== undefined && { due_date: p.due }) },
           visible: [], more: false, filter: { match: null, from: null, through: null } }
         : undefined;
-    return { ...reply(corrected ? correction(text) : text), refs, expires: p.expires, buttons: [
+    const at=p.action==="tasks.create" && p.values.title && p.values.due_date && conversational &&
+      !msg.forwarded && !msg.part && !msg.afterFile && !job.research_parent && watchesEnabled(job.binding,msg.to)
+      ? pointTime(p.values.title) : undefined;
+    const proposedSlot=at && p.values.due_date ? {at,day:p.values.due_date} : undefined;
+    return { proposedSlot,...reply(corrected ? correction(text) : text), refs, expires: p.expires, buttons: [
       { id: button("confirm", job.event_key), title: label },
       { id: button("reject", job.event_key), title: "Abbrechen" },
     ] };
@@ -363,6 +368,11 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     }
     const memory = enabled && memoryCommand(msg.text);
     if (memory) {
+      if (memory.kind==="initiative") {
+        if (!msg.messageId || msg.context || msg.run || msg.part || msg.afterFile || job.research_parent || msg.forwarded)
+          return reply("Schick mir deine Entscheidung bitte direkt als Text.");
+        if (memory.enabled && !watchesEnabled(job.binding,msg.to)) return reply("Die Hinweise sind hier noch nicht verfügbar.");
+      }
       if (memory.kind==="everydayPermission" && (!msg.messageId || msg.context || msg.run || msg.part || msg.afterFile || job.research_parent))
         return reply("Schick mir deine Entscheidung bitte direkt als Text.");
       if (msg.forwarded) return reply("Bitte schreib mir das selbst. Weitergeleitete Nachrichten ändern deine Notizen nicht.");

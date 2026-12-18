@@ -68,3 +68,9 @@ Nach Versand wird höchstens eine belegte Aussage aus der direkten Nachricht üb
 ## Gesprächsführung über Themen hinweg
 
 Ordilo soll beim aktuellen Anliegen einsteigen, auf Nachträge eingehen und bei Wiederholung den nächsten sinnvollen Schritt anbieten. Im privaten Chat steuern „Antwortstil direkt“, „Antwortstil locker“ und „Antwortstil Standard“ den Ton für Modellantworten, Begrüßungen, Aufgabenbestätigungen und Tagespläne. Kürze und Emojis bleiben getrennt einstellbar. „Vergiss alles“ setzt die Einstellungen zurück. Bei aufeinanderfolgenden kurzen sozialen Nachrichten merkt sich Ordilo im vorhandenen verschlüsselten Gesprächskontext nur die Art und eine begrenzte Anzahl. Es gibt keinen zusätzlichen Modellaufruf. Belege, Fristen und Bestätigungsregeln bleiben unverändert.
+
+## Situative Hinweise
+
+Im bestehenden Einzelpilot für Tageschecks kann der Nutzer zusätzlich „Mitdenken an“ direkt schreiben. Ein Tagescheck allein aktiviert diese Funktion nicht. Bei einer neuen Aufgabe mit Datum und einer eindeutig lesbaren künftigen Uhrzeit prüft Ordilo vor dem Versand des Vorschlags, ob bereits etwas ansteht. Berücksichtigt werden bis zu 300 offene Tagesaufgaben, passende Routinen aus dem privaten Speicher und zeitlich begrenzte Termine im separat freigegebenen Familienkalender. Einträge mit mehreren Uhrzeiten bleiben außen vor. Gleichzeitigkeit sagt nichts über die Verfügbarkeit einer bestimmten Person aus.
+
+Höchstens ein Hinweis im Vorschlag nennt die Uhrzeit und die Art des Eintrags. Keine zusätzlichen Nachrichten, Kalenderänderungen oder neuen Modellaufrufe. Die normale Bestätigung bleibt nötig. Nach 850 Millisekunden entfällt der optionale Hinweis. „Mitdenken aus“ schaltet ihn unabhängig von Erinnerungen und Tageschecks wieder ab. „Vergiss alles“ entfernt auch diese Einstellung. Keine produktive Aktivierung durch den PR.
