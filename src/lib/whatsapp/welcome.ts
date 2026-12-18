@@ -33,7 +33,7 @@ export async function welcome(client:Args[0],config:Args[1],job:Job,auth:Args[3]
   const {data,error}=await client.rpc("wa_memory_read",{job:job.id,claim:job.lease});
   if (error || !data || (response.conversational && (response.memoryRevision??null)!==data.revision)) return;
   const memory=data.sealed && memorySchema.parse(open(config,memoryKey(job.binding,auth),data.sealed));
-  if (memory && (memory.learning || memory.plans?.length) && !setup(msg)) return;
+  if (memory && (memory.learning || memory.plans) && !setup(msg)) return;
   const family=await loadFamily(client,config,job.binding,msg.to,auth);
   if (!family || (response.familyRevision && response.familyRevision!==family.revision)) return;
   const selected=memory ? memory.learning??[] : [];
