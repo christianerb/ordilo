@@ -1,0 +1,27 @@
+import {expect, it} from "vitest";
+import {groundObservation,observationPrompt,type ObservationInput} from "../observation";
+
+const members=[{id:"a",name:"Lin"},{id:"b",name:"Sasha"}];
+const gap={field:"education" as const,memberId:"a",revision:"r",expiresAt:20};
+const input:ObservationInput={text:"Lin besucht die Sternschule.",members,revision:"r",now:10};
+const fact={intent:"statement",field:"education",person:"Lin",value:"Sternschule"};
+const answer={...fact,intent:"short_answer",person:null};
+
+it("binds a suggestion to an existing unique ID using verbatim evidence",()=>{
+  expect(groundObservation(input,fact)).toEqual({memberId:"a",field:"education",value:fact.value,correction:false});
+  expect(groundObservation(input,{...fact,intent:"correction"})?.correction).toBe(true);
+  for (const change of [{value:"schule"},{value:"Stern"},{person:"Sasha"},{value:"Anders"},{intent:"ignore"},{value:""},{extra:true}])
+    expect(groundObservation(input,{...fact,...change})).toBeNull();
+  for (const change of [{members:[...members,{id:"c",name:"LIN"}]},{text:"Lin und Sasha besuchen die Sternschule."},
+    {text:"Lina besucht die Sternschule."},{text:"Lin besucht die Sternschule-West."}])
+    expect(groundObservation({...input,...change},fact)).toBeNull();
+});
+
+it("accepts an isolated answer only for a current unambiguous gap",()=>{
+  const turn={...input,gap,text:fact.value};
+  expect(observationPrompt(turn)).toEqual({text:fact.value,answeringEducationGap:true});
+  expect(groundObservation(turn,answer)?.memberId).toBe("a");
+  for (const change of [{gap:undefined},{revision:"other"},{now:20},{members:members.slice(1)},
+    {text:fact.value+"?"},{text:"Sasha besucht die Sternschule."}])
+    expect(groundObservation({...turn,...change},answer)).toBeNull();
+});
