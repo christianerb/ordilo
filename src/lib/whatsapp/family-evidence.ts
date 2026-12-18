@@ -21,7 +21,7 @@ export function nextOccurrence(day: string, today: string) {
 export async function additionalEvidence(client: Search[0], config: Search[1], job: Search[2], owner: Search[3],
   to: string, current: string, gap: KnowledgeGap) {
   if (!owner.scopes.includes("tasks.read") || process.env.ORDILO_AGENT_CALENDAR_BINDING !== job.binding) return;
-  const term = gap.field === "school" ? "schule" : gap.activity;
+  const term = gap.field === "school" ? (gap.institution ?? "schule") : gap.activity;
   const tokens: string[] = key(current).match(/[\p{L}\p{M}]+/gu) ?? [];
   if (term && tokens.includes(key(term)) && archiveEnabled(job.binding)) {
     const hit = await memberSearch(client,config,job,owner,to,current,

@@ -37,3 +37,10 @@ it("names the missing detail and only requests evidence for a unique profile", (
   expect(read("Welche Schule besucht Rika?",[member,{...member,id:"b"}]).gap).toBeUndefined();
   expect(read("Wann hat Hanna Schwimmen?").gap).toBeUndefined();
 });
+
+it("keeps the speaker perspective and distinguishes institutions", () => {
+  expect(ask("Wer ist Hanna bei uns?").text).toBe("Hanna ist deine Tochter.");
+  const answer = ask("Welche Kita besucht Hanna?");
+  expect(answer.text).toContain("Kita");
+  expect(answer.text).not.toContain("Grundschule");
+});
