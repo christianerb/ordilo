@@ -28,4 +28,6 @@ it("asks once for missing keywords without losing the position of partial answer
   expect(researchReply([keywordPrompt, keywordPrompt])).toBe(keywordPrompt);
   expect(researchReply(["110 Meter", keywordPrompt])).toBe("1. 110 Meter\n\n2. " + keywordPrompt);
   expect(researchReply(["110 Meter", "110 Meter"])).toContain("2. 110 Meter");
+  expect(researchReply([keywordPrompt, "110 Meter", keywordPrompt]))
+    .toBe("2. 110 Meter\n\nZu den Punkten 1 und 3 – " + keywordPrompt);
 });

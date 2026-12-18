@@ -30,5 +30,9 @@ export const keywordPrompt = "Welche Stichwörter soll ich nachschlagen? Ort und
 
 export function researchReply(results: string[]) {
   if (results.length && results.every(result => result === keywordPrompt)) return keywordPrompt;
-  return results.map((r, i) => (i + 1) + ". " + r).join("\n\n");
+  const missing = results.flatMap((result, i) => result === keywordPrompt ? [i + 1] : []);
+  const lines = results.flatMap((result, i) => missing.length > 1 && result === keywordPrompt
+    ? [] : [(i + 1) + ". " + result]);
+  if (missing.length > 1) lines.push("Zu den Punkten " + missing.join(" und ") + " – " + keywordPrompt);
+  return lines.join("\n\n");
 }
