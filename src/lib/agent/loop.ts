@@ -12,6 +12,7 @@ const finish = z.strictObject({
 const reminder = z.strictObject({
   at: z.iso.datetime({ offset: true }), text: z.string().trim().min(1).max(180).regex(/^[^\p{Cc}\p{Cf}]+$/u),
 });
+const followFamily = z.strictObject({ field: z.enum(["school","routine","birthday","relationship"]) });
 const handoff = z.strictObject({});
 export type ReadTool = {
   description: string;
@@ -23,11 +24,12 @@ export type LoopInput = {
   message: string;
   researchOnly?: boolean;
   allowFamily?: boolean;
+  allowFamilyFollowUp?: boolean;
   allowReminder?: boolean;
   allowHolidayProposal?: boolean;
   reads: Record<string, ReadTool>;
 };
-export type Decision = { kind: "family"; intent: FamilyIntent } | { kind: "answer"; text: string } | { kind: "tasks" } | { kind: "holidayProposal" } | { kind: "reminder"; reminder: z.infer<typeof reminder> };
+export type Decision = { kind: "familyFollowUp"; field: z.infer<typeof followFamily>["field"] } | { kind: "family"; intent: FamilyIntent } | { kind: "answer"; text: string } | { kind: "tasks" } | { kind: "holidayProposal" } | { kind: "reminder"; reminder: z.infer<typeof reminder> };
 
 // Only trusted server code registers tools. No user or model input selects
 // credentials, an actor, a channel, or a destination for a write.
@@ -37,7 +39,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
   const deadline = Date.now() + 53000;
   const browserTurns = 8;
   const reads = Object.fromEntries(Object.entries(input.reads).map(([name, spec]) => {
-    if (!/^[a-z][A-Za-z0-9_]{0,40}$/.test(name) || ["finish", "tasks", "reminder", "holidayProposal", "familyRead"].includes(name)) throw Error("Invalid tool");
+    if (!/^[a-z][A-Za-z0-9_]{0,40}$/.test(name) || ["finish", "tasks", "reminder", "holidayProposal", "familyRead", "familyFollowUp"].includes(name)) throw Error("Invalid tool");
     return [name, tool({
       description: spec.description, inputSchema: spec.input,
       execute: async args => {
@@ -61,6 +63,10 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
     stopWhen: [isStepCount(input.reads.openSource ? browserTurns + 1 : 4), ({ steps }) => steps.some(s => s.toolCalls.length !== 1)],
     tools: {
       ...reads,
+      ...(input.allowFamily && input.allowFamilyFollowUp && !input.researchOnly ? { familyFollowUp: tool({
+        description: "First step only. A single family member was just discussed. Only for a direct, singular pronoun or implicit continuation about that same person, in any language. Never use for a new name or relative, plural, comparison, new topic, action or unclear reference. Ask who is meant when ambiguous.",
+        inputSchema: followFamily,
+      }) } : {}),
       ...(input.allowFamily && !input.researchOnly ? { familyRead: tool({
         description: "First step only, any language. Hand off a direct question about the user's own family to the local reader. For names by relationship, school, general routines, relationship or birthday only. Never infer a name from prior context. Ask for clarification if ambiguous. Do not combine with other tools.",
         inputSchema: familyIntent,
@@ -81,6 +87,9 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
   signal.throwIfAborted();
   const call = result.steps.at(-1)?.toolCalls[0];
   if (result.steps.some(s => s.toolCalls.length !== 1) || !call || call.invalid) throw Error("Ambiguous agent decision");
+  if (call.toolName === "familyFollowUp" && input.allowFamily && input.allowFamilyFollowUp &&
+    !input.researchOnly && result.steps.length === 1)
+    return { kind: "familyFollowUp", ...followFamily.parse(call.input) };
   if (call.toolName === "familyRead" && input.allowFamily && !input.researchOnly && result.steps.length === 1)
     return { kind: "family", intent: familyIntent.parse(call.input) };
   if (call.toolName === "holidayProposal" && input.allowHolidayProposal && result.steps.length === 1) {

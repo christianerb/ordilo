@@ -18,6 +18,7 @@ import { familyCases, familyNotes, familyProfiles } from "@/lib/ai/evals/whatsap
 
 let benchmarking = false;
 let plannedRead = false;
+let followUp = false;
 let transcript = "Wann geht es los?";
 vi.mock("next/server", () => ({ after: vi.fn() }));
 vi.mock("@/lib/analytics/api-usage", () => ({
@@ -48,7 +49,12 @@ vi.mock("@/lib/analytics/api-usage", () => ({
         expect(request.tools.map((tool: { name: string }) => tool.name)).toContain("familyRead");
         expect(JSON.stringify(request.input)).not.toMatch(/Birkenhain|Liora|Jorin|Fenno|Viona/);
       }
-      const [name, args] = plannedRead ? ["familyRead", { field: "school", relative: "daughter", person: null }]
+      if (followUp) {
+        expect(request.tools.map((tool: { name: string }) => tool.name)).toContain("familyFollowUp");
+        expect(JSON.stringify(request.input)).not.toMatch(/Birkenhain|Liora|Jorin|Fenno|Viona/);
+      }
+      const [name, args] = followUp ? ["familyFollowUp", { field: "school" }]
+        : plannedRead ? ["familyRead", { field: "school", relative: "daughter", person: null }]
         : benchmarking ? ["finish", { text: "Modellübergabe" }]
         : background ? ["finish", { text: "Ungeprüft" }]
         : JSON.stringify(request.input).includes("Trag die bitte ein") ? ["holidayProposal", {}]
@@ -225,6 +231,15 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = []) {
         expect(await ask(prompt)).toContain("Birkenhain");
       }
       plannedRead = false;
+
+      expect(await ask("Wie heißt meine Tochter?")).toContain("Liora");
+      followUp = true;
+      expect(await ask("Where does she go to school?")).toContain("Birkenhain");
+      followUp = false;
+      expect(await ask("Wie heißt mein Sohn?")).toContain("Jorin");
+      followUp = true;
+      expect(await ask("¿A qué escuela va?")).toContain("keine passende");
+      followUp = false;
 
       // No matching note. Resolve a directed edge to the linked speaker.
       const self = randomUUID(), parent = randomUUID();
@@ -626,6 +641,7 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = []) {
     await admin.from("families").delete().eq("id", family);
     await admin.auth.admin.deleteUser(actor);
     plannedRead = false;
+    followUp = false;
     benchmarking = false;
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
