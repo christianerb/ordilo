@@ -15,10 +15,18 @@ function accepts(hop: z.infer<typeof step>, role: string) {
   return hop === "partner" ? partnerRole(role) : roles[hop].includes(role);
 }
 
+// Only used to reject incomplete parses. These labels do not establish relationships.
+const kinshipWords = new Set([
+  "kinder kindern töchter töchtern söhne söhnen eltern mütter müttern väter vätern brüder brüdern schwestern geschwister geschwistern",
+  "daughter son child children mother father parent brother sister sibling partner wife husband",
+  "hija hijo madre padre hermana hermano pareja esposa esposo",
+  "figlia figlio figli figlie madre padre genitore genitori fratello sorella moglie marito",
+].flatMap(words => words.split(" ")));
+
 // A plan cannot discard an explicit edge. Unrecognized vocabulary never grants access.
 export function omittedHop(current: string, count: number) {
   const words = key(current).match(/[\p{L}\p{M}:-]+/gu) ?? [];
-  const recognized = (word: string) => step.options.some(hop => accepts(hop,word));
+  const recognized = (word: string) => kinshipWords.has(word) || step.options.some(hop => accepts(hop,word));
   // Inflections are a veto only. Never use a stem to identify a person or grant a role.
   return words.filter(word => recognized(word) || recognized(word.replace(/(?:es|s|en|n)$/u,""))).length > count;
 }

@@ -62,3 +62,8 @@ it("follows the stored partner role and rejects a shortened kinship plan", () =>
   expect(resolveSubject(family,{ anchor:null, steps:["partner"] },"")?.name).toBe("Toni");
   expect(resolveSubject({ ...family, edges:family.edges.slice(0,2) },plan,question)).toBeUndefined();
 });
+
+it.each(["Die Mutter meiner Kinder", "My children's mother", "La madre de mis hijos", "La madre dei miei figli"])(
+  "vetoes partial relative reads across locales · %s", current => {
+    expect(resolveFamilyIntent({ field:"names", person:null, relative:"children" },current)).toBeUndefined();
+  });
