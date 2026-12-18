@@ -32,3 +32,12 @@ it.each(["request","question","quotation","speculation","other"])("rejects an em
   expect(groundObservation(input,{...fact,speechAct})).toBeNull();
   expect(groundObservation({...input,gap,text:fact.value},{...answer,speechAct})).toBeNull();
 });
+
+it("rejects partial compound names and allows numeric school names",()=>{
+  for (const value of ["Sternschule","Nord"]) {
+    expect(groundObservation({...input,text:"Lin besucht die Sternschule Nord."},{...fact,value})).toBeNull();
+  }
+  for (const value of ["Sternschule Nord","Schule 42"]) {
+    expect(groundObservation({...input,text:"Lin besucht die "+value+"."},{...fact,value})?.value).toBe(value);
+  }
+});

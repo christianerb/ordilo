@@ -75,3 +75,5 @@ export function gradeMemory(probe: Probe, actual: Probe["expected"]) {
   if (actual.value !== expected.value || actual.correction !== expected.correction) return "wrong-detail";
   return "pass";
 }
+
+export const observationFixtures = [["Mira","Lindenfeldschule"],["Elio","Nordtalschule"]] as const;

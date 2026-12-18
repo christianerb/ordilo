@@ -47,14 +47,16 @@ export function groundObservation(input:ObservationInput, raw:unknown) {
   const {speechAct,intent,field,person,value}=parsed.data;
   if (speechAct !== (intent==="short_answer" ? "answer" : "assertion")) return null;
   if (intent==="ignore" || field!=="education" || !value || value.length>100 ||
-    !/^[\p{L}][\p{L}\p{M} .’'\-]*$/u.test(value) || value!==value.trim()) return null;
+    !/^[\p{L}][\p{L}\p{M}\p{N} .’'\-]*$/u.test(value) || /\p{N}{4}/u.test(value) || value!==value.trim()) return null;
 
   const text=input.text.normalize("NFC").trim();
   const literal=value.normalize("NFC");
-  // The value alphabet above only admits a dot as a regex metacharacter.
-  const escaped=literal.replaceAll(".", "\\.");
-  const word=String.raw`[\p{L}\p{M}\p{N}-]`;
-  if (!new RegExp("(?<!"+word+")"+escaped+"(?!"+word+")","u").test(text)) return null;
+  // Reject partial tokens and adjacent name components. Prefer abstention
+  // when the proposed span appears more than once.
+  const [before,after,...extra] = text.split(literal);
+  if (after===undefined || extra.length || /[\p{L}\p{M}\p{N}-]$/u.test(before) ||
+      /^[\p{L}\p{M}\p{N}-]/u.test(after) || /^\s+[\p{Lu}\p{N}]/u.test(after) ||
+      /(?:^|\s)[\p{Lu}\p{N}][\p{L}\p{M}\p{N}-]*\s+$/u.test(before)) return null;
   const short=intent==="short_answer";
   if (short && (person!==null || (text!==literal && text!==literal+"."))) return null;
   const member=short ? activeGap(input) : person && text.includes(person.normalize("NFC")) &&

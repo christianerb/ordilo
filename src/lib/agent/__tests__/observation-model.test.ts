@@ -1,6 +1,6 @@
 // @vitest-environment node
 import {expect, it, vi} from "vitest";
-import {gradeMemory,memoryProbes} from "@/lib/ai/evals/incidental-memory";
+import {gradeMemory,memoryProbes,observationFixtures} from "@/lib/ai/evals/incidental-memory";
 import {observeTurn} from "../observe-turn";
 import {GENERAL_MODEL} from "@/lib/ai/models";
 import {recordRun} from "@/lib/ai/evals/family-baseline";
@@ -19,8 +19,7 @@ vi.mock("@/lib/analytics/api-usage",()=>({
 it.runIf(process.env.ORDILO_OBSERVATION_MODEL==="1")("scores proposals separately from family reads",async()=>{
   if (!process.env.OPENAI_API_KEY) throw Error("Missing test key");
   const samples: Sample[]=[];
-  const variants = [["Mira","Lindenfeldschule"],["Elio","Nordtalschule"]];
-  for (const [index,[person,value]] of variants.entries()) {
+  for (const [index,[person,value]] of observationFixtures.entries()) {
     for (const probe of memoryProbes(person,value)) {
       const {text,members:names,gap}=probe.input;
       const members=names.map((name,i)=>({name,id:String(i)}));
