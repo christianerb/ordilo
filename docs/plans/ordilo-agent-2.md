@@ -1,0 +1,24 @@
+# Ordilo Agent 2.0
+
+## Ziel und Ausgangspunkt
+
+Eine beiläufige Aussage soll Tage später helfen. Eine Frage, Vermutung oder weitergeleitete Nachricht darf dabei kein neues Familienwissen erzeugen. Das Gespräch bleibt im Vordergrund. Auf eine Geschichte vom ersten Schultag darf Ordilo reagieren, ohne das Speichern zu kommentieren.
+
+Stand #351. Die 100 kontrollierten Fälle sind grün. Im echten Verlauf auf #350 gab es 26 identische längere Antworten und einen Median von 4,27 Sekunden. Zustellung ist kein Beleg für richtige Antworten. Nach #351 wurde dieser Live-Test noch nicht wiederholt.
+
+## Reihenfolge
+
+1. **Messgrundlage.** Neue, getrennte Tests für Aussagen, Lücken, Korrektur, Mehrdeutigkeit und unerwünschtes Lernen in vier Sprachen. Personen und Werte austauschen. Den bisherigen Notizpfad als Referenz messen. Die 100 bestehenden Fälle unverändert lassen.
+2. **Erkennung im Testbetrieb.** Das Modell klassifiziert die aktuelle Äußerung und liefert belegte Textstellen. Nur eindeutig zugeordnete Vorschläge zulassen. Einen kurzen Nachtrag nur an eine offene, aktuelle Frage binden. Keine Datenbankänderung und keine zusätzliche Modellanfrage im Live-Chat. Start mit Bildungseinrichtungen als begrenztem Testbereich.
+3. **Privater Speicher und Kontrolle.** Den verschlüsselten WhatsApp-Speicher in eine kanalunabhängige Schnittstelle überführen. Eigene Freigabe je Person, Familie und Verbindung, standardmäßig aus. Einmalig erklären und aktivieren, danach keine Bestätigung pro alltäglichem Fakt. Schule und andere Angaben zu Kindern separat freigeben. Eigene Erinnerungen bleiben privat. Freigabe für eine ganze Familie ist eine eigene Entscheidung. Herkunft, Gültigkeit, Widerruf, Anzeigen und Löschen einschließlich abgeleiteter Indizes testen. Bestehende Notizen bleiben erhalten.
+4. **Lernen nach der Antwort.** Im Worker nach dem Versand verarbeiten, mit eindeutiger Ereignis-ID, erneuter Freigabeprüfung und begrenzten Wiederholungen über die bestehende Queue. Eine zwischenzeitliche Löschung darf nichts wiederherstellen. Text und bestätigte Transkripte getrennt bewerten. Dokumente, Webseiten, Zitate und Modellausgaben sind keine persönlichen Aussagen. Keine Passwörter, Gesundheitsdaten oder Standortverläufe übernehmen. Fehler blockieren keine Antwort.
+5. **Beziehungen und Zeit.** An Mitglieds-IDs aus family-graph binden. Schulwechsel ersetzt den aktuellen Stand mit Zeitbezug. Konflikte offenlassen, keine Verwandtschaft aus Alter oder Partnerschaft ableiten. Rollen, wiederkehrende Aktivitäten und Präferenzen nacheinander mit eigenen Negativfällen ergänzen. Ereignisse wie der erste Schultag bekommen ein eigenes Ablaufdatum.
+6. **Abruf und Gespräch.** family-focus und family-evidence um berechtigte, aktuelle Erinnerungen ergänzen. Erst Rechte und Person, dann Relevanz und Aktualität prüfen. Bei „Woher weißt du das?“ die konkrete Herkunft nennen. Mit simuliertem Tageswechsel, Namensgleichheit, Sprachwechsel, Korrektur und Vergessen testen. Fremde Familien dürfen auch über semantische Suche nie erreichbar sein.
+7. **Stimme und Dialog.** voice.ts, family-dialogue und Aktionsantworten über gemeinsame Gesprächsregeln verbinden. Intention, geklärte Punkte und kürzliche Antworten berücksichtigen. Fakten und Zusagen gegen Werkzeuge prüfen. Bestätigungen für echte Aktionen bleiben erhalten. Keine zusätzliche serielle Modellrunde für einfache Antworten. Fünf ähnliche Fragen am Stück und verstreut testen. Blindvergleich von Wärme, Direktheit, hilfreicher Initiative und störenden Rückfragen.
+8. **Proaktivität und Pilot.** Vorhandene Briefings und Erinnerungen nutzen. Erst auf Wunsch Vorschläge machen, Ruhezeiten, Wiederholschutz und Abschalten testen. Kein automatischer Versand an Dritte. Zunächst auf eine freigegebene Verbindung begrenzen. Auswertung je Gruppe ohne private Texte, bei Fehlern Lernen und Abruf getrennt deaktivieren. Danach kontrollierter WhatsApp-Vergleich mit gleicher Reihenfolge und separater Freigabe für echte Schreibtests.
+
+## Messung und Freigabe
+
+Je PR Lint, Typprüfung, Tests, Build, drei lokale Durchläufe und Modellvergleich mit der unveränderten Familienreferenz über ORDILO_FAMILY_MODEL_BASE. Fehler je Fall untersuchen, Gewinne dürfen keine Verluste ausgleichen. Neue Testreihe separat ausweisen. Keine falsche Person, keine unzulässige Übernahme und keine nach Löschung wiederhergestellte Erinnerung zulassen. Fehlgeschlagene Modellaufrufe zählen als Fehler, nie als korrektes Schweigen.
+
+Vor Pilotstart müssen auch Abruf nach Neustart, konkurrierende Korrekturen, Rechtewechsel und Widerruf grün sein. Für den Live-Vergleich separat Median, P95, Anteil unter fünf Sekunden, Ausfälle, Wortwiederholungen, sinngleiche Rückfragen und sachliche Fehler erfassen. Lokale Modellzeiten sind keine WhatsApp-Zustellzeiten. Keine Namen, Chattexte oder Rohantworten in Berichten.
