@@ -77,7 +77,7 @@ it("allows only a standalone family read on an authorized private turn", async (
   const intent = { field: "school", relative: "daughter", person: null };
   const enabled = { ...input, allowFamily: true };
   const runFamily = (options: typeof enabled & { researchOnly?: boolean }, prior = false) =>
-    decide(new MockLanguageModelV3({ doGenerate: [...(prior ? [call("count")] : []), call("familyRead", intent)] }),
+    decide(new MockLanguageModelV3({ doGenerate: [...(prior ? [call("count")] : []), call("familyRead", { ...intent, possessive: null })] }),
       options, new AbortController().signal);
   await expect(runFamily(enabled)).resolves.toEqual({ kind: "family", intent });
   await expect(runFamily({ ...enabled, allowFamily: false })).rejects.toThrow();
@@ -128,10 +128,20 @@ it("restricts family summaries to the first step of an authorized private turn",
 it("does not grant a family reference to research or a second model step", async () => {
   const query = { person:"Riley", possessive:"Rileys", field:"school" };
   const request = (allowFamily: boolean, researchOnly = false, previous = false) =>
-    decide(new MockLanguageModelV3({ doGenerate: [...(previous ? [call("count")] : []),call("familyReference",query)] }),
+    decide(new MockLanguageModelV3({ doGenerate: [...(previous ? [call("count")] : []),call("familyRead",{...query,relative:null})] }),
       { ...input, allowFamily, researchOnly },new AbortController().signal);
   await expect(request(true)).resolves.toEqual({ kind: "familyReference", query });
   await expect(request(false)).rejects.toThrow();
   await expect(request(true,true)).rejects.toThrow();
   await expect(request(true,false,true)).rejects.toThrow();
+});
+
+it("requires a live subject before reusing a field and rejects mixed references", async () => {
+  const request = (allowFamilyFollowUp: boolean, relative: string | null) =>
+    decide(new MockLanguageModelV3({doGenerate: [call("familyRead", {
+      field: "previous", person: "Niko", possessive: null, relative,
+    })]}),{ ...input, allowFamily:true, allowFamilyFollowUp },new AbortController().signal);
+  await expect(request(false,null)).rejects.toThrow();
+  await expect(request(true,"son")).rejects.toThrow();
+  await expect(request(true,null)).resolves.toMatchObject({kind:"familyReference",query:{person:"Niko",field:"previous"}});
 });

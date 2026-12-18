@@ -19,6 +19,11 @@ const reminder = z.strictObject({
 const relativeReminder = reminder.omit({ at: true }).extend({
   minutes: z.number().int().positive().max(23 * 60),
 });
+const familyRead = familyIntent.extend({
+  field: z.enum([...familyIntent.shape.field.options, "previous"]),
+  person: familyReference.shape.person.nullable(),
+  possessive: familyReference.shape.possessive,
+});
 const followFamily = z.strictObject({ field: z.enum(["school","routine","birthday","relationship"]) });
 const handoff = z.strictObject({});
 export type ReadTool = {
@@ -88,13 +93,9 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
         description: "First step only, any language. Count family profiles or relatives, compare ages of two explicitly named people, filter birthdays by month, or find who participates in a recurring activity. Do not invent names or criteria. For a single person use familyRead.",
         inputSchema: familySummary,
       }) } : {}),
-      ...(input.allowFamily && !input.researchOnly ? { familyReference: tool({
-        description: "First step only, any language. Use for explicit inflected possessive names with a grammatical ending attached, or for a different named person when only the previous question is implied (field previous). Never invent a name, correct spelling, or use for pronouns or comparisons.",
-        inputSchema: familyReference,
-      }) } : {}),
       ...(input.allowFamily && !input.researchOnly ? { familyRead: tool({
-        description: "First step only, any language. Hand off a direct question about the user's own family to the local reader. For names by relationship, school, general routines, relationship or birthday only. Never infer a name from prior context. Ask for clarification if ambiguous. Do not combine with other tools.",
-        inputSchema: familyIntent,
+        description: "First step only, any language. Hand off a direct question about the user's own family to the local reader. Use relationship for how a named person relates to the speaker. For attached possessives provide both the base name and the exact inflected form. Use previous only for a named switch with the field omitted. Never infer a name from prior context. Ask for clarification if ambiguous. Do not combine with other tools.",
+        inputSchema: familyRead,
       }) } : {}),
       ...(input.allowHolidayProposal ? { holidayProposal: tool({
         description: "Den zuletzt recherchierten Hamburger Ferienzeitraum zum Eintragen vorschlagen. Nur auf ausdrücklichen Wunsch.",
@@ -125,10 +126,16 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
     return { kind: "familyDocument", query: familyDocument.parse(call.input) };
   if (call.toolName === "familySummary" && input.allowFamily && !input.researchOnly && result.steps.length === 1)
     return { kind: "familySummary", query: familySummary.parse(call.input) };
-  if (call.toolName === "familyReference" && input.allowFamily && !input.researchOnly && result.steps.length === 1)
-    return { kind: "familyReference", query: familyReference.parse(call.input) };
-  if (call.toolName === "familyRead" && input.allowFamily && !input.researchOnly && result.steps.length === 1)
-    return { kind: "family", intent: familyIntent.parse(call.input) };
+  if (call.toolName === "familyRead" && input.allowFamily && !input.researchOnly && result.steps.length === 1) {
+    const { possessive, ...intent } = familyRead.parse(call.input);
+    if (intent.field === "previous" || possessive && possessive !== intent.person) {
+      if (intent.relative || (intent.field === "previous" && !input.allowFamilyFollowUp)) throw Error("Invalid reference");
+      return { kind: "familyReference", query: familyReference.parse({
+        person: intent.person, field: intent.field, possessive: possessive === intent.person ? null : possessive,
+      }) };
+    }
+    return { kind: "family", intent: familyIntent.parse(intent) };
+  }
   if (call.toolName === "holidayProposal" && input.allowHolidayProposal && result.steps.length === 1) {
     handoff.parse(call.input);
     return { kind: "holidayProposal" };
