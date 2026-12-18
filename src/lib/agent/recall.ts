@@ -46,11 +46,17 @@ function days(text:string) {
   return new Set((key(text).match(/[\p{L}\p{M}-]+/gu)??[]).flatMap(word=>weekdayLabels.get(word)??[]));
 }
 
+function includesActivity(text:string,activity:string) {
+  const tokens=(value:string)=>key(value).match(/[\p{L}\p{M}\p{N}-]+/gu)??[];
+  const words=tokens(text),target=tokens(activity);
+  return !!target.length && words.some((_,i)=>target.every((part,j)=>words[i+j]===part));
+}
+
 function relevant(value:string,topic:Pick<Focus,"day"|"activity">) {
 
   const day=topic.day && weekdayLabels.get(key(topic.day));
   return (!topic.day || (!!day && days(value).has(day))) &&
-    (!topic.activity || mentionsName(value,topic.activity));
+    (!topic.activity || includesActivity(value,topic.activity));
 }
 
 export function routineEvidence(gap:KnowledgeGap,graph:FamilyGraph,memory:Memory,now:Date) {
@@ -82,11 +88,15 @@ export function readDetail(query:DetailRead,current:string,family:Snapshot,memor
   }
   const topic:Pick<Focus,"day"|"activity">={};
   if (field==="routine") {
+    if (!person && !relative && (focus?.field==="routine" || focus?.evidence?.kind==="routine")) {
+      topic.day=focus.day;
+      topic.activity=focus.activity;
+    }
     const requested=days(current);
     if (requested.size>1 || (query.weekday && !requested.has(query.weekday))) return;
     if (requested.size) topic.day=[...weekdayLabels].find(([,id])=>requested.has(id))?.[0];
     if (query.activity) {
-      if (!mentionsName(current,query.activity)) return;
+      if (!includesActivity(current,query.activity)) return;
       topic.activity=query.activity;
     }
   }

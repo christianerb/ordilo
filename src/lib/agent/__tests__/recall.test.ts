@@ -70,3 +70,15 @@ it("rejects swapped relationship plans and restricts routine evidence to the req
   expect(readDetail({...request,activity:"Training"},"Wann hat mein Sohn Training?",both,memory,revision,now)?.text).toBe("„dienstags Training“");
   expect(readDetail({...request,activity:"Chor"},"Wann hat mein Sohn Training?",both,memory,revision,now)).toBeUndefined();
 });
+
+it("retains numeric activity qualifiers and carries a narrowed routine into a follow-up",()=>{
+  const memory=write("Merk dir Routine für Jo: montags Training U12",write("Merk dir Routine für Jo: dienstags Training U14"));
+  const request={field:"routine",person:"Jo",relative:null,activity:"Training U12",weekday:null} as const;
+  const result=readDetail(request,"Wann hat Jo Training U12?",family,memory,revision,now)!;
+  expect(result.text).toBe("„montags Training U12“");
+  const prior={...focus,field:undefined,evidence:result.evidence,activity:result.activity};
+  const next={...request,person:null,activity:null,weekday:2};
+  expect(readDetail(next,"Und dienstags?",family,memory,revision,now,prior)).toBeUndefined();
+  expect(readDetail({...next,weekday:1},"Und montags?",family,memory,revision,now,prior)?.text).toBe(result.text);
+  expect(readDetail(request,"Wann hat Jo Training U14?",family,memory,revision,now)).toBeUndefined();
+});
