@@ -261,6 +261,8 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         if (msg.run && (msg.run.revision !== currentProfile.revision || done.length >= steps.length)) return stale;
         const answer = await converse({
           allowFamilyDocuments: archiveEnabled(job.binding) && process.env.ORDILO_AGENT_CALENDAR_BINDING === job.binding,
+          allowFamilyDetails:currentProfile.hasDetails,
+          allowFamilySource:!!focus?.evidence && focus.memory===currentProfile.revision,
           canRepeatField: !!focus?.field && focus.memory === currentProfile.revision,
           allowFamilyFollowUp: !!focus && focus.memory === currentProfile.revision,
           allowFamily: !job.research_parent && (!msg.context || !!focus) && profilesAllowed(job.binding, msg.to),
@@ -289,6 +291,8 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           return { private: true, text: "Zu deiner Recherche\n" + answer.text, conversational: true,
             memoryRevision: profile?.revision ?? undefined };
         }
+        if (answer?.memorySource || answer?.personalDetail)
+          return memoryStore(client,config,job,auth).recall(answer.personalDetail,msg.text,msg.to,focus);
         if (answer?.familyFollowUp) {
           if (!focus) return reply("Wen genau meinst du?");
           const field = answer.familyFollowUp;

@@ -45,7 +45,7 @@ export function memoryCommand(input: string) {
 }
 export type MemoryCommand = NonNullable<ReturnType<typeof memoryCommand>>;
 
-export function editMemory(current: Memory, command: MemoryCommand, now: Date = new Date(), graph?: FamilyGraph): { text: string; gap?: KnowledgeGap; next?: Memory | null } {
+export function editMemory(current: Memory, command: MemoryCommand, now: Date = new Date(), graph?: FamilyGraph): { text: string; schoolMember?:string; gap?: KnowledgeGap; next?: Memory | null } {
   const { notes, short, emojis } = current;
   switch (command.kind) {
     case "detail": {
@@ -80,7 +80,7 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
       if (graph && gap?.field === "school" && gap.institution !== "kita" && current.learning?.length) {
         const known = recallEducation(current.learning,graph,gap.person,notes,now,command.relation);
         if (known?.kind==="conflict") return {text:"Da habe ich unterschiedliche Angaben. Welche Schule besucht "+known.name+" jetzt?",gap};
-        if (known) return {text:known.name + " besucht die " + known.fact.value + "."};
+        if (known) return {text:known.fact.value+".",schoolMember:known.memberId};
       }
       return gap ? {text,gap} : {text};
     }

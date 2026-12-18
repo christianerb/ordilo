@@ -1,0 +1,132 @@
+import {z} from "zod";
+import type {KnowledgeGap} from './family-context';
+import {currentDetails,detailSchema} from "./personal-details";
+import {key,relatives,type FamilyGraph} from "./family-graph";
+import {familyIntent,roles,mentionsName,namesOtherPerson} from "./family-intent";
+import {omittedHop} from "./family-path";
+import {validContinuation,type Focus} from "./family-focus";
+import {recallEducation} from "./learning";
+import type {Memory} from "./memory";
+
+export const detailRead=z.strictObject({
+  field:detailSchema.shape.kind,
+  person:familyIntent.shape.person,
+  relative:familyIntent.shape.relative,
+  activity:z.string().min(1).max(64).nullable().describe("For routines only, exact activity from this question, or null"),
+  weekday:z.number().int().min(1).max(7).nullable().describe("For routines only, ISO weekday explicitly requested or null"),
+
+});
+export type DetailRead=z.infer<typeof detailRead>;
+type Snapshot={graph:FamilyGraph;revision:string};
+type Evidence=NonNullable<Focus["evidence"]>;
+type Read={text:string;person:string;evidence:Evidence;day?:string;activity?:string};
+
+// Only direct children can be addressed through a relationship in this private store.
+// Localized role labels validate the planner's choice. Only graph edges grant access.
+const childRoles={
+  daughter:[roles.daughter,"daughter","hija","figlia"],
+  son:[roles.son,roles.son+"es","son","hijo","figlio"],
+  children:["kind","child"],
+};
+function agrees(text:string,relative:NonNullable<DetailRead["relative"]>) {
+  const tokens=key(text).match(/[\p{L}\p{M}-]+/gu)??[];
+  const hits=Object.entries(childRoles).flatMap(([role,labels])=>tokens.filter(t=>labels.includes(t)).map(()=>role));
+  return hits.length===1 && hits[0]===relative;
+}
+const weekdayLabels=new Map<string,number>();
+for(const locale of ["de","en","es","it"]){
+  const format=new Intl.DateTimeFormat(locale,{weekday:"long",timeZone:"UTC"});
+  for(let day=1;day<=7;day++){
+    const label=key(format.format(new Date(Date.UTC(2024,0,day))));
+    weekdayLabels.set(label,day);
+    if(locale==="de" || locale==="en") weekdayLabels.set(label+"s",day);
+  }
+}
+function days(text:string) {
+  return new Set((key(text).match(/[\p{L}\p{M}-]+/gu)??[]).flatMap(word=>weekdayLabels.get(word)??[]));
+}
+
+function includesActivity(text:string,activity:string) {
+  const tokens=(value:string)=>key(value).match(/[\p{L}\p{M}\p{N}-]+/gu)??[];
+  const words=tokens(text),target=tokens(activity);
+  return !!target.length && words.some((_,i)=>target.every((part,j)=>words[i+j]===part));
+}
+
+function relevant(value:string,topic:Pick<Focus,"day"|"activity">) {
+
+  const day=topic.day && weekdayLabels.get(key(topic.day));
+  return (!topic.day || (!!day && days(value).has(day))) &&
+    (!topic.activity || includesActivity(value,topic.activity));
+}
+
+export function routineEvidence(gap:KnowledgeGap,graph:FamilyGraph,memory:Memory,now:Date) {
+  if (gap.field!=="routine") return;
+  const items=currentDetails(memory.details??[],graph,gap.person,now)
+    .filter(d=>d.kind==="routine" && relevant(d.value,gap));
+  if (!items.length) return;
+  return {evidence:{member:items[0].member,kind:"routine" as const},
+    text:items.map(item=>"„"+item.value+"“").join("\n")};
+}
+
+export function readDetail(query:DetailRead,current:string,family:Snapshot,memory:Memory,revision:string|null,
+  now:Date,focus?:Focus):Read|undefined {
+  const {graph}=family;
+  const {person,relative,field}=query;
+  const names=graph.members.map(m=>key(m.name));
+  let name:string;
+  if (relative) {
+    if (!agrees(current,relative) || person || omittedHop(current,1) || namesOtherPerson(current,names)) return;
+    const matches=relatives(graph,roles[relative]);
+    if (matches.length!==1) return;
+    name=key(matches[0].name);
+  } else if (person) {
+    if (!mentionsName(current,person) || namesOtherPerson(current,names,key(person)) || omittedHop(current,0)) return;
+    name=key(person);
+  } else {
+    if (!focus || !validContinuation(focus,current,family,revision,memory.notes) || omittedHop(current,0)) return;
+    name=focus.person;
+  }
+  const topic:Pick<Focus,"day"|"activity">={};
+  if (field==="routine") {
+    if (!person && !relative && (focus?.field==="routine" || focus?.evidence?.kind==="routine")) {
+      topic.day=focus.day;
+      topic.activity=focus.activity;
+    }
+    const requested=days(current);
+    if (requested.size>1 || (query.weekday && !requested.has(query.weekday))) return;
+    if (requested.size) topic.day=[...weekdayLabels].find(([,id])=>requested.has(id))?.[0];
+    if (query.activity) {
+      if (!includesActivity(current,query.activity)) return;
+      topic.activity=query.activity;
+    }
+  }
+  const items=currentDetails(memory.details??[],graph,name,now).filter(d=>d.kind===field && relevant(d.value,topic));
+  if (field==="routine" && items.length>1 && !topic.day && !topic.activity) return;
+  if (!items.length) return;
+  const member=graph.members.find(m=>m.id===items[0].member)!;
+  const values=items.map(d=>"„"+d.value+"“");
+  const text=values.length===1 ? values[0] :
+    "Das hast du mir zu "+member.name+" gesagt\n"+values.map(v=>"• "+v).join("\n");
+  return {...topic,text,person:name,evidence:{member:member.id,kind:field}};
+}
+
+// Only the encrypted focus contains the pointer. Re-read all evidence locally.
+export function explainRecall(focus:Focus,current:string,family:Snapshot,memory:Memory,revision:string|null,now:Date) {
+  const ref=focus.evidence;
+  if (!ref || !validContinuation(focus,current,family,revision,memory.notes) || omittedHop(current,0)) return;
+  const member=family.graph.members.find(m=>m.id===ref.member);
+  if (!member || key(member.name)!==focus.person) return;
+  const date=(iso:string)=>new Date(iso).toLocaleDateString("de-DE",{timeZone:"Europe/Berlin"});
+  if (ref.kind==="school") {
+    const known=recallEducation(memory.learning??[],family.graph,member.name,memory.notes,now);
+    if (known?.kind!=="current" || known.memberId!==ref.member) return;
+    const when=date(known.fact.observed);
+    return known.fact.source==="text"
+      ? "Du hast mir am "+when+" hier im Chat von "+member.name+" und der Schule erzählt."
+      : "Das stand in deiner Sprachnachricht vom "+when+". Du hast die Abschrift hier bestätigt.";
+  }
+  const details=currentDetails(memory.details??[],family.graph,member.name,now).filter(d=>d.kind===ref.kind && relevant(d.value,focus));
+  if (!details.length) return;
+  const dates=[...new Set(details.map(d=>date(d.observed)))];
+  return "Du hast mich hier am "+dates.join(" und am ")+" gebeten, mir das für "+member.name+" zu merken.";
+}
