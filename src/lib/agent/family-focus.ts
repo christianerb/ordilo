@@ -1,3 +1,4 @@
+import { namesOtherPerson } from "./family-names";
 import type { Context } from "./context";
 import { familyFacts, relationNames } from "./family-context";
 import { key, type FamilyGraph } from "./family-graph";
@@ -5,6 +6,11 @@ import type { MemoryCommand } from "./memory";
 
 export type Focus = NonNullable<Context["familyFocus"]>;
 type Snapshot = { graph: FamilyGraph; revision: string };
+
+function hasRoleToSpeaker(graph: FamilyGraph, id: string) {
+  const self = graph.members.filter(m => m.linked_user_id === graph.actor);
+  return self.length === 1 && graph.edges.some(e => e.member_id === id && e.related_member_id === self[0].id);
+}
 
 // Only the encrypted response context gets this reference. Never send it in a prompt.
 export function focusFor(command: MemoryCommand, notes: string[], family: Snapshot, memory: string | null): Context | undefined {
@@ -32,7 +38,7 @@ export function focusFor(command: MemoryCommand, notes: string[], family: Snapsh
     const hits = own.filter(f => f.field === command.field &&
       (!command.day || key(f.value).split(" ").includes(command.day)) &&
       (!command.activity || key(f.value).split(" ").includes(command.activity)));
-    if (!hits.length && !(command.field === "role" && profiles.length && family.graph.edges.some(e => e.member_id === profiles[0].id))) return;
+    if (!hits.length && !(command.field === "role" && profiles.length && hasRoleToSpeaker(family.graph,profiles[0].id))) return;
     if (command.field !== "routine" && hits.length > 1) return;
   }
   if (command.kind === "profiles" && !profiles[0]?.birthdate) return;
@@ -46,12 +52,5 @@ export function validContinuation(focus: Focus, current: string, family: Snapsho
   if (!family || focus.graph !== family.revision || focus.memory !== memory) return false;
   const names = new Set([...family.graph.members.map(m => key(m.name)), ...familyFacts(notes).map(f => key(f.person))]);
   if (!names.has(focus.person)) return false;
-  const words = (s: string) => key(s).match(/[\p{L}\p{M}-]+/gu) ?? [];
-  const tokens = words(current);
-  for (const name of names) {
-    if (name === focus.person) continue;
-    const parts = words(name);
-    if (parts.length && tokens.some((_,i) => parts.every((word,j) => tokens[i+j] === word))) return false;
-  }
-  return true;
+  return !namesOtherPerson(current,names,focus.person);
 }

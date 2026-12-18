@@ -37,3 +37,17 @@ it("avoids guessing about access, duplicate names and missing dates", () => {
 it("includes today's birthdays across the Berlin year boundary", () => {
   expect(ask("Wer hat bei uns als Nächstes Geburtstag?", graph)).toContain("01.01.2027 · Kim");
 });
+
+it("limits speaker-relative roles to edges targeting the sole linked profile", () => {
+  expect(ask("Wer ist Sam bei uns?",graph)).not.toMatch(/Sohn|Elternteil/);
+  expect(ask("Wer ist Kim bei uns?",graph)).toContain("Tochter");
+  expect(ask("Wer ist Kim bei uns?",{...graph,actor:"missing"})).not.toContain("Tochter");
+  const duplicate = [...graph.members,{...graph.members[0],id:"d"}];
+  expect(ask("Wer ist Kim bei uns?",{...graph,members:duplicate})).not.toContain("Tochter");
+  expect(editMemory({ version:1,notes:[] },{ kind:"family",field:"about",person:"Sam" },new Date(),graph).text).toContain("Elternteil");
+});
+
+it("keeps all equally young members", () => {
+  const members = graph.members.map(m => ({...m,birthdate:"2001-01-03"}));
+  expect(ask("Wer ist das jüngste Familienmitglied?",{...graph,members})).toContain("sind Alex und Kim und Sam");
+});
