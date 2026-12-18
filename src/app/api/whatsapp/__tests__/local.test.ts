@@ -158,7 +158,9 @@ localTest("benchmarks family questions with signed WhatsApp turns", async () => 
   expect(rounds.flat().filter(s => ["missing","wrong-person-or-detail","error"].includes(s.outcome))).toEqual([]);
 }, realFamily ? 900000 : 270000);
 
-async function runSigned(benchmark: boolean, rounds: Sample[][] = []) {
+localTest("asks once, binds a direct memory decision and rejects replay",()=>runSigned(true,[],true),30000);
+
+async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding=false) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
   expect(url).toMatch(/^http:\/\/(localhost|127\.0\.0\.1):\d+$/);
   const number = "49123456789";
@@ -246,6 +248,39 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = []) {
         return replies.at(-1)?.text?.body ?? "";
       };
       benchmarking = true;
+      if (onboarding) {
+        const self=randomUUID(),child=randomUUID();
+        await admin.from("family_members").insert([
+          {id:self,name:"Rio",family_id:family,linked_user_id:actor},{id:child,name:"Lua",family_id:family},
+        ]).throwOnError();
+        await admin.from("family_member_relations").insert({family_id:family,member_id:child,related_member_id:self,role:"Kind"}).throwOnError();
+        vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING",binding.data);
+        vi.stubEnv("ORDILO_AGENT_LEARNING_BINDING",binding.data);
+        const prompt=async(body:string)=>{
+          await send({type:"text",text:{body}});
+          const buttons=replies.at(-1)?.interactive?.action.buttons;
+          expect(buttons).toHaveLength(3);
+          const id="sent-"+replies.length;
+          return (i:number,forwarded=false)=>send({type:"interactive",context:{id,forwarded},
+            interactive:{type:"button_reply",button_reply:buttons![i].reply}});
+        };
+        const first=await prompt("Hey");
+        await first(2);
+        expect(await ask("Hey")).not.toContain("Schule");
+        expect(await ask("Automatisches Lernen")).toContain("ist aus");
+        const reject=await prompt("Gedächtnis einrichten");
+        await reject(0,true);
+        expect(await ask("Automatisches Lernen")).toContain("ist aus");
+        const choose=await prompt("Gedächtnis einrichten");
+        await choose(0);
+        const status=await ask("Automatisches Lernen");
+        expect(status).toContain("Lua");
+        expect(status).not.toContain("Rio");
+        await ask("Vergiss alles");
+        await choose(0);
+        expect(await ask("Automatisches Lernen")).toContain("ist aus");
+        return;
+      }
       for (const note of familyNotes) expect(await ask("Merk dir: " + note)).toContain("gemerkt");
       vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", randomUUID());
       expect(await ask(familyCases[0].question)).toContain("keine Familienprofile lesen");

@@ -19,6 +19,7 @@ import { readContext, storeContext } from "./context";
 import { channelTaskReads } from "@/lib/channels/tasks";
 import { digest, open, seal, whatsappConfig, type Config } from "./config";
 import { stageLearning, runLearning, confirmTranscript } from "./learning";
+import {decideWelcome,welcome} from "./welcome";
 import { inbound, replySchema, type Inbound, type Reply } from "./messages";
 
 type Backend = ReturnType<typeof createClient>;
@@ -41,7 +42,7 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
   timing: (sample: VoiceTiming) => void, capture:(text:string)=>void): Promise<Reply | null> {
   const info = (text: string) => ({ text, private: false });
   if (/^(hilfe|support)[?!.]?$/i.test(msg.text) && job.binding && auth?.scopes.includes("tasks.read") && conversationalPilot(job.binding, msg.to)) {
-    return { private: true, text: "Sprich mir deine Frage direkt hier ein oder schreib mir. PDFs, JPGs und PNGs bis 4 MB lege ich nach deinem Okay ab. Mit „Suche in meinen Dateien nach Elternabend“ finde ich Stellen aus den letzten 24 Stunden. „Offene Aufgaben“ zeigt deine Liste. „Automatisches Lernen“ zeigt dir, was ich mir merken darf. „Stopp“ trennt WhatsApp. Hilfe gibt’s bei info@ordilo.de." };
+    return { private: true, text: "Sprich mir deine Frage direkt hier ein oder schreib mir. PDFs, JPGs und PNGs bis 4 MB lege ich nach deinem Okay ab. Mit „Suche in meinen Dateien nach Elternabend“ finde ich Stellen aus den letzten 24 Stunden. „Offene Aufgaben“ zeigt deine Liste. „Gedächtnis einrichten“ öffnet die Auswahl. „Automatisches Lernen“ zeigt dir, was ich mir merken darf. „Stopp“ trennt WhatsApp. Hilfe gibt’s bei info@ordilo.de." };
   }
   if (/^(hilfe|support)[?!.]?$/i.test(msg.text)) return info("Schreib „Offene Aufgaben“ oder „Stopp“ zum Trennen. Hilfe bekommst du bei info@ordilo.de.");
   if (msg.command === "stop") return info("WhatsApp ist getrennt.");
@@ -49,6 +50,10 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
     return info("Öffne in Ordilo die Verbindungen und aktualisiere die Liste. Prüfe deine Nummer und gib den Zugriff frei.");
   }
   if (!auth || !job.binding) return info("Öffne in Ordilo die Einstellungen und verbinde WhatsApp unter „Verbindungen“.");
+  if (msg.button?.startsWith("learn:"))
+    return decideWelcome(client,config,{...job,binding:job.binding},auth,msg);
+  if (msg.command==="text" && msg.text.trim().toLowerCase()==="gedächtnis einrichten")
+    return {private:true,text:"Frag mich mit „Automatisches Lernen“ nach deinen Freigaben."};
   if (msg.button?.startsWith("transcript:")) {
     const confirmed=await confirmTranscript(client,config,{...job,binding:job.binding},msg);
     return {private:true,text:confirmed?"Danke, dann prüfe ich die Schulangabe.":"Das Transkript lässt sich hier nicht mehr bestätigen."};
@@ -240,9 +245,14 @@ async function processJob(client: Backend, config: Config, job: Job) {
           }
         } catch { console.warn("whatsapp.learning_stage_failed"); }
       }
+      if (auth && job.binding && !job.research_parent && process.env.ORDILO_AGENT_LEARNING_BINDING===job.binding) {
+        try {
+          await welcome(client,config,{...job,binding:job.binding},auth,msg,response);
+        } catch { console.warn("whatsapp.welcome_unavailable"); }
+      }
       const { refs, ...output } = response;
       if (refs?.familyFocus && auth && job.binding && !msg.context && !msg.part &&
-          !output.fileSearch && !output.calendarRead && output.familyRevision && output.conversational) {
+          !output.buttons && !output.fileSearch && !output.calendarRead && output.familyRevision && output.conversational) {
         const { data,error } = await client.rpc("wa_agent_context",{job:job.id,claim:job.lease});
         const prior = !error && data ? readContext(config,job.binding,auth,data)?.familyFocus : undefined;
         const fingerprint = digest(config,"family-answer",dialogueIdentity(refs.familyFocus,output.text));
