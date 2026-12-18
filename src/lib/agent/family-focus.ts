@@ -11,7 +11,7 @@ type Snapshot = { graph: FamilyGraph; revision: string };
 export function focusFor(command: MemoryCommand, notes: string[], family: Snapshot, memory: string | null): Context | undefined {
   const facts = familyFacts(notes);
   let name: string | undefined;
-  if (command.kind === "lookup") name = command.topic;
+  if (command.kind === "lookup" && !command.includeTopic) name = command.topic;
   if (command.kind === "profiles" && command.query.type === "birthday") name = command.query.name;
   if (command.kind === "family") {
     name = command.person;

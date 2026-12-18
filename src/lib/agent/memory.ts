@@ -23,8 +23,9 @@ export function memoryCommand(input: string) {
   if (topic) return topic;
   const family = familyQuestion(text);
   if (family) return family;
-  const lookup = /^(?:was hast du dir (?:noch )?(?:über|zu)|was steht in meinen notizen (?:über|zu)|such(?:e)? in meinen notizen nach) (.{2,100}?)\s*(?: gemerkt)?[?!.]*$/iu.exec(text);
-  if (lookup) return { kind: "lookup", topic: lookup[1] } as const;
+  const lookup = /^(?:was hast du dir (?:noch )?(?:über|zu|zum thema)|was steht in meinen notizen (?:über|zu|zum thema)|such(?:e)? in meinen notizen nach) (.{2,100}?)\s*(?: gemerkt)?[?!.]*$/iu.exec(text);
+  if (lookup) return { kind: "lookup", topic: lookup[1],
+    ...(/\bzum thema\b/iu.test(text) ? { includeTopic:true } : {}) } as const;
   const emojis = /^(?:antworte (?:mir )?(?:bitte )?(?:ab jetzt )?)?(mit|ohne) emojis?[.!]*$/i.exec(text);
   if (emojis) return { kind: "style", emojis: emojis[1].toLowerCase() === "mit" } as const;
   const length = /^antworte (?:mir )?(?:bitte )?(?:ab jetzt |immer |wieder )?(kurz|knapp|normal)[.!]*$/i.exec(text);
@@ -54,6 +55,8 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
       return gap ? {text,gap} : {text};
     }
     case "lookup": {
+      if (command.includeTopic && current.topics?.some(t => key(t.name) === key(command.topic)))
+        return topicTurn(current.topics,{kind:"resume",name:command.topic},now);
       // Only local matching. Never include a stored note in the model prompt.
       const words = (value: string) => value.normalize("NFC").toLocaleLowerCase("de")
         .match(/[\p{L}\p{N}]+/gu) ?? [];
