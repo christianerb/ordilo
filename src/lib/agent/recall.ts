@@ -12,15 +12,45 @@ export const detailRead=z.strictObject({
   field:detailSchema.shape.kind,
   person:familyIntent.shape.person,
   relative:familyIntent.shape.relative,
+  activity:z.string().min(1).max(64).nullable().describe("For routines only, exact activity from this question, or null"),
+  weekday:z.number().int().min(1).max(7).nullable().describe("For routines only, ISO weekday explicitly requested or null"),
+
 });
 export type DetailRead=z.infer<typeof detailRead>;
 type Snapshot={graph:FamilyGraph;revision:string};
 type Evidence=NonNullable<Focus["evidence"]>;
-type Read={text:string;person:string;evidence:Evidence};
+type Read={text:string;person:string;evidence:Evidence;day?:string;activity?:string};
+
+// Only direct children can be addressed through a relationship in this private store.
+// Localized role labels validate the planner's choice. Only graph edges grant access.
+const childRoles={
+  daughter:[roles.daughter,"daughter","hija","figlia"],
+  son:[roles.son,roles.son+"es","son","hijo","figlio"],
+  children:["kind","child"],
+};
+function agrees(text:string,relative:NonNullable<DetailRead["relative"]>) {
+  const tokens=key(text).match(/[\p{L}\p{M}-]+/gu)??[];
+  const hits=Object.entries(childRoles).flatMap(([role,labels])=>tokens.filter(t=>labels.includes(t)).map(()=>role));
+  return hits.length===1 && hits[0]===relative;
+}
+const weekdayLabels=new Map<string,number>();
+for(const locale of ["de","en","es","it"]){
+  const format=new Intl.DateTimeFormat(locale,{weekday:"long",timeZone:"UTC"});
+  for(let day=1;day<=7;day++){
+    const label=key(format.format(new Date(Date.UTC(2024,0,day))));
+    weekdayLabels.set(label,day);
+    if(locale==="de" || locale==="en") weekdayLabels.set(label+"s",day);
+  }
+}
+function days(text:string) {
+  return new Set((key(text).match(/[\p{L}\p{M}-]+/gu)??[]).flatMap(word=>weekdayLabels.get(word)??[]));
+}
 
 function relevant(value:string,topic:Pick<Focus,"day"|"activity">) {
-  const tokens=new Set(key(value).match(/[\p{L}\p{M}-]+/gu));
-  return (!topic.day || tokens.has(key(topic.day))) && (!topic.activity || tokens.has(key(topic.activity)));
+
+  const day=topic.day && weekdayLabels.get(key(topic.day));
+  return (!topic.day || (!!day && days(value).has(day))) &&
+    (!topic.activity || mentionsName(value,topic.activity));
 }
 
 export function routineEvidence(gap:KnowledgeGap,graph:FamilyGraph,memory:Memory,now:Date) {
@@ -39,7 +69,7 @@ export function readDetail(query:DetailRead,current:string,family:Snapshot,memor
   const names=graph.members.map(m=>key(m.name));
   let name:string;
   if (relative) {
-    if (person || omittedHop(current,1) || namesOtherPerson(current,names)) return;
+    if (!agrees(current,relative) || person || omittedHop(current,1) || namesOtherPerson(current,names)) return;
     const matches=relatives(graph,roles[relative]);
     if (matches.length!==1) return;
     name=key(matches[0].name);
@@ -50,13 +80,24 @@ export function readDetail(query:DetailRead,current:string,family:Snapshot,memor
     if (!focus || !validContinuation(focus,current,family,revision,memory.notes) || omittedHop(current,0)) return;
     name=focus.person;
   }
-  const items=currentDetails(memory.details??[],graph,name,now).filter(d=>d.kind===field);
+  const topic:Pick<Focus,"day"|"activity">={};
+  if (field==="routine") {
+    const requested=days(current);
+    if (requested.size>1 || (query.weekday && !requested.has(query.weekday))) return;
+    if (requested.size) topic.day=[...weekdayLabels].find(([,id])=>requested.has(id))?.[0];
+    if (query.activity) {
+      if (!mentionsName(current,query.activity)) return;
+      topic.activity=query.activity;
+    }
+  }
+  const items=currentDetails(memory.details??[],graph,name,now).filter(d=>d.kind===field && relevant(d.value,topic));
+  if (field==="routine" && items.length>1 && !topic.day && !topic.activity) return;
   if (!items.length) return;
   const member=graph.members.find(m=>m.id===items[0].member)!;
   const values=items.map(d=>"„"+d.value+"“");
   const text=values.length===1 ? values[0] :
     "Das hast du mir zu "+member.name+" gesagt\n"+values.map(v=>"• "+v).join("\n");
-  return {text,person:name,evidence:{member:member.id,kind:field}};
+  return {...topic,text,person:name,evidence:{member:member.id,kind:field}};
 }
 
 // Only the encrypted focus contains the pointer. Re-read all evidence locally.

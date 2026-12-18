@@ -85,7 +85,7 @@ vi.mock("@/lib/analytics/api-usage", () => ({
         expect(request.tools.map((tool:{name:string})=>tool.name)).toContain(recallTool);
         expect(JSON.stringify(request.input)).not.toMatch(/Sternschule|Waldschule|Birkenschule|Pistazieneis/);
       }
-      const [name, args] = recallTool ? [recallTool,recallTool==="memorySource"?{}:{field:"preference",person:"Arin",relative:null}]
+      const [name, args] = recallTool ? [recallTool,recallTool==="memorySource"?{}:{field:"preference",activity:null,weekday:null,person:"Arin",relative:null}]
         : docRead ? ["familyDocument", { anchor: null, steps: ["mother"], terms: ["Wandertag"] }]
         : pathRead ? ["familyPath", { field: pathRead === "school" ? "school" : "names", anchor: null, steps: ["mother","father"] }]
         : followUp ? ["familyFollowUp", { field: "school" }]

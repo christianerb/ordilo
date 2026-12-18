@@ -29,7 +29,7 @@ it.runIf(process.env.ORDILO_RECALL_MODEL==="1")("routes private recall in four l
         reads:{list:async()=>({tasks:[]}),get:async()=>({})},allowFamily:true,
         allowFamilyDetails:true,allowFamilyFollowUp:source,allowFamilySource:source,canRepeatField:source});
       if (source) expect.soft(result?.memorySource,text).toBe(true);
-      else expect.soft(result?.personalDetail,text).toEqual({field:expected,person:"Lou",relative:null});
+      else expect.soft(result?.personalDetail,text).toEqual({field:expected,activity:null,weekday:null,person:"Lou",relative:null});
     }
   } finally {vi.unstubAllEnvs();}
 },180000);

@@ -85,7 +85,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     const result=query && readDetail(query,current,family,memory,revision,now,focus);
     const origin=!query && focus && explainRecall(focus,current,family,memory,revision,now);
     const refs=result ? {visible:[],more:false,filter:{match:null,from:null,through:null},
-      familyFocus:{person:result.person,graph:family.revision,memory:revision,evidence:result.evidence}} : undefined;
+      familyFocus:{person:result.person,day:result.day,activity:result.activity,graph:family.revision,memory:revision,evidence:result.evidence}} : undefined;
     return {private:true,conversational:true,familyRevision:family.revision,memoryRevision:revision,refs,
       text:result?.text || origin || (query?"Für wen suchst du die Angabe? Ich finde gerade nichts Eindeutiges."
         :"Ich kann die Herkunft gerade nicht mehr sicher zuordnen.")};

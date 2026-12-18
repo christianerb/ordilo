@@ -36,7 +36,7 @@ it("closes a learned gap without copying content into the context and checks the
 
 it("resolves one field for one authorized person or abstains",()=>{
   const memory=write("Merk dir Vorliebe für Jo: Bananen",write("Merk dir Routine für Jo: samstags Musik"));
-  const request={field:"preference",person:null,relative:null} as const;
+  const request={field:"preference",activity:null,weekday:null,person:null,relative:null} as const;
   const read=(text:string,context=focus)=>readDetail(request,text,family,memory,revision,now,context);
   expect(read("What does he like?")?.text).toContain("Bananen");
   expect(read("What does he like?")?.text).not.toContain("Musik");
@@ -55,4 +55,18 @@ it("keeps activity and weekday filters on direct questions and skips expired evi
   expect(routineEvidence(gap,family.graph,memory,now)?.text).toBe("„montags Chor“");
   expect(routineEvidence({...gap,activity:"Training"},family.graph,memory,now)).toBeUndefined();
   expect(routineEvidence(gap,family.graph,memory,new Date(now.getTime()+90*86400000))).toBeUndefined();
+});
+
+it("rejects swapped relationship plans and restricts routine evidence to the requested topic",()=>{
+  const memory=write("Merk dir Routine für Jo: montags Chor",write("Merk dir Routine für Jo: dienstags Training"));
+  const request={field:"routine",person:null,relative:"son",activity:null,weekday:null} as const;
+  const daughter=randomUUID();
+  const both={...family,graph:{...family.graph,members:[...family.graph.members,{...family.graph.members[1],id:daughter,name:"Ava"}],
+    edges:[...family.graph.edges,{member_id:daughter,related_member_id:me,role:"Tochter"}]}};
+  for(const text of ["meine Tochter montags","my daughter on Mondays","mi hija el lunes","mia figlia lunedì"])
+    expect(readDetail(request,text,both,memory,revision,now)).toBeUndefined();
+  expect(readDetail(request,"my son on Mondays",both,memory,revision,now)?.text).toBe("„montags Chor“");
+  expect(readDetail({...request,weekday:2},"my son on Mondays",both,memory,revision,now)).toBeUndefined();
+  expect(readDetail({...request,activity:"Training"},"Wann hat mein Sohn Training?",both,memory,revision,now)?.text).toBe("„dienstags Training“");
+  expect(readDetail({...request,activity:"Chor"},"Wann hat mein Sohn Training?",both,memory,revision,now)).toBeUndefined();
 });
