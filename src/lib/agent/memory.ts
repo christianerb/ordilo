@@ -50,7 +50,13 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
   switch (command.kind) {
     case "detail": {
       const result=editDetail(current.details??[],command,now,graph);
-      return result.updated ? {text:result.text,next:{...current,details:result.updated}} : {text:result.text};
+      if (!result.updated) return {text:result.text};
+      // Legacy notes may have been stored before structured details existed.
+      const remaining=command.remove ? notes.filter(note=>{
+        const old=detailCommand("Vergiss "+note);
+        return !old || old.field!==command.field || old.name!==command.name || key(old.value)!==key(command.value);
+      }) : notes;
+      return {text:result.text,next:{...current,notes:remaining,details:result.updated}};
     }
     case "learningOff":
     case "learningStatus":

@@ -106,3 +106,24 @@ it.each([["Rolle","Klassensprecher",365],["Routine","mittwochs Chor",90],["Vorli
     expect(turn(cmd,saved,{...graph,edges:[]}).next).toBeUndefined();
     expect(JSON.stringify(publicProfile(next))).not.toContain(value);
   });
+
+it("keeps conflicting events in the same second unresolved in either order",()=>{
+  const other={...fact,event:"d".repeat(64),value:"Neue Schule"};
+  for(const [a,b] of [[fact,other],[other,fact]]) {
+    const first=learn(enabled.learning!,graph,id,a,false,now)!;
+    const second=learn(first,graph,id,b,true,now)!;
+    expect(second[0].conflict).toBeDefined();
+    expect(second[0].fact).toBeUndefined();
+  }
+});
+
+it("removes exact legacy duplicates without disclosing inaccessible values",()=>{
+  const old="Routine für Sam: Musik";
+  const stored=turn("Merke dir "+old,{...base,notes:[old,old+" und Sport"]}).next!;
+  expect(stored.details).toHaveLength(1);
+  const changed={...graph,edges:[]};
+  const removed=turn("Vergiss "+old,stored,changed);
+  expect(removed.text).toBe(turn("Vergiss "+old,base,changed).text);
+  expect(removed.next?.details).toEqual([]);
+  expect(removed.next?.notes).toEqual([old+" und Sport"]);
+});
