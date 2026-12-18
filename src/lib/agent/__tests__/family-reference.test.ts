@@ -10,7 +10,7 @@ const state = {
   })) },
 };
 const focus = focusFor({kind:"profiles",query:{type:"birthday",name:"robin"}},[],state,null)!.familyFocus!;
-const repeat: FamilyReference = { field: "previous", person: "Juno", possessive: null };
+const repeat: FamilyReference = { field: "previous", person: "Juno" };
 
 it.each(["And Juno?", "¿Y Juno?", "E Juno?", "Et Juno ?"])("reuses only the field for %s", text => {
   const cmd = resolveReference(repeat,text,state,[],null,focus);
@@ -28,9 +28,9 @@ it("rejects expired, ambiguous and invented switches", () => {
 });
 
 it("checks the explicit possessive against known names, including collisions", () => {
-  const q = { ...repeat, field:"school", possessive:"Junos" } as const;
+  const q = { ...repeat, field:"school" } as const;
   expect(resolveReference(q,"Junos Schule?",state,[],null)).toMatchObject({person:"juno"});
   expect(resolveReference(q,"Ihre Schule?",state,[],null)).toBeUndefined();
   expect(resolveReference(q,"Junos Schule?",state,["Junos ist mein Sohn"],null)).toBeUndefined();
-  expect(resolveReference({...q,possessive:"Junona"},"Junona",state,[],null)).toBeUndefined();
+  expect(resolveReference(q,"Junona",state,[],null)).toBeUndefined();
 });

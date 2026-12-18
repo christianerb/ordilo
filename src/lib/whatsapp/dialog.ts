@@ -292,6 +292,10 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         if (answer?.familyPath) return memoryStore(client,config,job,auth).path(answer.familyPath,msg.text,msg.to);
         if (answer?.familyIntent) {
           const command = resolveFamilyIntent(answer.familyIntent, msg.text);
+          const { person, field, relative } = answer.familyIntent;
+          if (!command && person && !relative && field !== "names") {
+            return memoryStore(client,config,job,auth).reference({ person, field },msg.text,msg.to);
+          }
           if (!command) return reply("Wen genau meinst du?");
           return memoryStore(client, config, job, auth).handle(command, msg.to);
         }

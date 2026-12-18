@@ -79,7 +79,7 @@ vi.mock("@/lib/analytics/api-usage", () => ({
       const [name, args] = docRead ? ["familyDocument", { anchor: null, steps: ["mother"], terms: ["Wandertag"] }]
         : pathRead ? ["familyPath", { field: "names", anchor: null, steps: ["mother","father"] }]
         : followUp ? ["familyFollowUp", { field: "school" }]
-        : plannedRead ? ["familyRead", { possessive: null, field: "school", relative: "daughter", person: null }]
+        : plannedRead ? ["familyRead", { field: "school", relative: "daughter", person: null }]
         : benchmarking ? ["finish", { text: "Modellübergabe" }]
         : background ? ["finish", { text: "Ungeprüft" }]
         : JSON.stringify(request.input).includes("Trag die bitte ein") ? ["holidayProposal", {}]

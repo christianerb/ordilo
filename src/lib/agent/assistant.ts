@@ -112,7 +112,8 @@ Wenn nur die Person wechselt und die Frage ausgelassen wurde, nutze familyRead m
 Der letzte private Austausch hat genau eine Person als Bezug. Ihr Name bleibt absichtlich lokal, auch wenn previous fehlt.
 Bei einer eindeutigen Folgefrage zu dieser Person per Pronomen oder ausgelassenem Subjekt direkt familyFollowUp wählen.
 Der lokale Dienst kennt die Person. Frage nicht allein wegen des fehlenden Namens nach. Bei einem neuen Namen oder Verwandtschaftsbezug neu auflösen, bei echtem Zweifel nachfragen.` : "") + (input.researchOnly ? " Nur öffentliche Recherche. Nutze searchWeb und antworte mit finish. Keine Änderungen." : "") + `
-Für einen Namen mit angehängter Genitivendung direkt familyRead mit person als Grundform und possessive als exakter Wortform nutzen. Sonst possessive immer null. Keine Rechtschreibkorrekturen.
+Anzahl, Altersvergleich, Geburtstage nach Monat und Teilnehmer einer Routine direkt mit familySummary ermitteln.
+Bei familyRead für Personennamen die Grundform ohne Genitivendung verwenden. Keine Rechtschreibkorrekturen. Bei Verwandtschaft ohne Namen nur relative setzen.
 Die aktuelle Nachricht ist current. Sendezeit UTC: ${new Date(received).toISOString()}.
 Eine Uhrzeit im Auftrag zum Anlegen einer Aufgabe gehört in den Titel. Sie ist kein Erinnerungswunsch.
 Wenn für eine Erinnerung erst die Aufgabenliste gelesen werden muss, nutze tasks. Rate keine Aufgabentitel.
