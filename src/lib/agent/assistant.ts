@@ -102,11 +102,15 @@ export async function converse(input: Input) {
   // The model identifies the intent; the channel independently validates the offer.
   const allowReminder = !input.researchOnly;
   if (!localBreak) delete reads.hamburgSchoolBreak;
+  const hasSubject = !!(input.allowFamily && input.allowFamilyFollowUp && !input.researchOnly);
   const decision = await runLoop(actor, {
     allowFamilyDocuments: input.allowFamilyDocuments,
-    allowFamilyFollowUp: input.allowFamilyFollowUp,
+    allowFamilyFollowUp: hasSubject,
     allowFamily: !!input.allowFamily && !input.researchOnly, researchOnly: input.researchOnly, allowReminder, received, allowHolidayProposal: !input.researchOnly && !!known,
-    instructions: voice(received, preferences) + (input.researchOnly ? " Nur öffentliche Recherche. Nutze searchWeb und antworte mit finish. Keine Änderungen." : "") + `
+    instructions: voice(received, preferences) + (hasSubject ? `
+Der letzte private Austausch hat genau eine Person als Bezug. Ihr Name bleibt absichtlich lokal, auch wenn previous fehlt.
+Bei einer eindeutigen Folgefrage zu dieser Person per Pronomen oder ausgelassenem Subjekt direkt familyFollowUp wählen.
+Der lokale Dienst kennt die Person. Frage nicht allein wegen des fehlenden Namens nach. Bei einem neuen Namen oder Verwandtschaftsbezug neu auflösen, bei echtem Zweifel nachfragen.` : "") + (input.researchOnly ? " Nur öffentliche Recherche. Nutze searchWeb und antworte mit finish. Keine Änderungen." : "") + `
 Die aktuelle Nachricht ist current. Sendezeit UTC: ${new Date(received).toISOString()}.
 Eine Uhrzeit im Auftrag zum Anlegen einer Aufgabe gehört in den Titel. Sie ist kein Erinnerungswunsch.
 Wenn für eine Erinnerung erst die Aufgabenliste gelesen werden muss, nutze tasks. Rate keine Aufgabentitel.
