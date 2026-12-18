@@ -1,7 +1,7 @@
 import { key, matchesRole, profileQuestion, relatives, type FamilyGraph } from "./family-graph";
 // Derive a local index from explicit notes. No second store or automatic inference.
 type Fact = { field: "school" | "role" | "routine"; person: string; value: string };
-export type Question = { kind: "family"; field: Fact["field"] | "about" | "relative"; person: string; institution?: string; activity?: string; relation?: string; day?: string; schedule?: string };
+export type Question = { kind: "family"; field: Fact["field"] | "about" | "relative"; person: string; institution?: "schule" | "kita"; activity?: string; relation?: string; day?: string; schedule?: string };
 
 function roleOf(value: string) {
   return /^(?:mein|unser)(?:e)? (Tochter|Sohn|Kind|Partnerin|Partner|Frau|Mann|Mutter|Vater|Bruder|Schwester)$/iu.exec(key(value))?.[1];
@@ -56,7 +56,7 @@ export function familyQuestion(text: string): Question | { kind: "profiles"; que
   const role = /^wer ist ([\p{L}-]+) (?:bei uns|in unserer familie)[?!.]*$/iu.exec(text);
   if (role) return { kind: "family", field: "role", person: role[1] };
   const school = /^welche (schule|kita) besucht ([\p{L}-]+)[?!.]*$/iu.exec(text);
-  if (school) return { kind: "family", field: "school", institution: key(school[1]), person: school[2] };
+  if (school) return { kind: "family", field: "school", institution: key(school[1]) === "kita" ? "kita" : "schule", person: school[2] };
   const routine = /^wann hat ([\p{L}-]+) (?:immer |regelmäßig )?(schwimmen|training|fußball|musik|ballett|sport|klavier|tennis)[?!.]*$/iu.exec(text);
   if (routine) return { kind: "family", field: "routine", person: routine[1], activity: routine[2].toLowerCase() };
 }
@@ -71,7 +71,15 @@ export function relationNames(facts: Fact[], role: string, graph?: FamilyGraph) 
   return { names, duplicate };
 }
 
-export type KnowledgeGap = { person: string; field: "routine" | "school"; institution?: string; activity?: string; day?: string };
+export function matchesFact(f: Fact, query: Question) {
+  return (query.field === "about" || f.field === query.field) &&
+    (f.field !== "school" || query.field === "about" ||
+      (query.institution === "kita") === /kita|kindergarten/iu.test(f.value.slice(f.person.length))) &&
+    (!query.day || key(f.value).split(" ").includes(query.day)) &&
+    (!query.activity || key(f.value).split(" ").includes(query.activity));
+}
+
+export type KnowledgeGap = { person: string; field: "routine" | "school"; institution?: "schule" | "kita"; activity?: string; day?: string };
 
 function missingDetail(query: Question, person: string) {
   const who = person ? " für " + person : "";
@@ -107,12 +115,7 @@ export function familyAnswer(notes: string[], query: Question, graph?: FamilyGra
   }
   const profiles = graph?.members.filter(m => key(m.name) === key(name)) ?? [];
   if (profiles.length > 1) return "Mehrere Profile haben denselben Namen. Wen meinst du genau?";
-  const hits = facts.filter(f => key(f.person) === key(name) &&
-    (query.field === "about" || f.field === query.field) &&
-    (f.field !== "school" || query.field === "about" ||
-      (query.institution === "kita") === /kita|kindergarten/iu.test(f.value.slice(f.person.length))) &&
-    (!query.day || key(f.value).split(" ").includes(query.day)) &&
-    (!query.activity || key(f.value).split(" ").includes(query.activity)));
+  const hits = facts.filter(f => key(f.person) === key(name) && matchesFact(f,query));
   const lines: string[] = [];
   if (graph && profiles.length && (query.field === "role" || query.field === "about")) {
     const person = profiles[0];

@@ -373,7 +373,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
               const history = await client.rpc("wa_agent_context", lease);
               const focus = !history.error && history.data && readContext(config,job.binding,auth,history.data)?.familyFocus;
               if (!focus) return reply("Wen genau meinst du?");
-              return store.handle(resolveFollowUp("school",focus.person),msg.to,{ focus, current: msg.text });
+              return store.handle(resolveFollowUp("school",focus.person,memory.institution),msg.to,{ focus, current: msg.text });
             }
             uncertainProfile = "school";
           }
