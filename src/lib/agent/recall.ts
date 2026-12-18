@@ -128,5 +128,6 @@ export function explainRecall(focus:Focus,current:string,family:Snapshot,memory:
   const details=currentDetails(memory.details??[],family.graph,member.name,now).filter(d=>d.kind===ref.kind && relevant(d.value,focus));
   if (!details.length) return;
   const dates=[...new Set(details.map(d=>date(d.observed)))];
+  if (details.some(d=>d.source)) return "Das hast du mir hier am "+dates.join(" und am ")+" erzählt.";
   return "Du hast mich hier am "+dates.join(" und am ")+" gebeten, mir das für "+member.name+" zu merken.";
 }

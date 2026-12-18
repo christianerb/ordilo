@@ -3,13 +3,14 @@ import {key,type FamilyGraph} from "./family-graph";
 import {eligible} from "./learning";
 import {masked} from "./conversation";
 
-// These fields require an explicit write. A school grant never covers them.
-const lifetimes={role:365,routine:90,preference:180,event:7} as const;
-const labels={role:"Rolle",routine:"Routine",preference:"Vorliebe",event:"Ereignis"} as const;
+// Automatic details require a separate scoped grant.
+const lifetimes={role:365,routine:90,preference:180,event:7,friend:90,hobby:180} as const;
+const labels={role:"Rolle",routine:"Routine",preference:"Vorliebe",event:"Ereignis",friend:"Freundschaft",hobby:"Hobby"} as const;
 export type DetailKind=keyof typeof labels;
 export const detailSchema=z.strictObject({
-  member:z.uuid(),kind:z.enum(["role","routine","preference","event"]),
+  member:z.uuid(),kind:z.enum(["role","routine","preference","event","friend","hobby"]),
   value:z.string().min(1).max(120),observed:z.iso.datetime(),
+  source:z.enum(["text","confirmed_transcript"]).optional(),
   relationship:z.enum(["self","child"]),
 });
 type Detail=z.infer<typeof detailSchema>;
@@ -34,7 +35,13 @@ export function currentDetails(items:Detail[],graph:FamilyGraph,person:string,no
   });
 }
 
-export function editDetail(items:Detail[],command:NonNullable<ReturnType<typeof detailCommand>>,now:Date,graph?:FamilyGraph) {
+export const givenName=(value:string)=>/^\p{Lu}[\p{L}\p{M}-]{1,31}$/u.test(value);
+
+export function activeDetails(items:Detail[],now:Date) {
+  return items.filter(d=>Date.parse(d.observed)+lifetimes[d.kind]*86400000>now.getTime());
+}
+
+export function editDetail(items:Detail[],command:NonNullable<ReturnType<typeof detailCommand>>,now:Date,graph?:FamilyGraph,automatic=false) {
   const members=graph?.members.filter(m=>key(m.name)===command.name);
   if (!graph || members?.length!==1) return {text:"Wen meinst du genau? Ich brauche ein eindeutiges Familienprofil."};
   const member=members[0],value=command.value;
@@ -43,7 +50,9 @@ export function editDetail(items:Detail[],command:NonNullable<ReturnType<typeof 
   if (!eligible(graph,member.id)) return {text:"Das geht nur für dich oder ein direkt zugeordnetes Kind ohne eigenes Konto."};
   if (!value || value.length>120 || masked(value)!==value || /[\p{Cc}\p{Cf}<>?]|https?:|\p{N}{4}|passwort|kennwort|\bpin\b|token|geheim|code|api[- ]?key/iu.test(value))
     return {text:"Schreib bitte eine kurze Angabe ohne Zugangsdaten oder Codes."};
-  const active=rest.filter(d=>Date.parse(d.observed)+lifetimes[d.kind]*86400000>now.getTime());
+  if (command.field==="friend" && !givenName(value))
+    return {text:"Bitte nenne nur einen Vornamen."};
+  const active=activeDetails(rest,now).filter(d=>automatic || !d.source || d.member!==member.id || d.kind!==command.field);
   if (active.length>=12) return {text:"Bitte lösche zuerst eine ältere Angabe."};
   const item=detailSchema.parse({kind:command.field,member:member.id,value,observed:now.toISOString(),
     relationship:member.linked_user_id===graph.actor?"self":"child"});

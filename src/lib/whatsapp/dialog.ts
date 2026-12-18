@@ -363,11 +363,13 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     }
     const memory = enabled && memoryCommand(msg.text);
     if (memory) {
+      if (memory.kind==="everydayPermission" && (!msg.messageId || msg.context || msg.run || msg.part || msg.afterFile || job.research_parent))
+        return reply("Schick mir deine Entscheidung bitte direkt als Text.");
       if (msg.forwarded) return reply("Bitte schreib mir das selbst. Weitergeleitete Nachrichten ändern deine Notizen nicht.");
-      if (memory.kind === "educationPermission" && memory.allow && process.env.ORDILO_AGENT_LEARNING_BINDING !== job.binding)
+      if ((memory.kind === "educationPermission" || memory.kind==="everydayPermission") && memory.allow && process.env.ORDILO_AGENT_LEARNING_BINDING !== job.binding)
         return reply("Automatisches Lernen ist für diesen Chat noch nicht verfügbar.");
       if (memory.kind==="detail" && memory.remove && (msg.context || !msg.messageId)) return reply("Bitte schick mir die Löschung direkt als Text.");
-      if (((memory.kind==="detail" && !memory.remove) || (memory.kind === "educationPermission" && memory.allow)) &&
+      if (((memory.kind==="detail" && !memory.remove) || ((memory.kind === "educationPermission" || memory.kind==="everydayPermission") && memory.allow)) &&
           (!conversational || msg.context || !msg.messageId || !profilesAllowed(job.binding,msg.to)))
         return reply("Bitte schick mir das selbst per Text im verbundenen Familienchat.");
       if (!auth.scopes.includes("tasks.read")) return reply("Bitte prüfe zuerst die Lesefreigabe in Ordilo.");

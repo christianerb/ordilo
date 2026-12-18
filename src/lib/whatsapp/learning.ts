@@ -5,6 +5,8 @@ import { key } from "@/lib/agent/family-graph";
 import { mentionsName } from "@/lib/agent/family-names";
 import { authorizedMember, learn, validUntil } from "@/lib/agent/learning";
 import { memoryCommand, memorySchema } from "@/lib/agent/memory";
+import { applyEveryday } from "@/lib/agent/everyday";
+import { observeEveryday } from "@/lib/agent/observe-everyday";
 import { observeTurn } from "@/lib/agent/observe-turn";
 import type { createClient } from "@/lib/supabase/admin";
 import { digest, open, seal, type Config } from "./config";
@@ -59,7 +61,7 @@ async function prepareLearning(client:Client, config:Config, job:Job, auth:Auth,
   const {data,error} = await client.rpc("wa_memory_read",lease).abortSignal(signal);
   if (error || !data?.revision || !data.sealed) return;
   const memory = memorySchema.parse(open(config,memoryKey(job.binding,auth),data.sealed));
-  if (!memory.learning?.length) return;
+  if (!memory.learning?.length && !memory.everyday?.length) return;
   const family = await loadFamily(client,config,job.binding,msg.to,auth,signal);
   if (!family) return;
   const named = family.graph.members.filter(m=>mentionsName(msg.text,m.name));
@@ -76,8 +78,8 @@ async function prepareLearning(client:Client, config:Config, job:Job, auth:Auth,
     if (!prior) return;
     target=family.graph.members.find(m=>key(m.name)===focus.person);
   }
-  if (!target || !memory.learning.some(g=>g.memberId===target.id && authorizedMember(family.graph,g))) return;
-  const known=memory.learning.find(g=>g.memberId===target.id)?.fact;
+  if (!target || ![...memory.learning??[],...prior?[]:memory.everyday??[]].some(g=>g.memberId===target.id && authorizedMember(family.graph,g))) return;
+  const known=memory.learning?.find(g=>g.memberId===target.id)?.fact;
   if (prior && known && Date.parse(known.validUntil)>Date.now()) return;
   const cipher=seal(config,"learning:"+job.event_key,{
     voice,to:msg.to,text:msg.text,target:target.id,gap:!named.length,graph:family.revision
@@ -101,25 +103,37 @@ async function proposal(client:Client,config:Config,job:z.infer<typeof queueEntr
   const memory=memorySchema.parse(open(config,memoryKey(job.binding,job),job.memory));
   const grant=memory.learning?.find(g=>g.memberId===turn.target);
   const observed=new Date(job.received);
-  if (!grant || !memory.learning || observed.getTime()<Date.parse(grant.since)) return null;
+
   const family=await loadFamily(client,config,job.binding,turn.to,job);
-  if (!family || family.revision!==turn.graph || !authorizedMember(family.graph,grant)) return null;
+  if (!family || family.revision!==turn.graph) return null;
+  const school=grant && observed.getTime()>=Date.parse(grant.since) && authorizedMember(family.graph,grant);
+  const everyday=!turn.gap && memory.everyday?.some(g=>g.memberId===turn.target &&
+    observed.getTime()>=Date.parse(g.since) && authorizedMember(family.graph,g));
+  if (!school && !everyday) return null;
   const allowed=await client.rpc("wa_check_learning",{job:job.id,claim:job.claim,expected_revision:job.revision});
   if (allowed.error) throw Error("Learning check failed");
   if (!allowed.data || !enabled(job.binding,turn.to)) return null;
-  const observation=await observeTurn(job.actor,{
+  const observation=school && await observeTurn(job.actor,{
     text:turn.text,members:family.graph.members,now:Date.now(),revision:family.revision,
     gap:turn.gap ? {field:"education",memberId:turn.target,revision:turn.graph,
       expiresAt:observed.getTime()+600000} : undefined,
   });
-  if (!observation || observation.memberId!==turn.target) return null;
-
-  const learning=learn(memory.learning,family.graph,turn.target,{
-    value:observation.value,event:job.event,observed:observed.toISOString(),validUntil:validUntil(observed),
-    institution:observation.field,source:turn.voice?"confirmed_transcript":"text"
-  },observation.correction || (turn.gap && !!grant.conflict),new Date());
-  if (!learning || (await loadFamily(client,config,job.binding,turn.to,job))?.revision!==turn.graph) return null;
-  const cipher=seal(config,memoryKey(job.binding,job),{...memory,learning});
+  const source=turn.voice?"confirmed_transcript":"text";
+  let next;
+  if (observation && observation.memberId===turn.target && grant && memory.learning) {
+    const learning=learn(memory.learning,family.graph,turn.target,{
+      value:observation.value,event:job.event,observed:observed.toISOString(),validUntil:validUntil(observed),
+      institution:observation.field,source
+    },observation.correction || (turn.gap && !!grant.conflict),new Date());
+    if (learning) next={...memory,learning};
+  } else if (everyday && !observation) {
+    const check=await client.rpc("wa_check_learning",{job:job.id,claim:job.claim,expected_revision:job.revision});
+    if (check.error || !check.data || !enabled(job.binding,turn.to)) return null;
+    const raw=await observeEveryday(job.actor,turn.text);
+    next=applyEveryday(memory,family.graph,turn.target,turn.text,raw,observed,source,new Date());
+  }
+  if (!next || (await loadFamily(client,config,job.binding,turn.to,job))?.revision!==turn.graph) return null;
+  const cipher=seal(config,memoryKey(job.binding,job),memorySchema.parse(next));
   return cipher.length<=8192 ? cipher : null;
 }
 

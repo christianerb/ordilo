@@ -80,7 +80,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
     tools: {
       ...reads,
       ...(input.allowFamily && input.allowFamilyDetails && !input.researchOnly ? {personalDetail:tool({
-        description:"First step only, any language. Read an explicitly saved personal interest or preference, non-kinship role, regular activity or recent personal event. No calendars or school attendance. Copy the exact name or choose one direct relative. Both null only for an unambiguous continuation. Never guess.",
+        description:"First step only, any language. Read a saved hobby (hobby), friendship (friend), personal preference (preference), non-kinship role, regular activity or recent personal event. No calendars or school attendance. Copy the exact name or choose one direct relative. Both null only for an unambiguous continuation. Never guess.",
         inputSchema:detailRead,
       })}:{}),
       ...(input.allowFamily && input.allowFamilySource && input.allowFamilyFollowUp && !input.researchOnly ? {memorySource:tool({

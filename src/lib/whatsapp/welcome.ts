@@ -1,4 +1,5 @@
 import "server-only";
+import {everydayCommand} from "@/lib/agent/everyday";
 import {socialTurn} from "@/lib/agent/voice";
 import { authorizedMember, eligible, learningCommand } from "@/lib/agent/learning";
 import { key } from "@/lib/agent/family-graph";
@@ -24,7 +25,7 @@ export async function welcome(client:Args[0],config:Args[1],job:Job,auth:Args[3]
       response.refs?.pending || response.refs?.question || response.refs?.draftTitle || response.text.length>420 ||
       !auth.scopes.includes("tasks.read")) return;
   if (!setup(msg)) {
-    if (learningCommand(msg.text) || (response.text.includes("?") && socialTurn(msg.text)!=="hello")) return;
+    if (everydayCommand(msg.text) || learningCommand(msg.text) || (response.text.includes("?") && socialTurn(msg.text)!=="hello")) return;
     const earlier=await client.from("wa_introduced").select("binding").eq("binding",job.binding).limit(1);
     if (earlier.error || earlier.data?.length) return;
   }

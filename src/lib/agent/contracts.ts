@@ -28,7 +28,7 @@ export const references = z.strictObject({
   familyFocus: z.strictObject({
     display:z.string().min(1).max(100).optional(),
     evidence:z.strictObject({
-      member:z.uuid(),kind:z.enum(["school","role","routine","preference","event"]),
+      member:z.uuid(),kind:z.enum(["school","role","routine","preference","event","friend","hobby"]),
     }).optional(),
     recent: z.array(z.strictObject({
       key: z.string().regex(/^[a-f0-9]{64}$/),

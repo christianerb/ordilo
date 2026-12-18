@@ -41,3 +41,8 @@ it("rejects partial compound names and allows numeric school names",()=>{
     expect(groundObservation({...input,text:"Lin besucht die "+value+"."},{...fact,value})?.value).toBe(value);
   }
 });
+
+it("does not bind an extracted school inside a stranger's assertion to an open gap",()=>{
+  for (const text of ["Ari attends Sternschule.", "Jules geht zur Sternschule.", "Sol estudia en Sternschule."])
+    expect(groundObservation({...input,gap,text},answer)).toBeNull();
+});

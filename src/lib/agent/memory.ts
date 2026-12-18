@@ -1,3 +1,4 @@
+import { everydayGrant, everydayCommand, everydayStatus, controlEveryday } from "./everyday";
 import {noteKey,detailSchema,detailCommand,editDetail,showDetails} from "./personal-details";
 import { controlLearning, learningCommand, learningSchema, recallEducation } from "./learning";
 import { topicCommand, topicSchema, topicTurn } from "./topics";
@@ -9,6 +10,7 @@ export const maxNotes = 20;
 export const memorySchema = z.strictObject({
   version: z.literal(1),
   learning: learningSchema.optional(),
+  everyday:z.array(everydayGrant).max(20).optional(),
   details:z.array(detailSchema).max(12).optional(),
   topics: z.array(topicSchema).max(5).optional(),
   notes: z.array(z.string().min(1).max(160)).max(maxNotes),
@@ -25,6 +27,8 @@ export function memoryCommand(input: string) {
   if (/^vergiss alles(?:,? was du dir gemerkt hast)?[.!]*$/i.test(text)) return { kind: "clear" } as const;
   const detail=detailCommand(text);
   if (detail) return detail;
+  const extra=everydayCommand(text);
+  if (extra) return extra;
   const learning = learningCommand(text);
   if (learning) return learning;
   const topic = topicCommand(text);
@@ -59,10 +63,16 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
         {text:"Die alte Notiz ist gelöscht. "+result.text,next:{...current,notes:remaining}};
       return {text:result.text,next:{...current,notes:remaining,details:result.updated}};
     }
+    case "everydayPermission": return controlEveryday(current,command,now,graph);
     case "learningOff":
     case "learningStatus":
     case "educationPermission": {
       const result = controlLearning(current.learning ?? [],command,now,graph);
+      if (command.kind==="learningOff") return {text:result.text,next:{...current,learning:[],everyday:[],details:current.details?.filter(d=>!d.source)}};
+      if (command.kind==="learningStatus" && graph) {
+        const school=current.everyday?.length && !current.learning?.length ? result.text.split("\n\n").slice(1).join("\n\n") : result.text;
+        return {text:school+"\n\n"+everydayStatus(current,graph)};
+      }
       return result.updated ? {text:result.text, next:{...current,learning:result.updated}} : {text:result.text};
     }
     case "topics":
