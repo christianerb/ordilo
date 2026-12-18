@@ -38,16 +38,29 @@ export function eligibleMessage(msg:Inbound) {
 
 // Stage only an encrypted copy of the user's own eligible turn. No model in the delivery path.
 export async function stageLearning(client:Client, config:Config, job:Job, auth:Auth, message:Inbound, transcript?:string) {
+  if (!enabled(job.binding,message.to)) return;
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),750);
+  try {
+    return await Promise.race([
+      prepareLearning(client,config,job,auth,message,controller.signal,transcript),
+      new Promise<undefined>(resolve=>controller.signal.addEventListener("abort",()=>resolve(undefined),{once:true})),
+    ]);
+  } finally {clearTimeout(timeout);}
+}
+
+async function prepareLearning(client:Client, config:Config, job:Job, auth:Auth, message:Inbound,
+  signal:AbortSignal, transcript?:string) {
   const voice=!!message.voice;
   if (voice && !transcript) return;
   const msg:Inbound=voice ? {...message,voice:undefined,text:transcript!,command:"text"} : message;
   if (!enabled(job.binding,msg.to) || !eligibleMessage(msg)) return;
   const lease = {job:job.id,claim:job.lease};
-  const {data,error} = await client.rpc("wa_memory_read",lease);
+  const {data,error} = await client.rpc("wa_memory_read",lease).abortSignal(signal);
   if (error || !data?.revision || !data.sealed) return;
   const memory = memorySchema.parse(open(config,memoryKey(job.binding,auth),data.sealed));
   if (!memory.learning?.length) return;
-  const family = await loadFamily(client,config,job.binding,msg.to,auth);
+  const family = await loadFamily(client,config,job.binding,msg.to,auth,signal);
   if (!family) return;
   const named = family.graph.members.filter(m=>mentionsName(msg.text,m.name));
   let target = named.length===1 ? named[0] : undefined;
@@ -55,7 +68,7 @@ export async function stageLearning(client:Client, config:Config, job:Job, auth:
   let prior:string|undefined;
   if (!target) {
     if (voice) return;
-    const history=await client.rpc("wa_agent_context",lease);
+    const history=await client.rpc("wa_agent_context",lease).abortSignal(signal);
     const focus=!history.error && history.data && readContext(config,job.binding,auth,history.data)?.familyFocus;
     if (!focus || focus.field!=="school" || !focus.gap || focus.institution==="kita" ||
         focus.graph!==family.revision || focus.memory!==data.revision) return;
@@ -69,7 +82,7 @@ export async function stageLearning(client:Client, config:Config, job:Job, auth:
   const cipher=seal(config,"learning:"+job.event_key,{
     voice,to:msg.to,text:msg.text,target:target.id,gap:!named.length,graph:family.revision
   });
-  const result=await client.rpc("wa_stage_learning",{...lease,expected_revision:data.revision,cipher,voice,prior});
+  const result=await client.rpc("wa_stage_learning",{...lease,expected_revision:data.revision,cipher,voice,prior}).abortSignal(signal);
   if (result.error) throw Error("Learning unavailable");
   if (result.data && voice) return {id:"transcript:"+job.event_key,title:"Stimmt so"};
 }
@@ -91,6 +104,9 @@ async function proposal(client:Client,config:Config,job:z.infer<typeof queueEntr
   if (!grant || !memory.learning || observed.getTime()<Date.parse(grant.since)) return null;
   const family=await loadFamily(client,config,job.binding,turn.to,job);
   if (!family || family.revision!==turn.graph || !eligible(family.graph,turn.target)) return null;
+  const allowed=await client.rpc("wa_check_learning",{job:job.id,claim:job.claim,expected_revision:job.revision});
+  if (allowed.error) throw Error("Learning check failed");
+  if (!allowed.data || !enabled(job.binding,turn.to)) return null;
   const observation=await observeTurn(job.actor,{
     text:turn.text,members:family.graph.members,now:Date.now(),revision:family.revision,
     gap:turn.gap ? {field:"education",memberId:turn.target,revision:turn.graph,

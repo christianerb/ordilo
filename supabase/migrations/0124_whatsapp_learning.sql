@@ -56,7 +56,8 @@ returns jsonb language plpgsql security invoker set search_path='' as $$
 declare work public.wa_learning; token uuid:=gen_random_uuid(); snapshot jsonb;
 begin
   update public.wa_learning set sealed=null,lease=null where sealed is not null and
-    (expires<=now() or (attempts>=3 and due<=now()));
+    (expires<=now() or (attempts>=3 and due<=now())
+      or exists(select from public.wa_jobs j where j.id=job_id and j.phase='dead'));
   select q.* into work from public.wa_learning q join public.wa_jobs j on j.id=q.job_id
     where q.sealed is not null and not q.awaiting and q.due<=now() and q.attempts<3 and j.phase='sent' and j.sent_digest is not null
       and not exists(select from public.wa_learning earlier where earlier.binding=q.binding
@@ -83,6 +84,22 @@ begin
 end;
 $$;
 
+create or replace function public.wa_check_learning(job bigint,claim uuid,expected_revision uuid)
+returns boolean language sql stable security invoker set search_path='' as $$
+  select exists(
+    select from public.wa_learning q join public.wa_jobs j on j.id=q.job_id
+    join public.channel_connections c on c.id=q.binding and c.id=j.binding
+    join public.wa_memory m on m.binding=c.id and m.revision=q.expected
+    join public.user_consents u on u.user_id=c.actor_id and u.ai_data_sharing='granted'
+    join public.family_memberships f on f.user_id=c.actor_id and f.family_id=c.family_id
+    where q.job_id=job and q.lease=claim and q.expected=expected_revision and q.sealed is not null
+      and not q.awaiting and q.expires>now() and q.due>now() and j.phase='sent' and j.sent_digest is not null
+      and c.channel='whatsapp' and j.subject=c.subject_digest and c.revoked_at is null
+      and c.activated_at is not null and f.role in ('owner','adult')
+      and j.grants=c.grants and 'tasks.read'=any(c.grants)
+  );
+$$;
+
 create or replace function public.wa_complete_learning(job bigint,claim uuid,cipher text)
 returns boolean language plpgsql security invoker set search_path='' as $$
 declare b uuid; rev uuid; next_rev uuid:=gen_random_uuid();
@@ -105,7 +122,9 @@ begin
   update public.wa_learning set sealed=null,lease=null where job_id=job;
   if cipher is not null then
     -- Advance pending observations only on an automatic write, never on a user edit.
-    update public.wa_learning set expected=next_rev where binding=b and expected=rev and sealed is not null;
+    -- A late transcript confirmation can overlap an already claimed job.
+    -- Invalidate its lease so it must read the new ciphertext before retrying.
+    update public.wa_learning set expected=next_rev,lease=null,due=now() where binding=b and expected=rev and sealed is not null;
     update public.wa_memory set sealed=cipher,revision=next_rev where binding=b;
   end if;
   return true;
@@ -128,9 +147,9 @@ end;
 $$;
 
 revoke all on function public.wa_stage_learning(bigint,uuid,uuid,text,boolean,text),public.wa_confirm_learning(bigint,uuid,text,text),public.wa_claim_learning(),
- public.wa_complete_learning(bigint,uuid,text) from public,anon,authenticated;
+ public.wa_check_learning(bigint,uuid,uuid),public.wa_complete_learning(bigint,uuid,text) from public,anon,authenticated;
 grant execute on function public.wa_stage_learning(bigint,uuid,uuid,text,boolean,text),public.wa_confirm_learning(bigint,uuid,text,text),public.wa_claim_learning(),
- public.wa_complete_learning(bigint,uuid,text) to service_role;
+ public.wa_check_learning(bigint,uuid,uuid),public.wa_complete_learning(bigint,uuid,text) to service_role;
 
 select cron.schedule('ordilo-wa-learning','30 seconds',$job$
   delete from public.wa_learning where expires<=now() or sealed is null;

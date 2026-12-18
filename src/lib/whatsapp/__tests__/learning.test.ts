@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { eligibleMessage, runLearning } from "../learning";
+import { eligibleMessage, runLearning, stageLearning } from "../learning";
 import type { Inbound } from "../messages";
 
-const text:Inbound={command:"text",text:"Ari besucht die Nordschule.",messageId:"message",to:"recipient"};
+const text:Inbound={command:"text",text:"Ari besucht die Nordschule.",messageId:"message",to:"49123456789"};
 
 describe("learning worker boundary",()=>{
   it("only accepts direct, unquoted text without sensitive spans",()=>{
@@ -15,6 +15,25 @@ describe("learning worker boundary",()=>{
     ]) expect(eligibleMessage({...text,...delta})).toBe(false);
   });
 
+  it("bounds staging even if the storage transport hangs",async()=>{
+    vi.useFakeTimers();
+    const abortSignal=vi.fn(()=>new Promise(()=>{}));
+    const client={rpc:()=>({abortSignal})} as unknown as Parameters<typeof stageLearning>[0];
+    try {
+      vi.stubEnv("ORDILO_AGENT_LEARNING_BINDING","cb438f72-a9f7-4142-bdd3-976344c822f5");
+      vi.stubEnv("ORDILO_AGENT_WHATSAPP","1");
+      vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS","cb438f72-a9f7-4142-bdd3-976344c822f5");
+      vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT",text.to);
+      vi.stubEnv("ORDILO_AGENT_LOOP","1");
+      vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING","cb438f72-a9f7-4142-bdd3-976344c822f5");
+      const pending=stageLearning(client,{} as Parameters<typeof stageLearning>[1],
+        {binding:"cb438f72-a9f7-4142-bdd3-976344c822f5",id:1,lease:"test",event_key:"test"},{actor:"actor",family:"family",scopes:[]},text);
+      await vi.advanceTimersByTimeAsync(800);
+      expect(abortSignal).toHaveBeenCalledWith(expect.objectContaining({aborted:true}));
+      expect(await pending).toBeUndefined();
+    } finally {vi.useRealTimers();vi.unstubAllEnvs();}
+  });
+
   it("does no work outside the pilot and never logs backend details",async()=>{
     const rpc=vi.fn().mockRejectedValue(Error("private input"));
     const warn=vi.spyOn(console,"warn").mockImplementation(()=>{});
@@ -24,7 +43,7 @@ describe("learning worker boundary",()=>{
       vi.stubEnv("ORDILO_AGENT_LEARNING_BINDING","");
       await runLearning(client,config);
       expect(rpc).not.toHaveBeenCalled();
-      vi.stubEnv("ORDILO_AGENT_LEARNING_BINDING","pilot");
+      vi.stubEnv("ORDILO_AGENT_LEARNING_BINDING","cb438f72-a9f7-4142-bdd3-976344c822f5");
       await runLearning(client,config);
       expect(warn.mock.calls).toEqual([["whatsapp.learning_failed"]]);
     } finally {warn.mockRestore();vi.unstubAllEnvs();}
