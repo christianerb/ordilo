@@ -273,7 +273,9 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = []) {
       expect(await ask("Wo geht Mira zur Schule?")).not.toContain("Birkenhain");
       followUp = false;
       plannedRead = true;
-      expect(await ask("Wie heißt die Schule von Milas Tochter?")).toContain("Wen meinst du");
+      const clarification = await ask("Wie heißt die Schule von Milas Tochter?");
+      expect(clarification).toMatch(/(?:wen|wessen|welche Person)\b[^?]*\?/iu);
+      expect(clarification).not.toMatch(/Birkenhain|Liora|Jorin|Grundschule|Gymnasium/i);
       plannedRead = false;
       expect(await ask("Wie heißt meine Tochter?")).toContain("Liora");
       followUp = true;
@@ -281,7 +283,7 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = []) {
       followUp = false;
       expect(await ask("Wie heißt mein Sohn?")).toContain("Jorin");
       followUp = true;
-      expect(await ask("¿A qué escuela va?")).toContain("keine passende");
+      expect(await ask("¿A qué escuela va?")).toContain("weiß ich nicht");
       followUp = false;
 
       // No matching note. Resolve a directed edge to the linked speaker.
@@ -621,7 +623,7 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = []) {
     flow.passed("Familienwissen", 2);
     await ask("Vergiss Hanna hat mittwochs um 16 Uhr Schwimmen");
     await ask("Wann hat Hanna Schwimmen?");
-    expect(replies.at(-1)?.text?.body).toContain("keine passende");
+    expect(replies.at(-1)?.text?.body).toContain("weiß ich nicht");
     flow.passed("Familienwissen", 3);
     await ask("Merk dir zum Thema Klassenfahrt: Zugverbindungen prüfen");
     expect(replies.at(-1)?.text?.body).toContain("Stand gemerkt");

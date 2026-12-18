@@ -41,7 +41,11 @@ export function summarizeFamily({ query }: FamilySummary, current: string, graph
     }
     case "birthdaysInMonth": {
       const matches = members.filter(m => m.birthdate && Number(m.birthdate.slice(5,7)) === query.month);
-      if (!matches.length) return missing;
+      if (!matches.length) {
+        const month = new Intl.DateTimeFormat("de-DE",{month:"long",timeZone:"UTC"}).format(Date.UTC(2000,query.month-1));
+        return "Für " + month + " finde ich keinen Geburtstag." +
+          (members.some(m => !m.birthdate) ? " Mir fehlen noch ein paar Geburtsdaten." : "");
+      }
       if (!distinct(matches.map(m => m.name))) return unclear;
       return matches.map(m => m.name + " · " + m.birthdate!.split("-").reverse().join(".")).join("\n");
     }

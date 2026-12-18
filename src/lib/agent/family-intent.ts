@@ -33,7 +33,7 @@ export function resolveFamilyIntent(intent: FamilyIntent, current: string): Memo
   if (field === "school" || field === "routine") return { kind: "family", field, person: person ?? "", relation };
 }
 
-export function resolveFollowUp(field: "birthday"|"relationship"|"school"|"routine", person: string): MemoryCommand {
+export function resolveFollowUp(field: "birthday"|"relationship"|"school"|"routine", person: string, institution?: "schule" | "kita"): MemoryCommand {
   return field === "birthday" ? { kind: "profiles", query: { type: "birthday", name: person } }
-    : { kind: "family", field: field === "relationship" ? "role" : field, person };
+    : { kind: "family", field: field === "relationship" ? "role" : field, person, ...(field === "school" && institution ? {institution} : {}) };
 }

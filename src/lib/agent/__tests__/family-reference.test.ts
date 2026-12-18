@@ -40,3 +40,13 @@ it("does not collapse two inflected names to a single subject", () => {
   expect(resolveReference(request,"Robins und Junos Schule?",state,[],null)).toBeUndefined();
   expect(resolveReference(repeat,"Robins Schule und Juno?",state,[],null,focus)).toBeUndefined();
 });
+
+it("retains the institution when switching profiles", () => {
+  const notes = ["Robin besucht die Kita Ost","Juno besucht die Kita West","Juno besucht die Grundschule Nord"];
+  const context = focusFor({kind:"family",field:"school",institution:"kita",person:"Robin"},notes,state,null);
+  const command = resolveReference(repeat,"Y Juno?",state,notes,null,context?.familyFocus);
+  expect(command).toMatchObject({person:"juno",institution:"kita"});
+  const answer = editMemory({version:1,notes},command!,new Date(),state.graph);
+  expect(answer.text).toContain("Kita West");
+  expect(answer.text).not.toContain("Nord");
+});

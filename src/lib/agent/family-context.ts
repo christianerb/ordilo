@@ -1,7 +1,7 @@
 import { key, matchesRole, profileQuestion, relatives, type FamilyGraph } from "./family-graph";
 // Derive a local index from explicit notes. No second store or automatic inference.
 type Fact = { field: "school" | "role" | "routine"; person: string; value: string };
-export type Question = { kind: "family"; field: Fact["field"] | "about" | "relative"; person: string; activity?: string; relation?: string; day?: string; schedule?: string };
+export type Question = { kind: "family"; field: Fact["field"] | "about" | "relative"; person: string; institution?: "schule" | "kita"; activity?: string; relation?: string; day?: string; schedule?: string };
 
 function roleOf(value: string) {
   return /^(?:mein|unser)(?:e)? (Tochter|Sohn|Kind|Partnerin|Partner|Frau|Mann|Mutter|Vater|Bruder|Schwester)$/iu.exec(key(value))?.[1];
@@ -55,8 +55,8 @@ export function familyQuestion(text: string): Question | { kind: "profiles"; que
   if (day) return { kind: "family", field: "routine", person: day[1], day: day[2] };
   const role = /^wer ist ([\p{L}-]+) (?:bei uns|in unserer familie)[?!.]*$/iu.exec(text);
   if (role) return { kind: "family", field: "role", person: role[1] };
-  const school = /^welche (?:schule|kita) besucht ([\p{L}-]+)[?!.]*$/iu.exec(text);
-  if (school) return { kind: "family", field: "school", person: school[1] };
+  const school = /^welche (schule|kita) besucht ([\p{L}-]+)[?!.]*$/iu.exec(text);
+  if (school) return { kind: "family", field: "school", institution: key(school[1]) === "kita" ? "kita" : "schule", person: school[2] };
   const routine = /^wann hat ([\p{L}-]+) (?:immer |regelmäßig )?(schwimmen|training|fußball|musik|ballett|sport|klavier|tennis)[?!.]*$/iu.exec(text);
   if (routine) return { kind: "family", field: "routine", person: routine[1], activity: routine[2].toLowerCase() };
 }
@@ -71,28 +71,51 @@ export function relationNames(facts: Fact[], role: string, graph?: FamilyGraph) 
   return { names, duplicate };
 }
 
-export function familyAnswer(notes: string[], query: Question, graph?: FamilyGraph) {
+export function matchesFact(f: Fact, query: Question) {
+  return (query.field === "about" || f.field === query.field) &&
+    (f.field !== "school" || query.field === "about" ||
+      (query.institution === "kita") === /kita|kindergarten/iu.test(f.value.slice(f.person.length))) &&
+    (!query.day || key(f.value).split(" ").includes(query.day)) &&
+    (!query.activity || key(f.value).split(" ").includes(query.activity));
+}
+
+export type KnowledgeGap = { person: string; field: "routine" | "school"; institution?: "schule" | "kita"; activity?: string; day?: string };
+
+function missingDetail(query: Question, person: string) {
+  const who = person ? " für " + person : "";
+  if (query.schedule) return "Wer " + query.schedule + " hat, weiß ich nicht. An wen denkst du?";
+  if (query.field === "school") return "Welche " + (query.institution === "kita" ? "Kita" : "Schule") + (person ? " " + person + " besucht" : " gemeint ist") +
+    ", weiß ich nicht. Wie heißt sie?";
+  if (query.field === "routine") {
+    if (query.day) return person ? query.day[0].toUpperCase()+query.day.slice(1) + " finde ich" + who + " noch nichts Festes." : "Da finde ich für " + query.day + " noch nichts Festes.";
+    if (query.activity) return "Wann " + query.activity[0].toUpperCase() + query.activity.slice(1) + who + " ist, weiß ich nicht. Hast du den Plan zur Hand?";
+    return "Wie die Woche" + who + " aussieht, weiß ich nicht. Um welchen Tag geht’s?";
+  }
+  if (query.field === "relative") return "Das sehe ich in euren Angaben nicht eindeutig. Wie heißt die Person?";
+  if (query.field === "role") return person ? "Wie " + person + " zu dir gehört, weiß ich nicht." : "Die Person kann ich nicht eindeutig zuordnen. Wie sie zu dir gehört, weiß ich nicht.";
+  return "Über " + (person || "die Person") + " finde ich bisher nichts in deinen Notizen.";
+}
+
+export function familyAnswer(notes: string[], query: Question, graph?: FamilyGraph, onGap?: (gap: KnowledgeGap) => void) {
   const facts = familyFacts(notes);
   let name = query.person;
-  const missing = "Dazu habe ich keine passende Familiennotiz." + (graph ? "" : " Auf Familienprofile habe ich hier keinen Zugriff.");
+  const missing = (person = "") => missingDetail(query,person) +
+    (graph ? "" : " Auf Familienprofile habe ich hier keinen Zugriff.");
   if (query.schedule) {
     const matches = facts.filter(f => f.field === "routine" && key(f.value) === key(f.person) + " hat " + query.schedule);
-    return matches.length ? "Aus deinen Notizen\n" + matches.map(f => f.value).join("\n") : missing;
+    return matches.length ? "Aus deinen Notizen\n" + matches.map(f => f.value).join("\n") : missing();
   }
   if (query.relation) {
     const { names, duplicate } = relationNames(facts,query.relation,graph);
-    if (!names.size) return missing;
+    if (!names.size) return missing();
     if (duplicate) return "Mehrere Profile haben denselben Namen. Wen meinst du genau?";
-    if (query.field === "relative") return "Dazu finde ich " + [...names.values()].join(" und ") + ".";
+    if (query.field === "relative") return [...names.values()].join(" und ") + ".";
     if (names.size !== 1) return "Wen meinst du genau? " + [...names.values()].join(" oder ") + "?";
     name = [...names.values()][0];
   }
   const profiles = graph?.members.filter(m => key(m.name) === key(name)) ?? [];
   if (profiles.length > 1) return "Mehrere Profile haben denselben Namen. Wen meinst du genau?";
-  const hits = facts.filter(f => key(f.person) === key(name) &&
-    (query.field === "about" || f.field === query.field) &&
-    (!query.day || key(f.value).split(" ").includes(query.day)) &&
-    (!query.activity || key(f.value).split(" ").includes(query.activity)));
+  const hits = facts.filter(f => key(f.person) === key(name) && matchesFact(f,query));
   const lines: string[] = [];
   if (graph && profiles.length && (query.field === "role" || query.field === "about")) {
     const person = profiles[0];
@@ -101,14 +124,26 @@ export function familyAnswer(notes: string[], query: Question, graph?: FamilyGra
       if (query.field === "role" && (self.length !== 1 || edge.related_member_id !== self[0].id)) continue;
       const target = graph.members.find(m => m.id === edge.related_member_id);
       if (edge.related_member_id && !target) continue;
-      lines.push(person.name + " · " + edge.role + (target ? " von " + target.name : ""));
+      const direct = target && self.length === 1 && target.id === self[0].id;
+      lines.push(direct && /^(tochter|mutter|schwester|sohn|vater|bruder)$/u.test(key(edge.role))
+        ? person.name + " ist " + (/^(tochter|mutter|schwester)$/u.test(key(edge.role)) ? "deine " : "dein ") + edge.role + "."
+        : person.name + " · " + edge.role + (target ? " von " + target.name : ""));
     }
     if (query.field === "about" && person.birthdate)
       lines.push("Geburtstag am " + person.birthdate.split("-").reverse().join("."));
   }
-  if (!hits.length && !lines.length) return missing;
+  if (!hits.length && !lines.length) {
+    const person = profiles[0]?.name ?? facts.find(f => key(f.person) === key(name))?.person;
+    if (profiles.length === 1 && (query.field === "routine" || query.field === "school"))
+      onGap?.({ person: profiles[0].name, field:query.field, institution:query.institution, activity:query.activity, day:query.day });
+    return missing(person);
+  }
   if ((query.field === "school" || query.field === "role") && hits.length > 1)
-    return "Ich habe mehrere Angaben dazu. Welche stimmt noch?\n" + hits.map(f => "• "+f.value).join("\n");
-  if (hits.length) lines.push("Aus deinen Notizen\n" + hits.map(f => "„"+f.value+"“").join("\n"));
+    return "Ich habe mehrere Angaben dazu. Welche stimmt noch?\n" + hits.map(f => "• „"+f.value+"“").join("\n");
+  const statements = hits.map(f => f.field === "role"
+    ? f.value.replace(/ ist (?:mein|unser)(e?) /iu, " ist dein$1 ") : f.value);
+  for (const statement of statements) {
+    if (!lines.includes(statement + ".")) lines.push(statement + ".");
+  }
   return lines.join("\n");
 }

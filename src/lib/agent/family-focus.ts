@@ -1,6 +1,6 @@
 import { namesOtherPerson } from "./family-names";
 import type { Context } from "./context";
-import { familyFacts, relationNames } from "./family-context";
+import { familyFacts, matchesFact, relationNames } from "./family-context";
 import { key, type FamilyGraph } from "./family-graph";
 import type { MemoryCommand } from "./memory";
 
@@ -35,9 +35,7 @@ export function focusFor(command: MemoryCommand, notes: string[], family: Snapsh
   if (command.kind === "lookup" && (!own.length || notes.some(note =>
     key(note).split(/[^\p{L}\p{N}-]+/u).includes(person) && !key(note).startsWith(person+" ")))) return;
   if (command.kind === "family" && command.field !== "relative" && command.field !== "about") {
-    const hits = own.filter(f => f.field === command.field &&
-      (!command.day || key(f.value).split(" ").includes(command.day)) &&
-      (!command.activity || key(f.value).split(" ").includes(command.activity)));
+    const hits = own.filter(f => matchesFact(f,command));
     if (!hits.length && !(command.field === "role" && profiles.length && hasRoleToSpeaker(family.graph,profiles[0].id))) return;
     if (command.field !== "routine" && hits.length > 1) return;
   }
@@ -48,7 +46,7 @@ export function focusFor(command: MemoryCommand, notes: string[], family: Snapsh
         command.field === "school" || command.field === "routine" ? command.field : undefined
       : undefined;
   return { visible: [], more: false, filter: { match: null, from: null, through: null },
-    familyFocus: { person, field, graph: family.revision, memory } };
+    familyFocus: { person, field, ...(command.kind === "family" && command.institution ? { institution:command.institution } : {}), graph: family.revision, memory } };
 }
 
 // A model must not silently reuse the last subject when the message names a different one.
