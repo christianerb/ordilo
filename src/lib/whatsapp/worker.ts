@@ -40,7 +40,7 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
   timing: (sample: VoiceTiming) => void): Promise<Reply | null> {
   const info = (text: string) => ({ text, private: false });
   if (/^(hilfe|support)[?!.]?$/i.test(msg.text) && job.binding && auth?.scopes.includes("tasks.read") && conversationalPilot(job.binding, msg.to)) {
-    return { private: true, text: "Sprich mir deine Frage direkt hier ein oder schreib mir. PDFs, JPGs und PNGs bis 4 MB lege ich nach deinem Okay ab. Mit „Suche in meinen Dateien nach Elternabend“ finde ich Stellen aus den letzten 24 Stunden. „Offene Aufgaben“ zeigt deine Liste. „Stopp“ trennt WhatsApp. Hilfe gibt’s bei info@ordilo.de." };
+    return { private: true, text: "Sprich mir deine Frage direkt hier ein oder schreib mir. PDFs, JPGs und PNGs bis 4 MB lege ich nach deinem Okay ab. Mit „Suche in meinen Dateien nach Elternabend“ finde ich Stellen aus den letzten 24 Stunden. „Offene Aufgaben“ zeigt deine Liste. „Automatisches Lernen“ zeigt dir, was ich mir merken darf. „Stopp“ trennt WhatsApp. Hilfe gibt’s bei info@ordilo.de." };
   }
   if (/^(hilfe|support)[?!.]?$/i.test(msg.text)) return info("Schreib „Offene Aufgaben“ oder „Stopp“ zum Trennen. Hilfe bekommst du bei info@ordilo.de.");
   if (msg.command === "stop") return info("WhatsApp ist getrennt.");

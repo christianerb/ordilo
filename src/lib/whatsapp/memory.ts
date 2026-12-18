@@ -21,9 +21,13 @@ type Client = ReturnType<typeof createClient>;
 type Job = { id: number; lease: string; binding: string; event_key: string };
 type Auth = { actor: string; family: string; scopes: string[] };
 
+export function memoryKey(binding:string, auth:Auth) {
+  return "memory:" + JSON.stringify([binding,auth.actor,auth.family,[...auth.scopes].sort()]);
+}
+
 export function memoryStore(client: Client, config: Config, job: Job, auth: Auth) {
   const lease = { job: job.id, claim: job.lease };
-  const key = "memory:" + JSON.stringify([job.binding, auth.actor, auth.family, [...auth.scopes].sort()]);
+  const key = memoryKey(job.binding,auth);
   async function load() {
     const { data, error } = await client.rpc("wa_memory_read", lease);
     if (error || !data) throw new Error("Memory unavailable");
@@ -97,7 +101,8 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
   async function handle(command: MemoryCommand, to: string, continuation?: { focus: Focus; current: string }, current = ""): Promise<Reply | null> {
     const { sealed, revision } = await load();
     // An explicit reset also works after a key rotation.
-    const family = command.kind === "profiles" || command.kind === "family" || command.kind === "lookup"
+    const control = command.kind === "learningStatus" || command.kind === "educationPermission";
+    const family = control || command.kind === "profiles" || command.kind === "family" || command.kind === "lookup"
       ? await loadFamily(client,config,job.binding,to,auth) : undefined;
     const memory = decode(command.kind === "clear" ? null : sealed);
     if (continuation && !validContinuation(continuation.focus, continuation.current, family, revision ?? null, memory.notes))
@@ -111,7 +116,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
         refs:focusFor(command,memory.notes,family,revision ?? null),
         text:result.text + " " + evidence.occupancy };
     }
-    if (family) return { private: true, text: result.text.length > 3900 ? "Das sind viele Angaben. Nach wem suchst du?" : result.text,
+    if (family && result.next === undefined) return { private: true, text: result.text.length > 3900 ? "Das sind viele Angaben. Nach wem suchst du?" : result.text,
       refs: focusFor(command,memory.notes,family,revision ?? null),
       familyRevision: family.revision, conversational: true, memoryRevision: revision ?? undefined };
     const response = { private: true, text: result.text };

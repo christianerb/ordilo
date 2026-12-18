@@ -4,13 +4,13 @@ import {groundObservation,observationPrompt,type ObservationInput} from "../obse
 const members=[{id:"a",name:"Lin"},{id:"b",name:"Sasha"}];
 const gap={field:"education" as const,memberId:"a",revision:"r",expiresAt:20};
 const input:ObservationInput={text:"Lin besucht die Sternschule.",members,revision:"r",now:10};
-const fact={speechAct:"assertion",intent:"statement",field:"education",person:"Lin",value:"Sternschule"};
+const fact={speechAct:"assertion",intent:"statement",field:"school",person:"Lin",value:"Sternschule"};
 const answer={...fact,speechAct:"answer",intent:"short_answer",person:null};
 
 it("binds a suggestion to an existing unique ID using verbatim evidence",()=>{
-  expect(groundObservation(input,fact)).toEqual({memberId:"a",field:"education",value:fact.value,correction:false});
+  expect(groundObservation(input,fact)).toEqual({memberId:"a",field:"school",value:fact.value,correction:false});
   expect(groundObservation(input,{...fact,intent:"correction"})?.correction).toBe(true);
-  for (const change of [{value:"schule"},{value:"Stern"},{person:"Sasha"},{value:"Anders"},{intent:"ignore"},{value:""},{extra:true}])
+  for (const change of [{field:"daycare"},{value:"schule"},{value:"Stern"},{person:"Sasha"},{value:"Anders"},{intent:"ignore"},{value:""},{extra:true}])
     expect(groundObservation(input,{...fact,...change})).toBeNull();
   for (const change of [{members:[...members,{id:"c",name:"LIN"}]},{text:"Lin und Sasha besuchen die Sternschule."},
     {text:"Lina besucht die Sternschule."},{text:"Lin besucht die Sternschule-West."}])
