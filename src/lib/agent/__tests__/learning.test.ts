@@ -12,13 +12,14 @@ const graph:FamilyGraph={actor:"owner",members:[
 ],edges:[{member_id:id,related_member_id:me,role:"Kind"}]};
 const now=new Date("2026-02-01T10:00:00Z");
 const base:Memory={version:1,notes:["Taschen packen"]};
-const fact:LearnedFact={source:"text",event:"a".repeat(64),value:"Birkenschule",
+const fact:LearnedFact={institution:"school",source:"text",event:"a".repeat(64),value:"Birkenschule",
   observed:now.toISOString(),validUntil:"2027-02-01T10:00:00.000Z"};
 const turn=(text:string,state=base,g=graph)=>editMemory(state,memoryCommand(text)!,now,g);
 const enabled=turn("Schulwissen erlauben für Sam").next!;
 const saved=memorySchema.parse({...enabled,learning:learn(enabled.learning!,graph,id,fact,false,now)});
 
 it("requires a direct grant and a unique, eligible profile",()=>{
+  expect(learn(enabled.learning!,graph,id,{...fact,validUntil:"2032-01-01T00:00:00.000Z"},false,now)).toBeUndefined();
   expect(learn([],graph,id,fact,false,now)).toBeUndefined();
   for (const other of [{...graph,edges:[]},{...graph,actor:"foreign"},
     {...graph,members:[...graph.members,{...graph.members[1],id:randomUUID()}]}]){
@@ -34,6 +35,7 @@ it("recalls after reload, keeps provenance private and gives explicit notes prio
   expect(turn("Automatisches Lernen",restored).text).toContain("deiner Nachricht");
   expect(JSON.stringify(publicProfile(restored))).not.toContain(fact.value);
   expect(turn("Welche Schule besucht Sam?",{...saved,notes:["Sam besucht die Westschule"]}).text).toContain("Westschule");
+  expect(turn("Welche Schule besucht Sam?",{...saved,notes:["Sam besucht die Kita West"]}).text).toContain(fact.value);
   expect(turn("Welche Kita besucht Sam?",saved).text).not.toContain(fact.value);
   expect(editMemory(saved,memoryCommand("Welche Schule besucht Sam?")!,new Date(fact.validUntil),graph).text).not.toContain(fact.value);
 });

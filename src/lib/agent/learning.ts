@@ -1,12 +1,13 @@
 import { z } from "zod";
 import { key, relatives, type FamilyGraph } from "./family-graph";
-import { familyFacts } from "./family-context";
+import { familyFacts, matchesFact } from "./family-context";
 
 const permission = z.strictObject({
   memberId: z.uuid(),
   since: z.iso.datetime(),
   fact: z.strictObject({
     value: z.string().min(1).max(100),
+    institution: z.literal("school"),
     source: z.enum(["text", "confirmed_transcript"]),
     event: z.string().regex(/^[a-f0-9]{64}$/),
     observed: z.iso.datetime(),
@@ -68,10 +69,16 @@ export function controlLearning(current: Learning, command: Control, now: Date, 
     updated:[...rest,{memberId:member.id,since:now.toISOString()}]};
 }
 
+export function validUntil(observed: Date) {
+  const end = new Date(observed);
+  end.setUTCFullYear(end.getUTCFullYear()+1);
+  return end.toISOString();
+}
+
 export function learn(current: Learning, graph: FamilyGraph, memberId: string, fact: LearnedFact,
   correction: boolean, now: Date): Learning | undefined {
   const grant = current.find(g => g.memberId === memberId);
-  if (!grant || !eligible(graph,memberId) || Date.parse(fact.observed) < Date.parse(grant.since) || Date.parse(fact.observed)>now.getTime() ||
+  if (!grant || Date.parse(fact.validUntil)>Date.parse(validUntil(new Date(fact.observed))) || !eligible(graph,memberId) || Date.parse(fact.observed) < Date.parse(grant.since) || Date.parse(fact.observed)>now.getTime() ||
       Date.parse(fact.validUntil)<=now.getTime() || current.some(g => g.fact?.event === fact.event)) return;
   if (grant.fact && (Date.parse(grant.fact.observed) >= Date.parse(fact.observed) ||
       (Date.parse(grant.fact.validUntil)>now.getTime() && (!correction || key(grant.fact.value) === key(fact.value))))) return;
@@ -81,7 +88,7 @@ export function learn(current: Learning, graph: FamilyGraph, memberId: string, f
 export function recallEducation(current: Learning, graph: FamilyGraph, name: string, notes: string[], now: Date) {
   const person = graph.members.find(m => key(m.name) === key(name));
   if (!person || !eligible(graph,person.id) ||
-      familyFacts(notes).some(f => f.field === "school" && key(f.person) === key(name))) return;
+      familyFacts(notes).some(f => key(f.person) === key(name) && matchesFact(f,{kind:"family",field:"school",person:name}))) return;
   const fact = current.find(g => g.memberId === person.id)?.fact;
   if (fact && Date.parse(fact.validUntil)>now.getTime()) return {name:person.name,value:fact.value};
 }

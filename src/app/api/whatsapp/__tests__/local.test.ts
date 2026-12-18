@@ -318,6 +318,10 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = []) {
       expect(await ask("Automatisches Lernen")).toContain("ist aus");
       expect(await ask("Schulwissen erlauben für Arin")).toContain("Ab jetzt");
       expect(await ask("Automatisches Lernen")).toContain("Arin");
+      for (const body of ["Lernen aus","Schulwissen löschen für Arin","Vergiss alles"]) {
+        await send({type:"text",context:{frequently_forwarded:true},text:{body}});
+        expect(await ask("Automatisches Lernen")).toContain("Arin");
+      }
       expect(await ask("Lernen aus")).toContain("Notizen bleiben");
       expect(await ask("Automatisches Lernen")).toContain("ist aus");
       const grandparent = randomUUID();

@@ -6,7 +6,7 @@ import {mentionsName, namesOtherPerson} from "./family-names";
 export const observationSchema = z.strictObject({
   speechAct:z.enum(["assertion","answer","request","question","quotation","speculation","other"]),
   intent:z.enum(["statement","correction","short_answer","ignore"]),
-  field:z.enum(["education","none"]),
+  field:z.enum(["school","daycare","none"]),
   person:z.string().nullable(),
   value:z.string().nullable(),
 });
@@ -46,7 +46,7 @@ export function groundObservation(input:ObservationInput, raw:unknown) {
   if (!parsed.success) return null;
   const {speechAct,intent,field,person,value}=parsed.data;
   if (speechAct !== (intent==="short_answer" ? "answer" : "assertion")) return null;
-  if (intent==="ignore" || field!=="education" || !value || value.length>100 ||
+  if (intent==="ignore" || field!=="school" || !value || value.length>100 ||
     !/^[\p{L}][\p{L}\p{M}\p{N} .’'\-]*$/u.test(value) || /\p{N}{4}/u.test(value) || value!==value.trim()) return null;
 
   const text=input.text.normalize("NFC").trim();
