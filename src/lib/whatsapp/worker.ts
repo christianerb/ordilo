@@ -5,6 +5,7 @@ import { taskSummarySchema, scopesSchema } from "@ordilo/action-contract";
 import type { createClient } from "@/lib/supabase/admin";
 import { conversationalPilot, extendedPilot, whatsappPilot } from "@/lib/agent/capabilities";
 import { transcribeNote, type VoiceTiming } from "./voice";
+import { loadFamily } from "./family";
 import { permissions, calendarWrites, calendarPrefix } from "./permissions";
 import { archiveAllowed, archiveSearch } from "./selected-archive";
 import { researchCommand } from "./background";
@@ -271,6 +272,12 @@ async function processJob(client: Backend, config: Config, job: Job) {
       if (!consent.data || (consent.data.revision ?? null) !== (output.memoryRevision ?? null)) return finish("dead");
     }
     if ((output.deferred || output.fileSearch) && (!job.binding || !conversationalPilot(job.binding, output.to))) return finish("dead");
+    if (output.familyRevision) {
+      if (!job.binding || !output.conversational) return finish("dead");
+      const current = await authority(client, job);
+      if (!current || (await loadFamily(client,config,job.binding,output.to,current))?.revision !== output.familyRevision)
+        return finish("dead");
+    }
     if (output.archiveDoc) {
       const current = await authority(client, job);
       if (!current || !job.binding || !await archiveAllowed(client, { ...job, binding: job.binding }, current,

@@ -1,4 +1,5 @@
 import { topicCommand, topicSchema, topicTurn } from "./topics";
+import { profileAnswer, type FamilyGraph } from "./family-graph";
 import { familyAnswer, familyQuestion } from "./family-context";
 import { z } from "zod";
 
@@ -35,7 +36,7 @@ export function memoryCommand(input: string) {
 }
 export type MemoryCommand = NonNullable<ReturnType<typeof memoryCommand>>;
 
-export function editMemory(current: Memory, command: MemoryCommand, now: Date = new Date()): { text: string; next?: Memory | null } {
+export function editMemory(current: Memory, command: MemoryCommand, now: Date = new Date(), graph?: FamilyGraph): { text: string; next?: Memory | null } {
   const { notes, short, emojis } = current;
   switch (command.kind) {
     case "topics":
@@ -45,7 +46,9 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
       const result = topicTurn(current.topics ?? [],command,now);
       return result.updated ? { text: result.text, next: { ...current, topics: result.updated } } : { text: result.text };
     }
-    case "family": return { text: familyAnswer(notes,command) };
+    case "profiles": return { text: graph ? profileAnswer(graph, command.query, now)
+      : "Ich darf hier keine Familienprofile lesen. Deshalb kann ich das gerade nicht prüfen." };
+    case "family": return { text: familyAnswer(notes,command,graph) };
     case "lookup": {
       // Only local matching. Never include a stored note in the model prompt.
       const words = (value: string) => value.normalize("NFC").toLocaleLowerCase("de")

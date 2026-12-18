@@ -1,4 +1,5 @@
-import { familyFacts } from "@/lib/agent/family-context";
+import { loadFamily } from "./family";
+import { aboutPerson, familyFacts } from "@/lib/agent/family-context";
 import "server-only";
 import { routinesForDay } from "@/lib/agent/briefing";
 import { publicProfile } from "@/lib/agent/conversation";
@@ -30,10 +31,24 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       return { short, emojis };
     } catch { return {}; }
   }
+  async function about(name: string, to: string) {
+    const { sealed, revision } = await load();
+    const memory = decode(sealed);
+    const family = await loadFamily(client,config,job.binding,to,auth);
+    const command = aboutPerson(name, memory.notes, family?.graph);
+    if (!command) return;
+    const result = editMemory(memory, command, new Date(), family?.graph);
+    return { private: true, text: result.text.length > 3900 ? "Welche Angabe suchst du genau?" : result.text,
+      familyRevision: family?.revision, conversational: true, memoryRevision: revision ?? undefined };
+  }
   async function handle(command: MemoryCommand, to: string): Promise<Reply | null> {
     const { sealed, revision } = await load();
     // An explicit reset also works after a key rotation.
-    const result = editMemory(decode(command.kind === "clear" ? null : sealed), command);
+    const family = command.kind === "profiles" || command.kind === "family"
+      ? await loadFamily(client,config,job.binding,to,auth) : undefined;
+    const result = editMemory(decode(command.kind === "clear" ? null : sealed), command, new Date(), family?.graph);
+    if (family) return { private: true, text: result.text.length > 3900 ? "Das sind viele Angaben. Nach wem suchst du?" : result.text,
+      familyRevision: family.revision, conversational: true, memoryRevision: revision ?? undefined };
     const response = { private: true, text: result.text };
     if (result.next === undefined) return { ...response, memoryRevision: revision ?? undefined };
     const encrypted = result.next ? seal(config, key, memorySchema.parse(result.next)) : null;
@@ -63,5 +78,5 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     const { sealed, revision } = await load();
     return { items: routinesForDay(decode(sealed).notes, day), revision: revision ?? undefined };
   }
-  return { preferences, handle, hamburg, profile, routines };
+  return { about, preferences, handle, hamburg, profile, routines };
 }
