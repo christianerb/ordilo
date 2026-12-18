@@ -42,3 +42,15 @@ it.runIf(process.env.ORDILO_BENCH_MODEL === "1")("measures model decisions on sy
   expect(summary.errors).toBe(0);
   expect(summary.regressions).toEqual([]);
 }, 900000);
+
+it.runIf(process.env.ORDILO_BENCH_DIALOG === "1")("measures linked turns using the previous resolved subject", async () => {
+  if (!process.env.OPENAI_API_KEY || process.env.OPENAI_API_KEY.startsWith("placeholder")) throw Error("Missing model key");
+  const { runConversations } = await import("@/lib/ai/evals/agent-dialogs");
+  const samples = await runConversations(converse);
+  expect(samples).toHaveLength(16);
+  const summary = recordRun({ suite: "model-dialog-v1", model: CHAT_MODEL, rounds: [samples],
+    fingerprint: fingerprint(["src/lib/ai/evals/agent-dialogs.ts"]) }, "dialogs",
+    process.env.ORDILO_DIALOG_BASE ? readBaseline(process.env.ORDILO_DIALOG_BASE) : undefined);
+  expect(summary.errors).toBe(0);
+  expect(summary.regressions).toEqual([]);
+}, 900000);

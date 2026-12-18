@@ -14,7 +14,7 @@ import { PlanningError, runAgentTurn } from "@/lib/agent/run";
 import type { Intent, revisionPatch } from "@/lib/agent/contracts";
 import { proposalText, savedText } from "@/lib/agent/task-copy";
 import { profilesAllowed } from "./family";
-import { resolveFamilyIntent } from "@/lib/agent/family-intent";
+import { resolveFamilyIntent, resolveFollowUp } from "@/lib/agent/family-intent";
 import { aboutName } from "@/lib/agent/family-context";
 import { memoryCommand } from "@/lib/agent/memory";
 import { checkpoint, researchSteps, researchCommand, researchJob } from "./background";
@@ -253,10 +253,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           if (!focus) return reply("Wen genau meinst du?");
           const field = answer.familyFollowUp;
           const store = memoryStore(client, config, job, auth);
-          return store.handle(field === "birthday"
-            ? { kind: "profiles", query: { type: "birthday", name: focus.person } }
-            : { kind: "family", field: field === "relationship" ? "role" : field, person: focus.person },
-          msg.to, { focus, current: msg.text });
+          return store.handle(resolveFollowUp(field, focus.person), msg.to, { focus, current: msg.text });
         }
         if (answer?.familyIntent) {
           const command = resolveFamilyIntent(answer.familyIntent, msg.text);
