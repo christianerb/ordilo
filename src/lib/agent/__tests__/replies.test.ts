@@ -6,7 +6,7 @@ import { runAgentTurn, PlanningError } from "../run";
 const input = { received, text: "Was steht morgen an?", scopes: ["tasks.read", "tasks.propose"] };
 const task = { action: "list", from: tomorrow, through: tomorrow, match: null, title: null, due: null, clearDue: false };
 
-it.each([["Danke!", "Gerne"], ["Erinnere mich um zwölf", "Uhrzeit"], ["Hi", "Hi"]])("handles %s locally", async (text, expected) => {
+it.each([["Danke!", "Gerne"], ["Erinnere mich um zwölf", "Uhrzeit"], ["Hi", "Hey!"]])("handles %s locally", async (text, expected) => {
   const plan = vi.fn();
   expect(await runAgentTurn({ ...input, text }, { plan, list: vi.fn(), get: vi.fn() }))
     .toMatchObject({ kind: "answer", text: expect.stringContaining(expected) });
