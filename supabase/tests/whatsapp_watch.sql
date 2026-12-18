@@ -14,7 +14,7 @@ begin
     on conflict(user_id) do update set ai_data_sharing='granted';
   assert not has_function_privilege('authenticated','public.wa_watch(bigint,uuid,text,text,timestamptz,text,text,text,text)','execute');
   due:=date_trunc('hour',now())+interval '2 hours';
-  while (due at time zone 'Europe/Berlin')::time not between time '08:00' and time '20:00' loop
+  while (due at time zone 'Europe/Berlin')::time not between time '08:01' and time '20:00' loop
     due:=due+interval '1 hour';
   end loop;
   insert into public.wa_jobs(event_key,subject,binding,received_at,available_at,lease,grants)

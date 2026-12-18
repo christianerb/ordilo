@@ -1,5 +1,5 @@
 import "server-only";
-import { watchWindow } from "@/lib/agent/watch";
+import { watchWindow, watchTime } from "@/lib/agent/watch";
 import { conversationalPilot } from "@/lib/agent/capabilities";
 import { reminderTime } from "@/lib/agent/quick";
 import { briefingDay } from "@/lib/agent/briefing";
@@ -28,10 +28,10 @@ function preview(config: Config, job: Job, to: string, when: Date, text: string,
   };
 }
 
-export function scheduledBriefing(text: string, received: string) {
+export function scheduledBriefing(text: string, received: string, watch=false) {
   const match = /^(?:schick(?:e)? mir (?:bitte )?(?:das |mein )?)?(morgenbriefing|abendbriefing) (?:in (\d{1,3}) (minuten|stunden)|(?:(heute|morgen) )?um ([01]?\d|2[0-3])(?::([0-5]\d)(?: uhr)?| uhr))[.!]?$/iu.exec(text.trim());
   if (!match) return;
-  const at = reminderTime(Date.parse(received),match[2],match[3],match[4],match[5],match[6]);
+  const at = watch && match[5] ? watchTime(received,match[4],match[5],match[6]) : reminderTime(Date.parse(received),match[2],match[3],match[4],match[5],match[6]);
   if (!at) return null;
   const day = briefingDay(match[1], at);
   if (!day) return null;
@@ -56,9 +56,9 @@ export async function watchRequest(client:Client,config:Config,job:Job & {bindin
     return result.error || !result.data ? {private:true,text:"Ich konnte die Checks nicht stoppen. Bitte versuch es noch mal."} : null;
   }
   if (!canRead || !watchesEnabled(job.binding,msg.to)) return unavailable;
-  const schedule=scheduledBriefing(request.replace(/^tagescheck/iu,"Morgenbriefing"),job.received_at);
+  const schedule=scheduledBriefing(request.replace(/^tagescheck/iu,"Morgenbriefing"),job.received_at,true);
   if (!schedule || !watchWindow(new Date(schedule.at))) return {private:true,
-    text:"Wann soll ich nach Überschneidungen schauen? Das geht zwischen 8 und 20 Uhr in den nächsten 23 Stunden. Schreib zum Beispiel „Tagescheck morgen um 9 Uhr“."};
+    text:"Wann soll ich nach Überschneidungen schauen? Das geht von 08:01 bis 20 Uhr in den nächsten 23 Stunden. Schreib zum Beispiel „Tagescheck morgen um 9 Uhr“."};
   return offerReminder(client,config,job,msg.to,{...schedule,watch:true});
 }
 

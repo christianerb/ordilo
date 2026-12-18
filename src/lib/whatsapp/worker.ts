@@ -9,6 +9,7 @@ import { loadFamily } from "./family";
 import { permissions, calendarWrites, calendarPrefix } from "./permissions";
 import { archiveAllowed, archiveSearch } from "./selected-archive";
 import { researchCommand } from "./background";
+import { watchDispatch } from "@/lib/agent/watch";
 import { decideReminder, watchRequest, watchesEnabled } from "./reminders";
 import { holidays } from "./holidays";
 import { documentRequest } from "@/lib/agent/document-plan";
@@ -382,6 +383,7 @@ async function processJob(client: Backend, config: Config, job: Job) {
       reminderDue = Date.parse(deadline.data ?? "");
       if (!(reminderDue > Date.now())) return finish("dead");
     }
+    if (output.watch && output.briefing && !watchDispatch(new Date())) return finish("dead");
     const sent = await deliver(config, output.to, output, job.attempts);
     if (!sent) return finish("retry");
     // A delayed confirmation can land inside the dispatch window. Wake only

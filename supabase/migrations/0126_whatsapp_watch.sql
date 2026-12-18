@@ -35,7 +35,7 @@ begin
       where s.event_key=original and r.binding=j.binding and r.is_watch for update of r;
   else return false;
   end if;
-  if target is null or target::time not between time '08:00' and time '20:00' then return false; end if;
+  if target is null or target::time not between time '08:01' and time '20:00' then return false; end if;
   if operation<>'cancel' and exists(select from public.wa_watch_days where binding=j.binding and local_day=target::date)
     then return false; end if;
   if not public.wa_remind(job,claim,operation,content,due_at,next_event,body,original,reply_to) then return false; end if;

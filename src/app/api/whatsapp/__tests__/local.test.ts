@@ -258,13 +258,14 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
         vi.stubEnv("ORDILO_AGENT_PROACTIVE_BINDING",binding.data);
         const berlin=new Intl.DateTimeFormat("de-DE",{timeZone:"Europe/Berlin",hour:"2-digit",hourCycle:"h23"});
         const hours=Array.from({length:21},(_,i)=>i+1).find(n=>{
-          const hour=Number(berlin.format(Date.now()+n*3600000));
+          const hour=Number(berlin.formatToParts(Date.now()+n*3600000).find(part=>part.type==="hour")?.value);
           return hour>=9 && hour<19;
         });
-        const request="Tagescheck in "+hours+" Stunden";
+        expect(hours).toBeDefined();
+        const request="Tagescheck in "+(60*hours!)+" Minuten";
         await send({type:"text",text:{body:request}});
         const decision=replies.at(-1)?.interactive?.action.buttons[0].reply;
-        expect(decision?.id).toMatch(/^watch:confirm:/);
+        expect(decision?.id??replies.at(-1)?.text?.body??"no reply").toMatch(/^watch:confirm:/);
         const checkId="sent-"+replies.length;
         const confirm=(forwarded:boolean)=>send({type:"interactive",context:{id:checkId,forwarded},
           interactive:{type:"button_reply",button_reply:decision}});

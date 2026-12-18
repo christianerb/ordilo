@@ -1,10 +1,17 @@
 import { expect, it, vi } from "vitest";
 import { fixtureTask } from "@/lib/ai/evals/agent-dialog";
-import { upcomingClash, watchHint, watchWindow } from "../watch";
+import { briefingRequest } from "../briefing";
+import { scheduledBriefing } from "@/lib/whatsapp/reminders";
+import { upcomingClash, watchDispatch, watchHint, watchWindow } from "../watch";
 
-const due=new Date("2026-07-14T06:00:00Z");
+const due=new Date("2026-07-14T06:01:00Z");
 const day="2026-07-14";
 it("observes Berlin hours in summer and winter",()=>{
+  expect(watchWindow(new Date("2026-07-14T06:00:00Z"))).toBe(false);
+  expect(watchDispatch(new Date("2026-07-14T05:59:59Z"))).toBe(false);
+  expect(watchDispatch(new Date(due.getTime()-30000))).toBe(true);
+  expect(watchWindow(new Date("2026-07-14T18:00:00Z"))).toBe(true);
+  expect(watchWindow(new Date("2026-07-14T18:00:01Z"))).toBe(false);
   expect(watchWindow(due)).toBe(true);
   expect(watchWindow(new Date("2026-01-14T06:00:00Z"))).toBe(false);
   expect(watchWindow(new Date("2026-01-14T19:01:00Z"))).toBe(false);
@@ -19,6 +26,15 @@ it("scans beyond the chat page without exposing the underlying content",async()=
   const reads={list:vi.fn().mockResolvedValue({tasks,nextOffset:null}),get:vi.fn()};
   const hint=await watchHint(day,reads,[],due);
   expect(hint).toContain("13:00");
+  const action=hint!.split("„")[1].split("“")[0];
+  expect(briefingRequest(action,due.toISOString())).toEqual({day,planning:true});
   expect(hint).not.toContain("Privat");
   expect(reads.list).toHaveBeenCalledWith(expect.objectContaining({from:day,through:day,status:"open"}));
+});
+
+it.each([
+  ["2026-03-28T15:00:00Z","2026-03-29T07:00:00.000Z"],
+  ["2026-10-24T15:00:00Z","2026-10-25T08:00:00.000Z"],
+])("resolves daytime after a Berlin offset change on %s",(start,expected)=>{
+  expect(scheduledBriefing("Morgenbriefing morgen um 9 Uhr",start,true)?.at).toBe(expected);
 });
