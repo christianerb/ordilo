@@ -13,6 +13,10 @@ function selected(binding: string) {
   return z.array(z.uuid()).max(20).safeParse(process.env.ORDILO_AGENT_ARCHIVE_IDS?.split(",")).data ?? [];
 }
 
+export function archiveEnabled(binding: string) {
+  return selected(binding).length > 0;
+}
+
 // Never promote an archive result to a normal WhatsApp upload or conversation reference.
 async function eligible(client: Client, job: Job, owner: Owner, ids: string[]) {
   if (!ids.length || !owner.scopes.includes("tasks.read")) return [];

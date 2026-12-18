@@ -1,9 +1,11 @@
+import { getAiDataSharingStatus } from "@/lib/ai/consent";
 import "server-only";
 import { z } from "zod";
 import { taskSummarySchema, scopesSchema } from "@ordilo/action-contract";
 import type { createClient } from "@/lib/supabase/admin";
 import { conversationalPilot, extendedPilot, whatsappPilot } from "@/lib/agent/capabilities";
 import { transcribeNote, type VoiceTiming } from "./voice";
+import { permissions, calendarWrites, calendarPrefix } from "./permissions";
 import { archiveAllowed, archiveSearch } from "./selected-archive";
 import { researchCommand } from "./background";
 import { decideReminder } from "./reminders";
@@ -68,11 +70,17 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
     const result = await archiveSearch(client, { ...job, binding: job.binding }, auth, msg.text);
     if (result) return result;
   }
-  if (process.env.ORDILO_AGENT_CALENDAR_WRITE_BINDING === job.binding &&
-      process.env.ORDILO_AGENT_CALENDAR_BINDING === job.binding && conversationalPilot(job.binding, msg.to)) {
+  if (msg.command === "text" && !msg.part && !msg.afterFile &&
+      /^(?:meine freigaben|was darfst du|berechtigungen)[?!.]?$/iu.test(msg.text)) {
+    return { private: true, permissionStatus: true, text: "" };
+  }
+  if (calendarWrites(job.binding, msg.to, auth.scopes)) {
     const { calendarAction } = await import("./calendar-actions");
     const result = await calendarAction(client, config, job, msg, auth.family);
     if (result) return result;
+  }
+  if (msg.command === "text" && !msg.part && !msg.afterFile && calendarPrefix.test(msg.text)) {
+    return { private: true, text: "Ich habe keinen Termin geändert. Prüfe „Meine Freigaben“ oder nenne Titel, Datum und Uhrzeit, etwa „Termin Zahnarzt morgen um 15 Uhr“." };
   }
   if (msg.unsupported === "file" && extendedPilot(job.binding, msg.to)) {
     return { private: true, text: "Schick mir bitte ein PDF, JPG oder PNG mit höchstens 4 MB." };
@@ -221,6 +229,12 @@ async function processJob(client: Backend, config: Config, job: Job) {
         (output.private && !await authority(client, job)) ||
         Date.now() >= Date.parse(job.received_at) + 86400000 - 10000) return finish("dead");
     if (output.expires && Date.parse(output.expires) <= Date.now()) return finish("dead");
+    if (output.permissionStatus) {
+      const current = await authority(client, job);
+      if (!job.binding || !current) return finish("dead");
+      const consent = (await getAiDataSharingStatus(current.actor, client)) === "granted";
+      output.text = permissions(job.binding, output.to, current.scopes, consent);
+    }
     if (output.briefing) {
       const current = await authority(client, job);
       if (!job.binding || !current?.scopes.includes("tasks.read") || !output.reminder || !output.deferred ||
