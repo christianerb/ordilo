@@ -106,3 +106,39 @@ it.each([["Rolle","Klassensprecher",365],["Routine","mittwochs Chor",90],["Vorli
     expect(turn(cmd,saved,{...graph,edges:[]}).next).toBeUndefined();
     expect(JSON.stringify(publicProfile(next))).not.toContain(value);
   });
+
+it("keeps conflicting events in the same second unresolved in either order",()=>{
+  const other={...fact,event:"d".repeat(64),value:"Neue Schule"};
+  for(const [a,b] of [[fact,other],[other,fact]]) {
+    const first=learn(enabled.learning!,graph,id,a,false,now)!;
+    const second=learn(first,graph,id,b,true,now)!;
+    expect(second[0].conflict).toBeDefined();
+    expect(second[0].fact).toBeUndefined();
+  }
+});
+
+it("removes exact legacy duplicates without disclosing inaccessible values",()=>{
+  const old="Routine für Sam: Musik";
+  const stored=turn("Merke dir "+old,{...base,notes:[old,old+" und Sport"]}).next!;
+  expect(stored.details).toHaveLength(1);
+  const changed={...graph,edges:[]};
+  const removed=turn("Vergiss "+old,stored,changed);
+  expect(removed.text).toBe(turn("Vergiss "+old,base,changed).text);
+  expect(removed.next?.details).toEqual([]);
+  expect(removed.next?.notes).toEqual([old+" und Sport"]);
+});
+
+it("advances the observation time even when the value stays the same",()=>{
+  const latest=new Date(now.getTime()+2000);
+  const next=learn(saved.learning!,graph,id,{...fact,event:"b".repeat(64),observed:latest.toISOString()},false,latest)!;
+  expect(next[0].fact?.observed).toBe(latest.toISOString());
+  expect(learn(next,graph,id,{...fact,event:"c".repeat(64),value:"West",observed:new Date(now.getTime()+1000).toISOString()},true,latest)).toBeUndefined();
+});
+
+it("removes old notes without profiles and normalizes terminal punctuation",()=>{
+  const value="Routine für Sam: Musik";
+  const state=turn("Merk dir "+value,{...base,notes:[value]}).next!;
+  const cmd=memoryCommand("Vergiss "+value+"!")!;
+  expect(editMemory(state,cmd,now).next?.notes).toEqual([]);
+  expect(editMemory(state,cmd,now,graph).next?.details).toEqual([]);
+});

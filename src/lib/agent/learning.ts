@@ -104,11 +104,12 @@ export function learn(current: Learning, graph: FamilyGraph, memberId: string, f
   if (!grant || Date.parse(fact.validUntil)>Date.parse(validUntil(new Date(fact.observed))) || !authorizedMember(graph,grant) || Date.parse(fact.observed) < Date.parse(grant.since) || Date.parse(fact.observed)>now.getTime() ||
       Date.parse(fact.validUntil)<=now.getTime() || current.some(g => g.fact?.event === fact.event || g.conflict?.event===fact.event)) return;
   const last=grant.conflict ?? grant.fact;
-  if (last && Date.parse(last.observed)>=Date.parse(fact.observed)) return;
+  if (last && Date.parse(last.observed)>Date.parse(fact.observed)) return;
   const previous=active(grant,now);
-  if (previous?.kind==="current" && key(previous.fact.value)===key(fact.value)) return;
+  const same=previous?.kind==="current" && key(previous.fact.value)===key(fact.value);
   // Never pick a winner by arrival order. Discard both values until clarification.
-  const next=previous && !correction
+  const simultaneous=last && Date.parse(last.observed)===Date.parse(fact.observed);
+  const next=previous && !same && (!correction || simultaneous)
     ? {...grant,fact:undefined,conflict:{event:fact.event,observed:fact.observed}}
     : {...grant,conflict:undefined,fact};
   return learningSchema.parse(current.map(g=>g===grant?next:g));
