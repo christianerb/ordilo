@@ -12,6 +12,9 @@ const finish = z.strictObject({
 const reminder = z.strictObject({
   at: z.iso.datetime({ offset: true }), text: z.string().trim().min(1).max(180).regex(/^[^\p{Cc}\p{Cf}]+$/u),
 });
+const relativeReminder = reminder.omit({ at: true }).extend({
+  minutes: z.number().int().positive().max(23 * 60),
+});
 const followFamily = z.strictObject({ field: z.enum(["school","routine","birthday","relationship"]) });
 const handoff = z.strictObject({});
 export type ReadTool = {
@@ -25,6 +28,7 @@ export type LoopInput = {
   researchOnly?: boolean;
   allowFamily?: boolean;
   allowFamilyFollowUp?: boolean;
+  received?: string;
   allowReminder?: boolean;
   allowHolidayProposal?: boolean;
   reads: Record<string, ReadTool>;
@@ -39,7 +43,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
   const deadline = Date.now() + 53000;
   const browserTurns = 8;
   const reads = Object.fromEntries(Object.entries(input.reads).map(([name, spec]) => {
-    if (!/^[a-z][A-Za-z0-9_]{0,40}$/.test(name) || ["finish", "tasks", "reminder", "holidayProposal", "familyRead", "familyFollowUp"].includes(name)) throw Error("Invalid tool");
+    if (!/^[a-z][A-Za-z0-9_]{0,40}$/.test(name) || ["finish", "tasks", "reminder", "relativeReminder", "holidayProposal", "familyRead", "familyFollowUp"].includes(name)) throw Error("Invalid tool");
     return [name, tool({
       description: spec.description, inputSchema: spec.input,
       execute: async args => {
@@ -76,8 +80,12 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
         inputSchema: handoff,
       }) } : {}),
       ...(input.allowReminder ? { reminder: tool({
-        description: "Einmalige Erinnerung zur Bestätigung vorschlagen. at ist ISO-Zeit mit korrektem UTC-Offset. text ist der Inhalt.",
+        description: "Einmalige Erinnerung mit absoluter Uhrzeit zur Bestätigung vorschlagen. at ist ISO-Zeit mit korrektem UTC-Offset. text ist der Inhalt.",
         inputSchema: reminder,
+      }) } : {}),
+      ...(input.allowReminder && input.received ? { relativeReminder: tool({
+        description: "Erinnerung nach einer Dauer. Nur Dauer in Minuten und Inhalt übernehmen, keine Uhrzeit berechnen.",
+        inputSchema: relativeReminder,
       }) } : {}),
       finish: tool({ description: "Antwort oder Rückfrage an den Nutzer senden.", inputSchema: finish }),
       ...(!input.researchOnly && { tasks: tool({ description: "Aktuelle Nachricht an Ordilos Aufgabenplanung übergeben. Keine Ausführung.", inputSchema: handoff }) }),
@@ -95,6 +103,11 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
   if (call.toolName === "holidayProposal" && input.allowHolidayProposal && result.steps.length === 1) {
     handoff.parse(call.input);
     return { kind: "holidayProposal" };
+  }
+  if (call.toolName === "relativeReminder" && input.allowReminder && input.received && result.steps.length === 1) {
+    const { minutes, text } = relativeReminder.parse(call.input);
+    const at = new Date(Date.parse(input.received) + minutes * 60_000).toISOString();
+    return { kind: "reminder", reminder: { at, text } };
   }
   if (call.toolName === "reminder" && input.allowReminder && result.steps.length === 1) {
     return { kind: "reminder", reminder: reminder.parse(call.input) };

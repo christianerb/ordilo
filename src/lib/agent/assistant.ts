@@ -103,12 +103,12 @@ export async function converse(input: Input) {
   if (!localBreak) delete reads.hamburgSchoolBreak;
   const decision = await runLoop(actor, {
     allowFamilyFollowUp: input.allowFamilyFollowUp,
-    allowFamily: !!input.allowFamily && !input.researchOnly, researchOnly: input.researchOnly, allowReminder, allowHolidayProposal: !input.researchOnly && !!known,
+    allowFamily: !!input.allowFamily && !input.researchOnly, researchOnly: input.researchOnly, allowReminder, received, allowHolidayProposal: !input.researchOnly && !!known,
     instructions: voice(received, preferences) + (input.researchOnly ? " Nur öffentliche Recherche. Nutze searchWeb und antworte mit finish. Keine Änderungen." : "") + `
 Die aktuelle Nachricht ist current. Sendezeit UTC: ${new Date(received).toISOString()}.
 Eine Uhrzeit im Auftrag zum Anlegen einer Aufgabe gehört in den Titel. Sie ist kein Erinnerungswunsch.
 Wenn für eine Erinnerung erst die Aufgabenliste gelesen werden muss, nutze tasks. Rate keine Aufgabentitel.
-Unabhängig von der Sprache bei ausdrücklichem Wunsch nach einer einmaligen Erinnerung mit klarem Anlass und Zeitpunkt innerhalb von 23 Stunden direkt reminder wählen. Relative Zeiten ab Sendezeit berechnen. Eine Aufgabe mit Fälligkeit ist keine Erinnerung.
+Unabhängig von der Sprache bei ausdrücklichem Wunsch nach einer einmaligen Erinnerung mit klarem Anlass und Zeitpunkt innerhalb von 23 Stunden direkt relativeReminder für eine Dauer oder reminder für eine feste Uhrzeit wählen. Eine Aufgabe mit Fälligkeit ist keine Erinnerung.
 Rückfragen bei Unklarheit. Keine Zeitgarantie. Keine medizinischen oder sicherheitskritischen Alarme.
 Bei Korrekturen und Bezügen auf eine Aufgabenliste direkt tasks aufrufen. pendingTasks und listedTasks sind nur Anzahlen.
 previous ist ein früherer Austausch, home der gespeicherte Wohnort.

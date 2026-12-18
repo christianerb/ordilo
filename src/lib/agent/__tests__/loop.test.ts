@@ -93,3 +93,11 @@ it("restricts family follow-ups to a single step with a current subject", async 
   await expect(run(false)).rejects.toThrow();
   await expect(run(true,true)).rejects.toThrow();
 });
+
+it("anchors durations to receipt across midnight and rejects out-of-window offsets", async () => {
+  const request = (minutes: number) => decide(new MockLanguageModelV3({
+    doGenerate: [call("relativeReminder", { minutes, text: "Pausa" })],
+  }), { ...input, allowReminder: true, received: "2026-03-28T23:57:00Z" }, new AbortController().signal);
+  await expect(request(7)).resolves.toMatchObject({ reminder: { at: "2026-03-29T00:04:00.000Z" } });
+  for (const minutes of [0, -1, 1381]) await expect(request(minutes)).rejects.toThrow();
+});
