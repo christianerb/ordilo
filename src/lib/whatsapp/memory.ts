@@ -1,3 +1,4 @@
+import { familyFacts } from "@/lib/agent/family-context";
 import "server-only";
 import { routinesForDay } from "@/lib/agent/briefing";
 import { publicProfile } from "@/lib/agent/conversation";
@@ -49,7 +50,8 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
   async function profile() {
     if (!auth.scopes.includes("tasks.read")) throw Error("Profile unavailable");
     const { sealed, revision } = await load();
-    return { preferences: publicProfile(decode(sealed)), revision: revision ?? null };
+    const memory = decode(sealed);
+    return { privateNames: familyFacts(memory.notes).map(f => f.person), preferences: publicProfile(memory), revision: revision ?? null };
   }
   async function routines(day: string) {
     if (!auth.scopes.includes("tasks.read")) throw Error("Profile unavailable");

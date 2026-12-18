@@ -390,6 +390,12 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
     await clickProposal(updated);
     expect(replies.at(-1)?.text?.body).toContain("nicht mehr gültig");
 
+    await ask("Merk dir: Hanna hat donnerstags um 15 Uhr Schwimmen");
+    await ask("Wann hat Hanna Schwimmen?");
+    expect(replies.at(-1)?.text?.body).toContain("donnerstags um 15 Uhr");
+    await ask("Vergiss Hanna hat donnerstags um 15 Uhr Schwimmen");
+    await ask("Wann hat Hanna Schwimmen?");
+    expect(replies.at(-1)?.text?.body).toContain("keine passende");
     const deliveryDay = berlinDay(new Date(Date.now()+20*60000));
     const weekday = new Intl.DateTimeFormat("de-DE", { weekday: "long", timeZone: "Europe/Berlin" }).format(new Date(deliveryDay));
     await session.from("tasks").update({ title: "Vorher", due_date: deliveryDay }).eq("id", task.data.id).throwOnError();
