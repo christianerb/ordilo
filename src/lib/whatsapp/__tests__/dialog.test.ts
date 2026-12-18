@@ -296,3 +296,22 @@ it("never guesses which task to undo", async () => {
   expect((await text("Rückgängig"))?.text).toContain("ursprünglichen");
   expect(calls()).not.toContain("wa_undo_update");
 });
+
+it("keeps a casual plan across thanks and an unrelated exchange without an explicit save", async () => {
+  enableConversationPilot();
+  const loop = await import("@/lib/agent/loop");
+  const run = vi.spyOn(loop,"runLoop").mockResolvedValue({kind:"answer", text:"Klingt gut."});
+  let prior: ReturnType<typeof storeContext> | undefined;
+  const rpcImpl = rpc.getMockImplementation()!;
+  rpc.mockImplementation((name,args) => name==="wa_agent_context" && prior ?
+    {data:{source:job.event_key,sealed:prior}} : rpcImpl(name,args));
+  try {
+    for (const turn of ["Zum Treffen nehmen wir den Zug, die Uhrzeit ist offen.", "Danke!", "Wie viele Tage hat eine Woche?"]) {
+      const result = await text(turn);
+      prior = storeContext(config,job.binding,job.event_key,auth,result!.refs!);
+    }
+    await text("Was hatten wir nochmal offen?");
+    expect(JSON.parse(run.mock.calls.at(-1)![1].message).earlier).toEqual([{text:"Zum Treffen nehmen wir den Zug, die Uhrzeit ist offen.",at:received}]);
+    expect(calls()).not.toContain("wa_memory_save");
+  } finally { run.mockRestore(); }
+});

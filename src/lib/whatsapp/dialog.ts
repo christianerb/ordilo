@@ -266,6 +266,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         if (msg.run && (msg.run.revision !== currentProfile.revision || done.length >= steps.length)) return stale;
         const answer = await converse({
           allowFamilyDocuments: archiveEnabled(job.binding) && process.env.ORDILO_AGENT_CALENDAR_BINDING === job.binding,
+          isolated: !!(msg.forwarded || msg.afterFile || msg.run),
           allowFamilyDetails:currentProfile.hasDetails,
           allowFamilySource:!!focus?.evidence && focus.memory===currentProfile.revision,
           canRepeatField: !!focus?.field && focus.memory === currentProfile.revision,
@@ -416,10 +417,12 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       if (!conversational || !auth.scopes.includes("tasks.read") || msg.part || msg.forwarded || msg.afterFile || msg.run)
         return reply(socialReply(social,prefs));
       const history=await client.rpc("wa_agent_context",lease);
-      const prior=!history.error && history.data ? readContext(config,job.binding,auth,history.data)?.social : undefined;
-      const depth=socialDepth(social,prior);
+      const prior=!history.error && history.data ? readContext(config,job.binding,auth,history.data) : undefined;
+      const exchange = prior?.exchange;
+      const age = exchange?.received ? Date.parse(job.received_at) - Date.parse(exchange.received) : Infinity;
+      const depth=socialDepth(social,prior?.social);
       return {...reply(socialReply(social,prefs,depth)),
-        refs:{social:{turn:social,depth},visible:[],more:false,filter:{from:null,through:null,match:null}}};
+        refs:{...(age >= 0 && age < 30*60_000 && exchange && !exchange.holiday ? {exchange} : {}),social:{turn:social,depth},visible:[],more:false,filter:{from:null,through:null,match:null}}};
     }
     const local = enabled && !conversational && directReply(msg.text);
     if (local) return reply(local);
