@@ -1,4 +1,6 @@
 import "server-only";
+import {replyStyle} from "./voice";
+import type {Preferences} from "./memory";
 import { berlinDay, nextBerlinMidnight } from "@/lib/berlin-date";
 import { familyEvents, conflictingTimes, type FamilyEvent } from "./family-events";
 import { singleClockTime } from "./task-clock";
@@ -34,7 +36,7 @@ export function routinesForDay(notes: string[], day: string) {
   });
 }
 
-export async function dailyBriefing(day: string, reads: TaskReads, routines: string[], calendar?: () => Promise<string[] | { dates: string[]; events: FamilyEvent[] }>, planning = false, now = new Date()) {
+export async function dailyBriefing(day: string, reads: TaskReads, routines: string[], calendar?: () => Promise<string[] | { dates: string[]; events: FamilyEvent[] }>, planning = false, now = new Date(), preferences:Preferences={}) {
   const filter = { from: day, through: day, match: null };
   const [tasks, calendarResult] = await Promise.all([
     taskTools(reads, true).search(filter).catch(() => null),
@@ -44,7 +46,12 @@ export async function dailyBriefing(day: string, reads: TaskReads, routines: str
   if (planning && tasks) {
     tasks.visible.sort((a,b) => (singleClockTime(a.title) ?? "99").localeCompare(singleClockTime(b.title) ?? "99"));
   }
-  const lines = [(planning ? "Mein Vorschlag für den " : "Dein Überblick für den ") + displayDate(day)];
+  const style=replyStyle(preferences);
+  const title=style.direct || style.compact ? (planning?"Plan für den ":"Überblick für den ") :
+    planning ? "Mein Vorschlag für den " : "Dein Überblick für den ";
+  const lines = [style.warm && !style.compact ?
+    "Am "+displayDate(day)+(planning?" würde ich so anfangen.":" steht bei euch Folgendes an.") :
+    title + displayDate(day)];
   if (!tasks) lines.push("Deine Aufgaben konnte ich gerade nicht prüfen.");
   else if (!tasks.visible.length) lines.push("Für diesen Tag ist keine Aufgabe offen.");
   else {
@@ -65,7 +72,7 @@ export async function dailyBriefing(day: string, reads: TaskReads, routines: str
   if (conflicts.length) {
     const hint = "Um " + conflicts.join(" Uhr und um ") + " Uhr";
     lines.splice(1, 0, hint + " stehen mehrere Dinge gleichzeitig an. " +
-      (planning ? "Das würde ich zuerst klären." : "Was davon könnt ihr verschieben?"));
+      (planning ? "Das würde ich zuerst klären." : style.direct?"Welche Uhrzeit ist flexibel?":"Was davon könnt ihr verschieben?"));
   }
   if (planning) {
     if (!conflicts.length && tasks?.visible.length) {

@@ -43,7 +43,7 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
   timing: (sample: VoiceTiming) => void, capture:(text:string)=>void): Promise<Reply | null> {
   const info = (text: string) => ({ text, private: false });
   if (/^(hilfe|support)[?!.]?$/i.test(msg.text) && job.binding && auth?.scopes.includes("tasks.read") && conversationalPilot(job.binding, msg.to)) {
-    return { private: true, text: "Sprich mir deine Frage direkt hier ein oder schreib mir. PDFs, JPGs und PNGs bis 4 MB lege ich nach deinem Okay ab. Mit „Suche in meinen Dateien nach Elternabend“ finde ich Stellen aus den letzten 24 Stunden. „Offene Aufgaben“ zeigt deine Liste. „Gedächtnis einrichten“ öffnet die Auswahl. „Automatisches Lernen“ zeigt dir, was ich mir merken darf. " + (watchesEnabled(job.binding,msg.to)?"Mit „Tagescheck“ kannst du Überschneidungen prüfen lassen. ":"") + "„Stopp“ trennt WhatsApp. Hilfe gibt’s bei info@ordilo.de." };
+    return { private: true, text: "Sprich mir deine Frage direkt hier ein oder schreib mir. PDFs, JPGs und PNGs bis 4 MB lege ich nach deinem Okay ab. Mit „Suche in meinen Dateien nach Elternabend“ finde ich Stellen aus den letzten 24 Stunden. „Offene Aufgaben“ zeigt deine Liste. Mit „Antwortstil direkt“, „Antwortstil locker“ oder „Antwortstil Standard“ wählst du den Ton. „Gedächtnis einrichten“ öffnet die Auswahl. „Automatisches Lernen“ zeigt dir, was ich mir merken darf. " + (watchesEnabled(job.binding,msg.to)?"Mit „Tagescheck“ kannst du Überschneidungen prüfen lassen. ":"") + "„Stopp“ trennt WhatsApp. Hilfe gibt’s bei info@ordilo.de." };
   }
   if (/^(hilfe|support)[?!.]?$/i.test(msg.text)) return info("Schreib „Offene Aufgaben“ oder „Stopp“ zum Trennen. Hilfe bekommst du bei info@ordilo.de.");
   if (msg.command === "stop") return info("WhatsApp ist getrennt.");
@@ -329,7 +329,7 @@ async function processJob(client: Backend, config: Config, job: Job) {
         if (!hint) return finish("dead");
         output.text=hint;
       } else {
-        const briefing=await dailyBriefing(output.briefing,reads,routines.items);
+        const briefing=await dailyBriefing(output.briefing,reads,routines.items,undefined,false,new Date(),routines.preferences);
         output.text=briefing.text;
       }
       output.conversational = true;

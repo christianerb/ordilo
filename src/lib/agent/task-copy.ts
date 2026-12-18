@@ -59,6 +59,8 @@ export function savedText(task: TaskSummary, received: string, preferences: Pref
   if (task.status === "done") return title + " ist abgehakt." +
     (!style.celebrate ? "" : " ✅");
   if (task.status !== "open") return "Alles klar, die Änderung ist gespeichert.";
+  if (style.direct) return "Eingetragen. " + title + (task.due_date ? " für "+dayLabel(task.due_date,received) : " ohne Datum")+".";
+  if (style.warm && !style.compact) return "Hab ich dir eingetragen. " + title + (task.due_date ? " für "+dayLabel(task.due_date,received) : " ohne Datum")+".";
   if (style.compact) return title + " ist eingetragen" +
     (task.due_date ? " für " + dayLabel(task.due_date, received) : " ohne Datum") + ".";
   return task.due_date

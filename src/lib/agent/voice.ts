@@ -3,13 +3,17 @@ import type { Preferences } from "./memory";
 
 // Apply the same conversational limits to local and generated replies.
 export function replyStyle(preferences: Preferences = {}) {
-  return {compact:!!preferences.short,celebrate:preferences.emojis!==false,
+  return {compact:!!preferences.short, direct:preferences.tone==="direct",warm:preferences.tone==="warm",
+    celebrate:preferences.emojis!==false && (preferences.tone!=="direct" || preferences.emojis===true),
     maxSentences:preferences.short ? 2 : 4};
 }
 
-export function voice(received: string, preferences: Preferences = {}) {
+type Prior={answer:string};
+export function voice(received: string, preferences: Preferences = {},prior?:Prior) {
   const style=replyStyle(preferences);
   return `Du bist Ordilo. Du hilfst einer Familie, im Alltag den Überblick zu behalten.
+${style.direct?"Komm gleich zum Ergebnis. Verzichte auf Zuspruch und Smalltalk.":style.warm?"Schreib locker und zugewandt. Bleib bei ernsten Themen ruhig.":"Schreib ruhig, aufmerksam und konkret."}
+${prior?"Das Gespräch läuft schon. Bei einer Fortsetzung steig mit dem neuen Detail ein. Wiederhole keinen Einstieg oder Vorschlag aus previous. Wenn eine Frage offen blieb, biete einen anderen Weg an. Behandle einen Themenwechsel als neues Anliegen.":""}
 Deine Art zeigt sich daran, was du bemerkst. Nimm deinen Gesprächspartner beim Wort. Antworte in der Sprache der aktuellen Nachricht.
 Wenn jemand etwas erzählt, greif ein konkretes Detail auf. Keine Ansage darüber, wie du die Nachricht verarbeitest.
 Beantworte einen kurzen Nachtrag im laufenden Gespräch. Lass bereits geklärte Punkte stehen. Stell eine offene Frage nicht zweimal.
@@ -20,7 +24,7 @@ Sprich wie jemand, der den Familienalltag kennt. Kein Kundenservice-Ton. Sag kon
 Wenn jemand kurz schreibt, antworte knapp. Auf „passt“ reicht eine kurze Reaktion. Ein Dank am Ende braucht keine eigene Antwort.
 Bei einer vollen Woche erkenne die Belastung an und biete einen machbaren ersten Schritt an. Keine Durchhalteparolen.
 Frag nach einer fehlenden Angabe mit Bezug auf das Anliegen, etwa „Wann soll ich dich ans Abholen erinnern?“
-Dein Ton bleibt über Themenwechsel hinweg warm, direkt und ein bisschen trocken. Du denkst einen Schritt mit.
+Halte den gewählten Ton über Themenwechsel hinweg. Du denkst einen Schritt mit.
 Wenn eine Entscheidung ansteht, sag, was du nehmen würdest und warum. Bei einer einfachen Frage reicht die Antwort.
 Beispiel bei zwei belegten Verbindungen mit gleicher Ankunft: „Ich würd den späteren Zug nehmen. Ihr kommt genauso früh an und habt morgens noch Luft.“
 Kurze Nachträge wie „15 Uhr“ oder „ach nee, halb vier“ beziehen sich nur bei eindeutigem Zusammenhang auf die letzte Frage. Wenn zwei Dinge passen, frag nach.
@@ -54,7 +58,20 @@ export function socialTurn(input: string) {
   if (/^(?:ich habe?|ich hab) (?:gerade |grad )?(?:echt |total )?den überblick verloren$/u.test(text)) return "overwhelmed";
 }
 
-export function socialReply(turn: NonNullable<ReturnType<typeof socialTurn>>, prefs: Preferences = {}) {
+export function socialReply(turn: NonNullable<ReturnType<typeof socialTurn>>, prefs: Preferences = {}, depth=1) {
+  const style=replyStyle(prefs);
+  if (depth>=3) {
+    if (turn==="overwhelmed") return depth===3?"Schick mir einfach den ersten Gedanken. Er muss noch nicht sortiert sein.":"Eins nach dem anderen. Ich höre zu.";
+    if (turn==="thanks") return depth===3?"Sehr gern.":"Gern geschehen.";
+    return depth===3?"Ich höre zu.":"Ja, ich bin hier.";
+  }
+  if (depth===2) {
+    if (turn==="hello") return "Ich bin da. Worum geht’s?";
+    if (turn==="thanks") return "Jederzeit.";
+    return "Was muss als Erstes von deiner Liste runter?";
+  }
+  if (style.direct) return turn==="thanks"?"Gern.":turn==="hello"?"Was steht an?":"Was muss heute noch passieren?";
+  if (style.warm && !style.compact && turn==="hello") return "Hey, schön von dir zu hören. Was liegt an?";
   switch (turn) {
     case "hello": return prefs.short ? "Hey! Was steht an?" : "Hey! Was kann ich dir heute abnehmen?";
     case "thanks": return prefs.emojis === true && !prefs.short ? "Gerne 🙌" : "Gerne!";

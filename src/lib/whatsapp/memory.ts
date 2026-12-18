@@ -40,8 +40,8 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
   async function preferences() {
     if (!auth.scopes.includes("tasks.read")) return {};
     try {
-      const { short, emojis } = decode((await load()).sealed);
-      return { short, emojis };
+      const { short, emojis, tone } = decode((await load()).sealed);
+      return { short, emojis, tone };
     } catch { return {}; }
   }
   async function about(name: string, to: string) {
@@ -176,7 +176,8 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
   async function routines(day: string) {
     if (!auth.scopes.includes("tasks.read")) throw Error("Profile unavailable");
     const { sealed, revision } = await load();
-    return { items: routinesForDay(decode(sealed).notes, day), revision: revision ?? undefined };
+    const {notes,short,emojis,tone}=decode(sealed);
+    return { items:routinesForDay(notes,day),preferences:{short,emojis,tone},revision:revision??undefined };
   }
   return { recall, reference, hasSubject, hasProfile, summary, path, about, preferences, handle, hamburg, profile, routines };
 }

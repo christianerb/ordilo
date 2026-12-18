@@ -111,7 +111,7 @@ export async function converse(input: Input) {
     allowFamilyDocuments: input.allowFamilyDocuments,
     allowFamilyFollowUp: hasSubject,
     allowFamily: !!input.allowFamily && !input.researchOnly, researchOnly: input.researchOnly, allowReminder, received, allowHolidayProposal: !input.researchOnly && !!known,
-    instructions: voice(received, preferences) + (hasSubject ? `
+    instructions: voice(received, preferences, previous) + (hasSubject ? `
 ${input.canRepeatField ? "Das vorige Thema kann lokal wiederverwendet werden" +
   ". Wenn nur die Person wechselt, auch bei Sprachwechsel, nutze familyRead mit field previous und dem neuen Namen. Das Thema gilt auch, wenn die vorige Antwort offen blieb." :
   "Kein vorheriges Feld verfügbar. Übernimm nur die Person, wenn die neue Frage das Thema nennt."}

@@ -6,7 +6,7 @@ import type { Memory } from "./memory";
 
 export function publicProfile(memory: Memory) {
   // Keep free-form notes out of prompts. Only locally recognized facts cross the boundary.
-  return { short: memory.short, emojis: memory.emojis,
+  return { ...(memory.tone?{tone:memory.tone}:{}), short: memory.short, emojis: memory.emojis,
     home: knownHamburg(memory.notes) ? "Hamburg" : undefined };
 }
 
