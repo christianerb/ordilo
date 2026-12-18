@@ -38,3 +38,13 @@ it("deduplicates repeated provider words before applying the search limit", () =
   expect(publicQuery(message, ["Zoo Berlin", "Tierpark Berlin", "Zoo Leipzig", "Zoo Dresden", "Zoo Hannover", "Öffnungszeiten", "Dezember"], ["Jens"]))
     .toBe("zoo berlin tierpark leipzig dresden hannover öffnungszeiten dezember");
 });
+
+it("recognizes height keywords only for explicit height questions and keeps private words blocked", () => {
+  const request = "Recherchiere im Hintergrund: Wie hoch ist der Hamburger Michel?; Wie hoch ist die Elbphilharmonie in Hamburg?";
+  expect(publicQuery(request, ["Hamburger Michel", "Höhe"], ["Jens"])).toBe("hamburger michel höhe");
+  expect(publicQuery(request, ["Elbphilharmonie Hamburg", "Höhe", "Meter"], ["Jens"])).toBe("elbphilharmonie hamburg höhe meter");
+  expect(publicQuery("Elbphilharmonie Hamburg", ["Elbphilharmonie", "Höhe"], ["Jens"])).toBeUndefined();
+  expect(publicQuery(request, ["Hamburger Michel", "Höhe"], ["Michel"])).toBeUndefined();
+  expect(publicQuery(request, ["Elbphilharmonie", "Höhe", "Mietvertrag"], ["Jens"])).toBeUndefined();
+  expect(publicQuery(request, ["Höhe", "Meter"], ["Jens"])).toBeUndefined();
+});

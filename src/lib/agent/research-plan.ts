@@ -25,3 +25,10 @@ export function researchEvidence(result: unknown): string[] {
       ? page.untrustedPage : undefined
   )].filter((value): value is string => typeof value === "string" && !!value.trim());
 }
+
+export const keywordPrompt = "Welche Stichwörter soll ich nachschlagen? Ort und Thema reichen. Lass persönliche Angaben bitte weg.";
+
+export function researchReply(results: string[]) {
+  if (results.length && results.every(result => result === keywordPrompt)) return keywordPrompt;
+  return results.map((r, i) => (i + 1) + ". " + r).join("\n\n");
+}

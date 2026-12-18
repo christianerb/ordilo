@@ -6,7 +6,7 @@ import { taskTools, type TaskReads } from "./tasks";
 import { browserTool } from "./browser";
 import { webTool } from "./research";
 import { holidayIntent, holidayRequest, researchHamburg } from "./school-holidays";
-import { researchEvidence, supportedFigures } from "./research-plan";
+import { keywordPrompt, researchEvidence, supportedFigures } from "./research-plan";
 import { voice } from "./voice";
 import type { Exchange } from "./contracts";
 
@@ -80,7 +80,7 @@ export async function converse(input: Input) {
       searchFallback = "Das konnte ich gerade nicht sicher herausfinden. Da würde ich lieber nicht raten.";
       const result = await search.read(args, signal);
       if (result && typeof result === "object" && "needsPublicKeywords" in result) {
-        searchFallback = "Welche Stichwörter soll ich nachschlagen? Ort und Thema reichen. Lass persönliche Angaben bitte weg.";
+        searchFallback = keywordPrompt;
       }
       return result;
     } };
