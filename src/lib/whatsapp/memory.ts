@@ -108,6 +108,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       if (evidence?.document) return evidence.document;
       if (evidence?.occupancy) return { private:true, conversational:true, calendarRead:true,
         familyRevision:family.revision, memoryRevision:revision ?? undefined,
+        refs:focusFor(command,memory.notes,family,revision ?? null),
         text:result.text + " " + evidence.occupancy };
     }
     if (family) return { private: true, text: result.text.length > 3900 ? "Das sind viele Angaben. Nach wem suchst du?" : result.text,

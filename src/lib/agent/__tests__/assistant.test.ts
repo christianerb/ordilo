@@ -123,3 +123,12 @@ it("signals a local subject without its identity only on permitted private turns
     expect(answer?.familyFollowUp).toBe(allowFamily ? "routine" : undefined);
   }
 });
+
+it.each([true,false])("only signals a repeatable field for an allowed continuation (%s)", async allowed => {
+  vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+    expect(input.instructions.includes("Das vorige Thema kann lokal wiederverwendet werden")).toBe(allowed);
+    return { kind:"answer", text:"Welche Person meinst du?" };
+  });
+  await converse({ actor:"actor", received, profile, reads, text:"¿Y ella?",
+    allowFamily:true, allowFamilyFollowUp:allowed, canRepeatField:true });
+});

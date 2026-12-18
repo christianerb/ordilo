@@ -32,14 +32,16 @@ export function focusFor(command: MemoryCommand, notes: string[], family: Snapsh
   const profiles = family.graph.members.filter(m => key(m.name) === person);
   const own = facts.filter(f => key(f.person) === person);
   if (profiles.length > 1 || (!profiles.length && !own.length)) return;
-  if (command.kind === "lookup" && (!own.length || notes.some(note =>
-    key(note).split(/[^\p{L}\p{N}-]+/u).includes(person) && !key(note).startsWith(person+" ")))) return;
+  if (command.kind === "lookup" && notes.some(note =>
+    key(note).split(/[^\p{L}\p{N}-]+/u).includes(person) && !key(note).startsWith(person+" "))) return;
   if (command.kind === "family" && command.field !== "relative" && command.field !== "about") {
     const hits = own.filter(f => matchesFact(f,command));
-    if (!hits.length && !(command.field === "role" && profiles.length && hasRoleToSpeaker(family.graph,profiles[0].id))) return;
+    // A verified subject survives a missing detail. No value is inferred.
+    if (!hits.length && command.field === "role" &&
+        !(profiles.length && hasRoleToSpeaker(family.graph,profiles[0].id))) return;
     if (command.field !== "routine" && hits.length > 1) return;
   }
-  if (command.kind === "profiles" && !profiles[0]?.birthdate) return;
+  if (command.kind === "profiles" && !profiles.length) return;
   const field = command.kind === "profiles" ? "birthday" :
     command.kind === "family" && !command.day && !command.activity
       ? command.field === "role" ? "relationship" :

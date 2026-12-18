@@ -261,6 +261,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         if (msg.run && (msg.run.revision !== currentProfile.revision || done.length >= steps.length)) return stale;
         const answer = await converse({
           allowFamilyDocuments: archiveEnabled(job.binding) && process.env.ORDILO_AGENT_CALENDAR_BINDING === job.binding,
+          canRepeatField: !!focus?.field && focus.memory === currentProfile.revision,
           allowFamilyFollowUp: !!focus && focus.memory === currentProfile.revision,
           allowFamily: !job.research_parent && (!msg.context || !!focus) && profilesAllowed(job.binding, msg.to),
           actor: auth.actor, received: job.received_at, text: steps[done.length], reads,

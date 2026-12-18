@@ -59,3 +59,10 @@ it("does not inherit a subject across a first-name reference to another profile"
   expect(validContinuation(subject,"And Kai?",snapshot,null,notes)).toBe(false);
   expect(validContinuation(subject,"And her school?",snapshot,null,notes)).toBe(true);
 });
+
+it("retains a verified subject after a gap without turning the gap into evidence", () => {
+  expect(focus("Welche Schule besucht Ava?",[])?.familyFocus).toMatchObject({person:"ava",field:"school"});
+  expect(focus("Was hast du dir über Ava gemerkt?",[])?.familyFocus?.person).toBe("ava");
+  expect(focus("Welche Schule besucht Xena?",[])).toBeUndefined();
+  expect(focus("Wann hat Rin Geburtstag?",[])?.familyFocus?.field).toBe("birthday");
+});
