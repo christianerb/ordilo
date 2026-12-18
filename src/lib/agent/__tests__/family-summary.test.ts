@@ -40,3 +40,16 @@ it("intersects activity and ISO weekday and keeps unrelated routines private", (
   expect(ask(query,"Golf")).not.toContain("Paz");
   expect(ask({...query,weekday:7},"Judo")).not.toContain("Paz");
 });
+
+it("does not turn a negation, alternative or conflicting note into attendance", () => {
+  const query = {operation:"participants",activity:"Fechten",weekday:2} as const;
+  const positive = "Paz hat dienstags um 13 Uhr Fechten";
+  for (const tail of ["kein Fechten mehr", "Judo statt Fechten", "um 13 Uhr Fechten abgesagt"]) {
+    const negative = "Paz hat dienstags " + tail;
+    for (const input of [[negative], [positive,negative], [negative,positive]]) {
+      expect(summarizeFamily({query},"Wer hat Fechten?",graph,input)).not.toContain("Paz");
+    }
+  }
+  expect(summarizeFamily({query},"Wer hat Fechten?",graph,[positive])).toContain("Paz");
+  expect(ask({operation:"countProfiles"},"",{...graph,members:graph.members.slice(0,1)})).toContain("ist ein Familienprofil");
+});
