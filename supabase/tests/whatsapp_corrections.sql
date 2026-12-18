@@ -49,5 +49,17 @@ begin
   assert public.wa_decide(n,l,'second','mon','confirm')->>'state'='completed';
   assert (select due_date='2026-12-21' from public.tasks where id=t);
   assert (select count(*)=1 from public.action_executions where task_id=t);
+  insert into public.user_consents(user_id,ai_data_sharing) values(a,'granted')
+    on conflict(user_id) do update set ai_data_sharing='granted';
+  update public.wa_jobs set agent_context='sealed' where event_key='second';
+  assert public.wa_undo_update(n,l,'wrong','second','{"due_date":"2026-12-17"}') is null;
+  begin
+    update public.tasks set title='Changed elsewhere' where id=t;
+    assert public.wa_undo_update(n,l,'mon','second','{"due_date":"2026-12-17"}') is null;
+    raise exception 'rollback fixture' using errcode='Z0001';
+  exception when sqlstate 'Z0001' then null;
+  end;
+  assert public.wa_undo_update(n,l,'mon','second','{"due_date":"2026-12-17"}') is not null;
+  assert (select due_date='2026-12-21' from public.tasks where id=t);
 end $$;
 rollback;

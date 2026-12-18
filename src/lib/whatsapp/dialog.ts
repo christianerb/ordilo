@@ -93,9 +93,12 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     if (p.values.due_date === null) lines.push("Frist entfernen");
     if (p.values.due_date) lines.push("Fällig am " + p.values.due_date.split("-").reverse().join("."));
     const text = enabled ? proposalText(p, job.received_at) : lines.join("\n");
-    const refs = conversational && p.action === "tasks.create" && p.values.title && !msg.part
+    const refs: Reply["refs"] = conversational && p.action === "tasks.create" && p.values.title && !msg.part
       ? { draftTitle: p.values.title, visible: [], more: false, filter: { match: null, from: null, through: null } }
-      : undefined;
+      : conversational && p.action === "tasks.update" && p.title && p.title.length <= 200
+        ? { undo: { ...(p.values.title && { title: p.title }), ...(p.values.due_date !== undefined && { due_date: p.due }) },
+          visible: [], more: false, filter: { match: null, from: null, through: null } }
+        : undefined;
     return { ...reply(corrected ? correction(text) : text), refs, expires: p.expires, buttons: [
       { id: button("confirm", job.event_key), title: label },
       { id: button("reject", job.event_key), title: "Abbrechen" },
@@ -159,6 +162,16 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     const sources = pending?.data ?? [];
     if (history?.error || pending?.error) throw new PlanningError("Context unavailable");
     const context = history?.data ? readContext(config, job.binding, auth, history.data) : undefined;
+    if (conversational && !msg.part && !job.research_parent && /^(?:bitte )?(?:rückgängig|mach das rückgängig|undo)[.!]?$/iu.test(msg.text)) {
+      if (!source.reply_to) return reply("Antworte mit „Rückgängig“ direkt auf meinen ursprünglichen Änderungsvorschlag.");
+      if (!propose || !context?.undo || !history?.data) return stale;
+      const undo = await client.rpc("wa_undo_update", {
+        ...lease, reply_to: source.reply_to, source_key: history.data.source, prior: context.undo,
+      });
+      if (undo.error || !undo.data) return reply("Ich konnte die Änderung nicht sicher zurücknehmen. Die Aufgabe bleibt so.");
+      const preview = renderProposal(undo.data);
+      return { ...preview, text: "Zurück zum vorherigen Stand? " + preview.text };
+    }
     async function revise(patch: z.infer<typeof revisionPatch>, corrected = false) {
       if (sources.length !== 1 || !propose) return stale;
       const { data, error } = await client.rpc("wa_revise", {

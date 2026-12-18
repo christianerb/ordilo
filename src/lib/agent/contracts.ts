@@ -23,6 +23,7 @@ export const exchange = z.strictObject({
 export type Exchange = z.infer<typeof exchange>;
 
 export const references = z.strictObject({
+  undo: z.strictObject({ title: z.string().min(1).max(200).optional(), due_date: z.iso.date().nullable().optional() }).optional(),
   draftTitle: z.string().min(1).max(200).optional(),
   exchange: exchange.optional(),
   question: z.enum(["priority", "select"]).optional(),
