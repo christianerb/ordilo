@@ -16,6 +16,8 @@ type Profile = { preferences: ReturnType<typeof publicProfile>; revision: string
 type Input = {
   actor: string; received: string; text: string; profile: Profile;
   canRepeatField?: boolean;
+  allowFamilyDetails?:boolean;
+  allowFamilySource?:boolean;
   allowFamilyDocuments?: boolean;
   allowFamilyFollowUp?: boolean; allowFamily?: boolean; researchOnly?: boolean; originalRequest?: string; pendingTasks?: number; listedTasks?: number;
   calendar?: (from: string, through: string) => Promise<string[]>;
@@ -105,6 +107,7 @@ export async function converse(input: Input) {
   if (!localBreak) delete reads.hamburgSchoolBreak;
   const hasSubject = !!(input.allowFamily && input.allowFamilyFollowUp && !input.researchOnly);
   const decision = await runLoop(actor, {
+    allowFamilyDetails:input.allowFamilyDetails,allowFamilySource:input.allowFamilySource,
     allowFamilyDocuments: input.allowFamilyDocuments,
     allowFamilyFollowUp: hasSubject,
     allowFamily: !!input.allowFamily && !input.researchOnly, researchOnly: input.researchOnly, allowReminder, received, allowHolidayProposal: !input.researchOnly && !!known,
@@ -142,6 +145,8 @@ Für Ferien im Kalender kann man direkt „Trag die Herbstferien ein“ schreibe
   if (input.researchOnly && (!sources.size || decision.kind !== "answer")) {
     return { private: true, text: searchFallback || "Ich konnte dafür keine verlässlichen öffentlichen Informationen finden." };
   }
+  if (decision.kind==="memorySource") return {memorySource:true as const};
+  if (decision.kind==="personalDetail") return {personalDetail:decision.query};
   if (decision.kind === "familyFollowUp") {
     if (!input.allowFamilyFollowUp || !input.allowFamily || input.researchOnly) throw Error("Unexpected family reference");
     return { familyFollowUp: decision.field };

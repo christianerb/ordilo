@@ -8,7 +8,7 @@ export type Focus = NonNullable<Context["familyFocus"]>;
 type Snapshot = { graph: FamilyGraph; revision: string };
 
 // Only the encrypted response context gets this reference. Never send it in a prompt.
-export function focusFor(command: MemoryCommand, notes: string[], family: Snapshot, memory: string | null): Context | undefined {
+export function focusFor(command: MemoryCommand, notes: string[], family: Snapshot, memory: string | null, schoolMember?:string): Context | undefined {
   const facts = familyFacts(notes);
   let name: string | undefined;
   if (command.kind === "lookup" && !command.includeTopic) name = command.topic;
@@ -49,8 +49,11 @@ export function focusFor(command: MemoryCommand, notes: string[], family: Snapsh
       ? command.field === "role" ? "relationship" :
         command.field === "school" || command.field === "routine" ? command.field : undefined
       : undefined;
+  const evidence=schoolMember && field==="school" && profiles[0]?.id===schoolMember
+    ? {member:schoolMember,kind:"school" as const} : undefined;
+  if (evidence) gap=false;
   return { visible: [], more: false, filter: { match: null, from: null, through: null },
-    familyFocus: { person, field, ...(gap ? {gap} : {}), graph:family.revision, memory,
+    familyFocus: { person, field, ...(evidence?{evidence}:{}), ...(gap ? {gap} : {}), graph:family.revision, memory,
       ...(command.kind === "family" && command.institution ? { institution:command.institution } : {}),
       ...(command.kind === "family" && command.day ? { day:command.day } : {}),
       ...(command.kind === "family" && command.activity ? { activity:command.activity } : {}),

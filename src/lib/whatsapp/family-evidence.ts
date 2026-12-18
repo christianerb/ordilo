@@ -1,4 +1,7 @@
 import "server-only";
+import {routineEvidence} from "@/lib/agent/recall";
+import type {Memory} from "@/lib/agent/memory";
+import type {FamilyGraph} from "@/lib/agent/family-graph";
 import type { KnowledgeGap } from "@/lib/agent/family-context";
 import { mentionsName } from "@/lib/agent/family-names";
 import { key } from "@/lib/agent/family-graph";
@@ -19,7 +22,11 @@ export function nextOccurrence(day: string, today: string) {
 
 // Evidence stays local. Calendar permission covers occupancy only, never titles or attendance.
 export async function additionalEvidence(client: Search[0], config: Search[1], job: Search[2], owner: Search[3],
-  to: string, current: string, gap: KnowledgeGap) {
+  to: string, current: string, gap: KnowledgeGap, local?:{graph:FamilyGraph;memory:Memory}) {
+  if (local && owner.scopes.includes("tasks.read")) {
+    const routine=routineEvidence(gap,local.graph,local.memory,new Date());
+    if (routine) return {routine};
+  }
   if (!owner.scopes.includes("tasks.read") || process.env.ORDILO_AGENT_CALENDAR_BINDING !== job.binding) return;
   const term = gap.field === "school" ? (gap.institution ?? "schule") : gap.activity;
   const tokens: string[] = key(current).match(/[\p{L}\p{M}]+/gu) ?? [];

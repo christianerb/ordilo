@@ -1,3 +1,4 @@
+import {readDetail,explainRecall,type DetailRead} from "@/lib/agent/recall";
 import { additionalEvidence } from "./family-evidence";
 import { resolveReference, type FamilyReference } from "@/lib/agent/family-reference";
 import { summarizeFamily, type FamilySummary } from "@/lib/agent/family-summary";
@@ -51,7 +52,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     if (!command) return;
     const result = editMemory(memory, command, new Date(), family?.graph);
     return { private: true, text: result.text.length > 3900 ? "Welche Angabe suchst du genau?" : result.text,
-      refs: family ? focusFor(command,memory.notes,family,revision ?? null) : undefined,
+      refs: family ? focusFor(command,memory.notes,family,revision ?? null,result.schoolMember) : undefined,
       familyRevision: family?.revision, conversational: true, memoryRevision: revision ?? undefined };
   }
   async function hasSubject(name: string, to: string) {
@@ -72,8 +73,22 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     if (!command || !family) return { private: true, text: "Wen genau meinst du und welche Angabe brauchst du?" };
     const result = editMemory(memory,command,new Date(),family.graph);
     return { private: true, conversational: true, text: result.text.length > 3900 ? "Welche Angabe suchst du?" : result.text,
-      refs: focusFor(command,memory.notes,family,revision ?? null),
+      refs: focusFor(command,memory.notes,family,revision ?? null,result.schoolMember),
       familyRevision: family.revision, memoryRevision: revision ?? undefined };
+  }
+  async function recall(query:DetailRead|undefined,current:string,to:string,focus?:Focus):Promise<Reply> {
+    const {sealed,revision}=await load();
+    const family=await loadFamily(client,config,job.binding,to,auth);
+    if (!family || !revision) return {private:true,text:"Ich kann die Angabe gerade nicht zuordnen."};
+    const memory=decode(sealed);
+    const now=new Date();
+    const result=query && readDetail(query,current,family,memory,revision,now,focus);
+    const origin=!query && focus && explainRecall(focus,current,family,memory,revision,now);
+    const refs=result ? {visible:[],more:false,filter:{match:null,from:null,through:null},
+      familyFocus:{person:result.person,graph:family.revision,memory:revision,evidence:result.evidence}} : undefined;
+    return {private:true,conversational:true,familyRevision:family.revision,memoryRevision:revision,refs,
+      text:result?.text || origin || (query?"Für wen suchst du die Angabe? Ich finde gerade nichts Eindeutiges."
+        :"Ich kann die Herkunft gerade nicht mehr sicher zuordnen.")};
   }
   async function summary(query: FamilySummary, current: string, to: string): Promise<Reply> {
     const { sealed, revision } = await load();
@@ -92,10 +107,11 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     const command: MemoryCommand = query.field === "names"
       ? { kind: "family", field: "about", person: member.name }
       : resolveFollowUp(query.field,normalize(member.name));
-    const text = query.field === "names" ? member.name + "."
-      : editMemory(memory,command,new Date(),family.graph).text;
+    const result=query.field==="names" ? {text:member.name+".",schoolMember:undefined}
+      : editMemory(memory,command,new Date(),family.graph);
+    const text=result.text;
     return { private: true, conversational: true, text: text.length > 3900 ? "Welche Angabe suchst du?" : text,
-      refs: focusFor(command,memory.notes,family,revision ?? null),
+      refs: focusFor(command,memory.notes,family,revision ?? null,result.schoolMember),
       familyRevision: family.revision, memoryRevision: revision ?? undefined };
   }
   async function handle(command: MemoryCommand, to: string, continuation?: { focus: Focus; current: string }, current = ""): Promise<Reply | null> {
@@ -109,15 +125,24 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       return { private: true, text: "Wen genau meinst du?" };
     const result = editMemory(memory, command, new Date(), family?.graph);
     if (family && result.gap && current) {
-      const evidence = await additionalEvidence(client,config,job,auth,to,current,result.gap).catch(() => undefined);
+      const evidence = await additionalEvidence(client,config,job,auth,to,current,result.gap,command.kind==="family" && !command.relation ? {memory,graph:family.graph} : undefined).catch(() => undefined);
+      if (evidence?.routine) {
+        const refs=focusFor(command,memory.notes,family,revision??null);
+        if (refs?.familyFocus) {
+          refs.familyFocus.gap=false;
+          refs.familyFocus.evidence=evidence.routine.evidence;
+          return {private:true,conversational:true,familyRevision:family.revision,memoryRevision:revision??undefined,
+            text:evidence.routine.text,refs};
+        }
+      }
       if (evidence?.document) return evidence.document;
       if (evidence?.occupancy) return { private:true, conversational:true, calendarRead:true,
         familyRevision:family.revision, memoryRevision:revision ?? undefined,
-        refs:focusFor(command,memory.notes,family,revision ?? null),
+        refs:focusFor(command,memory.notes,family,revision ?? null,result.schoolMember),
         text:result.text + " " + evidence.occupancy };
     }
     if (family && result.next === undefined) return { private: true, text: result.text.length > 3900 ? "Das sind viele Angaben. Nach wem suchst du?" : result.text,
-      refs: focusFor(command,memory.notes,family,revision ?? null),
+      refs: focusFor(command,memory.notes,family,revision ?? null,result.schoolMember),
       familyRevision: family.revision, conversational: true, memoryRevision: revision ?? undefined };
     const response = { private: true, text: result.text };
     if (result.next === undefined) return { ...response, memoryRevision: revision ?? undefined };
@@ -141,12 +166,12 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     if (!auth.scopes.includes("tasks.read")) throw Error("Profile unavailable");
     const { sealed, revision } = await load();
     const memory = decode(sealed);
-    return { privateNames: familyFacts(memory.notes).map(f => f.person), preferences: publicProfile(memory), revision: revision ?? null };
+    return {hasDetails:!!memory.details?.length, privateNames: familyFacts(memory.notes).map(f => f.person), preferences: publicProfile(memory), revision: revision ?? null };
   }
   async function routines(day: string) {
     if (!auth.scopes.includes("tasks.read")) throw Error("Profile unavailable");
     const { sealed, revision } = await load();
     return { items: routinesForDay(decode(sealed).notes, day), revision: revision ?? undefined };
   }
-  return { reference, hasSubject, hasProfile, summary, path, about, preferences, handle, hamburg, profile, routines };
+  return { recall, reference, hasSubject, hasProfile, summary, path, about, preferences, handle, hamburg, profile, routines };
 }

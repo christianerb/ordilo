@@ -29,6 +29,7 @@ let docRead = false;
 let pathRead: boolean | "school" = false;
 let plannedRead = false;
 let followUp = false;
+let recallTool:"memorySource"|"personalDetail"|undefined;
 let transcript = "Wann geht es los?";
 vi.mock("next/server", () => ({ after: vi.fn() }));
 vi.mock("@/lib/analytics/api-usage", () => ({
@@ -80,7 +81,12 @@ vi.mock("@/lib/analytics/api-usage", () => ({
         expect(request.tools.map((tool: { name: string }) => tool.name)).toContain("familyDocument");
         expect(JSON.stringify(request.input)).not.toMatch(/Olin|Elin|Moorweg|Parkweg/);
       }
-      const [name, args] = docRead ? ["familyDocument", { anchor: null, steps: ["mother"], terms: ["Wandertag"] }]
+      if (recallTool) {
+        expect(request.tools.map((tool:{name:string})=>tool.name)).toContain(recallTool);
+        expect(JSON.stringify(request.input)).not.toMatch(/Sternschule|Waldschule|Birkenschule|Pistazieneis/);
+      }
+      const [name, args] = recallTool ? [recallTool,recallTool==="memorySource"?{}:{field:"preference",person:"Arin",relative:null}]
+        : docRead ? ["familyDocument", { anchor: null, steps: ["mother"], terms: ["Wandertag"] }]
         : pathRead ? ["familyPath", { field: pathRead === "school" ? "school" : "names", anchor: null, steps: ["mother","father"] }]
         : followUp ? ["familyFollowUp", { field: "school" }]
         : plannedRead ? ["familyRead", { field: "school", relative: "daughter", person: null }]
@@ -338,6 +344,9 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = []) {
       await nextSecond();
       await ask("Sternschule");
       expect(await ask(school)).toContain("Sternschule");
+      recallTool="memorySource";
+      expect(await ask("How do you know that?")).toContain("hier im Chat");
+      recallTool=undefined;
       await nextSecond();
       await ask("Arin besucht jetzt die Birkenschule.");
       expect(await ask(school)).toContain("Birkenschule");
@@ -354,9 +363,20 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = []) {
       expect(await ask(school)).toContain("Birkenschule");
       await send(click);
       expect(await ask(school)).toContain("Waldschule");
+      recallTool="memorySource";
+      expect(await ask("Woher weißt du das?")).toContain("Sprachnachricht");
+      recallTool=undefined;
       expect(await ask("Automatisches Lernen")).toContain("bestätigten Transkript");
       expect(await ask("Lernen aus")).toContain("Notizen bleiben");
       expect(await ask(school)).not.toContain("Waldschule");
+      await ask("Merk dir Vorliebe für Arin: Pistazieneis");
+      recallTool="personalDetail";
+      expect(await ask("¿Qué le gusta a Arin?")).toContain("Pistazieneis");
+      recallTool="memorySource";
+      expect(await ask("Come lo sai?")).toContain("gebeten");
+      recallTool=undefined;
+      await ask("Vergiss Vorliebe für Arin: Pistazieneis");
+      expect(await ask("Was hast du dir gemerkt?")).not.toContain("Pistazieneis");
       expect(await ask("Automatisches Lernen")).toContain("ist aus");
       const grandparent = randomUUID();
       await admin.from("family_members").insert({ id: grandparent, family_id: family, name: "Olin" }).throwOnError();

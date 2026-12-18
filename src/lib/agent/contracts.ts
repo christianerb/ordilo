@@ -24,6 +24,9 @@ export type Exchange = z.infer<typeof exchange>;
 
 export const references = z.strictObject({
   familyFocus: z.strictObject({
+    evidence:z.strictObject({
+      member:z.uuid(),kind:z.enum(["school","role","routine","preference","event"]),
+    }).optional(),
     recent: z.array(z.strictObject({
       key: z.string().regex(/^[a-f0-9]{64}$/),
       depth: z.number().int().min(0).max(4),

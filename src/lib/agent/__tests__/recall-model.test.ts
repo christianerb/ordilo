@@ -1,0 +1,35 @@
+// @vitest-environment node
+import {expect,it,vi} from "vitest";
+import {converse} from "../assistant";
+
+vi.mock("@/lib/analytics/api-usage",()=>({
+  withUsageScope: (_scope:unknown,run:()=>unknown)=>run(),
+  meteredOpenAIFetch:(url:string,init:RequestInit)=>{
+    const payload=JSON.parse(String(init.body));
+    if (String(url)!=="https://api.openai.com/v1/responses" || payload.store!==false)
+      throw Error("Unexpected request");
+    return fetch(url,{...init,redirect:"error"});
+  },
+}));
+
+const probes=[
+  ["Woher weißt du das?","source"],["How do you know that?","source"],
+  ["¿Cómo sabes eso?","source"],["Come fai a saperlo?","source"],
+  ["Was mag Lou besonders gern?","preference"],["What are Lou’s favorite things?","preference"],
+  ["¿Qué le gusta a Lou?","preference"],["Cosa piace a Lou?","preference"],
+] as const;
+
+it.runIf(process.env.ORDILO_RECALL_MODEL==="1")("routes private recall in four languages",async()=>{
+  vi.stubEnv("ORDILO_AGENT_WEB","0");
+  try {
+    for(const [text,expected] of probes){
+      const source=expected==="source";
+      const result=await converse({actor:"synthetic",received:new Date().toISOString(),text,
+        profile:{revision:null,preferences:{short:undefined,emojis:undefined,home:undefined}},
+        reads:{list:async()=>({tasks:[]}),get:async()=>({})},allowFamily:true,
+        allowFamilyDetails:true,allowFamilyFollowUp:source,allowFamilySource:source,canRepeatField:source});
+      if (source) expect.soft(result?.memorySource,text).toBe(true);
+      else expect.soft(result?.personalDetail,text).toEqual({field:expected,person:"Lou",relative:null});
+    }
+  } finally {vi.unstubAllEnvs();}
+},180000);
