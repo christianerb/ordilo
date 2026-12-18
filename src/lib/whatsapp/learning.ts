@@ -3,7 +3,7 @@ import { z } from "zod";
 import { masked } from "@/lib/agent/conversation";
 import { key } from "@/lib/agent/family-graph";
 import { mentionsName } from "@/lib/agent/family-names";
-import { eligible, learn, validUntil } from "@/lib/agent/learning";
+import { authorizedMember, learn, validUntil } from "@/lib/agent/learning";
 import { memoryCommand, memorySchema } from "@/lib/agent/memory";
 import { observeTurn } from "@/lib/agent/observe-turn";
 import type { createClient } from "@/lib/supabase/admin";
@@ -76,7 +76,7 @@ async function prepareLearning(client:Client, config:Config, job:Job, auth:Auth,
     if (!prior) return;
     target=family.graph.members.find(m=>key(m.name)===focus.person);
   }
-  if (!target || !eligible(family.graph,target.id) || !memory.learning.some(g=>g.memberId===target.id)) return;
+  if (!target || !memory.learning.some(g=>g.memberId===target.id && authorizedMember(family.graph,g))) return;
   const known=memory.learning.find(g=>g.memberId===target.id)?.fact;
   if (prior && known && Date.parse(known.validUntil)>Date.now()) return;
   const cipher=seal(config,"learning:"+job.event_key,{
@@ -103,7 +103,7 @@ async function proposal(client:Client,config:Config,job:z.infer<typeof queueEntr
   const observed=new Date(job.received);
   if (!grant || !memory.learning || observed.getTime()<Date.parse(grant.since)) return null;
   const family=await loadFamily(client,config,job.binding,turn.to,job);
-  if (!family || family.revision!==turn.graph || !eligible(family.graph,turn.target)) return null;
+  if (!family || family.revision!==turn.graph || !authorizedMember(family.graph,grant)) return null;
   const allowed=await client.rpc("wa_check_learning",{job:job.id,claim:job.claim,expected_revision:job.revision});
   if (allowed.error) throw Error("Learning check failed");
   if (!allowed.data || !enabled(job.binding,turn.to)) return null;
@@ -117,7 +117,7 @@ async function proposal(client:Client,config:Config,job:z.infer<typeof queueEntr
   const learning=learn(memory.learning,family.graph,turn.target,{
     value:observation.value,event:job.event,observed:observed.toISOString(),validUntil:validUntil(observed),
     institution:observation.field,source:turn.voice?"confirmed_transcript":"text"
-  },observation.correction,new Date());
+  },observation.correction || (turn.gap && !!grant.conflict),new Date());
   if (!learning || (await loadFamily(client,config,job.binding,turn.to,job))?.revision!==turn.graph) return null;
   const cipher=seal(config,memoryKey(job.binding,job),{...memory,learning});
   return cipher.length<=8192 ? cipher : null;

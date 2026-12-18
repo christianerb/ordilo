@@ -101,7 +101,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
   async function handle(command: MemoryCommand, to: string, continuation?: { focus: Focus; current: string }, current = ""): Promise<Reply | null> {
     const { sealed, revision } = await load();
     // An explicit reset also works after a key rotation.
-    const control = command.kind === "learningStatus" || command.kind === "educationPermission";
+    const control = command.kind==="detail" || command.kind==="show" || command.kind === "learningStatus" || command.kind === "educationPermission";
     const family = control || command.kind === "profiles" || command.kind === "family" || command.kind === "lookup"
       ? await loadFamily(client,config,job.binding,to,auth) : undefined;
     const memory = decode(command.kind === "clear" ? null : sealed);
