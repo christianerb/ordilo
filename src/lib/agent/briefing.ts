@@ -3,7 +3,13 @@ import { berlinDay, nextBerlinMidnight } from "@/lib/berlin-date";
 import { singleClockTime } from "./task-clock";
 import { displayDate, displayTitle, taskTools, type TaskReads } from "./tasks";
 
-export function briefingDay(text: string, received: string) {
+export function briefingRequest(text: string, received: string) {
+  const plan = planDay(text);
+  return { day: briefingDay(text, received, plan ?? ""), planning: !!plan };
+}
+
+export function briefingDay(text: string, received: string, plan = planDay(text) ?? "") {
+  if (plan) return berlinDay(new Date(plan === "morgen" ? nextBerlinMidnight(Date.parse(received)) : received));
   const request = /^(?:(?:hey )?ordilo,? )?(?:(?:zeig|gib) mir (?:bitte )?(?:den |das |meinen |mein )?)?(tagesüberblick|morgenbriefing|abendbriefing|briefing|was steht (?:bei uns )?(?:heute|morgen) an)(?: für (heute|morgen))?[.!?]*$/iu.exec(text.trim());
   if (!request) return;
   const topic = request[1].toLowerCase();
@@ -11,6 +17,10 @@ export function briefingDay(text: string, received: string) {
   const tomorrow = request[2] ? request[2].toLowerCase() === "morgen" : topic.endsWith("morgen an") || topic === "abendbriefing";
   const time = Date.parse(received);
   return berlinDay(new Date(tomorrow ? nextBerlinMidnight(time) : time));
+}
+
+function planDay(text: string) {
+  return /^(?:plan(?:e)? (?:mir )?(?:bitte )?(?:meinen |den )?tag|mach mir (?:bitte )?einen (?:tages)?plan)(?: für)? (heute|morgen)[.!?]*$/iu.exec(text.trim())?.[1].toLowerCase();
 }
 
 const weekdays = ["sonntag", "montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag"];
@@ -22,13 +32,16 @@ export function routinesForDay(notes: string[], day: string) {
   });
 }
 
-export async function dailyBriefing(day: string, reads: TaskReads, routines: string[], calendar?: () => Promise<string[]>) {
+export async function dailyBriefing(day: string, reads: TaskReads, routines: string[], calendar?: () => Promise<string[]>, planning = false) {
   const filter = { from: day, through: day, match: null };
   const [tasks, dates] = await Promise.all([
     taskTools(reads, true).search(filter).catch(() => null),
     calendar?.().catch(() => null),
   ]);
-  const lines = ["Dein Überblick für den " + displayDate(day)];
+  if (planning && tasks) {
+    tasks.visible.sort((a,b) => (singleClockTime(a.title) ?? "99").localeCompare(singleClockTime(b.title) ?? "99"));
+  }
+  const lines = [(planning ? "Mein Vorschlag für den " : "Dein Überblick für den ") + displayDate(day)];
   if (!tasks) lines.push("Deine Aufgaben konnte ich gerade nicht prüfen.");
   else if (!tasks.visible.length) lines.push("Für diesen Tag ist keine Aufgabe offen.");
   else {
@@ -46,5 +59,14 @@ export async function dailyBriefing(day: string, reads: TaskReads, routines: str
   }
   const conflicts = [...times].filter(([, count]) => count > 1).map(([at]) => at).sort();
   if (conflicts.length) lines.push("Um " + conflicts.join(" Uhr und um ") + " Uhr stehen mehrere Dinge gleichzeitig an. Passt das für euch?");
+  if (planning) {
+    if (conflicts.length) lines.push("Ich würde zuerst die Überschneidungen klären. Was davon ist verschiebbar?");
+    else if (tasks?.visible.length) {
+      const first = tasks.visible.findIndex(task => !singleClockTime(task.title));
+      if (first >= 0) lines.push("Bei Aufgabe " + (first+1) + " erkenne ich keine eindeutige Uhrzeit. Sag mir zum Verschieben bitte die Nummer und den neuen Tag.");
+      else lines.push("Die Aufgaben sind nach Uhrzeit sortiert. Soll ich eine davon verschieben?");
+    }
+    lines.push("Ich habe noch nichts geändert.");
+  }
   return { text: lines.join("\n"), refs: tasks ? { ...tasks, filter } : undefined };
 }

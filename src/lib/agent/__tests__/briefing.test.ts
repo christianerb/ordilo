@@ -29,3 +29,15 @@ it("never claims a free day on failed reads", async () => {
   expect(result.text).toContain("nicht lesen");
   expect(result.refs).toBeUndefined();
 });
+
+it("plans in time order and preserves numbered task references", async () => {
+  const date = "2026-12-17";
+  expect(briefingDay("Mach mir einen Plan für morgen", "2026-12-16T15:00:00Z")).toBe(date);
+  const list = vi.fn().mockResolvedValue({ tasks: [fixtureTask(1,"Paket holen"),fixtureTask(2,"15 Uhr Hanna abholen"),
+    fixtureTask(3,"09 Uhr Zahnarzt")], nextOffset: null });
+  const result = await dailyBriefing(date,{ list, get: vi.fn() },[],undefined,true);
+  expect(result.text).toContain("1. 09 Uhr Zahnarzt");
+  expect(result.text).toContain("Bei Aufgabe 3");
+  expect(result.refs?.visible[0].title).toBe("09 Uhr Zahnarzt");
+  expect(result.text).toContain("noch nichts geändert");
+});
