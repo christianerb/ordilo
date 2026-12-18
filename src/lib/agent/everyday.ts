@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { key, type FamilyGraph } from "./family-graph";
 import { authorizedMember, eligible } from "./learning";
-import { activeDetails, editDetail, noteKey } from "./personal-details";
+import { givenName, activeDetails, editDetail, noteKey } from "./personal-details";
 import type { Memory } from "./memory";
 
 const categories={preference:"Vorlieben",hobby:"Hobbys",routine:"Routinen",friend:"Freundschaften"};
@@ -60,7 +60,7 @@ export function applyEveryday(memory:Memory,graph:FamilyGraph,target:string,text
   const literal=(v:string)=>new RegExp("(?<![\\p{L}\\p{M}\\p{N}-])"+v.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"(?![\\p{L}\\p{M}\\p{N}-])","u").test(text);
   if (!literal(person) || !literal(value) || !value.trim() || value!==value.trim() ||
       key(person)===key(value) || !/^[\p{L}\p{M}\p{N} :.’'-]{1,80}$/u.test(value) ||
-      (field==="friend" && !/^\p{Lu}[\p{L}\p{M}-]{1,31}$/u.test(value))) return;
+      (field==="friend" && !givenName(value))) return;
   const everyday=memory.everyday?.map(g=>g===grant?{...g,last:observed.toISOString()}:g);
   const items=activeDetails(memory.details??[],now);
   const same=items.filter(d=>d.member===target && d.kind===field);
