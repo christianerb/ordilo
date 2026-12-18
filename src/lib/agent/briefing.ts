@@ -49,7 +49,8 @@ export async function dailyBriefing(day: string, reads: TaskReads, routines: str
     lines.push("", "Offene Aufgaben", ...tasks.visible.map((task, i) => (i + 1) + ". " + displayTitle(task.title)));
     if (tasks.more) lines.push("Es gibt noch weitere Aufgaben.");
   }
-  if (routines.length) lines.push("", "Deine gemerkten Routinen", ...routines.map(note => "• " + displayTitle(note)));
+  if (routines.length) lines.push("", "Deine gemerkten Routinen", ...routines.slice(0,6).map(note => "• " + displayTitle(note)));
+  if (routines.length > 6) lines.push("Weitere Routinen findest du in deinen Notizen.");
   lines.push("", dates === undefined ? "Den Kalender habe ich nicht geprüft." :
     dates === null ? "Den Kalender konnte ich gerade nicht lesen." :
     dates.includes(day) ? "Im Familienkalender steht mindestens ein Termin." : "Im Familienkalender steht kein Termin.");

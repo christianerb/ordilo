@@ -1,9 +1,10 @@
 import { familyAnswer, familyQuestion } from "./family-context";
 import { z } from "zod";
 
+export const maxNotes = 20;
 export const memorySchema = z.strictObject({
   version: z.literal(1),
-  notes: z.array(z.string().min(1).max(160)).max(5),
+  notes: z.array(z.string().min(1).max(160)).max(maxNotes),
   emojis: z.boolean().optional(),
   short: z.boolean().optional(),
 });
@@ -23,6 +24,8 @@ export function memoryCommand(input: string) {
   if (emojis) return { kind: "style", emojis: emojis[1].toLowerCase() === "mit" } as const;
   const length = /^antworte (?:mir )?(?:bitte )?(?:ab jetzt |immer |wieder )?(kurz|knapp|normal)[.!]*$/i.exec(text);
   if (length) return { kind: "length", short: length[1].toLowerCase() !== "normal" } as const;
+  const replace = /^(?:ändere|korrigiere) (?:die |meine )?notiz [„"]([^“"]+)[“"] (?:in|zu) [„"]([^“"]+)[“"][.!]?$/iu.exec(text);
+  if (replace) return { kind: "replace", previous: replace[1].trim(), note: replace[2].trim() } as const;
   const note = /^(merk(?:e)? dir|vergiss)\b[\s:,]*([\s\S]*)$/i.exec(text);
   if (note) return { kind: /^v/i.test(text) ? "remove" : "add", note: note[2].trim() } as const;
 }
@@ -50,7 +53,7 @@ export function editMemory(current: Memory, command: MemoryCommand): { text: str
       if (short !== undefined) items.push(short ? "Kurze Bestätigungen" : "Normale Bestätigungen");
       if (emojis !== undefined) items.push(emojis ? "Mit Emojis" : "Ohne Emojis");
       return { text: items.length ? "Das habe ich mir gemerkt\n• " + items.join("\n• ") +
-        "\n\nMit „Vergiss alles“ löschst du diese Liste." : "Ich habe mir noch nichts gemerkt." };
+        "\n\nMit „Vergiss“ und dem genauen Text löschst du eine Notiz. „Vergiss alles“ löscht die ganze Liste." : "Ich habe mir noch nichts gemerkt." };
     }
     case "clear": return { text: "Deine Notizen und Antwortwünsche sind gelöscht.", next: null };
     case "length": return { text: command.short ? "Klar, ich halte Bestätigungen kurz." : "Klar, ich bestätige wieder wie gewohnt.",
@@ -67,8 +70,14 @@ export function editMemory(current: Memory, command: MemoryCommand): { text: str
   }
   if (!normalize(note) || note.length > 160 || /[\p{Cc}\p{Cf}]|passwort|kennwort|\bpin\b|token|geheim|code|\d{4,}|api[- ]?key/iu.test(note))
     return { text: "Bitte schick eine kurze Notiz ohne Zugangsdaten oder Codes mit höchstens 160 Zeichen." };
+  if (command.kind === "replace") {
+    const matches = notes.filter(n => normalize(n) === normalize(command.previous));
+    if (matches.length !== 1) return { text: "Ich finde die bisherige Notiz nicht eindeutig. Frag mich „Was hast du dir gemerkt?“" };
+    if (keep.length !== notes.length) return { text: "Die neue Notiz gibt es schon. Ich habe nichts geändert." };
+    return { text: "Ich habe die Notiz geändert.", next: { ...current, notes: notes.map(n => n === matches[0] ? note : n) } };
+  }
   if (keep.length !== notes.length) return { text: "Das habe ich mir schon gemerkt." };
-  if (notes.length >= 5) return { text: "Ich habe schon fünf Notizen. Welche soll ich vergessen?" };
+  if (notes.length >= maxNotes) return { text: "Ich habe schon 20 Notizen. Welche soll ich vergessen?" };
   return { text: "Hab ich mir gemerkt. Mit „Was hast du dir gemerkt?“ siehst du deine Liste.",
     next: { ...current, notes: [...notes, note] } };
 }
