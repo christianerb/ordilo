@@ -21,9 +21,12 @@ export const familyPath = subject.extend({
 });
 
 // Never infer a gender, co-parent or sibling from a shared household.
-export function resolveSubject(graph: FamilyGraph, query: z.infer<typeof subject>, current: string) {
+export function resolveSubject(graph: FamilyGraph, query: z.infer<typeof subject> | z.infer<typeof familyPath>, current: string) {
   const { anchor, steps } = query;
-  if (anchor ? !mentionsName(current,anchor) : !steps.length) return;
+  // Accept a genitive only for a structured relationship read. Document
+  // subjects still require exact anchors. Equal spans are rejected below.
+  const inflected = anchor && "field" in query && steps.length && mentionsName(current,anchor + "s");
+  if (anchor ? !mentionsName(current,anchor) && !inflected : !steps.length) return;
   if (namesOtherPerson(current,graph.members.map(m => m.name),anchor ? key(anchor) : undefined)) return;
   let candidates = graph.members.filter(m => anchor ? key(m.name) === key(anchor) : m.linked_user_id === graph.actor);
   const seen = new Set<string>();
