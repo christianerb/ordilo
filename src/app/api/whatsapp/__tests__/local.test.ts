@@ -17,6 +17,7 @@ import { family100 } from "@/lib/ai/evals/family-100";
 import { familyCases, familyNotes, familyProfiles } from "@/lib/ai/evals/whatsapp-family-v1";
 
 let benchmarking = false;
+let pathRead = false;
 let plannedRead = false;
 let followUp = false;
 let transcript = "Wann geht es los?";
@@ -53,7 +54,8 @@ vi.mock("@/lib/analytics/api-usage", () => ({
         expect(request.tools.map((tool: { name: string }) => tool.name)).toContain("familyFollowUp");
         expect(JSON.stringify(request.input)).not.toMatch(/Birkenhain|Liora|Jorin|Fenno|Viona/);
       }
-      const [name, args] = followUp ? ["familyFollowUp", { field: "school" }]
+      const [name, args] = pathRead ? ["familyPath", { field: "names", anchor: null, steps: ["mother","father"] }]
+        : followUp ? ["familyFollowUp", { field: "school" }]
         : plannedRead ? ["familyRead", { field: "school", relative: "daughter", person: null }]
         : benchmarking ? ["finish", { text: "Modellübergabe" }]
         : background ? ["finish", { text: "Ungeprüft" }]
@@ -251,6 +253,14 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = []) {
         family_id: family, member_id: parent, related_member_id: self, role: "Mutter",
       }).throwOnError();
       expect(await ask("Wie heißt meine Mutter?")).toContain("Elin");
+      const grandparent = randomUUID();
+      await admin.from("family_members").insert({ id: grandparent, family_id: family, name: "Olin" }).throwOnError();
+      await admin.from("family_member_relations").insert({
+        family_id: family, member_id: grandparent, related_member_id: parent, role: "Vater",
+      }).throwOnError();
+      pathRead = true;
+      expect(await ask("Who is my maternal grandfather?")).toContain("Olin");
+      pathRead = false;
       vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", "");
       expect(await ask("Wie heißt meine Mutter?")).not.toContain("Elin");
       return;
@@ -640,6 +650,7 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = []) {
   } finally {
     await admin.from("families").delete().eq("id", family);
     await admin.auth.admin.deleteUser(actor);
+    pathRead = false;
     plannedRead = false;
     followUp = false;
     benchmarking = false;

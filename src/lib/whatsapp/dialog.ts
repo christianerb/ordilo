@@ -255,6 +255,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           const store = memoryStore(client, config, job, auth);
           return store.handle(resolveFollowUp(field, focus.person), msg.to, { focus, current: msg.text });
         }
+        if (answer?.familyPath) return memoryStore(client,config,job,auth).path(answer.familyPath,msg.text,msg.to);
         if (answer?.familyIntent) {
           const command = resolveFamilyIntent(answer.familyIntent, msg.text);
           if (!command) return reply("Wen genau meinst du?");

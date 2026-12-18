@@ -1,3 +1,7 @@
+import type { z } from "zod";
+import { resolveSubject, type familyPath } from "@/lib/agent/family-path";
+import { resolveFollowUp } from "@/lib/agent/family-intent";
+import { key as normalize } from "@/lib/agent/family-graph";
 import { focusFor, validContinuation, type Focus } from "@/lib/agent/family-focus";
 import { loadFamily } from "./family";
 import { aboutPerson, familyFacts } from "@/lib/agent/family-context";
@@ -43,6 +47,21 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       refs: family ? focusFor(command,memory.notes,family,revision ?? null) : undefined,
       familyRevision: family?.revision, conversational: true, memoryRevision: revision ?? undefined };
   }
+  async function path(query: z.infer<typeof familyPath>, current: string, to: string): Promise<Reply> {
+    const { sealed, revision } = await load();
+    const family = await loadFamily(client,config,job.binding,to,auth);
+    const member = family && resolveSubject(family.graph,query,current);
+    if (!member || !family) return { private: true, text: "Wen meinst du genau? Nenn mir bitte einen Namen." };
+    const memory = decode(sealed);
+    const command: MemoryCommand = query.field === "names"
+      ? { kind: "family", field: "about", person: member.name }
+      : resolveFollowUp(query.field,normalize(member.name));
+    const text = query.field === "names" ? member.name + "."
+      : editMemory(memory,command,new Date(),family.graph).text;
+    return { private: true, conversational: true, text: text.length > 3900 ? "Welche Angabe suchst du?" : text,
+      refs: focusFor(command,memory.notes,family,revision ?? null),
+      familyRevision: family.revision, memoryRevision: revision ?? undefined };
+  }
   async function handle(command: MemoryCommand, to: string, continuation?: { focus: Focus; current: string }): Promise<Reply | null> {
     const { sealed, revision } = await load();
     // An explicit reset also works after a key rotation.
@@ -84,5 +103,5 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     const { sealed, revision } = await load();
     return { items: routinesForDay(decode(sealed).notes, day), revision: revision ?? undefined };
   }
-  return { about, preferences, handle, hamburg, profile, routines };
+  return { path, about, preferences, handle, hamburg, profile, routines };
 }

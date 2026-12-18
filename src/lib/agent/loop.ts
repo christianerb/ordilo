@@ -1,3 +1,4 @@
+import { familyPath } from "./family-path";
 import "server-only";
 import { ToolLoopAgent, isStepCount, tool, type LanguageModel } from "ai";
 import { createOpenAI } from "@ai-sdk/openai";
@@ -33,7 +34,7 @@ export type LoopInput = {
   allowHolidayProposal?: boolean;
   reads: Record<string, ReadTool>;
 };
-export type Decision = { kind: "familyFollowUp"; field: z.infer<typeof followFamily>["field"] } | { kind: "family"; intent: FamilyIntent } | { kind: "answer"; text: string } | { kind: "tasks" } | { kind: "holidayProposal" } | { kind: "reminder"; reminder: z.infer<typeof reminder> };
+export type Decision = { kind: "familyPath"; query: z.infer<typeof familyPath> } | { kind: "familyFollowUp"; field: z.infer<typeof followFamily>["field"] } | { kind: "family"; intent: FamilyIntent } | { kind: "answer"; text: string } | { kind: "tasks" } | { kind: "holidayProposal" } | { kind: "reminder"; reminder: z.infer<typeof reminder> };
 
 // Only trusted server code registers tools. No user or model input selects
 // credentials, an actor, a channel, or a destination for a write.
@@ -43,7 +44,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
   const deadline = Date.now() + 53000;
   const browserTurns = 8;
   const reads = Object.fromEntries(Object.entries(input.reads).map(([name, spec]) => {
-    if (!/^[a-z][A-Za-z0-9_]{0,40}$/.test(name) || ["finish", "tasks", "reminder", "relativeReminder", "holidayProposal", "familyRead", "familyFollowUp"].includes(name)) throw Error("Invalid tool");
+    if (!/^[a-z][A-Za-z0-9_]{0,40}$/.test(name) || ["finish", "tasks", "reminder", "relativeReminder", "holidayProposal", "familyPath", "familyRead", "familyFollowUp"].includes(name)) throw Error("Invalid tool");
     return [name, tool({
       description: spec.description, inputSchema: spec.input,
       execute: async args => {
@@ -70,6 +71,10 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
       ...(input.allowFamily && input.allowFamilyFollowUp && !input.researchOnly ? { familyFollowUp: tool({
         description: "First step only. A single family member was just discussed. Only for a direct, singular pronoun or implicit continuation about that same person, in any language. Never use for a new name or relative, plural, comparison, new topic, action or unclear reference. Ask who is meant when ambiguous.",
         inputSchema: followFamily,
+      }) } : {}),
+      ...(input.allowFamily && !input.researchOnly ? { familyPath: tool({
+        description: "First step only, any language. Resolve a single person through multiple relationships, relatives of an explicitly named person, or partner, parents, siblings or birthday by relation. Use familyRead for simple supported requests. Never guess a step or identity.",
+        inputSchema: familyPath,
       }) } : {}),
       ...(input.allowFamily && !input.researchOnly ? { familyRead: tool({
         description: "First step only, any language. Hand off a direct question about the user's own family to the local reader. For names by relationship, school, general routines, relationship or birthday only. Never infer a name from prior context. Ask for clarification if ambiguous. Do not combine with other tools.",
@@ -98,6 +103,8 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
   if (call.toolName === "familyFollowUp" && input.allowFamily && input.allowFamilyFollowUp &&
     !input.researchOnly && result.steps.length === 1)
     return { kind: "familyFollowUp", ...followFamily.parse(call.input) };
+  if (call.toolName === "familyPath" && input.allowFamily && !input.researchOnly && result.steps.length === 1)
+    return { kind: "familyPath", query: familyPath.parse(call.input) };
   if (call.toolName === "familyRead" && input.allowFamily && !input.researchOnly && result.steps.length === 1)
     return { kind: "family", intent: familyIntent.parse(call.input) };
   if (call.toolName === "holidayProposal" && input.allowHolidayProposal && result.steps.length === 1) {

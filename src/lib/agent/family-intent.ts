@@ -15,13 +15,17 @@ export const familyIntent = z.strictObject({
 });
 export type FamilyIntent = z.infer<typeof familyIntent>;
 
+export function mentionsName(current: string, person: string) {
+  const tokens = (s: string) => key(s).match(/[\p{L}\p{M}-]+/gu) ?? [];
+  const words = tokens(current), name = tokens(person);
+  return name.length > 0 && words.some((_,i) => name.every((part,j) => words[i+j] === part));
+}
+
 export function resolveFamilyIntent(intent: FamilyIntent, current: string): MemoryCommand | undefined {
   const { field, person, relative } = intent;
   if (!!person === !!relative) return;
   if (person) {
-    const tokens = (s: string) => key(s).match(/[\p{L}\p{M}-]+/gu) ?? [];
-    const words = tokens(current), name = tokens(person);
-    if (!name.length || !words.some((_,i) => name.every((part,j) => words[i+j] === part))) return;
+    if (!mentionsName(current,person)) return;
     if (field === "birthday") return { kind: "profiles", query: { type: "birthday", name: key(person) } };
     if (field === "relationship") return { kind: "family", field: "role", person };
   }
