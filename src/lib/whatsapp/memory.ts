@@ -1,4 +1,5 @@
-import {readDetail,explainRecall,type DetailRead} from "@/lib/agent/recall";
+import { currentDetails } from "@/lib/agent/personal-details";
+import {days,readDetail,explainRecall,type DetailRead} from "@/lib/agent/recall";
 import { additionalEvidence } from "./family-evidence";
 import { resolveReference, type FamilyReference } from "@/lib/agent/family-reference";
 import { summarizeFamily, type FamilySummary } from "@/lib/agent/family-summary";
@@ -173,11 +174,25 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     const memory = decode(sealed);
     return {hasDetails:!!memory.details?.length, privateNames: familyFacts(memory.notes).map(f => f.person), preferences: publicProfile(memory), revision: revision ?? null };
   }
+  async function planningRoutines(day:string,to:string,revision:string) {
+    const current=await load();
+    if (current.revision!==revision) return;
+    const memory=decode(current.sealed);
+    if (!memory.initiative || !memory.details?.some(d=>d.kind==="routine")) return;
+    const family=await loadFamily(client,config,job.binding,to,auth);
+    if (!family) return;
+    const weekday=new Date(day).getUTCDay()||7;
+    const now=new Date();
+    const items=family.graph.members.flatMap(m=>currentDetails(memory.details??[],family.graph,m.name,now))
+      .filter(d=>d.kind==="routine" && days(d.value).size===1 && days(d.value).has(weekday))
+      .map(d=>d.value);
+    return {items,revision:family.revision};
+  }
   async function routines(day: string) {
     if (!auth.scopes.includes("tasks.read")) throw Error("Profile unavailable");
     const { sealed, revision } = await load();
-    const {notes,short,emojis,tone}=decode(sealed);
-    return { items:routinesForDay(notes,day),preferences:{short,emojis,tone},revision:revision??undefined };
+    const {notes,short,emojis,tone,initiative}=decode(sealed);
+    return { items:routinesForDay(notes,day),initiative,preferences:{short,emojis,tone},revision:revision??undefined };
   }
-  return { recall, reference, hasSubject, hasProfile, summary, path, about, preferences, handle, hamburg, profile, routines };
+  return { planningRoutines, recall, reference, hasSubject, hasProfile, summary, path, about, preferences, handle, hamburg, profile, routines };
 }

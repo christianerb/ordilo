@@ -47,6 +47,7 @@ export const replySchema = z.object({
   statusFile: z.uuid().optional(),
   deferred: z.boolean().optional(),
   permissionStatus: z.boolean().optional(),
+  proposedSlot:z.strictObject({day:z.iso.date(),at:z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/)}).optional(),
   watch: z.boolean().optional(),
   briefing: z.iso.date().optional(),
   reminder: z.boolean().optional(),
