@@ -121,12 +121,13 @@ export function familyAnswer(notes: string[], query: Question, graph?: FamilyGra
   if (profiles.length > 1) return "Mehrere Profile haben denselben Namen. Wen meinst du genau?";
   const hits = facts.filter(f => key(f.person) === key(name) && matchesFact(f,query));
   const lines: string[] = [];
+  const stated = new Set<string>();
   if (graph && profiles.length && (query.field === "role" || query.field === "about")) {
     const person = profiles[0];
     const self = graph.members.filter(m => m.linked_user_id === graph.actor);
     let couple = false;
     const roles = new Set<string>();
-    const others = new Map<string, Set<string>>();
+    const others = new Map<string, Map<string,string>>();
     for (const edge of graph.edges.filter(e => e.member_id === person.id)) {
       const target = graph.members.find(m => m.id === edge.related_member_id);
       if (edge.related_member_id && !target) continue;
@@ -135,20 +136,25 @@ export function familyAnswer(notes: string[], query: Question, graph?: FamilyGra
       const role = edge.role.trim();
       if (!target) {
         roles.add(role);
-      } else if (key(role) === "partner:in") {
-        if (direct) couple = true;
-        else roles.add("mit " + target.name + " zusammen");
+      } else if (direct && key(role) === "partner:in") {
+        couple = true;
       } else if (direct && /^(tochter|mutter|schwester|partnerin|ehefrau|frau|oma|tante)$/u.test(key(role))) {
         roles.add("deine " + role);
       } else if (direct && /^(kind|sohn|vater|bruder|partner|ehemann|mann|opa|onkel)$/u.test(key(role))) {
         roles.add("dein " + role);
       } else {
-        const names = others.get(role) ?? new Set<string>();
-        names.add(direct ? "dir" : target.name);
+        const names = others.get(role) ?? new Map<string,string>();
+        names.set(target.id,direct ? "dir" : target.name);
         others.set(role,names);
       }
     }
-    for (const [role,names] of others) roles.add(role + " von " + joinNames([...names]));
+    for (const [role,targets] of others) {
+      const names = [...targets.values()];
+      if (new Set(names.map(key)).size !== names.length)
+        return "Mehrere Profile haben denselben Namen. Wen meinst du genau?";
+      roles.add(key(role) === "partner:in" ? "mit " + joinNames(names) + " zusammen" : role + " von " + joinNames(names));
+    }
+    for (const role of roles) stated.add(key(person.name + " ist " + role));
     if (couple && !roles.size) roles.add("mit dir zusammen");
     const clauses: string[] = [];
     // A standalone role cannot identify a child or parent.
@@ -175,7 +181,7 @@ export function familyAnswer(notes: string[], query: Question, graph?: FamilyGra
   const statements = hits.map(f => f.field === "role"
     ? f.value.replace(/ ist (?:mein|unser)(e?) /iu, " ist dein$1 ") : f.value);
   for (const statement of statements) {
-    if (!lines.includes(statement + ".")) lines.push(statement + ".");
+    if (!stated.has(key(statement)) && !lines.includes(statement + ".")) lines.push(statement + ".");
   }
   return lines.join("\n");
 }

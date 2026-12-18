@@ -24,3 +24,17 @@ it("groups only visible targets and keeps role-only replies scoped",()=>{
   expect(ask(edges)).toBe("Kim wurde am 3. April 1990 geboren und ist Mutter von Lea und Sam.");
   expect(ask(edges,"role")).not.toMatch(/Lea|Sam|1990/);
 });
+
+it("distinguishes duplicate edges from namesakes",()=>{
+  expect(ask([edge("Mutter","2"),edge("Mutter","2")])).toContain("Mutter von Lea.");
+  const graph={actor:"me",members:[...members,{...members[2],id:"4"}],
+    edges:[edge("Mutter","2"),edge("Mutter","4")]};
+  expect(familyAnswer([],{kind:"family",person:"Kim",field:"about"},graph)).toContain("denselben Namen");
+});
+
+it("mentions the same relationship only once when a note confirms the profile",()=>{
+  const text=familyAnswer(["Kim ist meine Tochter"],{kind:"family",person:"Kim",field:"about"},
+    {actor:"me",members,edges:[edge("Tochter","0")]});
+  expect(text.match(/Tochter/g)).toHaveLength(1);
+  expect(text).toContain("1990");
+});
