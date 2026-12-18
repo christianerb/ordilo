@@ -203,7 +203,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     const [history, pending, profile] = await Promise.all([
       !job.research_parent && !day && !standalone && auth.scopes.includes("tasks.read") ? client.rpc("wa_agent_context", source) : null,
       !job.research_parent && !day && !standalone && propose && !msg.part ? client.rpc("wa_revision_sources", source) : null,
-      chat && !msg.context ? memoryStore(client, config, job, auth).profile()
+      chat && !msg.context ? memoryStore(client, config, job, auth).profile(!job.research_parent && !msg.forwarded && !msg.afterFile && !msg.run ? msg.text : undefined)
         .catch(() => { throw new PlanningError("Profile unavailable"); }) : null,
     ]);
     const sources = pending?.data ?? [];
@@ -266,6 +266,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         if (msg.run && (msg.run.revision !== currentProfile.revision || done.length >= steps.length)) return stale;
         const answer = await converse({
           allowFamilyDocuments: archiveEnabled(job.binding) && process.env.ORDILO_AGENT_CALENDAR_BINDING === job.binding,
+          allowRecall:currentProfile.allowRecall,localHit:currentProfile.localHit,
           isolated: !!(msg.forwarded || msg.afterFile || msg.run),
           allowFamilyDetails:currentProfile.hasDetails,
           allowFamilySource:!!focus?.evidence && focus.memory===currentProfile.revision,
@@ -297,6 +298,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           return { private: true, text: "Zu deiner Recherche\n" + answer.text, conversational: true,
             memoryRevision: profile?.revision ?? undefined };
         }
+        if (answer?.privateQuery) return memoryStore(client,config,job,auth).retrieve(answer.privateQuery,msg.text,msg.to,currentProfile.revision);
         if (answer?.memorySource || answer?.personalDetail)
           return memoryStore(client,config,job,auth).recall(answer.personalDetail,msg.text,msg.to,focus);
         if (answer?.familyFollowUp) {
