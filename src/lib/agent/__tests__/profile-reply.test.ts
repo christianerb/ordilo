@@ -38,3 +38,9 @@ it("mentions the same relationship only once when a note confirms the profile",(
   expect(text.match(/Tochter/g)).toHaveLength(1);
   expect(text).toContain("1990");
 });
+
+it("uses the explicit partner note once instead of repeating the neutral profile role",()=>{
+  const text=familyAnswer(["Kim ist meine Partnerin."],{kind:"family",person:"Kim",field:"about"},
+    {actor:"me",members,edges:[edge("Partner:in","0")]});
+  expect(text).toBe("Kim ist deine Partnerin und wurde am 3. April 1990 geboren.");
+});

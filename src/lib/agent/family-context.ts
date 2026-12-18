@@ -154,6 +154,15 @@ export function familyAnswer(notes: string[], query: Question, graph?: FamilyGra
         return "Mehrere Profile haben denselben Namen. Wen meinst du genau?";
       roles.add(key(role) === "partner:in" ? "mit " + joinNames(names) + " zusammen" : role + " von " + joinNames(names));
     }
+    if (couple) {
+      const explicit = hits.filter(f => f.field === "role")
+        .map(f => roleOf(f.value.slice(f.person.length + " ist ".length)))
+        .filter(role => role === "partnerin" || role === "partner");
+      if (explicit.length === 1) {
+        roles.add(explicit[0] === "partnerin" ? "deine Partnerin" : "dein Partner");
+        couple = false;
+      }
+    }
     for (const role of roles) stated.add(key(person.name + " ist " + role));
     if (couple && !roles.size) roles.add("mit dir zusammen");
     const clauses: string[] = [];
