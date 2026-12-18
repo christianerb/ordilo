@@ -53,3 +53,11 @@ it("does not turn a negation, alternative or conflicting note into attendance", 
   expect(summarizeFamily({query},"Wer hat Fechten?",graph,[positive])).toContain("Paz");
   expect(ask({operation:"countProfiles"},"",{...graph,members:graph.members.slice(0,1)})).toContain("ist ein Familienprofil");
 });
+
+it("can identify a confirmed weekly activity without an explicit time", () => {
+  const request = {query:{operation:"participants",activity:null,weekday:2}} as const;
+  const askDay = (note: string) => summarizeFamily(request,"Wer ist dienstags dabei?",graph,[note]);
+  expect(askDay("Paz hat dienstags Judo")).toContain("Paz");
+  expect(askDay("Paz hat dienstags kein Judo mehr")).not.toContain("Paz");
+  expect(askDay("Paz hat dienstags frei")).not.toContain("Paz");
+});
