@@ -425,13 +425,17 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
     const deliveryDay = berlinDay(new Date(Date.now()+20*60000));
     const weekday = new Intl.DateTimeFormat("de-DE", { weekday: "long", timeZone: "Europe/Berlin" }).format(new Date(deliveryDay));
     await session.from("tasks").update({ title: "Vorher", due_date: deliveryDay }).eq("id", task.data.id).throwOnError();
-    await ask("Morgenbriefing in 20 Minuten");
+    const briefingId = randomUUID();
+    await send({ type: "text", text: { body: "Morgenbriefing in 20 Minuten" } }, briefingId);
     expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("einmalig");
     await clickProposal(replies.length);
     await session.from("tasks").update({ title: "Neuer Stand" }).eq("id", task.data.id).throwOnError();
     await ask("Merk dir: Jeden "+weekday+" um 9 Uhr Frühstück");
+    // Leave the earlier voice reminder scheduled so delivery order cannot mask the briefing.
+    const briefingKey = digest(config, "reminder", digest(config, "inbound", briefingId));
     await db.from("wa_reminders").update({ send_at: new Date(Date.now()+20000).toISOString() })
-      .eq("binding",binding.data).not("confirmed_by","is",null).throwOnError();
+      .eq("binding",binding.data).eq("next_key",briefingKey).not("confirmed_by","is",null)
+      .select("source").single().throwOnError();
     await db.rpc("wa_release_reminders").throwOnError();
     await drainWhatsApp(admin,true);
     expect(replies.at(-1)?.text?.body).toContain("Neuer Stand");
@@ -487,6 +491,11 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
     await ask("Lösche Termin Zahnarzt morgen");
     await clickProposal(replies.length);
     expect(replies.at(-1)?.text?.body).toContain("gelöscht");
+    await session.rpc("manage_channels", { family, operation: "allow", connection_id: binding.data, scopes: ["tasks.propose"] }).throwOnError();
+    await ask("Was darfst du?");
+    expect(replies.at(-1)?.text?.body).toContain("Aufgaben lesen ist gesperrt");
+    expect(replies.at(-1)?.text?.body).toContain("nach deinem Klick");
+    expect(replies.at(-1)?.text?.body).not.toContain("fehlt die KI-Einwilligung");
   } finally {
     await admin.from("families").delete().eq("id", family);
     await admin.auth.admin.deleteUser(actor);
