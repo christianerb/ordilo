@@ -1,3 +1,4 @@
+import { archiveEnabled, memberSearch } from "./selected-archive";
 import "server-only";
 import { z } from "zod";
 import { externalTaskWriteSchema, taskSummarySchema } from "@ordilo/action-contract";
@@ -222,6 +223,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         const done = job.research_parent && msg.run ? msg.run.results : [];
         if (msg.run && (msg.run.revision !== currentProfile.revision || done.length >= steps.length)) return stale;
         const answer = await converse({
+          allowFamilyDocuments: archiveEnabled(job.binding) && process.env.ORDILO_AGENT_CALENDAR_BINDING === job.binding,
           allowFamilyFollowUp: !!focus && focus.memory === currentProfile.revision,
           allowFamily: !job.research_parent && (!msg.context || !!focus) && profilesAllowed(job.binding, msg.to),
           actor: auth.actor, received: job.received_at, text: steps[done.length], reads,
@@ -255,6 +257,8 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           const store = memoryStore(client, config, job, auth);
           return store.handle(resolveFollowUp(field, focus.person), msg.to, { focus, current: msg.text });
         }
+        if (answer?.familyDocument) return memberSearch(client,config,{ ...job, binding: job.binding },auth,
+          msg.to,msg.text,answer.familyDocument);
         if (answer?.familyPath) return memoryStore(client,config,job,auth).path(answer.familyPath,msg.text,msg.to);
         if (answer?.familyIntent) {
           const command = resolveFamilyIntent(answer.familyIntent, msg.text);

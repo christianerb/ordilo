@@ -278,10 +278,12 @@ async function processJob(client: Backend, config: Config, job: Job) {
       if (!current || (await loadFamily(client,config,job.binding,output.to,current))?.revision !== output.familyRevision)
         return finish("dead");
     }
+    if (output.archiveMember && (!output.archiveDoc || !output.familyRevision || !output.calendarRead || !output.fileSearch))
+      return finish("dead");
     if (output.archiveDoc) {
       const current = await authority(client, job);
       if (!current || !job.binding || !await archiveAllowed(client, { ...job, binding: job.binding }, current,
-        output.archiveDoc, output.text)) return finish("dead");
+        output.archiveDoc, output.text, output.archiveMember)) return finish("dead");
     }
     if (output.statusFile) {
       const status = await client.rpc("wa_file_status_allowed", { job: job.id, claim: job.lease, doc: output.statusFile });

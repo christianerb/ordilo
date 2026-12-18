@@ -17,6 +17,7 @@ import { family100 } from "@/lib/ai/evals/family-100";
 import { familyCases, familyNotes, familyProfiles } from "@/lib/ai/evals/whatsapp-family-v1";
 
 let benchmarking = false;
+let docRead = false;
 let pathRead = false;
 let plannedRead = false;
 let followUp = false;
@@ -54,7 +55,12 @@ vi.mock("@/lib/analytics/api-usage", () => ({
         expect(request.tools.map((tool: { name: string }) => tool.name)).toContain("familyFollowUp");
         expect(JSON.stringify(request.input)).not.toMatch(/Birkenhain|Liora|Jorin|Fenno|Viona/);
       }
-      const [name, args] = pathRead ? ["familyPath", { field: "names", anchor: null, steps: ["mother","father"] }]
+      if (docRead) {
+        expect(request.tools.map((tool: { name: string }) => tool.name)).toContain("familyDocument");
+        expect(JSON.stringify(request.input)).not.toMatch(/Olin|Elin|Moorweg|Parkweg/);
+      }
+      const [name, args] = docRead ? ["familyDocument", { anchor: null, steps: ["mother"], terms: ["Wandertag"] }]
+        : pathRead ? ["familyPath", { field: "names", anchor: null, steps: ["mother","father"] }]
         : followUp ? ["familyFollowUp", { field: "school" }]
         : plannedRead ? ["familyRead", { field: "school", relative: "daughter", person: null }]
         : benchmarking ? ["finish", { text: "Modellübergabe" }]
@@ -261,6 +267,33 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = []) {
       pathRead = true;
       expect(await ask("Who is my maternal grandfather?")).toContain("Olin");
       pathRead = false;
+
+      const docs = await admin.from("documents").insert(["Moorweg","Parkweg"].map(place => ({
+        family_id: family, uploaded_by: actor, status: "confirmed", document_type: "letter",
+        ocr_text: "Der Wandertag beginnt am " + place + ".",
+      }))).select("id,ocr_text").throwOnError();
+      const source = docs.data.find(d => d.ocr_text?.includes("Moorweg"))!;
+      const other = docs.data.find(d => d.id !== source.id)!;
+      const events = await admin.from("calendar_events").insert([source,other].map(d => ({
+        family_id: family, created_by: actor, title: "Test", starts_on: "2027-10-13", ends_on: "2027-10-13",
+        all_day: true, document_id: d.id, responsible_member_id: d.id === source.id ? parent : grandparent,
+      }))).select("id,document_id").throwOnError();
+      vi.stubEnv("ORDILO_AGENT_CALENDAR_BINDING", binding.data);
+      vi.stubEnv("ORDILO_AGENT_ARCHIVE_BINDING", binding.data);
+      vi.stubEnv("ORDILO_AGENT_ARCHIVE_IDS", [source.id,other.id].join(","));
+      docRead = true;
+      const question = "Was steht im Brief meiner Mutter zum Wandertag?";
+      expect(await ask(question)).toBe("„Der Wandertag beginnt am Moorweg.“");
+      expect(await ask("Was steht in ihrem Brief zum Ausflug?")).toContain("keine eindeutige Stelle");
+      await admin.from("calendar_event_attendees").insert({
+        event_id: events.data.find(e => e.document_id === other.id)!.id, family_member_id: parent,
+      }).throwOnError();
+      expect(await ask(question)).toContain("keine eindeutige Stelle");
+      vi.stubEnv("ORDILO_AGENT_ARCHIVE_IDS", other.id);
+      expect(await ask(question)).toBe("„Der Wandertag beginnt am Parkweg.“");
+      await admin.from("documents").update({ document_type: "credentials" }).eq("id",other.id).throwOnError();
+      expect(await ask(question)).toContain("keine eindeutige Stelle");
+      docRead = false;
       vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", "");
       expect(await ask("Wie heißt meine Mutter?")).not.toContain("Elin");
       return;
@@ -650,6 +683,7 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = []) {
   } finally {
     await admin.from("families").delete().eq("id", family);
     await admin.auth.admin.deleteUser(actor);
+    docRead = false;
     pathRead = false;
     plannedRead = false;
     followUp = false;
