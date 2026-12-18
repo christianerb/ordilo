@@ -13,7 +13,7 @@ import { holidays } from "./holidays";
 import { fileDialog } from "./documents";
 import { renderList } from "@/lib/agent/replies";
 import { storeContext } from "./context";
-import { invokeChannelTask } from "@/lib/channels/tasks";
+import { channelTaskReads } from "@/lib/channels/tasks";
 import { digest, open, seal, whatsappConfig, type Config } from "./config";
 import { inbound, replySchema, type Inbound, type Reply } from "./messages";
 
@@ -99,9 +99,9 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
     return dialog(client, config, { ...job, binding: job.binding }, auth, msg);
   }
   if (!auth.scopes.includes("tasks.read")) return info("Bitte erlaube in Ordilo zuerst das Lesen von Aufgaben.");
-  const result = await invokeChannelTask(client, {
+  const result = await channelTaskReads(client, {
     binding: job.binding, provider: "whatsapp", digest: job.subject,
-  }, { action: "tasks.list", input: { status: "open", limit: 8 } });
+  }).list({ status: "open", limit: 8 });
   if (result.error) throw new Error("Read failed");
   const tasks = taskSummarySchema.array().parse(result.tasks);
   if (whatsappPilot(job.binding)) {
@@ -243,10 +243,7 @@ async function processJob(client: Backend, config: Config, job: Job) {
       const { memoryStore } = await import("./memory");
       const routines = await memoryStore(client, config, { ...job, binding: job.binding }, current).routines(output.briefing);
       const channel = { provider: "whatsapp" as const, binding: job.binding, digest: job.subject };
-      const briefing = await dailyBriefing(output.briefing, {
-        list: input => invokeChannelTask(client, channel, { action: "tasks.list", input }),
-        get: input => invokeChannelTask(client, channel, { action: "tasks.get", input }),
-      }, routines.items);
+      const briefing = await dailyBriefing(output.briefing, channelTaskReads(client, channel), routines.items);
       output.text = briefing.text;
       output.conversational = true;
       output.memoryRevision = routines.revision;

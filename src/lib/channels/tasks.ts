@@ -34,3 +34,12 @@ export async function invokeChannelTask(client: Backend, verified: z.input<typeo
   });
   return error || !data ? { error: "ACTION_FAILED" } : data;
 }
+
+// Capture only the verified identity. Each read still checks the live grant in channel_tasks.
+export function channelTaskReads(client: Backend, verified: z.input<typeof binding>) {
+  const channel = binding.parse(verified);
+  return {
+    list: (input: z.input<typeof taskListSchema>) => invokeChannelTask(client, channel, { action: "tasks.list", input }),
+    get: (input: z.input<typeof taskGetSchema>) => invokeChannelTask(client, channel, { action: "tasks.get", input }),
+  };
+}
