@@ -266,6 +266,7 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = []) {
       // Collect style failures without losing the factual report or later rounds.
       expect.soft(voice.cases).toBe(family100.length);
       expect.soft(voice.crossTopic).toBe(0);
+      expect.soft(voice.longestRun).toBeLessThan(5);
       const report = familyReport(scores, times);
       process.stdout.write(report);
 
