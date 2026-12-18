@@ -32,3 +32,17 @@ it("rejects ambiguous intermediate steps, duplicates, dangling edges and cycles"
   expect(resolveSubject(graph,{ anchor: null, steps: ["partner","partner"] },"")).toBeUndefined();
   expect(familyPath.safeParse({ ...request, steps: Array(4).fill("parents") }).success).toBe(false);
 });
+
+it("rejects conflicting names in a path or a document subject", () => {
+  expect(resolveSubject(graph,{anchor:null,steps:["partner"]},"Was steht in Kims Brief?")).toBeUndefined();
+  expect(resolveSubject(graph,{anchor:"Toni",steps:[]},"Toni und Kim")).toBeUndefined();
+});
+
+it("accepts a unique inflected path anchor and rejects a competing exact profile", () => {
+  const request = familyPath.parse({ anchor:"Toni", steps:["children"], field:"school" });
+  const current = "Wo geht Tonis Kind zur Schule?";
+  expect(resolveSubject(graph,request,current)?.name).toBe("Alex");
+  const members = [...graph.members,{ ...graph.members[1],id:"4",name:"Tonis" }];
+  expect(resolveSubject({ ...graph,members },request,current)).toBeUndefined();
+  expect(resolveSubject(graph,{ anchor:"Toni", steps:["children"] },current)).toBeUndefined();
+});
