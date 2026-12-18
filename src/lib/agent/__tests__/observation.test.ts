@@ -20,6 +20,8 @@ it("binds a suggestion to an existing unique ID using verbatim evidence",()=>{
 it("accepts an isolated answer only for a current unambiguous gap",()=>{
   const turn={...input,gap,text:fact.value};
   expect(observationPrompt(turn)).toEqual({text:fact.value,answeringEducationGap:true});
+  expect(observationPrompt({...input,gap}).answeringEducationGap).toBe(false);
+  expect(observationPrompt({...turn,text:"Sasha besucht die Sternschule."}).answeringEducationGap).toBe(false);
   expect(groundObservation(turn,answer)?.memberId).toBe("a");
   for (const change of [{gap:undefined},{revision:"other"},{now:20},{members:members.slice(1)},
     {text:fact.value+"?"},{text:"Sasha besucht die Sternschule."}])

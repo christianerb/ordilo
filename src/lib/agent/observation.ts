@@ -37,7 +37,8 @@ function activeGap(input:ObservationInput) {
 
 // No roster, previous message, identifiers or saved values go to the model.
 export function observationPrompt(input:ObservationInput) {
-  return {text:input.text, answeringEducationGap:!!activeGap(input)};
+  return {text:input.text, answeringEducationGap:!!activeGap(input) &&
+    !namesOtherPerson(input.text,input.members.map(m=>m.name))};
 }
 
 export function groundObservation(input:ObservationInput, raw:unknown) {
