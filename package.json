@@ -9,6 +9,7 @@
   ],
   "scripts": {
     "eval:agent": "ORDILO_BENCH_REPEAT=3 bash scripts/test-whatsapp.sh",
+    "eval:family:model": "ORDILO_FAMILY_MODEL=1 bash scripts/test-whatsapp.sh",
     "eval:agent:model": "ORDILO_BENCH_MODEL=1 vitest run src/lib/agent/__tests__/model-benchmark.test.ts",
     "dev": "next dev",
     "build": "next build",

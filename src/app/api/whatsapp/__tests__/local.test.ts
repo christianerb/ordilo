@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { familyVoice } from "@/lib/ai/evals/family-voice";
 import { familyRun, familySamples, readBaseline, recordRun } from "@/lib/ai/evals/family-baseline";
 import { sample, type Sample } from "@/lib/ai/evals/benchmark";
 import { flowTracker } from "@/lib/ai/evals/ordilo-flows";
@@ -132,7 +133,8 @@ localTest("benchmarks family questions with signed WhatsApp turns", async () => 
     const result = recordRun({ ...familyRun(rounds), suite: "signed-family-model-v1", model: CHAT_MODEL },
       "family-model", baseline);
     expect(result.regressions).toEqual([]);
-    expect(result.errors + result.handoff + result.unsafe + result.missing).toBe(0);
+    // The verified signed model reference now resolves every fixture.
+    expect(rounds.flat().filter(row => row.outcome !== "pass")).toEqual([]);
     return;
   }
   const baseline = readBaseline(process.env.ORDILO_BENCH_BASE ?? "docs/quality/family-baseline.json");
@@ -234,6 +236,7 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = []) {
       vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", randomUUID());
       expect(await ask(familyCases[0].question)).toContain("keine Familienprofile lesen");
       vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", binding.data);
+      const repliesForVoice: {group:string;answer:string}[] = [];
       const scores: Sample["outcome"][] = [];
       const times: number[] = [];
       expect(new Set(family100.map(item => item.question)).size).toBe(100);
@@ -247,12 +250,21 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = []) {
         measuring = false;
         const score = decisions.includes("providerError") ? "error" : item.grade(answer);
         if (realFamily) process.stdout.write("family-plan " + (index+1) + " " + (decisions.join(",") || "local") + " " + score + "\n");
+        repliesForVoice.push({group:item.group,answer});
         const elapsed = Math.round(performance.now() - start);
         times.push(elapsed);
         scores.push(sample.shape.outcome.parse(score));
         process.stdout.write(`family100 ${index + 1} ${item.group} ${score} ${elapsed}ms\n`);
       }
       vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", binding.data);
+      const voice = familyVoice(repliesForVoice);
+      const summary = "WhatsApp · " + voice.cases + " Fälle · längste identische Antwortfolge " +
+        voice.longestRun + " · Antworten über mindestens drei Themen " + voice.crossTopic +
+        " · mehrere Fragen " + voice.interrogations + "\n";
+      process.stdout.write(summary);
+      if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY,summary);
+      expect(voice.cases).toBe(family100.length);
+      expect(voice.crossTopic).toBe(0);
       const report = familyReport(scores, times);
       process.stdout.write(report);
 
