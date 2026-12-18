@@ -1,15 +1,25 @@
 import { z } from "zod";
-import { key, type FamilyGraph } from "./family-graph";
-import { mentionsName, namesOtherPerson } from "./family-intent";
+import { key, partnerRole, type FamilyGraph } from "./family-graph";
+import { mentionsName, namesOtherPerson } from "./family-names";
 
 const step = z.enum(["daughter","son","children","parents","mother","father","brother","sister","siblings","partner"]);
 const roles: Record<z.infer<typeof step>, string[]> = {
   daughter: ["tochter"], son: ["sohn"], children: ["tochter","sohn","kind"],
   mother: ["mutter"], father: ["vater"], parents: ["mutter","vater","elternteil"],
   brother: ["bruder"], sister: ["schwester"], siblings: ["bruder","schwester","geschwister"],
-  partner: ["partner","partnerin","ehepartner","ehepartnerin","ehemann","ehefrau"],
+  partner: [],
 };
 const inverse = { children: "parents", parents: "children", siblings: "siblings", partner: "partner" } as const;
+
+function accepts(hop: z.infer<typeof step>, role: string) {
+  return hop === "partner" ? partnerRole(role) : roles[hop].includes(role);
+}
+
+// A plan cannot discard an explicit edge. Unrecognized vocabulary never grants access.
+export function omittedHop(current: string, count: number) {
+  const tokens = key(current).match(/[\p{L}\p{M}:-]+/gu) ?? [];
+  return tokens.filter(token => step.options.some(hop => accepts(hop, token))).length > count;
+}
 
 export const subject = z.strictObject({
   anchor: z.string().trim().min(1).max(100).nullable().describe("Exact explicit name in this message or null for speaker"),
@@ -23,6 +33,7 @@ export const familyPath = subject.extend({
 // Never infer a gender, co-parent or sibling from a shared household.
 export function resolveSubject(graph: FamilyGraph, query: z.infer<typeof subject> | z.infer<typeof familyPath>, current: string) {
   const { anchor, steps } = query;
+  if ("field" in query && omittedHop(current,steps.length)) return;
   // Accept a genitive only for a structured relationship read. Document
   // subjects still require exact anchors. Equal spans are rejected below.
   const inflected = anchor && "field" in query && steps.length && mentionsName(current,anchor + "s");
@@ -39,8 +50,8 @@ export function resolveSubject(graph: FamilyGraph, query: z.infer<typeof subject
     for (const edge of graph.edges) {
       if (!edge.related_member_id) continue;
       const role = key(edge.role);
-      if (edge.related_member_id === id && roles[hop].includes(role)) targets.add(edge.member_id);
-      if (reverse && edge.member_id === id && roles[reverse].includes(role)) targets.add(edge.related_member_id);
+      if (edge.related_member_id === id && accepts(hop,role)) targets.add(edge.member_id);
+      if (reverse && edge.member_id === id && accepts(reverse,role)) targets.add(edge.related_member_id);
     }
     if ([...targets].some(target => seen.has(target) || !graph.members.some(m => m.id === target))) return;
     candidates = graph.members.filter(m => targets.has(m.id));

@@ -46,3 +46,17 @@ it("accepts a unique inflected path anchor and rejects a competing exact profile
   expect(resolveSubject({ ...graph,members },request,current)).toBeUndefined();
   expect(resolveSubject(graph,{ anchor:"Toni", steps:["children"] },current)).toBeUndefined();
 });
+
+it("follows the stored partner role and rejects a shortened kinship plan", () => {
+  const family = { ...graph, edges: [
+    { member_id: "1", related_member_id: "0", role: "Partner:in" },
+    { member_id: "2", related_member_id: "0", role: "Sohn" },
+    { member_id: "1", related_member_id: "2", role: "Mutter" },
+  ] };
+  const question = "Wie heißt die Mutter von meinem Sohn?";
+  const plan = familyPath.parse({ anchor:null, steps:["son","mother"], field:"names" });
+  expect(resolveSubject(family,plan,question)?.name).toBe("Toni");
+  expect(resolveSubject(family,{ ...plan, steps:["son"] },question)).toBeUndefined();
+  expect(resolveSubject(family,{ anchor:null, steps:["partner"] },"")?.name).toBe("Toni");
+  expect(resolveSubject({ ...family, edges:family.edges.slice(0,2) },plan,question)).toBeUndefined();
+});
