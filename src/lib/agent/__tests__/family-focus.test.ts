@@ -19,7 +19,7 @@ it("binds relational and named questions to the same person without retaining no
   expect(subject?.familyFocus?.person).toBe("ava");
   expect(references.parse(subject)).toEqual(subject);
   for (const q of ["Wie heißt meine Tochter?","Was hast du dir über Ava gemerkt?", "Auf welche Schule geht meine Tochter?"]) {
-    expect(focus(q)).toEqual(subject);
+    expect(focus(q)?.familyFocus).toMatchObject({ person: "ava", graph: subject?.familyFocus?.graph, memory: null });
     expect(JSON.stringify(focus(q))).not.toContain("West");
   }
   expect(editMemory({version:1,notes},memoryCommand("Wo geht meine Tochter zur Schule?")!, new Date(),graph).text).toContain("West");

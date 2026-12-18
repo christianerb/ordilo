@@ -1,3 +1,4 @@
+import { resolveReference, type FamilyReference } from "@/lib/agent/family-reference";
 import { summarizeFamily, type FamilySummary } from "@/lib/agent/family-summary";
 import type { z } from "zod";
 import { resolveSubject, type familyPath } from "@/lib/agent/family-path";
@@ -47,6 +48,22 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     return { private: true, text: result.text.length > 3900 ? "Welche Angabe suchst du genau?" : result.text,
       refs: family ? focusFor(command,memory.notes,family,revision ?? null) : undefined,
       familyRevision: family?.revision, conversational: true, memoryRevision: revision ?? undefined };
+  }
+  async function hasProfile(name: string, to: string) {
+    await load();
+    const family = await loadFamily(client,config,job.binding,to,auth);
+    return family?.graph.members.some(m => normalize(m.name) === normalize(name));
+  }
+  async function reference(query: FamilyReference, current: string, to: string, focus?: Focus): Promise<Reply> {
+    const { sealed, revision } = await load();
+    const family = await loadFamily(client,config,job.binding,to,auth);
+    const memory = decode(sealed);
+    const command = family && resolveReference(query,current,family,memory.notes,revision ?? null,focus);
+    if (!command || !family) return { private: true, text: "Wen genau meinst du und welche Angabe brauchst du?" };
+    const result = editMemory(memory,command,new Date(),family.graph);
+    return { private: true, conversational: true, text: result.text.length > 3900 ? "Welche Angabe suchst du?" : result.text,
+      refs: focusFor(command,memory.notes,family,revision ?? null),
+      familyRevision: family.revision, memoryRevision: revision ?? undefined };
   }
   async function summary(query: FamilySummary, current: string, to: string): Promise<Reply> {
     const { sealed, revision } = await load();
@@ -112,5 +129,5 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     const { sealed, revision } = await load();
     return { items: routinesForDay(decode(sealed).notes, day), revision: revision ?? undefined };
   }
-  return { summary, path, about, preferences, handle, hamburg, profile, routines };
+  return { reference, hasProfile, summary, path, about, preferences, handle, hamburg, profile, routines };
 }

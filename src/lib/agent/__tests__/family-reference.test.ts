@@ -1,0 +1,36 @@
+import { expect, it } from "vitest";
+import { resolveReference, type FamilyReference } from "../family-reference";
+import { focusFor } from "../family-focus";
+import { editMemory } from "../memory";
+
+const state = {
+  revision: "a".repeat(64),
+  graph: { actor: "owner", edges: [], members: ["Robin","Juno"].map((name,i) => ({
+    name, id: String(i), birthdate: i ? "2015-07-23" : "2010-03-16", linked_user_id: null,
+  })) },
+};
+const focus = focusFor({kind:"profiles",query:{type:"birthday",name:"robin"}},[],state,null)!.familyFocus!;
+const repeat: FamilyReference = { field: "previous", person: "Juno", possessive: null };
+
+it.each(["And Juno?", "¿Y Juno?", "E Juno?", "Et Juno ?"])("reuses only the field for %s", text => {
+  const cmd = resolveReference(repeat,text,state,[],null,focus);
+  const answer = editMemory({version:1,notes:[]},cmd!,new Date(),state.graph);
+  expect(answer.text).toContain("23.07.2015");
+  expect(answer.text).not.toContain("Robin");
+});
+
+it("rejects expired, ambiguous and invented switches", () => {
+  expect(resolveReference(repeat,"Juno",state,[],null)).toBeUndefined();
+  expect(resolveReference(repeat,"Juno",state,[],"changed",focus)).toBeUndefined();
+  expect(resolveReference(repeat,"Juno",{...state,revision:"b".repeat(64)},[],null,focus)).toBeUndefined();
+  for (const text of ["Junon","Robin und Juno","Und sie?"])
+    expect(resolveReference(repeat,text,state,[],null,focus)).toBeUndefined();
+});
+
+it("checks the explicit possessive against known names, including collisions", () => {
+  const q = { ...repeat, field:"school", possessive:"Junos" } as const;
+  expect(resolveReference(q,"Junos Schule?",state,[],null)).toMatchObject({person:"juno"});
+  expect(resolveReference(q,"Ihre Schule?",state,[],null)).toBeUndefined();
+  expect(resolveReference(q,"Junos Schule?",state,["Junos ist mein Sohn"],null)).toBeUndefined();
+  expect(resolveReference({...q,possessive:"Junona"},"Junona",state,[],null)).toBeUndefined();
+});

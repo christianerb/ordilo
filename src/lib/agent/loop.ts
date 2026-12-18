@@ -1,3 +1,4 @@
+import { familyReference } from "./family-reference";
 import { familySummary } from "./family-summary";
 import { familyDocument } from "./family-document";
 import { familyPath } from "./family-path";
@@ -37,7 +38,7 @@ export type LoopInput = {
   allowHolidayProposal?: boolean;
   reads: Record<string, ReadTool>;
 };
-export type Decision = { kind: "familySummary"; query: z.infer<typeof familySummary> } | { kind: "familyDocument"; query: z.infer<typeof familyDocument> } | { kind: "familyPath"; query: z.infer<typeof familyPath> } | { kind: "familyFollowUp"; field: z.infer<typeof followFamily>["field"] } | { kind: "family"; intent: FamilyIntent } | { kind: "answer"; text: string } | { kind: "tasks" } | { kind: "holidayProposal" } | { kind: "reminder"; reminder: z.infer<typeof reminder> };
+export type Decision = { kind: "familyReference"; query: z.infer<typeof familyReference> } | { kind: "familySummary"; query: z.infer<typeof familySummary> } | { kind: "familyDocument"; query: z.infer<typeof familyDocument> } | { kind: "familyPath"; query: z.infer<typeof familyPath> } | { kind: "familyFollowUp"; field: z.infer<typeof followFamily>["field"] } | { kind: "family"; intent: FamilyIntent } | { kind: "answer"; text: string } | { kind: "tasks" } | { kind: "holidayProposal" } | { kind: "reminder"; reminder: z.infer<typeof reminder> };
 
 // Only trusted server code registers tools. No user or model input selects
 // credentials, an actor, a channel, or a destination for a write.
@@ -47,7 +48,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
   const deadline = Date.now() + 53000;
   const browserTurns = 8;
   const reads = Object.fromEntries(Object.entries(input.reads).map(([name, spec]) => {
-    if (!/^[a-z][A-Za-z0-9_]{0,40}$/.test(name) || ["finish", "tasks", "reminder", "relativeReminder", "holidayProposal", "familyPath", "familyDocument", "familySummary", "familyRead", "familyFollowUp"].includes(name)) throw Error("Invalid tool");
+    if (!/^[a-z][A-Za-z0-9_]{0,40}$/.test(name) || ["finish", "tasks", "reminder", "relativeReminder", "holidayProposal", "familyPath", "familyDocument", "familySummary", "familyReference", "familyRead", "familyFollowUp"].includes(name)) throw Error("Invalid tool");
     return [name, tool({
       description: spec.description, inputSchema: spec.input,
       execute: async args => {
@@ -87,6 +88,10 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
         description: "First step only, any language. Count family profiles or relatives, compare ages of two explicitly named people, filter birthdays by month, or find who participates in a recurring activity. Do not invent names or criteria. For a single person use familyRead.",
         inputSchema: familySummary,
       }) } : {}),
+      ...(input.allowFamily && !input.researchOnly ? { familyReference: tool({
+        description: "First step only, any language. Use for explicit inflected possessive names with a grammatical ending attached, or for a different named person when only the previous question is implied (field previous). Never invent a name, correct spelling, or use for pronouns or comparisons.",
+        inputSchema: familyReference,
+      }) } : {}),
       ...(input.allowFamily && !input.researchOnly ? { familyRead: tool({
         description: "First step only, any language. Hand off a direct question about the user's own family to the local reader. For names by relationship, school, general routines, relationship or birthday only. Never infer a name from prior context. Ask for clarification if ambiguous. Do not combine with other tools.",
         inputSchema: familyIntent,
@@ -120,6 +125,8 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
     return { kind: "familyDocument", query: familyDocument.parse(call.input) };
   if (call.toolName === "familySummary" && input.allowFamily && !input.researchOnly && result.steps.length === 1)
     return { kind: "familySummary", query: familySummary.parse(call.input) };
+  if (call.toolName === "familyReference" && input.allowFamily && !input.researchOnly && result.steps.length === 1)
+    return { kind: "familyReference", query: familyReference.parse(call.input) };
   if (call.toolName === "familyRead" && input.allowFamily && !input.researchOnly && result.steps.length === 1)
     return { kind: "family", intent: familyIntent.parse(call.input) };
   if (call.toolName === "holidayProposal" && input.allowHolidayProposal && result.steps.length === 1) {

@@ -124,3 +124,14 @@ it("restricts family summaries to the first step of an authorized private turn",
   await expect(request(true,true)).rejects.toThrow();
   await expect(request(true,false,true)).rejects.toThrow();
 });
+
+it("does not grant a family reference to research or a second model step", async () => {
+  const query = { person:"Riley", possessive:"Rileys", field:"school" };
+  const request = (allowFamily: boolean, researchOnly = false, previous = false) =>
+    decide(new MockLanguageModelV3({ doGenerate: [...(previous ? [call("count")] : []),call("familyReference",query)] }),
+      { ...input, allowFamily, researchOnly },new AbortController().signal);
+  await expect(request(true)).resolves.toEqual({ kind: "familyReference", query });
+  await expect(request(false)).rejects.toThrow();
+  await expect(request(true,true)).rejects.toThrow();
+  await expect(request(true,false,true)).rejects.toThrow();
+});

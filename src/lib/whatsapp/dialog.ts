@@ -132,7 +132,22 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       (control === "start" && process.env.ORDILO_AGENT_WEB !== "1"))) {
     return reply("Die Hintergrundrecherche ist für diese Nachricht nicht verfügbar.");
   }
+  let uncertainProfile = false;
   async function pilot() {
+    if (uncertainProfile) {
+      // Reparse only the person. No public tools or writes on a private profile fallback.
+      const { runLoop } = await import("@/lib/agent/loop");
+      const { masked } = await import("@/lib/agent/conversation");
+      const decision = await runLoop(auth.actor, {
+        allowFamily: true, reads: {}, message: JSON.stringify({ current: masked(msg.text) }),
+        instructions: "Extract the exact personal name for a birthday lookup via familyRead. Exclude filler words. If ambiguous, finish.",
+      }).catch(() => { throw new PlanningError("Private profile unavailable"); });
+      if (decision.kind === "family" && decision.intent.field === "birthday") {
+        const command = resolveFamilyIntent(decision.intent,msg.text);
+        if (command) return memoryStore(client,config,job,auth).handle(command,msg.to);
+      }
+      return reply("Wessen Geburtstag meinst du?");
+    }
     if (unlinkedFileQuestion) {
       if (!conversational || !profilesAllowed(job.binding,msg.to) || !archiveEnabled(job.binding) ||
           process.env.ORDILO_AGENT_CALENDAR_BINDING !== job.binding || job.research_parent) return stale;
@@ -272,6 +287,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         }
         if (answer?.familyDocument) return memberSearch(client,config,{ ...job, binding: job.binding },auth,
           msg.to,msg.text,answer.familyDocument);
+        if (answer?.familyReference) return memoryStore(client,config,job,auth).reference(answer.familyReference,msg.text,msg.to,focus);
         if (answer?.familySummary) return memoryStore(client,config,job,auth).summary(answer.familySummary,msg.text,msg.to);
         if (answer?.familyPath) return memoryStore(client,config,job,auth).path(answer.familyPath,msg.text,msg.to);
         if (answer?.familyIntent) {
@@ -330,7 +346,12 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     const memory = enabled && memoryCommand(msg.text);
     if (memory) {
       if (!auth.scopes.includes("tasks.read")) return reply("Bitte prüfe zuerst die Lesefreigabe in Ordilo.");
-      return memoryStore(client, config, job, auth).handle(memory, msg.to);
+      const store = memoryStore(client,config,job,auth);
+      // A greedy shortcut may have captured additional words. Keep real compound names local.
+      uncertainProfile = conversational && !msg.context && profilesAllowed(job.binding,msg.to) &&
+        memory.kind === "profiles" && memory.query.type === "birthday" && memory.query.name.includes(" ") &&
+        !await store.hasProfile(memory.query.name,msg.to);
+      if (!uncertainProfile) return store.handle(memory,msg.to);
     }
     const name = conversational && !msg.context && aboutName(msg.text);
     if (name) {
