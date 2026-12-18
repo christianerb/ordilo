@@ -1,3 +1,4 @@
+import {planCommand} from "@/lib/agent/plan-history";
 import "server-only";
 import {everydayCommand} from "@/lib/agent/everyday";
 import {socialTurn} from "@/lib/agent/voice";
@@ -25,14 +26,14 @@ export async function welcome(client:Args[0],config:Args[1],job:Job,auth:Args[3]
       response.refs?.pending || response.refs?.question || response.refs?.draftTitle || response.text.length>420 ||
       !auth.scopes.includes("tasks.read")) return;
   if (!setup(msg)) {
-    if (everydayCommand(msg.text) || learningCommand(msg.text) || (response.text.includes("?") && socialTurn(msg.text)!=="hello")) return;
+    if (planCommand(msg.text) || everydayCommand(msg.text) || learningCommand(msg.text) || (response.text.includes("?") && socialTurn(msg.text)!=="hello")) return;
     const earlier=await client.from("wa_introduced").select("binding").eq("binding",job.binding).limit(1);
     if (earlier.error || earlier.data?.length) return;
   }
   const {data,error}=await client.rpc("wa_memory_read",{job:job.id,claim:job.lease});
   if (error || !data || (response.conversational && (response.memoryRevision??null)!==data.revision)) return;
   const memory=data.sealed && memorySchema.parse(open(config,memoryKey(job.binding,auth),data.sealed));
-  if (memory && memory.learning && !setup(msg)) return;
+  if (memory && (memory.learning || memory.plans?.length) && !setup(msg)) return;
   const family=await loadFamily(client,config,job.binding,msg.to,auth);
   if (!family || (response.familyRevision && response.familyRevision!==family.revision)) return;
   const selected=memory ? memory.learning??[] : [];

@@ -1,3 +1,4 @@
+import { watchesEnabled } from "./reminders";
 import {hasLocalHit,localEvidence,scopedPlans,searchPlans,type PrivateQuery} from "@/lib/agent/plan-search";
 import { currentDetails } from "@/lib/agent/personal-details";
 import {days,readDetail,explainRecall,type DetailRead} from "@/lib/agent/recall";
@@ -169,7 +170,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     try { return knownHamburg(decode((await load()).sealed).notes); }
     catch { return false; }
   }
-  async function retrieve(query:PrivateQuery,text:string,to:string,expected:string|null):Promise<Reply> {
+  async function retrieve(query:PrivateQuery,text:string,to:string,expected:string|null,lastHint?:string):Promise<Reply> {
     const {sealed,revision}=await load();
     if (!expected || revision!==expected) return {private:true,text:"Da hat sich gerade etwas geändert. Frag mich bitte noch mal."};
     const memory=decode(sealed);
@@ -180,9 +181,11 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       ? await loadFamily(client,config,job.binding,to,auth):undefined;
     if (family) {
       const plans=scopedPlans(memory,family.graph,text,query,new Date());
-      const hit=await searchPlans(auth.actor,text,plans);
+      const initiative=!!memory.initiative && watchesEnabled(job.binding,to);
+      const hit=await searchPlans(auth.actor,text,plans,{preferences:publicProfile(memory),initiative,lastHint,now:new Date()});
       if (hit && Date.parse(hit.expires)>Date.now()) return {...base,familyRevision:family.revision,
-        text:(query.history?"Damals war der Plan „":"„")+hit.statement+"“"};
+        text:hit.text,expires:hit.expires,learnedPlan:true,watch:hit.hintEvent?true:undefined,
+        refs:{planHint:hit.hintEvent??lastHint,visible:[],more:false,filter:{match:null,from:null,through:null}}};
     }
     return {...base,text:"Mir fehlt der Zusammenhang. Um welchen Plan oder Gegenstand geht’s?"};
   }
