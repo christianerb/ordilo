@@ -29,3 +29,8 @@ export function resolveFamilyIntent(intent: FamilyIntent, current: string): Memo
   if (field === "names" && relation) return { kind: "family", field: "relative", person: "", relation };
   if (field === "school" || field === "routine") return { kind: "family", field, person: person ?? "", relation };
 }
+
+export function resolveFollowUp(field: "birthday"|"relationship"|"school"|"routine", person: string): MemoryCommand {
+  return field === "birthday" ? { kind: "profiles", query: { type: "birthday", name: person } }
+    : { kind: "family", field: field === "relationship" ? "role" : field, person };
+}
