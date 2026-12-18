@@ -7,11 +7,6 @@ import type { MemoryCommand } from "./memory";
 export type Focus = NonNullable<Context["familyFocus"]>;
 type Snapshot = { graph: FamilyGraph; revision: string };
 
-function hasRoleToSpeaker(graph: FamilyGraph, id: string) {
-  const self = graph.members.filter(m => m.linked_user_id === graph.actor);
-  return self.length === 1 && graph.edges.some(e => e.member_id === id && e.related_member_id === self[0].id);
-}
-
 // Only the encrypted response context gets this reference. Never send it in a prompt.
 export function focusFor(command: MemoryCommand, notes: string[], family: Snapshot, memory: string | null): Context | undefined {
   const facts = familyFacts(notes);
@@ -37,18 +32,20 @@ export function focusFor(command: MemoryCommand, notes: string[], family: Snapsh
   if (command.kind === "family" && command.field !== "relative" && command.field !== "about") {
     const hits = own.filter(f => matchesFact(f,command));
     // A verified subject survives a missing detail. No value is inferred.
-    if (!hits.length && command.field === "role" &&
-        !(profiles.length && hasRoleToSpeaker(family.graph,profiles[0].id))) return;
     if (command.field !== "routine" && hits.length > 1) return;
   }
   if (command.kind === "profiles" && !profiles.length) return;
   const field = command.kind === "profiles" ? "birthday" :
-    command.kind === "family" && !command.day && !command.activity
+    command.kind === "family"
       ? command.field === "role" ? "relationship" :
         command.field === "school" || command.field === "routine" ? command.field : undefined
       : undefined;
   return { visible: [], more: false, filter: { match: null, from: null, through: null },
-    familyFocus: { person, field, ...(command.kind === "family" && command.institution ? { institution:command.institution } : {}), graph: family.revision, memory } };
+    familyFocus: { person, field, graph:family.revision, memory,
+      ...(command.kind === "family" && command.institution ? { institution:command.institution } : {}),
+      ...(command.kind === "family" && command.day ? { day:command.day } : {}),
+      ...(command.kind === "family" && command.activity ? { activity:command.activity } : {}),
+    } };
 }
 
 // A model must not silently reuse the last subject when the message names a different one.

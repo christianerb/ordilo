@@ -24,6 +24,8 @@ export type Exchange = z.infer<typeof exchange>;
 
 export const references = z.strictObject({
   familyFocus: z.strictObject({
+    day: z.string().min(1).max(32).optional(),
+    activity: z.string().min(1).max(64).optional(),
     institution: z.enum(["schule","kita"]).optional(),
     field: z.enum(["birthday","school","routine","relationship"]).optional(),
     person: z.string().min(1).max(100),

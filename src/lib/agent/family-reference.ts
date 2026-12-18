@@ -26,5 +26,7 @@ export function resolveReference(query: FamilyReference, current: string,
   if (query.field !== "previous") return resolveFollowUp(query.field,person);
   if (!focus?.field || focus.graph !== snapshot.revision || focus.memory !== memory ||
       !known.has(focus.person) || focus.person === person) return;
+  if (focus.field === "routine")
+    return { kind:"family", field:"routine", person, activity:focus.activity, day:focus.day } as const;
   return resolveFollowUp(focus.field,person,focus.institution);
 }
