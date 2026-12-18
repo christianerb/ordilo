@@ -254,6 +254,28 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
       };
       benchmarking = true;
       if (onboarding) {
+        expect(await ask("Tagescheck")).toContain("nicht verfügbar");
+        vi.stubEnv("ORDILO_AGENT_PROACTIVE_BINDING",binding.data);
+        const berlin=new Intl.DateTimeFormat("de-DE",{timeZone:"Europe/Berlin",hour:"2-digit",hourCycle:"h23"});
+        const hours=Array.from({length:21},(_,i)=>i+1).find(n=>{
+          const hour=Number(berlin.formatToParts(Date.now()+n*3600000).find(part=>part.type==="hour")?.value);
+          return hour>=9 && hour<19;
+        });
+        expect(hours).toBeDefined();
+        const request="Tagescheck in "+(60*hours!)+" Minuten";
+        await send({type:"text",text:{body:request}});
+        const decision=replies.at(-1)?.interactive?.action.buttons[0].reply;
+        expect(decision?.id??replies.at(-1)?.text?.body??"no reply").toMatch(/^watch:confirm:/);
+        const checkId="sent-"+replies.length;
+        const confirm=(forwarded:boolean)=>send({type:"interactive",context:{id:checkId,forwarded},
+          interactive:{type:"button_reply",button_reply:decision}});
+        await confirm(true);
+        expect(replies.at(-1)?.text?.body).toContain("nicht verfügbar");
+        await confirm(false);
+        expect(replies.at(-1)?.text?.body).toContain("Ich melde mich nur");
+        expect(await ask(request)).toContain("Pro Tag");
+        vi.stubEnv("ORDILO_AGENT_PROACTIVE_BINDING","");
+        expect(await ask("Tagescheck aus")).toContain("gestoppt");
         const self=randomUUID(),child=randomUUID();
         await admin.from("family_members").insert([
           {id:self,name:"Rio",family_id:family,linked_user_id:actor},{id:child,name:"Lua",family_id:family},

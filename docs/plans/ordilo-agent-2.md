@@ -50,3 +50,11 @@ Die acht mehrsprachigen Modellfragen in recall-model.test.ts laufen separat mit 
 ## Erste Einladung
 
 Migration 0125 speichert pro Verbindung nur, ob die Einladung versandt wurde. Die erste geeignete kurze Textantwort im Lernpilot bietet freiwilliges Lernen für die Schule einer einzelnen Person an. Offene Entscheidungen haben Vorrang. „Nein, danke“ lässt den Chat nutzbar. Über „Gedächtnis einrichten“ kann man später weitere Personen auswählen. Ohne passende Freigabe wird kein Schulwissen automatisch übernommen. Bei nicht erreichbarem Speicher bleibt die ursprüngliche Antwort erhalten.
+
+## Freiwilliger Tagescheck
+
+Migration 0126 ergänzt die Erinnerungswarteschlange und merkt pro Verbindung den bestätigten Berliner Kalendertag. Ältere Tage werden bei der nächsten Bestätigung entfernt. Bei gelöschter Verbindung verschwinden die Einträge. Nur für die bereits freigegebene Pilotverbindung ORDILO_AGENT_PROACTIVE_BINDING setzen. Entfernen stoppt die Zustellung, löscht aber keine Aufträge. Vor erneutem Einschalten offene Checks über „Tagescheck aus“ löschen oder deren Ablauf abwarten.
+
+„Tagescheck morgen um 9 Uhr“ bietet einen einmaligen Check innerhalb von 23 Stunden an. Nur die passende Bestätigungstaste aktiviert ihn. Ein bestätigter Check pro Tag, auch nach Stopp. Zeitfenster 08:01 bis 20 Uhr in Berlin. Wie bei Erinnerungen kann der Versand bis zu 30 Sekunden vorher starten. Die Nachricht enthält nur die früheste spätere Uhrzeit mit mehreren Einträgen. Der Check betrachtet bis zu 300 offene Tagesaufgaben und passende Routinen aus Notizen mit eindeutiger Uhrzeit. Kalendereinträge, Dokumente und Drittanbieter bleiben außen vor. Gleichzeitige Einträge können verschiedene Personen betreffen. Ordilo ändert nichts.
+
+„Tagescheck aus“ stoppt alle noch offenen Checks einschließlich vorbereiteter Vorschläge. Der letzte Versandcheck erfolgt vor dem Aufruf bei Meta. Bereits übergebene Nachrichten lassen sich nicht zurückholen. whatsapp.watch zählt Auswertungen als conflict oder quiet, keine Zustellbestätigungen. Für den Pilot nur zusammengefasste Ergebnisse prüfen. Live-Test und Freischaltung stehen aus.

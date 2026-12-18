@@ -21,7 +21,7 @@ export const displayDate = (day: string) => day.split("-").reverse().join(".");
 // The caller supplies only already-authorized reads. No model-generated ID is accepted.
 export function taskTools(reads: TaskReads, allowed: boolean) {
   let remaining = 3;
-  async function search(filter: Pick<Intent, "from" | "through" | "match">, reserveGet = false) {
+  async function scan(filter: Pick<Intent, "from" | "through" | "match">, reserveGet = false, limit=8) {
     const matches: TaskSummary[] = [];
     let offset = 0;
     while (allowed && remaining > 0) {
@@ -36,8 +36,8 @@ export function taskTools(reads: TaskReads, allowed: boolean) {
         matches.push(task);
       }
       const next = result.data.nextOffset;
-      if (next === null || matches.length > 8 || remaining === (reserveGet ? 1 : 0)) {
-        return { visible: matches.slice(0, 8), more: next !== null || matches.length > 8 };
+      if (next === null || matches.length > limit || remaining === (reserveGet ? 1 : 0)) {
+        return { visible: matches.slice(0, limit), more: next !== null || matches.length > limit };
       }
       if (next !== offset + query.data.limit) return null;
       offset = next;
@@ -53,5 +53,12 @@ export function taskTools(reads: TaskReads, allowed: boolean) {
     return task?.status === "open" && task.id === previous.id && task.title === previous.title &&
       task.due_date === previous.due_date ? task : null;
   }
-  return { search, current };
+  function search(filter:Pick<Intent,"from"|"through"|"match">,reserveGet=false) {
+    return scan(filter,reserveGet);
+  }
+  async function dayTitles(day:string) {
+    const page=await scan({from:day,through:day,match:null},false,300);
+    return page?.visible.filter(task=>task.due_date===day).map(task=>task.title);
+  }
+  return { search, current, dayTitles };
 }

@@ -1,4 +1,6 @@
 import "server-only";
+import { watchWindow, watchTime } from "@/lib/agent/watch";
+import { conversationalPilot } from "@/lib/agent/capabilities";
 import { reminderTime } from "@/lib/agent/quick";
 import { briefingDay } from "@/lib/agent/briefing";
 import type { createClient } from "@/lib/supabase/admin";
@@ -12,32 +14,56 @@ const label = (when: Date) => new Intl.DateTimeFormat("de-DE", {
   timeZone: "Europe/Berlin", weekday: "short", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit",
 }).format(when);
 
-function sign(config: Config, action: string, event: string) {
-  const name = "remind:" + action + ":" + event;
+function sign(config: Config, action: string, event: string, watch=false) {
+  const name = (watch?"watch:":"remind:") + action + ":" + event;
   return name + ":" + digest(config, "button", name);
 }
 
-function preview(config: Config, job: Job, to: string, when: Date, text: string) {
+function preview(config: Config, job: Job, to: string, when: Date, text: string, watch=false) {
   return {
-    private: true, to, deferred: true, reminder: true, text,
+    private: true, to, deferred: true, reminder: true, text, watch:watch||undefined,
     expires: new Date(Math.min(Date.parse(job.received_at) + 900000, when.getTime())).toISOString(),
-    buttons: [{ id: sign(config, "confirm", job.event_key), title: "Ja, erinner mich" },
-      { id: sign(config, "cancel", job.event_key), title: "Abbrechen" }],
+    buttons: [{ id: sign(config, "confirm", job.event_key,watch), title: watch?"Ja, prüf das":"Ja, erinner mich" },
+      { id: sign(config, "cancel", job.event_key,watch), title: "Abbrechen" }],
   };
 }
 
-export function scheduledBriefing(text: string, received: string) {
+export function scheduledBriefing(text: string, received: string, watch=false) {
   const match = /^(?:schick(?:e)? mir (?:bitte )?(?:das |mein )?)?(morgenbriefing|abendbriefing) (?:in (\d{1,3}) (minuten|stunden)|(?:(heute|morgen) )?um ([01]?\d|2[0-3])(?::([0-5]\d)(?: uhr)?| uhr))[.!]?$/iu.exec(text.trim());
   if (!match) return;
-  const at = reminderTime(Date.parse(received),match[2],match[3],match[4],match[5],match[6]);
+  const at = watch && match[5] ? watchTime(received,match[4],match[5],match[6]) : reminderTime(Date.parse(received),match[2],match[3],match[4],match[5],match[6]);
   if (!at) return null;
   const day = briefingDay(match[1], at);
   if (!day) return null;
   return { at, text: match[1], briefing: day };
 }
 
+export function watchesEnabled(binding:string,to:string) {
+  return !!binding && process.env.ORDILO_AGENT_PROACTIVE_BINDING===binding && conversationalPilot(binding,to);
+}
+
+const unavailable={private:true,text:"Der Tagescheck ist hier gerade nicht verfügbar."};
+const expired={private:true,text:"Das hat nicht geklappt. Pro Tag ist nur ein bestätigter Check möglich. Die Taste gilt 15 Minuten."};
+export async function watchRequest(client:Client,config:Config,job:Job & {binding:string},msg:Inbound,canRead:boolean) {
+  const request=msg.text.trim();
+  if (msg.command!=="text" || !/^tagescheck\b/iu.test(request)) return;
+  if (msg.forwarded || msg.context || msg.run || msg.part || msg.afterFile || !msg.messageId)
+    return {private:true,text:"Schreib mir den Tagescheck bitte direkt hier."};
+  if (/^tagescheck aus[.!]?$/iu.test(request)) {
+    const content=seal(config,"outbox:"+job.event_key,{private:true,to:msg.to,
+      text:"Ich habe die offenen Tageschecks gestoppt. Deine Erinnerungen bleiben bestehen."});
+    const result=await client.rpc("wa_watch",{job:job.id,claim:job.lease,operation:"off",content});
+    return result.error || !result.data ? {private:true,text:"Ich konnte die Checks nicht stoppen. Bitte versuch es noch mal."} : null;
+  }
+  if (!canRead || !watchesEnabled(job.binding,msg.to)) return unavailable;
+  const schedule=scheduledBriefing(request.replace(/^tagescheck/iu,"Morgenbriefing"),job.received_at,true);
+  if (!schedule || !watchWindow(new Date(schedule.at))) return {private:true,
+    text:"Wann soll ich nach Überschneidungen schauen? Das geht von 08:01 bis 20 Uhr in den nächsten 23 Stunden. Schreib zum Beispiel „Tagescheck morgen um 9 Uhr“."};
+  return offerReminder(client,config,job,msg.to,{...schedule,watch:true});
+}
+
 export async function offerReminder(client: Client, config: Config, job: Job, to: string,
-  reminder: { at: string; text: string; briefing?: string }): Promise<Reply | null> {
+  reminder: { at: string; text: string; briefing?: string; watch?:boolean }): Promise<Reply | null> {
   const when = new Date(reminder.at);
   const start = Date.parse(job.received_at);
   if (!Number.isFinite(when.getTime()) || when.getTime() <= Date.now() ||
@@ -49,30 +75,33 @@ export async function offerReminder(client: Client, config: Config, job: Job, to
   }
   const next = digest(config, "reminder", job.event_key);
   const proposal = preview(config, job, to, when,
+    reminder.watch ? "Soll ich am "+label(when)+" Uhr einmal nachsehen, ob offene Aufgaben und Routinen für später am Tag zur gleichen Zeit anstehen? Nur dann schreibe ich dir hier. Mit „Tagescheck aus“ stoppst du den Check." :
     reminder.briefing ? "Soll ich dir am "+label(when)+" Uhr einmalig deine offenen Aufgaben und Routinen für den "+
       reminder.briefing.split("-").reverse().join(".")+" hier schicken?" :
-    "Soll ich dich am " + label(when) + " Uhr hier an „" + reminder.text + "“ erinnern?");
-  const { data, error } = await client.rpc("wa_remind", {
+    "Soll ich dich am " + label(when) + " Uhr hier an „" + reminder.text + "“ erinnern?",reminder.watch);
+  const { data, error } = await client.rpc(reminder.watch?"wa_watch":"wa_remind", {
     job: job.id, claim: job.lease, operation: "prepare", due_at: when.toISOString(), next_event: next,
     content: seal(config, "outbox:" + job.event_key, proposal),
     body: seal(config, "outbox:" + next, { private: true, to, reminder: true, deferred: true,
-      briefing: reminder.briefing, expires: when.toISOString(), text: reminder.briefing ? "" : "Gleich um " + new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit" }).format(when) + " Uhr\n" + reminder.text }),
+      watch:reminder.watch, briefing: reminder.briefing, expires: when.toISOString(), text: reminder.briefing ? "" : "Gleich um " + new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit" }).format(when) + " Uhr\n" + reminder.text }),
   });
   if (error) throw Error("Reminder checkpoint failed");
-  return data ? null : stale;
+  return data ? null : reminder.watch ? expired : stale;
 }
 
-export async function decideReminder(client: Client, config: Config, job: Job, msg: Inbound) {
-  const match = /^remind:(confirm|cancel):([a-f0-9]{64}):[a-f0-9]{64}$/.exec(msg.button ?? "");
-  if (!match || !msg.context || !equals(msg.button!, sign(config, match[1], match[2]))) return stale;
-  const text = match[1] === "confirm" ? "Alles klar, ich erinnere dich hier." : "Okay, ich lasse die Erinnerung weg.";
-  const { data, error } = await client.rpc("wa_remind", {
+export async function decideReminder(client: Client, config: Config, job: Job & {binding?:string|null}, msg: Inbound) {
+  const watch=msg.button?.startsWith("watch:")??false;
+  if (watch && (msg.forwarded || !job.binding || !watchesEnabled(job.binding,msg.to))) return unavailable;
+  const match = /^(?:remind|watch):(confirm|cancel):([a-f0-9]{64}):[a-f0-9]{64}$/.exec(msg.button ?? "");
+  if (!match || !msg.context || !equals(msg.button!, sign(config, match[1], match[2],watch))) return stale;
+  const text = watch ? (match[1]==="confirm"?"Mach ich. Ich melde mich nur, wenn sich etwas überschneidet. Mit „Tagescheck aus“ kannst du das stoppen.":"Alles klar, ich lasse den Check weg.") : match[1] === "confirm" ? "Alles klar, ich erinnere dich hier." : "Okay, ich lasse die Erinnerung weg.";
+  const { data, error } = await client.rpc(watch?"wa_watch":"wa_remind", {
     job: job.id, claim: job.lease, operation: match[1], original: match[2],
     reply_to: digest(config, "sent", msg.context),
     content: seal(config, "outbox:" + job.event_key, { private: true, to: msg.to, text, deferred: true, reminder: match[1] === "confirm" }),
   });
   if (error) throw Error("Reminder decision failed");
-  return data ? null : stale;
+  return data ? null : watch ? expired : stale;
 }
 
 export async function offerSeries(client: Client, config: Config, job: Job, msg: Inbound,

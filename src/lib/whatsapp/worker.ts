@@ -9,7 +9,8 @@ import { loadFamily } from "./family";
 import { permissions, calendarWrites, calendarPrefix } from "./permissions";
 import { archiveAllowed, archiveSearch } from "./selected-archive";
 import { researchCommand } from "./background";
-import { decideReminder } from "./reminders";
+import { watchDispatch } from "@/lib/agent/watch";
+import { decideReminder, watchRequest, watchesEnabled } from "./reminders";
 import { holidays } from "./holidays";
 import { documentRequest } from "@/lib/agent/document-plan";
 import { fileDialog } from "./documents";
@@ -42,7 +43,7 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
   timing: (sample: VoiceTiming) => void, capture:(text:string)=>void): Promise<Reply | null> {
   const info = (text: string) => ({ text, private: false });
   if (/^(hilfe|support)[?!.]?$/i.test(msg.text) && job.binding && auth?.scopes.includes("tasks.read") && conversationalPilot(job.binding, msg.to)) {
-    return { private: true, text: "Sprich mir deine Frage direkt hier ein oder schreib mir. PDFs, JPGs und PNGs bis 4 MB lege ich nach deinem Okay ab. Mit „Suche in meinen Dateien nach Elternabend“ finde ich Stellen aus den letzten 24 Stunden. „Offene Aufgaben“ zeigt deine Liste. „Gedächtnis einrichten“ öffnet die Auswahl. „Automatisches Lernen“ zeigt dir, was ich mir merken darf. „Stopp“ trennt WhatsApp. Hilfe gibt’s bei info@ordilo.de." };
+    return { private: true, text: "Sprich mir deine Frage direkt hier ein oder schreib mir. PDFs, JPGs und PNGs bis 4 MB lege ich nach deinem Okay ab. Mit „Suche in meinen Dateien nach Elternabend“ finde ich Stellen aus den letzten 24 Stunden. „Offene Aufgaben“ zeigt deine Liste. „Gedächtnis einrichten“ öffnet die Auswahl. „Automatisches Lernen“ zeigt dir, was ich mir merken darf. " + (watchesEnabled(job.binding,msg.to)?"Mit „Tagescheck“ kannst du Überschneidungen prüfen lassen. ":"") + "„Stopp“ trennt WhatsApp. Hilfe gibt’s bei info@ordilo.de." };
   }
   if (/^(hilfe|support)[?!.]?$/i.test(msg.text)) return info("Schreib „Offene Aufgaben“ oder „Stopp“ zum Trennen. Hilfe bekommst du bei info@ordilo.de.");
   if (msg.command === "stop") return info("WhatsApp ist getrennt.");
@@ -50,6 +51,12 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
     return info("Öffne in Ordilo die Verbindungen und aktualisiere die Liste. Prüfe deine Nummer und gib den Zugriff frei.");
   }
   if (!auth || !job.binding) return info("Öffne in Ordilo die Einstellungen und verbinde WhatsApp unter „Verbindungen“.");
+  if (!job.research_parent) {
+    const watch=await watchRequest(client,config,{...job,binding:job.binding},msg,auth.scopes.includes("tasks.read"));
+    if (watch!==undefined) return watch;
+    if (msg.command==="button" && msg.button?.startsWith("watch:"))
+      return decideReminder(client,config,job,msg);
+  }
   if (msg.button?.startsWith("learn:"))
     return decideWelcome(client,config,{...job,binding:job.binding},auth,msg);
   if (msg.command==="text" && msg.text.trim().toLowerCase()==="gedächtnis einrichten")
@@ -305,6 +312,7 @@ async function processJob(client: Backend, config: Config, job: Job) {
       const consent = (await getAiDataSharingStatus(current.actor, client)) === "granted";
       output.text = permissions(job.binding, output.to, current.scopes, consent);
     }
+    if (output.watch && (!job.binding || !watchesEnabled(job.binding,output.to))) return finish("dead");
     if (output.briefing) {
       const current = await authority(client, job);
       if (!job.binding || !current?.scopes.includes("tasks.read") || !output.reminder || !output.deferred ||
@@ -313,8 +321,17 @@ async function processJob(client: Backend, config: Config, job: Job) {
       const { memoryStore } = await import("./memory");
       const routines = await memoryStore(client, config, { ...job, binding: job.binding }, current).routines(output.briefing);
       const channel = { provider: "whatsapp" as const, binding: job.binding, digest: job.subject };
-      const briefing = await dailyBriefing(output.briefing, channelTaskReads(client, channel), routines.items);
-      output.text = briefing.text;
+      const reads=channelTaskReads(client,channel);
+      if (output.watch) {
+        const { watchHint }=await import("@/lib/agent/watch");
+        const hint=await watchHint(output.briefing,reads,routines.items,new Date(output.expires));
+        console.info("whatsapp.watch",{outcome:hint?"conflict":"quiet"});
+        if (!hint) return finish("dead");
+        output.text=hint;
+      } else {
+        const briefing=await dailyBriefing(output.briefing,reads,routines.items);
+        output.text=briefing.text;
+      }
       output.conversational = true;
       output.memoryRevision = routines.revision;
     }
@@ -366,6 +383,7 @@ async function processJob(client: Backend, config: Config, job: Job) {
       reminderDue = Date.parse(deadline.data ?? "");
       if (!(reminderDue > Date.now())) return finish("dead");
     }
+    if (output.watch && output.briefing && !watchDispatch(new Date())) return finish("dead");
     const sent = await deliver(config, output.to, output, job.attempts);
     if (!sent) return finish("retry");
     // A delayed confirmation can land inside the dispatch window. Wake only

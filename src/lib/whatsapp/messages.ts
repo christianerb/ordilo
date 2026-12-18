@@ -47,6 +47,7 @@ export const replySchema = z.object({
   statusFile: z.uuid().optional(),
   deferred: z.boolean().optional(),
   permissionStatus: z.boolean().optional(),
+  watch: z.boolean().optional(),
   briefing: z.iso.date().optional(),
   reminder: z.boolean().optional(),
   conversational: z.boolean().optional(), calendarRead: z.boolean().optional(), calendarWrite: z.boolean().optional(),
