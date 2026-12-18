@@ -81,7 +81,7 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
     }, timing);
     if ("error" in result) return privateReply(result.error);
     capture(result.text);
-    msg = { command: "text", text: result.text, to: msg.to, context: msg.context };
+    msg = { command: "text", text: result.text, to: msg.to, context: msg.context, forwarded:msg.forwarded };
   }
   if (msg.command === "text" && researchCommand(msg.text)) {
     const { dialog } = await import("./dialog");

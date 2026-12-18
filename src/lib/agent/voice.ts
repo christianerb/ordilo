@@ -58,8 +58,18 @@ export function socialTurn(input: string) {
   if (/^(?:ich habe?|ich hab) (?:gerade |grad )?(?:echt |total )?den überblick verloren$/u.test(text)) return "overwhelmed";
 }
 
+type Social=NonNullable<ReturnType<typeof socialTurn>>;
+export function socialDepth(turn:Social,prior?:{turn:Social;depth:number}) {
+  if (prior?.turn!==turn) return 1;
+  return prior.depth>=5 ? 2 : prior.depth+1;
+}
+
 export function socialReply(turn: NonNullable<ReturnType<typeof socialTurn>>, prefs: Preferences = {}, depth=1) {
   const style=replyStyle(prefs);
+  if (depth>=5) {
+    if (turn==="overwhelmed") return "Schreib „Plan meinen Tag für heute“. Dann sortiere ich deine Aufgaben nach Uhrzeit.";
+    return turn==="hello"?"Schreib mir einfach, was du brauchst.":"Gerne wieder.";
+  }
   if (depth>=3) {
     if (turn==="overwhelmed") return depth===3?"Schick mir einfach den ersten Gedanken. Er muss noch nicht sortiert sein.":"Eins nach dem anderen. Ich höre zu.";
     if (turn==="thanks") return depth===3?"Sehr gern.":"Gern geschehen.";

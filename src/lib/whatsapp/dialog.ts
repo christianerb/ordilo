@@ -19,7 +19,7 @@ import { resolveFamilyIntent, resolveFollowUp } from "@/lib/agent/family-intent"
 import { aboutName } from "@/lib/agent/family-context";
 import { memoryCommand } from "@/lib/agent/memory";
 import { checkpoint, researchSteps, researchCommand, researchJob } from "./background";
-import { socialTurn, socialReply, correction } from "@/lib/agent/voice";
+import { socialTurn, socialReply, socialDepth, correction } from "@/lib/agent/voice";
 import { memoryStore } from "./memory";
 import { directReply, missingTaskTime, timedTaskRequest } from "@/lib/agent/replies";
 import { briefingRequest, dailyBriefing } from "@/lib/agent/briefing";
@@ -406,8 +406,8 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       if (!conversational || !auth.scopes.includes("tasks.read") || msg.part || msg.forwarded || msg.afterFile || msg.run)
         return reply(socialReply(social,prefs));
       const history=await client.rpc("wa_agent_context",lease);
-      const prior=!history.error && history.data && readContext(config,job.binding,auth,history.data)?.social;
-      const depth=prior?.turn===social?Math.min(prior.depth+1,4):1;
+      const prior=!history.error && history.data ? readContext(config,job.binding,auth,history.data)?.social : undefined;
+      const depth=socialDepth(social,prior);
       return {...reply(socialReply(social,prefs,depth)),
         refs:{social:{turn:social,depth},visible:[],more:false,filter:{from:null,through:null,match:null}}};
     }

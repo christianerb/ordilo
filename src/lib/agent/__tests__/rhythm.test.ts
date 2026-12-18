@@ -1,7 +1,7 @@
 import {it,expect,vi} from "vitest";
 import {editMemory,memoryCommand,memorySchema,type Memory} from "../memory";
 import {publicProfile} from "../conversation";
-import {socialReply,voice} from "../voice";
+import {socialDepth,socialReply,voice} from "../voice";
 import {savedText} from "../task-copy";
 import {dailyBriefing} from "../briefing";
 import {fixtureTask} from "@/lib/ai/evals/agent-dialog";
@@ -30,6 +30,15 @@ it("carries explicit style across chat, tasks and day plans without sharing note
 });
 it("responds to another greeting without restarting the conversation",()=>{
   for (const turn of ["hello","thanks","overwhelmed"] as const)
-    expect(new Set([1,2,3,4].map(depth=>socialReply(turn,{},depth))).size).toBe(4);
+  {
+    let depth=0;
+    const replies=Array.from({length:10},()=>{
+      depth=socialDepth(turn,{turn,depth});
+      return socialReply(turn,{},depth);
+    });
+    expect(new Set(replies.slice(0,5)).size).toBe(5);
+    expect(replies.every((answer,i)=>answer!==replies[i-1])).toBe(true);
+    if (turn==="overwhelmed") expect(replies[4]).toContain("Plan meinen Tag");
+  }
   expect(memoryCommand("Antworte direkt und schick mir die Datei")).toBeUndefined();
 });
