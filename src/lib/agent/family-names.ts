@@ -21,7 +21,7 @@ export function namesOtherPerson(current: string, names: Iterable<string>, selec
     // A shorter name inside a full name is not a second mention. Equal spans remain ambiguous.
     // A first name can veto a different subject, never authorize a lookup.
     const parts = words(name);
-    const candidates = parts.length > 1 ? [name,parts[0]] : [name];
+    const candidates = parts.length > 1 ? [name,...parts.slice(0,1)] : [name];
     if (candidates.flatMap(candidate => spans(tokens,candidate,true)).some(hit => !own.some(full =>
       full.start <= hit.start && full.end >= hit.end && full.end-full.start > hit.end-hit.start))) return true;
   }
