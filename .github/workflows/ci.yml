@@ -167,4 +167,13 @@ jobs:
           version: 2.75.0
       - run: npm ci
       - name: Check signed webhooks and SQL contracts in disposable Supabase
-        run: bash scripts/test-whatsapp.sh
+        run: npm run eval:agent
+      - name: Save synthetic benchmark results
+        if: always() && hashFiles('test-results/ordilo/family.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ordilo-family-benchmark
+          path: |
+            test-results/ordilo/family.json
+            test-results/ordilo/family.md
+          retention-days: 30

@@ -44,3 +44,31 @@ Lokaler Lauf vom 18.12.2026 mit simuliertem Modell, Spracherkennung und Versand.
 - Vier zusätzliche, nicht mitgezählte Testnachrichten in Deutsch, Englisch, Spanisch und Italienisch erhalten denselben simulierten Leseauftrag. Sie prüfen den Weg vom Auftrag bis zur Datenbank und zurück. Die Zuordnung von freier Sprache zu diesem Auftrag muss mit dem echten Modell separat bewertet werden.
 - Im Tagesüberblick bleiben alle offenen Aufgaben sichtbar. Überschneidungen werden nur ab der aktuellen Berliner Minute hervorgehoben. Bereits vergangene Hinweise und Zeitwechsel werden mit fester Testuhr geprüft.
 - Vor einer allgemeinen Freigabe neue, bisher unbekannte Formulierungen pro Sprache mit echtem Modell prüfen. Wichtig sind dabei die korrekte Person, der tatsächliche Datenstand und die Frage, ob eine Rückfrage nötig gewesen wäre.
+
+## Vergleich vor und nach einer Änderung
+
+`npm run eval:agent` prüft die zehn Abläufe einmal und die 100 Familienfragen dreimal. Jeder Durchlauf nutzt eine neue Testfamilie. Die Fragen bleiben innerhalb eines Durchlaufs in Gesprächsreihenfolge. Das sind 100 verschiedene Fälle, keine 300 unabhängigen Fragen. Die externen Dienste bleiben simuliert. Der CI-Job veröffentlicht die Zusammenfassung und speichert die beiden Dateien für 30 Tage.
+
+Die [Referenz](quality/family-baseline.json) stammt aus dem signierten Test auf e9b6955. Der Vergleich prüft die Kennung und Gruppe jedes Falls, die Reihenfolge und die Prüfsumme der beiden Dateien mit Fragen, Testdaten und Bewertungsmustern. Beim Ändern dieser Dateien muss eine neue Referenz separat geprüft werden. Keine automatische Übernahme von Ergebnissen. Differenzen in Modell, Testsuite und Prüfsumme führen zum Abbruch. Das gilt auch für fehlende oder doppelte Fälle.
+
+1. Vor dem Optimieren den Referenzlauf sichern. Das Verzeichnis `test-results/ordilo` wird von Git ignoriert. Der nächste Lauf überschreibt die Dateien gleichen Namens.
+2. Genau eine Änderung vornehmen und mit dem gesicherten Stand vergleichen.
+3. Zuerst neu verlorene und schwankende Fälle prüfen. Danach Verbesserungen, den Median und das 95. Perzentil je Gruppe ansehen. Bei einem Verlust oder wechselnden Ergebnissen im lokalen Test schlägt der Lauf fehl. Die Dauer hängt vom Rechner ab und ist kein Freigabekriterium.
+4. Eine neue Formulierung oder Testfamilie als unabhängige Gegenprobe einsetzen. Das Ergebnis des bekannten Sets allein belegt keine allgemeine Verbesserung. Nach Review neue dauerhaft bestandene Fälle in der Referenz absichern.
+
+```sh
+npm run eval:agent
+cp test-results/ordilo/family.json test-results/ordilo/before.json
+# After the change
+ORDILO_BENCH_BASE=test-results/ordilo/before.json npm run eval:agent
+```
+
+Der lokale Bericht steht in `test-results/ordilo/family.md`. Die JSON-Datei enthält Commit, Änderungsstatus, Zeitpunkt, Fallkennungen, Gruppen, Ergebnisse und Zeiten. Eine Modellübergabe sagt nichts über die endgültige Antwort aus. Schutzfälle wie eine gesperrte Freigabe zählen bei korrekter Reaktion als bestanden. Für die reine Wissensabdeckung die Gruppen Profil, Beziehung, Schule, Routine und Kontext getrennt ansehen.
+
+## Modellentscheidung separat messen
+
+`npm run eval:agent:model` nutzt den in Ordilo konfigurierten Chat und benötigt einen ausdrücklich für den Lauf verfügbaren `OPENAI_API_KEY`. Der Befehl sendet 40 synthetische Anfragen an OpenAI, bei Werkzeugaufrufen können mehrere Modellschritte pro Anfrage anfallen. Der Test läuft wegen Kosten und Schwankungen nur auf ausdrücklichen Aufruf. Er bricht nach drei aufeinanderfolgenden technischen Fehlern ab. Ein fehlender Schlüssel ist kein Testergebnis.
+
+Die [zehn Szenarien in vier Sprachen](../src/lib/ai/evals/agent-routing.ts) erwarten jeweils eine bestimmte Entscheidung. Der Test ruft den Gesprächsagenten direkt auf, ohne lokale Abkürzungen, echte Familiendaten, Webrecherche oder WhatsApp-Versand. Bei Familienfragen prüft er das angeforderte Feld und die Person oder Beziehung, bei Aufgaben die Übergabe an die Aufgabenplanung, bei Erinnerungen Inhalt und Zielzeit. Die richtige Übergabe belegt weder die spätere Ausführung noch die Qualität der Formulierung. Der erste Lauf liefert eine Messung ohne Mindestquote. Für spätere Vergleiche die vorherige `routing.json` sichern und als `ORDILO_MODEL_BASE` angeben. Ein einzelner Modelllauf pro Sprache liefert nur einen ersten Hinweis.
+
+Live-Zustellung, Transkriptionsqualität, tatsächliche Antwortzeit am Telefon und der Nutzen proaktiver Hinweise brauchen einen separaten Praxistest. Diese Werte nicht mit der lokalen Laufzeit zusammenrechnen.
