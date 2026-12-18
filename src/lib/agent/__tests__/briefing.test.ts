@@ -41,3 +41,14 @@ it("plans in time order and preserves numbered task references", async () => {
   expect(result.refs?.visible[0].title).toBe("09 Uhr Zahnarzt");
   expect(result.text).toContain("noch nichts geändert");
 });
+
+it("detects overlaps inside a family appointment without exposing its contents", async () => {
+  const day = "2026-12-17";
+  const list = vi.fn().mockResolvedValue({ tasks: [fixtureTask(1,"15 Uhr Abholung"),fixtureTask(2,"16 Uhr Heimweg")], nextOffset: null });
+  const result = await dailyBriefing(day, { list, get: vi.fn() }, [], async () => ({
+    dates: [day], events: [{ kind: "calendar", day, start: "14:30", end: "16:00" }],
+  }));
+  expect(result.text).toContain("Um 15:00 Uhr stehen mehrere Dinge");
+  expect(result.text).not.toContain("14:30");
+  expect(JSON.stringify(result.refs)).not.toContain("14:30");
+});

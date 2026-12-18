@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { occupied, overlapNotice } from "../availability";
+import { calendarEventsForDay, occupied, overlapNotice } from "../availability";
 
 const event = { title: "Privat", starts_on: "2027-10-04", ends_on: "2027-10-04", recurrence: "weekly",
   recurrence_until: null, recurrence_exceptions: ["2027-10-11"] };
@@ -22,4 +22,12 @@ it("warns before overlapping a recurring event without disclosing details", () =
   expect(overlapNotice([row],{ ...slot, day: "2027-10-11" })).toBe("");
   expect(overlapNotice([row],{ ...slot, start: "16:00" })).toBe("");
   expect(overlapNotice([row],{ ...slot, start: "14:00", end: "15:00" })).toBe("");
+});
+
+it("projects only authorized intervals on actual recurrence days", () => {
+  const row = { ...event, id: "00000000-0000-4000-8000-000000000001", all_day: false, starts_time: "15:00:00", ends_time: "16:00:00" };
+  const day = "2027-10-18";
+  expect(calendarEventsForDay([row],day)).toEqual({ dates: [day], events: [{ kind: "calendar", day, start: "15:00", end: "16:00" }] });
+  expect(calendarEventsForDay([row],"2027-10-11")).toEqual({ dates: [], events: [] });
+  expect(calendarEventsForDay([{ ...row, all_day: true }],day)).toEqual({ dates: [day], events: [] });
 });
