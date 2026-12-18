@@ -1,3 +1,4 @@
+import { namesOtherPerson } from "./family-intent";
 import type { Context } from "./context";
 import { familyFacts, relationNames } from "./family-context";
 import { key, type FamilyGraph } from "./family-graph";
@@ -51,12 +52,5 @@ export function validContinuation(focus: Focus, current: string, family: Snapsho
   if (!family || focus.graph !== family.revision || focus.memory !== memory) return false;
   const names = new Set([...family.graph.members.map(m => key(m.name)), ...familyFacts(notes).map(f => key(f.person))]);
   if (!names.has(focus.person)) return false;
-  const words = (s: string) => key(s).match(/[\p{L}\p{M}-]+/gu) ?? [];
-  const tokens = words(current);
-  for (const name of names) {
-    if (name === focus.person) continue;
-    const parts = words(name);
-    if (parts.length && tokens.some((_,i) => parts.every((word,j) => tokens[i+j] === word))) return false;
-  }
-  return true;
+  return !namesOtherPerson(current,names,focus.person);
 }

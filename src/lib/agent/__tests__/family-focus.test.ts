@@ -43,3 +43,10 @@ it("rejects stale permissions, changed data and explicit switches of subject", (
   expect(validContinuation(subject,"Und sie?",{...snapshot,revision:"changed"},null,notes)).toBe(false);
   expect(validContinuation(subject,"Und sie?",snapshot,"changed",notes)).toBe(false);
 });
+
+it("rejects a stale subject when another name occurs in the possessive", () => {
+  const subject = focus("Wie heißt meine Tochter?")!.familyFocus!;
+  const snapshot = { graph, revision:subject.graph };
+  expect(validContinuation(subject,"Und Rins Schule?",snapshot,null,notes)).toBe(false);
+  expect(validContinuation(subject,"Und Avas und Rins Schule?",snapshot,null,notes)).toBe(false);
+});

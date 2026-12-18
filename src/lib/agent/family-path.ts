@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { key, type FamilyGraph } from "./family-graph";
-import { mentionsName } from "./family-intent";
+import { mentionsName, namesOtherPerson } from "./family-intent";
 
 const step = z.enum(["daughter","son","children","parents","mother","father","brother","sister","siblings","partner"]);
 const roles: Record<z.infer<typeof step>, string[]> = {
@@ -24,6 +24,7 @@ export const familyPath = subject.extend({
 export function resolveSubject(graph: FamilyGraph, query: z.infer<typeof subject>, current: string) {
   const { anchor, steps } = query;
   if (anchor ? !mentionsName(current,anchor) : !steps.length) return;
+  if (namesOtherPerson(current,graph.members.map(m => m.name),anchor ? key(anchor) : undefined)) return;
   let candidates = graph.members.filter(m => anchor ? key(m.name) === key(anchor) : m.linked_user_id === graph.actor);
   const seen = new Set<string>();
   for (const hop of steps) {

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { key, type FamilyGraph } from "./family-graph";
 import { familyFacts } from "./family-context";
-import { mentionsName, resolveFollowUp } from "./family-intent";
+import { mentionsName, namesOtherPerson, resolveFollowUp } from "./family-intent";
 import type { Focus } from "./family-focus";
 
 const name = z.string().trim().min(1).max(100);
@@ -22,7 +22,7 @@ export function resolveReference(query: FamilyReference, current: string,
     const inflected = person + "s";
     if (!mentionsName(current,inflected) || known.has(inflected)) return;
   } else if (query.field !== "previous") return;
-  if ([...known].some(other => other !== person && mentionsName(current,other))) return;
+  if (namesOtherPerson(current,known,person)) return;
   if (query.field !== "previous") return resolveFollowUp(query.field,person);
   if (!focus?.field || focus.graph !== snapshot.revision || focus.memory !== memory ||
       !known.has(focus.person) || focus.person === person) return;

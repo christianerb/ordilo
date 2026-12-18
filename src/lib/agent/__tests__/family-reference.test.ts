@@ -34,3 +34,9 @@ it("checks the explicit possessive against known names, including collisions", (
   expect(resolveReference(q,"Junos Schule?",state,["Junos ist mein Sohn"],null)).toBeUndefined();
   expect(resolveReference(q,"Junona",state,[],null)).toBeUndefined();
 });
+
+it("does not collapse two inflected names to a single subject", () => {
+  const request = { ...repeat, field:"school" } as const;
+  expect(resolveReference(request,"Robins und Junos Schule?",state,[],null)).toBeUndefined();
+  expect(resolveReference(repeat,"Robins Schule und Juno?",state,[],null,focus)).toBeUndefined();
+});

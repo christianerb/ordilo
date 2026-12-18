@@ -21,6 +21,13 @@ export function mentionsName(current: string, person: string) {
   return name.length > 0 && words.some((_,i) => name.every((part,j) => words[i+j] === part));
 }
 
+export function namesOtherPerson(current: string, names: Iterable<string>, selected?: string) {
+  for (const name of names) {
+    if (key(name) !== selected && (mentionsName(current,name) || mentionsName(current,name + "s"))) return true;
+  }
+  return false;
+}
+
 export function resolveFamilyIntent(intent: FamilyIntent, current: string): MemoryCommand | undefined {
   const { field, person, relative } = intent;
   if (!!person === !!relative) return;
