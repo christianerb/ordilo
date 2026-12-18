@@ -37,3 +37,19 @@ it("corrects a single value without overwriting explicit entries",()=>{
   expect(apply(withdrawn,{},undefined,new Date(+now-1000))).toBeUndefined();
   expect(apply(edit("Merk dir Hobby für Noa: Lesen",allowed))).toBeUndefined();
 });
+
+it("gives active manual facts priority in either order and honors withdrawal",()=>{
+  const learned=apply(allowed,{},undefined,new Date(+now-2000))!;
+  const explicit=edit("Merk dir Hobby für Noa: Lesen",learned);
+  expect(explicit.details?.map(d=>d.value)).toEqual(["Lesen"]);
+  const mixed={...explicit,details:[...explicit.details!,...learned.details!]};
+  expect(apply(mixed,{intent:"withdraw"})?.details).toEqual(explicit.details);
+  const later=new Date(+now+181*86400000);
+  expect(applyEveryday(explicit,graph,id,"Noa plays Tennis",raw,later,"text",later)?.details?.[0].value).toBe("Tennis");
+});
+it("restricts friends to a single given name on both paths",()=>{
+  const state=edit("Freundschaften erlauben für Noa");
+  expect(edit("Merk dir Freundschaft für Noa: Alex Müller",state)).toBeUndefined();
+  expect(apply(state,{field:"friend",value:"Alex Müller"},"Noa kennt Alex Müller")).toBeUndefined();
+  expect(apply(state,{field:"friend",value:"Alex"},"Noa kennt Alex")?.details?.[0].value).toBe("Alex");
+});
