@@ -20,26 +20,30 @@ const token=(config:Args[1],event:string,choice:string)=>"learn:"+choice+":"+dig
 // Reply to the original request first. No profiling decision is inferred from silence.
 export async function welcome(client:Args[0],config:Args[1],job:Job,auth:Args[3],msg:Inbound,response:Reply) {
   if (!enabled(job,msg) || msg.command!=="text" || !msg.messageId || msg.context || response.buttons ||
-      response.deferred || response.fileRef || response.fileSearch || response.reminder || response.calendarWrite ||
+      response.permissionStatus || response.briefing || response.statusFile || response.archiveDoc || response.deferred || response.fileRef || response.fileSearch || response.reminder || response.calendarWrite ||
       response.refs?.pending || response.refs?.question || response.refs?.draftTitle || response.text.length>420 ||
       !auth.scopes.includes("tasks.read")) return;
   if (!setup(msg)) {
-    if (response.memoryRevision || (response.text.includes("?") && socialTurn(msg.text)!=="hello")) return;
-    const earlier=await client.from("wa_jobs").select("id").eq("binding",job.binding).eq("phase","sent")
-      .lt("id",job.id).contains("grants",["tasks.read"]).limit(1);
+    if (response.text.includes("?") && socialTurn(msg.text)!=="hello") return;
+    const earlier=await client.from("wa_introduced").select("binding").eq("binding",job.binding).limit(1);
     if (earlier.error || earlier.data?.length) return;
   }
   const {data,error}=await client.rpc("wa_memory_read",{job:job.id,claim:job.lease});
   if (error || !data || (response.conversational && (response.memoryRevision??null)!==data.revision)) return;
   const memory=data.sealed && memorySchema.parse(open(config,memoryKey(job.binding,auth),data.sealed));
-  if (memory && (memory.learning?.length || (memory.learning && !setup(msg)))) return;
+  if (memory && memory.learning && !setup(msg)) return;
   const family=await loadFamily(client,config,job.binding,msg.to,auth);
   if (!family || (response.familyRevision && response.familyRevision!==family.revision)) return;
-  const choices=family.graph.members.filter(m=>eligible(family.graph,m.id) &&
+  const selected=memory ? memory.learning??[] : [];
+  const choices=family.graph.members.filter(m=>eligible(family.graph,m.id) && !selected.some(g=>g.memberId===m.id) &&
     (m.linked_user_id===auth.actor || (/^[\p{L}\p{M} -]+$/u.test(m.name) && m.name.length<=12)))
     .sort((a,b)=>Number(!!a.linked_user_id)-Number(!!b.linked_user_id)).slice(0,2);
-  if (!choices.length) return;
-  const intro="Darf ich mir merken, wer auf welche Schule geht? Ich prüfe deine Nachrichten hier per KI und nutze die Angabe bis zu einem Jahr nur in diesem Chat. Das gilt nur für die Person, die du auswählst. Mit „Lernen aus“ löschst du das Gelernte. Du kannst auch ohne Lernen weitermachen.";
+  const direct="Weitere Personen kannst du einzeln mit „Schulwissen erlauben für“ und dem Namen auswählen.";
+  if (!choices.length) {
+    if (setup(msg)) response.text+=" "+direct;
+    return;
+  }
+  const intro="Darf ich mir merken, wer auf welche Schule geht? Ich prüfe deine Nachrichten hier per KI und nutze die Angabe bis zu einem Jahr nur in diesem Chat. Das gilt nur für die Person, die du auswählst. Mit „Lernen aus“ löschst du das Gelernte. Du kannst auch ohne Lernen weitermachen. "+direct;
   response.text=setup(msg)?intro:(socialTurn(msg.text)==="hello"?"Hey, ich bin Ordilo.":response.text)+"\n\n"+intro;
   response.private=true;
   response.conversational=true;

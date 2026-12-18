@@ -121,8 +121,10 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     const family = control || command.kind === "profiles" || command.kind === "family" || command.kind === "lookup"
       ? await loadFamily(client,config,job.binding,to,auth) : undefined;
     const memory = decode(command.kind === "clear" ? null : sealed);
-    if (offer && (family?.revision!==offer.graph || revision!==offer.memory || memory.learning?.length))
+    if (offer && (family?.revision!==offer.graph || revision!==offer.memory))
       return {private:true,text:"Deine Angaben haben sich geändert. Mit „Gedächtnis einrichten“ kannst du neu wählen."};
+    if (offer && command.kind==="learningOff" && memory.learning?.length)
+      return {private:true,text:"Alles klar, deine bisherigen Freigaben bleiben unverändert."};
     if (continuation && !validContinuation(continuation.focus, continuation.current, family, revision ?? null, memory.notes))
       return { private: true, text: "Wen genau meinst du?" };
     const result = editMemory(memory, command, new Date(), family?.graph);

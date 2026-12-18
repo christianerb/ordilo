@@ -229,7 +229,7 @@ async function processJob(client: Backend, config: Config, job: Job) {
         measurement = recordVoiceTiming(client, job, sample);
       };
       let transcript:string | undefined;
-      const [response] = await Promise.all([reply(config, client, job, msg, auth, timing, text=>{transcript=text;}), receipt]);
+      let [response] = await Promise.all([reply(config, client, job, msg, auth, timing, text=>{transcript=text;}), receipt]);
       await measurement;
       if (!response) return; // A split or memory edit already checkpointed the job.
       if (auth && job.binding && !job.research_parent && !response.buttons && !response.fileSearch &&
@@ -247,7 +247,15 @@ async function processJob(client: Backend, config: Config, job: Job) {
       }
       if (auth && job.binding && !job.research_parent && process.env.ORDILO_AGENT_LEARNING_BINDING===job.binding) {
         try {
-          await welcome(client,config,{...job,binding:job.binding},auth,msg,response);
+          const proposed = {...response};
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          try {
+            await Promise.race([
+              welcome(client,config,{...job,binding:job.binding},auth,msg,proposed),
+              new Promise<never>((_,reject)=>{ timer=setTimeout(()=>reject(new Error("Welcome timeout")),1500); }),
+            ]);
+            response=proposed;
+          } finally { clearTimeout(timer); }
         } catch { console.warn("whatsapp.welcome_unavailable"); }
       }
       const { refs, ...output } = response;
@@ -262,7 +270,7 @@ async function processJob(client: Backend, config: Config, job: Job) {
       }
       const content = seal(config, "outbox:" + job.event_key, { to: msg.to, ...output });
       if (refs && auth && job.binding) {
-        const { data, error } = await client.rpc("wa_agent_outbox", {
+        const { data, error } = await client.rpc(refs.welcome?"wa_welcome_outbox":"wa_agent_outbox", {
           job: job.id, claim: job.lease, actor: auth.actor, family: auth.family, content,
           sealed: storeContext(config, job.binding, job.event_key, auth, refs),
         });

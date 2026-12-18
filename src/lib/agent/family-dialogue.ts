@@ -42,14 +42,14 @@ export function familyDialogue(text: string, focus: Focus, fingerprint: string, 
     const sameSubject=previous?.person===focus.person && previous.field===focus.field;
     if (depth===1) {
       const question=focus.field==="school"
-        ? (sameSubject?"Hast du vielleicht einen Brief dazu?":"Hast du den Namen der Einrichtung zur Hand?")
+        ? (sameSubject?"Hast du vielleicht einen Brief dazu?":"Weißt du, wie sie heißt?")
         : "Magst du mir den Wochenplan schicken?";
       return {text:statement+" "+question,next};
     }
     if (!sameSubject && focus.field==="school") {
       const label=focus.institution==="kita"?"Kita":"Schule";
       const name=focus.display;
-      if (name && name.normalize("NFC").toLocaleLowerCase("de")===focus.person && previous?.field==="school")
+      if (name && name.normalize("NFC").toLocaleLowerCase("de")===focus.person && previous?.field==="school" && previous.gap && (previous.institution??"schule")===(focus.institution??"schule"))
         return {text:"Auch bei "+name+" weiß ich nicht, welche "+label+" es ist.",next};
     }
     if (depth === 2) return { text:statement, next };

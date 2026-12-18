@@ -264,7 +264,12 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
           return (i:number,forwarded=false)=>send({type:"interactive",context:{id,forwarded},
             interactive:{type:"button_reply",button_reply:buttons![i].reply}});
         };
-        const first=await prompt("Hey");
+        expect(await ask("Meine Freigaben")).toContain("Deine Freigaben");
+        const ignored=await prompt("Hey");
+        expect(await ask("Hey")).not.toContain("Schule");
+        await ignored(0);
+        expect(await ask("Automatisches Lernen")).toContain("ist aus");
+        const first=await prompt("Gedächtnis einrichten");
         await first(2);
         expect(await ask("Hey")).not.toContain("Schule");
         expect(await ask("Automatisches Lernen")).toContain("ist aus");
@@ -276,6 +281,8 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
         const status=await ask("Automatisches Lernen");
         expect(status).toContain("Lua");
         expect(status).not.toContain("Rio");
+        await send({type:"text",text:{body:"Gedächtnis einrichten"}});
+        expect(replies.at(-1)?.interactive?.action.buttons).toHaveLength(2);
         await ask("Vergiss alles");
         await choose(0);
         expect(await ask("Automatisches Lernen")).toContain("ist aus");
