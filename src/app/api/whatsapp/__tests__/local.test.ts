@@ -263,8 +263,9 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = []) {
         " · mehrere Fragen " + voice.interrogations + "\n";
       process.stdout.write(summary);
       if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY,summary);
-      expect(voice.cases).toBe(family100.length);
-      expect(voice.crossTopic).toBe(0);
+      // Collect style failures without losing the factual report or later rounds.
+      expect.soft(voice.cases).toBe(family100.length);
+      expect.soft(voice.crossTopic).toBe(0);
       const report = familyReport(scores, times);
       process.stdout.write(report);
 
