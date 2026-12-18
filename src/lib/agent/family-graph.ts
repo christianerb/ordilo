@@ -32,7 +32,7 @@ export function profileQuestion(text: string) {
   if (compare) return { type: "compare", names: compare.slice(1) } as const;
 }
 
-export function profileAnswer(graph: FamilyGraph, query: NonNullable<ReturnType<typeof profileQuestion>>, now: Date) {
+export function profileAnswer(graph: FamilyGraph, query: NonNullable<ReturnType<typeof profileQuestion>> | { type: "oldest" }, now: Date) {
   const { members } = graph;
   if (!members.length) return "Ich finde hier noch keine Familienprofile.";
   if (query.type === "list") return "In euren Familienprofilen finde ich " + members.map(m => m.name).join(", ") + ".";
@@ -55,11 +55,14 @@ export function profileAnswer(graph: FamilyGraph, query: NonNullable<ReturnType<
   const dated = members.flatMap(m => m.birthdate ? [{ name: m.name, iso: m.birthdate }] : []);
   if (!dated.length) return missing;
   if (query.type === "dates") return dated.map(m => m.name + " · " + date(m.iso)).join("\n");
-  if (query.type === "youngest") {
+  if (query.type === "youngest" || query.type === "oldest") {
     if (dated.length !== members.length) return missing;
-    const latest = dated.map(m => m.iso).sort().at(-1);
-    const names = dated.filter(m => m.iso === latest).map(m => m.name);
-    return "Am jüngsten in euren Profilen " + (names.length === 1 ? "ist " : "sind ") + names.join(" und ") + ".";
+    const youngest = query.type === "youngest";
+    const target = dated.map(m => m.iso).sort().at(youngest ? -1 : 0);
+    const names = dated.filter(m => m.iso === target).map(m => m.name);
+    if (names.some(name => members.filter(m => key(m.name) === key(name)).length !== 1)) return ambiguous;
+    return "Am " + (youngest ? "jüngsten" : "ältesten") + " in euren Profilen " +
+      (names.length === 1 ? "ist " : "sind ") + names.join(" und ") + ".";
   }
   const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(now);
   const upcoming = dated.map(m => {

@@ -147,6 +147,10 @@ Für Ferien im Kalender kann man direkt „Trag die Herbstferien ein“ schreibe
     if (!(input.allowFamily && input.allowFamilyDocuments && !input.researchOnly)) throw Error("Unexpected family query");
     return { familyDocument: decision.query };
   }
+  if (decision.kind === "familySummary") {
+    if (!(input.allowFamily && !input.researchOnly)) throw Error("Unexpected family query");
+    return { familySummary: decision.query };
+  }
   if (decision.kind === "family") {
     if (!input.allowFamily || input.researchOnly) throw Error("Unexpected family read");
     return { familyIntent: decision.intent };

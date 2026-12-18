@@ -272,6 +272,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         }
         if (answer?.familyDocument) return memberSearch(client,config,{ ...job, binding: job.binding },auth,
           msg.to,msg.text,answer.familyDocument);
+        if (answer?.familySummary) return memoryStore(client,config,job,auth).summary(answer.familySummary,msg.text,msg.to);
         if (answer?.familyPath) return memoryStore(client,config,job,auth).path(answer.familyPath,msg.text,msg.to);
         if (answer?.familyIntent) {
           const command = resolveFamilyIntent(answer.familyIntent, msg.text);

@@ -1,0 +1,83 @@
+import { z } from "zod";
+import { weekdays } from "./briefing";
+import { key, profileAnswer, type FamilyGraph } from "./family-graph";
+import { familyFacts, relationNames } from "./family-context";
+import { familyIntent, mentionsName, roles } from "./family-intent";
+
+const name = z.string().trim().min(1).max(100);
+export const familySummary = z.strictObject({
+  query: z.discriminatedUnion("operation", [
+    z.strictObject({ operation: z.enum(["listProfiles","youngest","oldest","countProfiles"]) }),
+    z.strictObject({ operation: z.literal("countRelatives"), relative: familyIntent.shape.relative.unwrap() }),
+    z.strictObject({ operation: z.literal("birthdaysInMonth"), month: z.number().int().min(1).max(12) }),
+    z.strictObject({ operation: z.enum(["older","younger"]), first: name, second: name }),
+    z.strictObject({ operation: z.literal("participants"),
+      weekday: z.number().int().min(1).max(7).nullable().describe("ISO weekday, Monday = 1, or null"),
+      activity: name.regex(/^[\p{L}\p{M}-]+$/u).nullable().describe("Exact activity word from the request or null") }),
+  ]),
+});
+export type FamilySummary = z.infer<typeof familySummary>;
+const unclear = "Wen genau meinst du? Bitte nenn mir die Namen.";
+const missing = "Dazu finde ich keine passende Angabe.";
+
+export function summarizeFamily({ query }: FamilySummary, current: string, graph: FamilyGraph, notes: string[]) {
+  const members = graph.members;
+  const named = (person: string) => members.filter(m => key(m.name) === key(person));
+  const distinct = (names: string[]) => names.every(person => named(person).length <= 1);
+  switch (query.operation) {
+    case "listProfiles":
+    case "youngest":
+    case "oldest":
+      return profileAnswer(graph,{ type: query.operation === "listProfiles" ? "list" : query.operation },new Date());
+    case "countProfiles":
+      if (members.length === 1) return "In Ordilo ist ein Familienprofil eingetragen.";
+      return "In Ordilo sind " + members.length + " Familienprofile eingetragen.";
+    case "countRelatives": {
+      const { names, duplicate } = relationNames(familyFacts(notes),roles[query.relative],graph);
+      const people = [...names.values()];
+      if (duplicate || !distinct(people)) return unclear;
+      if (!people.length) return missing;
+      return "Dazu finde ich " + people.length + " " + (people.length === 1 ? "Person" : "Personen") + ".";
+    }
+    case "birthdaysInMonth": {
+      const matches = members.filter(m => m.birthdate && Number(m.birthdate.slice(5,7)) === query.month);
+      if (!matches.length) return missing;
+      if (!distinct(matches.map(m => m.name))) return unclear;
+      return matches.map(m => m.name + " · " + m.birthdate!.split("-").reverse().join(".")).join("\n");
+    }
+    case "older":
+    case "younger": {
+      const pair = [query.first,query.second];
+      if (!pair.every(person => mentionsName(current,person) && named(person).length === 1)) return unclear;
+      const [a,b] = pair.map(person => named(person)[0]);
+      if (a.id === b.id) return unclear;
+      if (!a.birthdate || !b.birthdate) return missing;
+      if (a.birthdate === b.birthdate) return "Beide haben dasselbe Geburtsdatum.";
+      const older = query.operation === "older";
+      const chosen = (a.birthdate < b.birthdate) === older ? a : b;
+      return chosen.name + (older ? " ist älter." : " ist jünger.");
+    }
+    case "participants": {
+      const { weekday, activity } = query;
+      if ((!weekday && !activity) || (activity && !mentionsName(current,activity))) return missing;
+      // Weekdays in the existing local note index use German recurring-day forms.
+      const day = weekday && weekdays[weekday % weekdays.length] + "s";
+      const people = new Map<string,string>();
+      for (const fact of familyFacts(notes)) {
+        if (fact.field !== "routine") continue;
+        const [, ,when,...details] = key(fact.value).split(/\s+/);
+        if (day && when !== day) continue;
+        // A mention alone is not evidence of attendance. Require one positive activity.
+        const tail = details.join(" ");
+        if (activity && !mentionsName(tail,activity)) continue;
+        const entry = /^(?:(?:um )?(?:[01]?\d|2[0-3])(?::[0-5]\d(?: uhr)?| uhr) )?(?:zum |zur )?([\p{L}\p{M}-]+)$/u.exec(tail);
+        if (!entry || (activity ? entry[1] !== key(activity) : !/\d/.test(tail) && !/^[\p{Lu}]/u.test(fact.value.split(/\s+/).at(-1) ?? "")))
+          return "Welche Aktivität meinst du genau? Die Notizen sind nicht eindeutig.";
+        people.set(key(fact.person),fact.person);
+      }
+      const names = [...people.values()];
+      if (!distinct(names)) return unclear;
+      return names.length ? "Dazu finde ich " + names.join(" und ") + "." : missing;
+    }
+  }
+}
