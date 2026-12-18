@@ -2,6 +2,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { conversation, day, received, tomorrow } from "@/lib/ai/evals/agent-dialog";
+import {storeContext} from "../context";
 import { dialog } from "../dialog";
 import { understand } from "../intent";
 import { digest } from "../config";
@@ -140,8 +141,15 @@ function enableConversationPilot() {
 
 it("handles simple greetings locally without charging a planning turn", async () => {
   enableConversationPilot();
-  expect((await text("Hey"))?.text).toBe("Hey! Was kann ich dir heute abnehmen?");
-  expect(calls()).toEqual(["wa_memory_read"]);
+  const first=await text("Hey");
+  expect(first?.text).toBe("Hey! Was kann ich dir heute abnehmen?");
+  expect(calls()).toEqual(["wa_memory_read","wa_agent_context"]);
+  const sealed=storeContext(config,job.binding,job.event_key,auth,first!.refs!);
+  rpc.mockResolvedValueOnce({data:{revision:null,sealed:null}})
+    .mockResolvedValueOnce({data:{source:job.event_key,sealed}});
+  expect((await text("Hey"))?.text).not.toBe(first?.text);
+  expect(calls()).not.toContain("wa_reserve");
+  expect(understand).not.toHaveBeenCalled();
 });
 
 it("only runs a conversation for the bound recipient after the normal reservation", async () => {
