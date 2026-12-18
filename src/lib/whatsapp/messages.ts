@@ -11,7 +11,7 @@ const message = z.object({
   timestamp: z.string().regex(/^\d{10}$/), type: z.string(),
   text: z.object({ body: z.string() }).optional(),
   interactive: z.object({ type: z.string(), button_reply: z.object({ id: z.string().max(256) }).optional() }).optional(),
-  context: z.object({ id: z.string().max(512).optional() }).optional(),
+  context: z.object({ id: z.string().max(512).optional(), forwarded:z.boolean().optional(), frequently_forwarded:z.boolean().optional() }).optional(),
   group_id: z.unknown().optional(),
 });
 const envelope = z.object({
@@ -26,6 +26,7 @@ const change = z.object({
 export const inbound = z.object({
   to: z.string(), text: z.string(), command: z.enum(["pair", "stop", "text", "button", "other"]),
   messageId: message.shape.id.optional(),
+  forwarded: z.boolean().optional(),
   media: attachment.optional(), voice: voiceNote.optional(),
   unsupported: z.enum(["audio", "file"]).optional(),
   run: z.object({
@@ -81,6 +82,7 @@ export function parseMessages(config: Config, body: unknown) {
         unsupported: file && !media ? "file" : msg.type === "audio" && !voice ? "audio" : undefined,
         to: msg.from, command, text: command === "text" ? text : "", button,
         context: msg.context?.id,
+        forwarded: msg.context?.forwarded || msg.context?.frequently_forwarded || undefined,
       };
       return [{
         event_id, sender: digest(config, "sender", msg.from), command,

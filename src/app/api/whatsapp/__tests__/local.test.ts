@@ -310,6 +310,16 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = []) {
         family_id: family, member_id: parent, related_member_id: self, role: "Mutter",
       }).throwOnError();
       expect(await ask("Wie heißt meine Mutter?")).toContain("Elin");
+      expect(await ask("Automatisches Lernen")).toContain("ist aus");
+      expect(await ask("Schulwissen erlauben für Arin")).toContain("noch nicht verfügbar");
+      vi.stubEnv("ORDILO_AGENT_LEARNING_BINDING",binding.data);
+      expect(await ask("Schulwissen erlauben für Elin")).toContain("nur für dich");
+      await send({type:"text",context:{forwarded:true},text:{body:"Schulwissen erlauben für Arin"}});
+      expect(await ask("Automatisches Lernen")).toContain("ist aus");
+      expect(await ask("Schulwissen erlauben für Arin")).toContain("Ab jetzt");
+      expect(await ask("Automatisches Lernen")).toContain("Arin");
+      expect(await ask("Lernen aus")).toContain("Notizen bleiben");
+      expect(await ask("Automatisches Lernen")).toContain("ist aus");
       const grandparent = randomUUID();
       await admin.from("family_members").insert({ id: grandparent, family_id: family, name: "Olin" }).throwOnError();
       await admin.from("family_member_relations").insert({
