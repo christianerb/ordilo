@@ -258,7 +258,7 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
         try {
           transcript="Antwortstil direkt";
           await send({type:"audio",audio,context:{forwarded:true}});
-          expect(replies.at(-1)?.text?.body).toContain("Weitergeleitete");
+          expect(replies.at(-1)?.text?.body).toContain("Schreib mir das bitte als Text");
           expect(await ask("Was hast du dir gemerkt?")).not.toContain("Direkter Ton");
         } finally {transcript=previous;}
         expect(await ask("Tagescheck")).toContain("nicht verfügbar");
