@@ -67,3 +67,8 @@ it.each(["Die Mutter meiner Kinder", "My children's mother", "La madre de mis hi
   "vetoes partial relative reads across locales · %s", current => {
     expect(resolveFamilyIntent({ field:"names", person:null, relative:"children" },current)).toBeUndefined();
   });
+
+it("does not count homonyms from separate languages as extra relatives", () => {
+  expect(resolveFamilyIntent({ field:"names", person:null, relative:"children" },"¿Quiénes son mis hijos?"))
+    .toMatchObject({ relation:"kinder" });
+});

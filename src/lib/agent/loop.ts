@@ -93,7 +93,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
         inputSchema: familySummary,
       }) } : {}),
       ...(input.allowFamily && !input.researchOnly ? { familyRead: tool({
-        description: "First step only, any language. Only one direct relationship. For nested possessives or relatives of relatives always call familyPath with every step. Hand off a direct question about the user's own family to the local reader. Use relationship for how a named person relates to the speaker. Extract the base name without a grammatical case ending. For a relative set person to null. Counts and comparisons always use familySummary. Use previous only for a named switch with the field omitted. Never infer a name from prior context. Ask for clarification if ambiguous. Do not combine with other tools.",
+        description: "First step only, any language. Only one direct relationship. A pronoun is never a name. For an implicit subject use familyFollowUp when available. For nested possessives or relatives of relatives always call familyPath with every step. Hand off a direct question about the user's own family to the local reader. Use relationship for how a named person relates to the speaker. Extract the base name without a grammatical case ending. For a relative set person to null. Counts and comparisons always use familySummary. Use previous only for a named switch with the field omitted. Never infer a name from prior context. Ask for clarification if ambiguous. Do not combine with other tools.",
         inputSchema: familyRead,
       }) } : {}),
       ...(input.allowHolidayProposal ? { holidayProposal: tool({
