@@ -71,19 +71,37 @@ export function relationNames(facts: Fact[], role: string, graph?: FamilyGraph) 
   return { names, duplicate };
 }
 
-export function familyAnswer(notes: string[], query: Question, graph?: FamilyGraph) {
+export type KnowledgeGap = { person: string; field: "routine" | "school"; activity?: string; day?: string };
+
+function missingDetail(query: Question, person: string) {
+  const who = person ? " für " + person : "";
+  if (query.schedule) return "Wer " + query.schedule + " hat, weiß ich nicht. An wen denkst du?";
+  if (query.field === "school") return "Welche Schule" + (person ? " " + person + " besucht" : " gemeint ist") +
+    ", weiß ich nicht. Wie heißt sie?";
+  if (query.field === "routine") {
+    if (query.day) return person ? query.day[0].toUpperCase()+query.day.slice(1) + " finde ich" + who + " noch nichts Festes." : "Da finde ich für " + query.day + " noch nichts Festes.";
+    if (query.activity) return "Wann " + query.activity[0].toUpperCase() + query.activity.slice(1) + who + " ist, weiß ich nicht. Hast du den Plan zur Hand?";
+    return "Wie die Woche" + who + " aussieht, weiß ich nicht. Um welchen Tag geht’s?";
+  }
+  if (query.field === "relative") return "Das sehe ich in euren Angaben nicht eindeutig. Wie heißt die Person?";
+  if (query.field === "role") return person ? "Wie " + person + " zu dir gehört, weiß ich nicht." : "Die Person kann ich nicht eindeutig zuordnen. Wie sie zu dir gehört, weiß ich nicht.";
+  return "Über " + (person || "die Person") + " finde ich bisher nichts in deinen Notizen.";
+}
+
+export function familyAnswer(notes: string[], query: Question, graph?: FamilyGraph, onGap?: (gap: KnowledgeGap) => void) {
   const facts = familyFacts(notes);
   let name = query.person;
-  const missing = "Dazu habe ich keine passende Familiennotiz." + (graph ? "" : " Auf Familienprofile habe ich hier keinen Zugriff.");
+  const missing = (person = "") => missingDetail(query,person) +
+    (graph ? "" : " Auf Familienprofile habe ich hier keinen Zugriff.");
   if (query.schedule) {
     const matches = facts.filter(f => f.field === "routine" && key(f.value) === key(f.person) + " hat " + query.schedule);
-    return matches.length ? "Aus deinen Notizen\n" + matches.map(f => f.value).join("\n") : missing;
+    return matches.length ? "Aus deinen Notizen\n" + matches.map(f => f.value).join("\n") : missing();
   }
   if (query.relation) {
     const { names, duplicate } = relationNames(facts,query.relation,graph);
-    if (!names.size) return missing;
+    if (!names.size) return missing();
     if (duplicate) return "Mehrere Profile haben denselben Namen. Wen meinst du genau?";
-    if (query.field === "relative") return "Dazu finde ich " + [...names.values()].join(" und ") + ".";
+    if (query.field === "relative") return [...names.values()].join(" und ") + ".";
     if (names.size !== 1) return "Wen meinst du genau? " + [...names.values()].join(" oder ") + "?";
     name = [...names.values()][0];
   }
@@ -101,14 +119,23 @@ export function familyAnswer(notes: string[], query: Question, graph?: FamilyGra
       if (query.field === "role" && (self.length !== 1 || edge.related_member_id !== self[0].id)) continue;
       const target = graph.members.find(m => m.id === edge.related_member_id);
       if (edge.related_member_id && !target) continue;
-      lines.push(person.name + " · " + edge.role + (target ? " von " + target.name : ""));
+      const direct = target && self.length === 1 && target.id === self[0].id;
+      lines.push(direct && /^(tochter|mutter|schwester|sohn|vater|bruder)$/u.test(key(edge.role))
+        ? person.name + " ist " + (/^(tochter|mutter|schwester)$/u.test(key(edge.role)) ? "deine " : "dein ") + edge.role + "."
+        : person.name + " · " + edge.role + (target ? " von " + target.name : ""));
     }
     if (query.field === "about" && person.birthdate)
       lines.push("Geburtstag am " + person.birthdate.split("-").reverse().join("."));
   }
-  if (!hits.length && !lines.length) return missing;
+  if (!hits.length && !lines.length) {
+    const person = profiles[0]?.name ?? facts.find(f => key(f.person) === key(name))?.person;
+    if (profiles.length === 1 && (query.field === "routine" || query.field === "school"))
+      onGap?.({ person: profiles[0].name, field:query.field, activity:query.activity, day:query.day });
+    return missing(person);
+  }
   if ((query.field === "school" || query.field === "role") && hits.length > 1)
     return "Ich habe mehrere Angaben dazu. Welche stimmt noch?\n" + hits.map(f => "• "+f.value).join("\n");
-  if (hits.length) lines.push("Aus deinen Notizen\n" + hits.map(f => "„"+f.value+"“").join("\n"));
+  if (hits.length === 1 && !lines.length) return hits[0].value + ".";
+  if (hits.length) lines.push(hits.map(f => "• " + f.value).join("\n"));
   return lines.join("\n");
 }

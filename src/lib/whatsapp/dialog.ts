@@ -149,7 +149,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         if (decision.kind === "familyPath" && decision.query.field === "school" &&
             (decision.query.anchor || decision.query.steps.length > 1))
           return memoryStore(client,config,job,auth).path(decision.query,msg.text,msg.to);
-        return reply("Dazu habe ich keine passende Familiennotiz. Wen meinst du genau?");
+        return reply("Wessen Schule meinst du? Ein Vorname reicht.");
       }
       if (decision.kind === "family" && decision.intent.field === "birthday") {
         const command = resolveFamilyIntent(decision.intent,msg.text);
@@ -306,7 +306,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
             return memoryStore(client,config,job,auth).reference({ person, field },msg.text,msg.to);
           }
           if (!command) return reply("Wen genau meinst du?");
-          return memoryStore(client, config, job, auth).handle(command, msg.to);
+          return memoryStore(client, config, job, auth).handle(command, msg.to,undefined,msg.text);
         }
         if (answer?.holidayOffer) {
           return await holidays(client, config, { ...job, binding: job.binding }, auth, msg, answer.holidayOffer) ?? stale;
@@ -379,7 +379,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           }
         }
       }
-      if (!uncertainProfile) return store.handle(memory,msg.to);
+      if (!uncertainProfile) return store.handle(memory,msg.to,undefined,msg.text);
     }
     const name = conversational && !msg.context && aboutName(msg.text);
     if (name) {

@@ -281,7 +281,7 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = []) {
       followUp = false;
       expect(await ask("Wie heißt mein Sohn?")).toContain("Jorin");
       followUp = true;
-      expect(await ask("¿A qué escuela va?")).toContain("keine passende");
+      expect(await ask("¿A qué escuela va?")).toContain("weiß ich nicht");
       followUp = false;
 
       // No matching note. Resolve a directed edge to the linked speaker.
@@ -621,7 +621,7 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = []) {
     flow.passed("Familienwissen", 2);
     await ask("Vergiss Hanna hat mittwochs um 16 Uhr Schwimmen");
     await ask("Wann hat Hanna Schwimmen?");
-    expect(replies.at(-1)?.text?.body).toContain("keine passende");
+    expect(replies.at(-1)?.text?.body).toContain("weiß ich nicht");
     flow.passed("Familienwissen", 3);
     await ask("Merk dir zum Thema Klassenfahrt: Zugverbindungen prüfen");
     expect(replies.at(-1)?.text?.body).toContain("Stand gemerkt");

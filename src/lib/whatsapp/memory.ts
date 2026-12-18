@@ -1,3 +1,4 @@
+import { additionalEvidence } from "./family-evidence";
 import { resolveReference, type FamilyReference } from "@/lib/agent/family-reference";
 import { summarizeFamily, type FamilySummary } from "@/lib/agent/family-summary";
 import type { z } from "zod";
@@ -93,7 +94,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       refs: focusFor(command,memory.notes,family,revision ?? null),
       familyRevision: family.revision, memoryRevision: revision ?? undefined };
   }
-  async function handle(command: MemoryCommand, to: string, continuation?: { focus: Focus; current: string }): Promise<Reply | null> {
+  async function handle(command: MemoryCommand, to: string, continuation?: { focus: Focus; current: string }, current = ""): Promise<Reply | null> {
     const { sealed, revision } = await load();
     // An explicit reset also works after a key rotation.
     const family = command.kind === "profiles" || command.kind === "family" || command.kind === "lookup"
@@ -102,6 +103,13 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     if (continuation && !validContinuation(continuation.focus, continuation.current, family, revision ?? null, memory.notes))
       return { private: true, text: "Wen genau meinst du?" };
     const result = editMemory(memory, command, new Date(), family?.graph);
+    if (family && result.gap && current) {
+      const evidence = await additionalEvidence(client,config,job,auth,to,current,result.gap).catch(() => undefined);
+      if (evidence?.document) return evidence.document;
+      if (evidence?.occupancy) return { private:true, conversational:true, calendarRead:true,
+        familyRevision:family.revision, memoryRevision:revision ?? undefined,
+        text:result.text + " " + evidence.occupancy };
+    }
     if (family) return { private: true, text: result.text.length > 3900 ? "Das sind viele Angaben. Nach wem suchst du?" : result.text,
       refs: focusFor(command,memory.notes,family,revision ?? null),
       familyRevision: family.revision, conversational: true, memoryRevision: revision ?? undefined };

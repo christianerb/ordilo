@@ -1,6 +1,6 @@
 import { topicCommand, topicSchema, topicTurn } from "./topics";
 import { profileAnswer, type FamilyGraph } from "./family-graph";
-import { familyAnswer, familyQuestion } from "./family-context";
+import { type KnowledgeGap, familyAnswer, familyQuestion } from "./family-context";
 import { z } from "zod";
 
 export const maxNotes = 20;
@@ -36,7 +36,7 @@ export function memoryCommand(input: string) {
 }
 export type MemoryCommand = NonNullable<ReturnType<typeof memoryCommand>>;
 
-export function editMemory(current: Memory, command: MemoryCommand, now: Date = new Date(), graph?: FamilyGraph): { text: string; next?: Memory | null } {
+export function editMemory(current: Memory, command: MemoryCommand, now: Date = new Date(), graph?: FamilyGraph): { text: string; gap?: KnowledgeGap; next?: Memory | null } {
   const { notes, short, emojis } = current;
   switch (command.kind) {
     case "topics":
@@ -48,7 +48,11 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
     }
     case "profiles": return { text: graph ? profileAnswer(graph, command.query, now)
       : "Ich darf hier keine Familienprofile lesen. Deshalb kann ich das gerade nicht prüfen." };
-    case "family": return { text: familyAnswer(notes,command,graph) };
+    case "family": {
+      let gap: KnowledgeGap | undefined;
+      const text = familyAnswer(notes,command,graph, missing => { gap = missing; });
+      return gap ? {text,gap} : {text};
+    }
     case "lookup": {
       // Only local matching. Never include a stored note in the model prompt.
       const words = (value: string) => value.normalize("NFC").toLocaleLowerCase("de")
