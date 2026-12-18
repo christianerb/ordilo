@@ -55,13 +55,16 @@ it("asks a shared gap question only once across five distinct people", () => {
     const query = familyQuestion(index % 2 ? "Welche Schule besucht " + person + "?" : "Wo geht " + person + " zur Schule?");
     if (query?.kind !== "family") throw Error("Missing family question");
     const current = {...focus,person:person.toLowerCase(),institution:query.institution,gap:true};
-    const text = "Welche Schule " + person + " besucht, weiß ich nicht. Wie heißt sie?";
+    const text = familyAnswer([],query,{actor:"a",edges:[],members:[
+      {name:person,id:"p",linked_user_id:null,birthdate:null}
+    ]});
     const response = familyDialogue(text,current,dialogueIdentity(current,text),prior,100);
     prior = response.next;
     expect(response.text).toContain(person);
     return response.text;
   });
-  expect(answers.filter(text => text.includes("Wie heißt sie?"))).toHaveLength(1);
+  expect(answers.join(" ")).not.toContain("Wie heißt sie?");
+  expect(answers.filter(text => text.includes("?"))).toHaveLength(1);
 });
 
 it("never implies knowledge of a missing relationship, birthday or note", () => {

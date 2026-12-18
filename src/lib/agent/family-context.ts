@@ -84,8 +84,11 @@ export type KnowledgeGap = { person: string; field: "routine" | "school"; instit
 function missingDetail(query: Question, person: string) {
   const who = person ? " für " + person : "";
   if (query.schedule) return "Wer " + query.schedule + " hat, weiß ich nicht. An wen denkst du?";
-  if (query.field === "school") return "Welche " + (query.institution === "kita" ? "Kita" : "Schule") + (person ? " " + person + " besucht" : " gemeint ist") +
-    ", weiß ich nicht. Wie heißt sie?";
+  if (query.field === "school") {
+    const place = query.institution === "kita" ? "Kita" : "Schule";
+    if (!person) return "Die Person kann ich nicht eindeutig zuordnen. Wessen " + place + " meinst du?";
+    return "Welche " + place + " " + person + " besucht, weiß ich nicht.";
+  }
   if (query.field === "routine") {
     if (query.day) return person ? query.day[0].toUpperCase()+query.day.slice(1) + " finde ich" + who + " noch nichts Festes." : "Da finde ich für " + query.day + " noch nichts Festes.";
     if (query.activity) return "Wann " + query.activity[0].toUpperCase() + query.activity.slice(1) + who + " ist, weiß ich nicht. Hast du den Plan zur Hand?";
