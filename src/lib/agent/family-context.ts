@@ -80,7 +80,9 @@ export function familyAnswer(notes: string[], query: Question, graph?: FamilyGra
   const lines: string[] = [];
   if (graph && profiles.length && (query.field === "role" || query.field === "about")) {
     const person = profiles[0];
+    const self = graph.members.filter(m => m.linked_user_id === graph.actor);
     for (const edge of graph.edges.filter(e => e.member_id === person.id)) {
+      if (query.field === "role" && (self.length !== 1 || edge.related_member_id !== self[0].id)) continue;
       const target = graph.members.find(m => m.id === edge.related_member_id);
       if (edge.related_member_id && !target) continue;
       lines.push(person.name + " · " + edge.role + (target ? " von " + target.name : ""));
