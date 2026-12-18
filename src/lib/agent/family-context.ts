@@ -1,3 +1,4 @@
+import { joinNames } from "@/lib/family/relations";
 import { key, matchesRole, profileQuestion, relatives, type FamilyGraph } from "./family-graph";
 // Derive a local index from explicit notes. No second store or automatic inference.
 type Fact = { field: "school" | "role" | "routine"; person: string; value: string };
@@ -120,20 +121,63 @@ export function familyAnswer(notes: string[], query: Question, graph?: FamilyGra
   if (profiles.length > 1) return "Mehrere Profile haben denselben Namen. Wen meinst du genau?";
   const hits = facts.filter(f => key(f.person) === key(name) && matchesFact(f,query));
   const lines: string[] = [];
+  const stated = new Set<string>();
   if (graph && profiles.length && (query.field === "role" || query.field === "about")) {
     const person = profiles[0];
     const self = graph.members.filter(m => m.linked_user_id === graph.actor);
+    let couple = false;
+    const roles = new Set<string>();
+    const others = new Map<string, Map<string,string>>();
     for (const edge of graph.edges.filter(e => e.member_id === person.id)) {
-      if (query.field === "role" && (self.length !== 1 || edge.related_member_id !== self[0].id)) continue;
       const target = graph.members.find(m => m.id === edge.related_member_id);
       if (edge.related_member_id && !target) continue;
       const direct = target && self.length === 1 && target.id === self[0].id;
-      lines.push(direct && /^(tochter|mutter|schwester|sohn|vater|bruder)$/u.test(key(edge.role))
-        ? person.name + " ist " + (/^(tochter|mutter|schwester)$/u.test(key(edge.role)) ? "deine " : "dein ") + edge.role + "."
-        : person.name + " · " + edge.role + (target ? " von " + target.name : ""));
+      if (query.field === "role" && !direct) continue;
+      const role = edge.role.trim();
+      if (!target) {
+        roles.add(role);
+      } else if (direct && key(role) === "partner:in") {
+        couple = true;
+      } else if (direct && /^(tochter|mutter|schwester|partnerin|ehefrau|frau|oma|tante)$/u.test(key(role))) {
+        roles.add("deine " + role);
+      } else if (direct && /^(kind|sohn|vater|bruder|partner|ehemann|mann|opa|onkel)$/u.test(key(role))) {
+        roles.add("dein " + role);
+      } else {
+        const names = others.get(role) ?? new Map<string,string>();
+        names.set(target.id,direct ? "dir" : target.name);
+        others.set(role,names);
+      }
     }
-    if (query.field === "about" && person.birthdate)
-      lines.push("Geburtstag am " + person.birthdate.split("-").reverse().join("."));
+    for (const [role,targets] of others) {
+      const names = [...targets.values()];
+      if (new Set(names.map(key)).size !== names.length)
+        return "Mehrere Profile haben denselben Namen. Wen meinst du genau?";
+      roles.add(key(role) === "partner:in" ? "mit " + joinNames(names) + " zusammen" : role + " von " + joinNames(names));
+    }
+    if (couple) {
+      const explicit = hits.filter(f => f.field === "role")
+        .map(f => roleOf(f.value.slice(f.person.length + " ist ".length)))
+        .filter(role => role === "partnerin" || role === "partner");
+      if (explicit.length === 1) {
+        roles.add(explicit[0] === "partnerin" ? "deine Partnerin" : "dein Partner");
+        couple = false;
+      }
+    }
+    for (const role of roles) stated.add(key(person.name + " ist " + role));
+    if (couple && !roles.size) roles.add("mit dir zusammen");
+    const clauses: string[] = [];
+    // A standalone role cannot identify a child or parent.
+    if (roles.size) clauses.push("ist " + joinNames([...roles]));
+    if (query.field === "about" && person.birthdate) {
+      const date = person.birthdate.split("-").reverse().join(".");
+      if (roles.size > 1 || others.size) {
+        clauses.unshift("wurde am " + date + " geboren");
+      } else {
+        clauses.push("wurde am " + date + " geboren");
+      }
+    }
+    if (clauses.length) lines.push(person.name + " " + joinNames(clauses) + ".");
+    if (couple && !roles.has("mit dir zusammen")) lines.push("Ihr beide seid zusammen.");
   }
   if (!hits.length && !lines.length) {
     const person = profiles[0]?.name ?? facts.find(f => key(f.person) === key(name))?.person;
@@ -146,7 +190,7 @@ export function familyAnswer(notes: string[], query: Question, graph?: FamilyGra
   const statements = hits.map(f => f.field === "role"
     ? f.value.replace(/ ist (?:mein|unser)(e?) /iu, " ist dein$1 ") : f.value);
   for (const statement of statements) {
-    if (!lines.includes(statement + ".")) lines.push(statement + ".");
+    if (!stated.has(key(statement)) && !lines.includes(statement + ".")) lines.push(statement + ".");
   }
   return lines.join("\n");
 }
