@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { baselinePassIds, familyNotes, familyCases, gradeFamilyAnswer } from "@/lib/ai/evals/whatsapp-family-v1";
+import { baselinePassIds, familyProfiles, familyNotes, familyCases, gradeFamilyAnswer } from "@/lib/ai/evals/whatsapp-family-v1";
+import { aboutName, aboutPerson } from "../family-context";
 import { editMemory, memoryCommand } from "../memory";
 
 it("keeps the family benchmark reproducible and distinguishes incomplete and unsafe answers", () => {
@@ -15,9 +16,11 @@ it("keeps the family benchmark reproducible and distinguishes incomplete and uns
 it("guards each supported family question without counting model handoffs as successes", () => {
   const local: number[] = [];
   for (const [index, item] of familyCases.entries()) {
-    const command = memoryCommand(item.question);
+    const command = memoryCommand(item.question) ?? aboutPerson(aboutName(item.question) ?? "", familyNotes);
     if (!command) continue;
-    const answer = editMemory({ version: 1, notes: familyNotes }, command);
+    const answer = editMemory({ version: 1, notes: familyNotes }, command, new Date(), {
+      actor: "self", edges: [], members: familyProfiles.map(m => ({ ...m, id: m.name, linked_user_id: null })),
+    });
     expect(answer.next).toBeUndefined();
     expect(gradeFamilyAnswer(item, answer.text), item.question).toBe("pass");
     local.push(index + 1);

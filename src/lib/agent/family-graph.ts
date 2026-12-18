@@ -1,0 +1,73 @@
+// A projection of one authorized family. IDs, never names, identify endpoints.
+export type FamilyGraph = {
+  members: { id: string; name: string; birthdate: string | null; linked_user_id: string | null }[];
+  edges: { member_id: string; related_member_id: string | null; role: string }[];
+  actor: string;
+};
+
+export const key = (text: string) => text.trim().normalize("NFC").toLocaleLowerCase("de");
+export const matchesRole = (role: string, wanted: string) =>
+  key(role) === wanted || (wanted === "kinder" && ["tochter", "sohn", "kind"].includes(key(role)));
+
+export function relatives(graph: FamilyGraph, wanted: string) {
+  const self = graph.members.filter(m => m.linked_user_id === graph.actor);
+  if (self.length !== 1) return [];
+  const me = self[0].id;
+  return graph.members.filter(m => m.id !== me && graph.edges.some(e =>
+    (e.member_id === m.id && e.related_member_id === me && matchesRole(e.role, wanted)) ||
+    (wanted === "kinder" && e.member_id === me && e.related_member_id === m.id &&
+      ["mutter","vater","elternteil"].includes(key(e.role)))));
+}
+
+export function profileQuestion(text: string) {
+  const q = key(text).replace(/[?!.]+$/, "");
+  if (/^(wer gehört zu (meiner|unserer) familie|welche familienmitglieder sind (in ordilo )?hinterlegt|wer ist in (meiner|unserer) familie)$/.test(q))
+    return { type: "list" } as const;
+  if (/^wer hat (bei uns )?als nächstes geburtstag$/.test(q)) return { type: "next" } as const;
+  if (/^welche geburtstage (kennst du|sind eingetragen)( aus (meiner|unserer) familie)?$/.test(q)) return { type: "dates" } as const;
+  if (/^wer ist das jüngste familienmitglied$/.test(q)) return { type: "youngest" } as const;
+  const birthday = /^(?:wann hat ([\p{L} -]+) geburtstag|welches geburtsdatum ist für ([\p{L} -]+) eingetragen)$/u.exec(q);
+  if (birthday) return { type: "birthday", name: birthday[1] ?? birthday[2] } as const;
+  const compare = /^wer ist älter,? ([\p{L} -]+) oder ([\p{L} -]+)$/u.exec(q);
+  if (compare) return { type: "compare", names: compare.slice(1) } as const;
+}
+
+export function profileAnswer(graph: FamilyGraph, query: NonNullable<ReturnType<typeof profileQuestion>>, now: Date) {
+  const { members } = graph;
+  if (!members.length) return "Ich finde hier noch keine Familienprofile.";
+  if (query.type === "list") return "In euren Familienprofilen finde ich " + members.map(m => m.name).join(", ") + ".";
+  const missing = "Dafür fehlen mir noch Geburtstage in euren Profilen.";
+  const ambiguous = "Wen genau meinst du? Ich kann den Namen keinem eindeutigen Profil zuordnen.";
+  const date = (iso: string) => iso.split("-").reverse().join(".");
+  const named = (name: string) => members.filter(m => key(m.name) === name);
+  if (query.type === "birthday") {
+    const found = named(query.name);
+    if (found.length !== 1) return ambiguous;
+    return found[0].birthdate ? found[0].name + " hat am " + date(found[0].birthdate) + " Geburtstag." : missing;
+  }
+  if (query.type === "compare") {
+    const [a,b] = query.names.map(named);
+    if (a.length !== 1 || b.length !== 1 || a[0].id === b[0].id) return ambiguous;
+    const x = a[0].birthdate, y = b[0].birthdate;
+    if (!x || !y) return missing;
+    return x === y ? "Beide sind gleich alt." : (x < y ? a : b)[0].name + " ist älter.";
+  }
+  const dated = members.flatMap(m => m.birthdate ? [{ name: m.name, iso: m.birthdate }] : []);
+  if (!dated.length) return missing;
+  if (query.type === "dates") return dated.map(m => m.name + " · " + date(m.iso)).join("\n");
+  if (query.type === "youngest") {
+    if (dated.length !== members.length) return missing;
+    const latest = dated.map(m => m.iso).sort().at(-1);
+    return "Am jüngsten in euren Profilen ist " + dated.filter(m => m.iso === latest).map(m => m.name).join(" und ") + ".";
+  }
+  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(now);
+  const upcoming = dated.map(m => {
+    let year = Number(today.slice(0,4));
+    const suffix = m.iso.slice(4);
+    while (String(year) + suffix < today || (suffix === "-02-29" && new Date(Date.UTC(year,1,29)).getUTCDate() !== 29)) year++;
+    return { name: m.name, iso: year + suffix };
+  }).sort((a,b) => a.iso.localeCompare(b.iso));
+  const next = upcoming[0].iso;
+  return "Nächster eingetragener Geburtstag am " + date(next) + " · " +
+    upcoming.filter(m => m.iso === next).map(m => m.name).join(" und ");
+}

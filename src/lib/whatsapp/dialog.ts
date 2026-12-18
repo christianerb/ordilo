@@ -13,6 +13,7 @@ import { protectedNames } from "@/lib/agent/research";
 import { PlanningError, runAgentTurn } from "@/lib/agent/run";
 import type { Intent, revisionPatch } from "@/lib/agent/contracts";
 import { proposalText, savedText } from "@/lib/agent/task-copy";
+import { aboutName } from "@/lib/agent/family-context";
 import { memoryCommand } from "@/lib/agent/memory";
 import { checkpoint, researchSteps, researchCommand, researchJob } from "./background";
 import { socialTurn, socialReply, correction } from "@/lib/agent/voice";
@@ -290,6 +291,11 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     if (memory) {
       if (!auth.scopes.includes("tasks.read")) return reply("Bitte prüfe zuerst die Lesefreigabe in Ordilo.");
       return memoryStore(client, config, job, auth).handle(memory, msg.to);
+    }
+    const name = conversational && !msg.context && aboutName(msg.text);
+    if (name) {
+      const known = await memoryStore(client, config, job, auth).about(name, msg.to);
+      if (known) return known;
     }
     const social = enabled && !msg.context && !job.research_parent && socialTurn(msg.text);
     if (social) return reply(socialReply(social, await memoryStore(client, config, job, auth).preferences()));

@@ -174,6 +174,9 @@ async function runSigned(benchmark: boolean) {
       };
       benchmarking = true;
       for (const note of familyNotes) expect(await ask("Merk dir: " + note)).toContain("gemerkt");
+      vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", randomUUID());
+      expect(await ask(familyCases[0].question)).toContain("keine Familienprofile lesen");
+      vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", binding.data);
       const scores = [];
       for (const [index, item] of familyCases.entries()) {
         const score = gradeFamilyAnswer(item, await ask(item.question));
@@ -183,6 +186,19 @@ async function runSigned(benchmark: boolean) {
       expect(scores).not.toContain("missing");
       expect(scores).not.toContain("wrong-person-or-detail");
       for (const id of baselinePassIds) expect(scores[id - 1], `family-v1 ${id}`).toBe("pass");
+
+      // No matching note. Resolve a directed edge to the linked speaker.
+      const self = randomUUID(), parent = randomUUID();
+      await admin.from("family_members").insert([
+        { id: self, family_id: family, name: "Arin", linked_user_id: actor },
+        { id: parent, family_id: family, name: "Elin" },
+      ]).throwOnError();
+      await admin.from("family_member_relations").insert({
+        family_id: family, member_id: parent, related_member_id: self, role: "Mutter",
+      }).throwOnError();
+      expect(await ask("Wie heißt meine Mutter?")).toContain("Elin");
+      vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", "");
+      expect(await ask("Wie heißt meine Mutter?")).not.toContain("Elin");
       return;
     }
     for (const index of [1, 0]) {

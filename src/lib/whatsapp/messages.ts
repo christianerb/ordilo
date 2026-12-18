@@ -48,6 +48,7 @@ export const replySchema = z.object({
   briefing: z.iso.date().optional(),
   reminder: z.boolean().optional(),
   conversational: z.boolean().optional(), calendarRead: z.boolean().optional(), calendarWrite: z.boolean().optional(),
+  familyRevision: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   memoryRevision: z.uuid().optional(),
   expires: z.string().optional(),
 });

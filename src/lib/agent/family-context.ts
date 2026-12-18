@@ -1,6 +1,7 @@
+import { key, matchesRole, profileQuestion, relatives, type FamilyGraph } from "./family-graph";
 // Derive a local index from explicit notes. No second store or automatic inference.
 type Fact = { field: "school" | "role" | "routine"; person: string; value: string };
-type Question = { kind: "family"; field: Fact["field"]; person: string; activity?: string };
+type Question = { kind: "family"; field: Fact["field"] | "about" | "relative"; person: string; activity?: string; relation?: string; day?: string; schedule?: string };
 
 export function familyFacts(notes: readonly string[]): Fact[] {
   const facts: Fact[] = [];
@@ -16,7 +17,32 @@ export function familyFacts(notes: readonly string[]): Fact[] {
   return facts;
 }
 
-export function familyQuestion(text: string): Question | undefined {
+export function aboutName(text: string) {
+  return /^was weißt du über ([\p{L}-]+)[?!.]*$/u.exec(key(text))?.[1];
+}
+
+export function aboutPerson(name: string, notes: string[], graph?: FamilyGraph): Question | undefined {
+  if (graph?.members.some(m => key(m.name) === name) || familyFacts(notes).some(f => key(f.person) === name))
+    return { kind: "family", field: "about", person: name };
+}
+
+export function familyQuestion(text: string): Question | { kind: "profiles"; query: NonNullable<ReturnType<typeof profileQuestion>> } | undefined {
+  const query = profileQuestion(text);
+  if (query) return { kind: "profiles", query };
+  const q = key(text).replace(/[?!.]+$/, "").replace(/^und /,"").replace(/ +/g," ");
+  const relative = /^wie (?:heißt|heißen) (?:noch mal )?mein(?:e)? (tochter|sohn|kinder|partner|partnerin|frau|mann|mutter|vater|bruder|schwester)$/.exec(q);
+  if (relative) return { kind: "family", field: "relative", person: "", relation: relative[1] };
+  const place = /^(?:(?:auf|in) welche schule geht (.+)|wo geht (.+) zur schule|wie heißt die schule (?:von (.+)|mein(?:er|es) (tochter|sohn)s?))$/u.exec(q);
+  if (place) return { kind: "family", field: "school", person: place[1] ?? place[2] ?? place[3] ?? "", relation: place[4] };
+  const when = /^(?:an welchem tag|wann|um wie viel uhr) (?:geht|hat) ([\p{L}-]+) (?:zum )?([\p{L}-]+)$/u.exec(q);
+  if (when && /^(schwimmen|training|fußball|musik|ballett|sport|klavier|tennis)$/.test(when[2]))
+    return { kind: "family", field: "routine", person: when[1], activity: when[2] };
+  const training = /^(?:um wie viel uhr|wann) ist ([\p{L}-]+)s schwimmtraining$/u.exec(q);
+  if (training) return { kind: "family", field: "routine", person: training[1], activity: "schwimmen" };
+  const schedule = /^wer hat ((?:montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)s um (?:[01]?\d|2[0-3])(?::[0-5]\d)? uhr [\p{L}-]+)$/u.exec(q);
+  if (schedule) return { kind: "family", field: "routine", person: "", schedule: schedule[1] };
+  const day = /^was macht ([\p{L}-]+) ((?:montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)s)$/u.exec(q);
+  if (day) return { kind: "family", field: "routine", person: day[1], day: day[2] };
   const role = /^wer ist ([\p{L}-]+) (?:bei uns|in unserer familie)[?!.]*$/iu.exec(text);
   if (role) return { kind: "family", field: "role", person: role[1] };
   const school = /^welche (?:schule|kita) besucht ([\p{L}-]+)[?!.]*$/iu.exec(text);
@@ -25,10 +51,46 @@ export function familyQuestion(text: string): Question | undefined {
   if (routine) return { kind: "family", field: "routine", person: routine[1], activity: routine[2].toLowerCase() };
 }
 
-export function familyAnswer(notes: string[], query: Question) {
-  const hits = familyFacts(notes).filter(f => f.person.toLowerCase() === query.person.toLowerCase() &&
-    f.field === query.field && (!query.activity || f.value.toLowerCase().split(" ").includes(query.activity)));
-  if (!hits.length) return "Dazu habe ich keine passende Familiennotiz. Mit „Merk dir“ kannst du mir das sagen.";
-  if (query.field !== "routine" && hits.length > 1) return "Ich habe mehrere Angaben dazu. Welche stimmt noch?\n" + hits.map(f => "• "+f.value).join("\n");
-  return "So hast du es mir gesagt\n"+hits.map(f => "„"+f.value+"“").join("\n");
+export function familyAnswer(notes: string[], query: Question, graph?: FamilyGraph) {
+  const facts = familyFacts(notes);
+  let name = query.person;
+  const missing = "Dazu habe ich keine passende Familiennotiz." + (graph ? "" : " Auf Familienprofile habe ich hier keinen Zugriff.");
+  if (query.schedule) {
+    const matches = facts.filter(f => f.field === "routine" && key(f.value) === key(f.person) + " hat " + query.schedule);
+    return matches.length ? "Aus deinen Notizen\n" + matches.map(f => f.value).join("\n") : missing;
+  }
+  if (query.relation) {
+    const linked = graph ? relatives(graph, query.relation) : [];
+    const names = new Map(linked.map(m => [key(m.name), m.name]));
+    for (const f of facts) {
+      if (f.field === "role" && matchesRole(f.value.split(" ").at(-1)!,query.relation)) names.set(key(f.person), f.person);
+    }
+    if (!names.size) return missing;
+    if (names.size < linked.length) return "Mehrere Profile haben denselben Namen. Wen meinst du genau?";
+    if (query.field === "relative") return "Dazu finde ich " + [...names.values()].join(" und ") + ".";
+    if (names.size !== 1) return "Wen meinst du genau? " + [...names.values()].join(" oder ") + "?";
+    name = [...names.values()][0];
+  }
+  const profiles = graph?.members.filter(m => key(m.name) === key(name)) ?? [];
+  if (profiles.length > 1) return "Mehrere Profile haben denselben Namen. Wen meinst du genau?";
+  const hits = facts.filter(f => key(f.person) === key(name) &&
+    (query.field === "about" || f.field === query.field) &&
+    (!query.day || key(f.value).split(" ").includes(query.day)) &&
+    (!query.activity || key(f.value).split(" ").includes(query.activity)));
+  const lines: string[] = [];
+  if (graph && profiles.length && (query.field === "role" || query.field === "about")) {
+    const person = profiles[0];
+    for (const edge of graph.edges.filter(e => e.member_id === person.id)) {
+      const target = graph.members.find(m => m.id === edge.related_member_id);
+      if (edge.related_member_id && !target) continue;
+      lines.push(person.name + " · " + edge.role + (target ? " von " + target.name : ""));
+    }
+    if (query.field === "about" && person.birthdate)
+      lines.push("Geburtstag am " + person.birthdate.split("-").reverse().join("."));
+  }
+  if (!hits.length && !lines.length) return missing;
+  if ((query.field === "school" || query.field === "role") && hits.length > 1)
+    return "Ich habe mehrere Angaben dazu. Welche stimmt noch?\n" + hits.map(f => "• "+f.value).join("\n");
+  if (hits.length) lines.push("Aus deinen Notizen\n" + hits.map(f => "„"+f.value+"“").join("\n"));
+  return lines.join("\n");
 }

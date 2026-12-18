@@ -1,5 +1,6 @@
 import "server-only";
 import { conversationalPilot, taskCapabilities } from "@/lib/agent/capabilities";
+import { profilesAllowed } from "./family";
 import { archiveEnabled } from "./selected-archive";
 
 export const calendarPrefix = /^(?:(verschiebe|lösche)\s+(?:den\s+)?)?termin\s+/iu;
@@ -18,6 +19,7 @@ export function permissions(binding: string, recipient: string, scopes: readonly
   if (consent && tasks.create) lines.push("Aufgaben lege ich erst nach deinem Klick an.");
   if (consent && (tasks.update || tasks.complete)) lines.push("Ändern und Abhaken musst du ebenfalls bestätigen.");
   if (chat) {
+    lines.push(profilesAllowed(binding, recipient) ? "Ich darf Namen, Beziehungen und Geburtstage aus euren Familienprofilen lesen." : "Familienprofile sind gesperrt.");
     lines.push("Erinnerungen, einmalige Briefings und die Ablage von Dateien bestätigst du einzeln.");
     if (process.env.ORDILO_AGENT_WEB === "1") lines.push("Ich kann auf öffentlichen Seiten recherchieren.");
     if (process.env.ORDILO_AGENT_CALENDAR_BINDING === binding) lines.push("Ich darf die Kalenderbelegung prüfen.");
