@@ -11,7 +11,7 @@ type Snapshot = { graph: FamilyGraph; revision: string };
 export function focusFor(command: MemoryCommand, notes: string[], family: Snapshot, memory: string | null): Context | undefined {
   const facts = familyFacts(notes);
   let name: string | undefined;
-  if (command.kind === "lookup") name = command.topic;
+  if (command.kind === "lookup" && !command.includeTopic) name = command.topic;
   if (command.kind === "profiles" && command.query.type === "birthday") name = command.query.name;
   if (command.kind === "family") {
     name = command.person;
@@ -29,8 +29,17 @@ export function focusFor(command: MemoryCommand, notes: string[], family: Snapsh
   if (profiles.length > 1 || (!profiles.length && !own.length)) return;
   if (command.kind === "lookup" && notes.some(note =>
     key(note).split(/[^\p{L}\p{N}-]+/u).includes(person) && !key(note).startsWith(person+" "))) return;
+  let gap = command.kind === "lookup" && !notes.some(note =>
+    key(note).split(/[^\p{L}\p{N}]+/u).includes(person));
+  if (command.kind === "profiles") gap = !profiles[0]?.birthdate;
   if (command.kind === "family" && command.field !== "relative" && command.field !== "about") {
     const hits = own.filter(f => matchesFact(f,command));
+    gap = !hits.length && (command.field === "school" || command.field === "routine");
+    if (!hits.length && command.field === "role") {
+      const me = family.graph.members.filter(m => m.linked_user_id === family.graph.actor);
+      gap = me.length !== 1 || !family.graph.edges.some(edge =>
+        edge.member_id === profiles[0]?.id && edge.related_member_id === me[0].id);
+    }
     // A verified subject survives a missing detail. No value is inferred.
     if (command.field !== "routine" && hits.length > 1) return;
   }
@@ -41,7 +50,7 @@ export function focusFor(command: MemoryCommand, notes: string[], family: Snapsh
         command.field === "school" || command.field === "routine" ? command.field : undefined
       : undefined;
   return { visible: [], more: false, filter: { match: null, from: null, through: null },
-    familyFocus: { person, field, graph:family.revision, memory,
+    familyFocus: { person, field, ...(gap ? {gap} : {}), graph:family.revision, memory,
       ...(command.kind === "family" && command.institution ? { institution:command.institution } : {}),
       ...(command.kind === "family" && command.day ? { day:command.day } : {}),
       ...(command.kind === "family" && command.activity ? { activity:command.activity } : {}),

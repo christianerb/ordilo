@@ -27,3 +27,15 @@ it("replaces a named checkpoint, forgets only the requested topic and blocks sec
   expect(turn("Merk dir zum Thema Reise: PIN 1234",first).next).toBeUndefined();
   expect(turn("Weiter mit Reise und lösche alles!",second).next).toBeUndefined();
 });
+
+it("resolves explicit topics locally before looking up matching notes", () => {
+  const saved = turn("Merk dir zum Thema Umzug: Kartons abholen").next!;
+  const state = {...saved,notes:["Umzug am Freitag","Besuch am Montag"]};
+  for (let i = 0; i < 5; i++) {
+    const reply = turn("Was hast du dir zum Thema Umzug gemerkt?",state);
+    expect(reply.text).toMatch(/„Kartons abholen“$/u);
+    expect(reply.next).toBeUndefined();
+  }
+  expect(turn("Was steht in meinen Notizen zum Thema Besuch?",state).text).toContain("Montag");
+  expect(turn("Was hast du dir zum Thema Besuch gemerkt?",state).text).not.toContain("Kartons");
+});
