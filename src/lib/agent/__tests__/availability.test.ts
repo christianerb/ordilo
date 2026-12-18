@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { occupied } from "../availability";
+import { occupied, overlapNotice } from "../availability";
 
 const event = { title: "Privat", starts_on: "2027-10-04", ends_on: "2027-10-04", recurrence: "weekly",
   recurrence_until: null, recurrence_exceptions: ["2027-10-11"] };
@@ -10,4 +10,16 @@ it("covers recurrences, exceptions and multi-day overlaps without revealing titl
 it("never reports a free calendar from incomplete data", () => {
   expect(() => occupied(Array(501).fill(event), "2027-10-11", "2027-10-22")).toThrow();
   expect(() => occupied([], "2027-01-01", "2027-10-22")).toThrow();
+});
+
+it("warns before overlapping a recurring event without disclosing details", () => {
+  const row = { ...event, id: "00000000-0000-4000-8000-000000000001", all_day: false, starts_time: "15:00:00", ends_time: "16:00:00" };
+  const slot = { day: "2027-10-18", start: "15:30", end: "16:30" };
+  const warning = overlapNotice([row],slot);
+  expect(warning).toContain("schon ein Termin");
+  expect(warning).not.toContain("Privat");
+  expect(overlapNotice([row],{ ...slot, id: row.id })).toBe("");
+  expect(overlapNotice([row],{ ...slot, day: "2027-10-11" })).toBe("");
+  expect(overlapNotice([row],{ ...slot, start: "16:00" })).toBe("");
+  expect(overlapNotice([row],{ ...slot, start: "14:00", end: "15:00" })).toBe("");
 });
