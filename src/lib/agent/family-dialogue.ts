@@ -21,7 +21,7 @@ function clarify(focus: Focus) {
 // Missing fields share a conversational pattern across people. Only the
 // current reader supplies a name or value. History cannot authorize a fact.
 export function dialogueIdentity(focus: Focus, text: string) {
-  return JSON.stringify(focus.gap ? ["gap",focus.field,focus.institution ?? ""] :
+  return JSON.stringify(focus.gap ? ["gap",focus.field,focus.field === "school" ? focus.institution ?? "schule" : ""] :
     ["answer",focus.person,focus.field,text]);
 }
 
