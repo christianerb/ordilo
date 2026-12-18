@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { familyRun, familySamples, readBaseline, recordRun } from "@/lib/ai/evals/family-baseline";
+import { sample, type Sample } from "@/lib/ai/evals/benchmark";
 import { flowTracker } from "@/lib/ai/evals/ordilo-flows";
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
@@ -12,7 +14,7 @@ import { createClient as adminClient } from "@/lib/supabase/admin";
 import { appendFileSync } from "node:fs";
 import { familyReport } from "@/lib/ai/evals/family-report";
 import { family100 } from "@/lib/ai/evals/family-100";
-import { baselinePassIds, familyCases, familyNotes, familyProfiles } from "@/lib/ai/evals/whatsapp-family-v1";
+import { familyCases, familyNotes, familyProfiles } from "@/lib/ai/evals/whatsapp-family-v1";
 
 let benchmarking = false;
 let plannedRead = false;
@@ -94,9 +96,18 @@ vi.mock("@/lib/analytics/api-usage", () => ({
 
 const localTest = it.runIf(process.env.ORDILO_WA_LOCAL === "1");
 localTest("runs signed messages against disposable local Supabase", () => runSigned(false), 20000);
-localTest("benchmarks family questions with signed WhatsApp turns", () => runSigned(true), 90000);
+localTest("benchmarks family questions with signed WhatsApp turns", async () => {
+  const rounds: Sample[][] = [];
+  const count = process.env.ORDILO_BENCH_REPEAT === "3" ? 3 : 1;
+  for (let i=0; i<count; i++) await runSigned(true, rounds);
+  const baseline = readBaseline(process.env.ORDILO_BENCH_BASE ?? "docs/quality/family-baseline.json");
+  const result = recordRun(familyRun(rounds), "family", baseline);
+  expect(result.regressions).toEqual([]);
+  expect(result.unstable).toEqual([]);
+  expect(rounds.flat().filter(s => ["missing","wrong-person-or-detail","error"].includes(s.outcome))).toEqual([]);
+}, 270000);
 
-async function runSigned(benchmark: boolean) {
+async function runSigned(benchmark: boolean, rounds: Sample[][] = []) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
   expect(url).toMatch(/^http:\/\/(localhost|127\.0\.0\.1):\d+$/);
   const number = "49123456789";
@@ -188,7 +199,7 @@ async function runSigned(benchmark: boolean) {
       vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", randomUUID());
       expect(await ask(familyCases[0].question)).toContain("keine Familienprofile lesen");
       vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", binding.data);
-      const scores = [];
+      const scores: Sample["outcome"][] = [];
       const times: number[] = [];
       expect(new Set(family100.map(item => item.question)).size).toBe(100);
       for (const [index, item] of family100.entries()) {
@@ -198,21 +209,14 @@ async function runSigned(benchmark: boolean) {
         const score = item.grade(await ask(item.question));
         const elapsed = Math.round(performance.now() - start);
         times.push(elapsed);
-        scores.push(score);
+        scores.push(sample.shape.outcome.parse(score));
         process.stdout.write(`family100 ${index + 1} ${item.group} ${score} ${elapsed}ms\n`);
       }
       vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", binding.data);
       const report = familyReport(scores, times);
       process.stdout.write(report);
-      if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, report);
-      // Each existing success is protected independently. New wins cannot offset regressions.
-      const unresolved = new Set([22,32,33,34,35,36,38,39,41,42,43,45,49,50,51,52,53,54,55,59,60,61,62,63,66,70,72,74,75,76,80]);
-      scores.forEach((score,i) => {
-        if (!unresolved.has(i+1)) expect(score, family100[i].question).toBe("pass");
-      });
-      expect(scores).not.toContain("missing");
-      expect(scores).not.toContain("wrong-person-or-detail");
-      for (const id of baselinePassIds) expect(scores[id - 1], `family-v1 ${id}`).toBe("pass");
+
+      rounds.push(familySamples(scores, times));
 
       // Inject the same structured plan in each locale. This tests execution, not model accuracy.
       plannedRead = true;
