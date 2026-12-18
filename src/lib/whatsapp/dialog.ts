@@ -133,26 +133,22 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     return reply("Die Hintergrundrecherche ist für diese Nachricht nicht verfügbar.");
   }
   let uncertainProfile: "birthday" | "school" | undefined;
-  let priorSubject: import("@/lib/agent/family-focus").Focus | undefined;
+
   async function pilot() {
     if (uncertainProfile) {
       // Reparse only the person. No public tools or writes on a private profile fallback.
       const { runLoop } = await import("@/lib/agent/loop");
       const { masked } = await import("@/lib/agent/conversation");
       const decision = await runLoop(auth.actor, {
-        allowFamily: true, allowFamilyFollowUp: !!priorSubject, reads: {}, message: JSON.stringify({ current: masked(msg.text) }),
+        allowFamily: true, reads: {}, message: JSON.stringify({ current: masked(msg.text) }),
         instructions: uncertainProfile === "birthday"
           ? "Extract the exact personal name for a birthday lookup via familyRead. Exclude filler words. If ambiguous, finish."
-          : "Resolve only the subject of a school lookup. For an explicit relative use familyRead. Use familyFollowUp only for a singular pronoun with no explicit name or relative. Otherwise finish.",
+          : "Use familyPath only for an explicit relationship chain or a relative of a named anchor. Resolve only the school field. Otherwise finish.",
       }).catch(() => { throw new PlanningError("Private profile unavailable"); });
       if (uncertainProfile === "school") {
-        const store = memoryStore(client,config,job,auth);
-        if (decision.kind === "familyFollowUp" && decision.field === "school" && priorSubject)
-          return store.handle(resolveFollowUp("school",priorSubject.person),msg.to,{ focus: priorSubject, current: msg.text });
-        if (decision.kind === "family" && decision.intent.field === "school" && decision.intent.relative) {
-          const command = resolveFamilyIntent(decision.intent,msg.text);
-          if (command) return store.handle(command,msg.to);
-        }
+        if (decision.kind === "familyPath" && decision.query.field === "school" &&
+            (decision.query.anchor || decision.query.steps.length > 1))
+          return memoryStore(client,config,job,auth).path(decision.query,msg.text,msg.to);
         return reply("Dazu habe ich keine passende Familiennotiz. Wen meinst du genau?");
       }
       if (decision.kind === "family" && decision.intent.field === "birthday") {
@@ -368,11 +364,19 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       if (conversational && !msg.context && !msg.part && !job.research_parent && profilesAllowed(job.binding,msg.to)) {
         if (memory.kind === "profiles" && memory.query.type === "birthday" && memory.query.name.includes(" ") &&
             !await store.hasProfile(memory.query.name,msg.to)) uncertainProfile = "birthday";
-        if (memory.kind === "family" && memory.field === "school" && memory.person &&
-            !await store.hasSubject(memory.person,msg.to)) {
-          const history = await client.rpc("wa_agent_context", lease);
-          if (!history.error && history.data) priorSubject = readContext(config,job.binding,auth,history.data)?.familyFocus;
-          if (priorSubject || memory.person.includes(" ")) uncertainProfile = "school";
+        if (memory.kind === "family" && memory.field === "school" && memory.person) {
+          // The local parser recognizes German clauses. Only a singular subject pronoun
+          // can inherit context. Unknown names never fall back to the last person.
+          const pronoun = /^(?:er|sie|es)$/u.test(memory.person);
+          if ((pronoun || memory.person.includes(" ")) && !await store.hasSubject(memory.person,msg.to)) {
+            if (pronoun) {
+              const history = await client.rpc("wa_agent_context", lease);
+              const focus = !history.error && history.data && readContext(config,job.binding,auth,history.data)?.familyFocus;
+              if (!focus) return reply("Wen genau meinst du?");
+              return store.handle(resolveFollowUp("school",focus.person),msg.to,{ focus, current: msg.text });
+            }
+            uncertainProfile = "school";
+          }
         }
       }
       if (!uncertainProfile) return store.handle(memory,msg.to);

@@ -25,7 +25,7 @@ let measuring = false;
 let decisions: string[] = [];
 let benchmarking = false;
 let docRead = false;
-let pathRead = false;
+let pathRead: boolean | "school" = false;
 let plannedRead = false;
 let followUp = false;
 let transcript = "Wann geht es los?";
@@ -72,7 +72,7 @@ vi.mock("@/lib/analytics/api-usage", () => ({
         expect(JSON.stringify(request.input)).not.toMatch(/Olin|Elin|Moorweg|Parkweg/);
       }
       const [name, args] = docRead ? ["familyDocument", { anchor: null, steps: ["mother"], terms: ["Wandertag"] }]
-        : pathRead ? ["familyPath", { field: "names", anchor: null, steps: ["mother","father"] }]
+        : pathRead ? ["familyPath", { field: pathRead === "school" ? "school" : "names", anchor: null, steps: ["mother","father"] }]
         : followUp ? ["familyFollowUp", { field: "school" }]
         : plannedRead ? ["familyRead", { field: "school", relative: "daughter", person: null }]
         : benchmarking ? ["finish", { text: "Modellübergabe" }]
@@ -270,6 +270,13 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = []) {
       expect(await ask("Wie heißt meine Tochter?")).toContain("Liora");
       followUp = true;
       expect(await ask("Und wo geht sie zur Schule?")).toContain("Birkenhain");
+      expect(await ask("Wo geht Mira zur Schule?")).not.toContain("Birkenhain");
+      followUp = false;
+      plannedRead = true;
+      expect(await ask("Wie heißt die Schule von Milas Tochter?")).toContain("Wen meinst du");
+      plannedRead = false;
+      expect(await ask("Wie heißt meine Tochter?")).toContain("Liora");
+      followUp = true;
       expect(await ask("Where does she go to school?")).toContain("Birkenhain");
       followUp = false;
       expect(await ask("Wie heißt mein Sohn?")).toContain("Jorin");
@@ -294,6 +301,9 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = []) {
       }).throwOnError();
       pathRead = true;
       expect(await ask("Who is my maternal grandfather?")).toContain("Olin");
+      pathRead = "school";
+      expect(await ask("Merk dir: Olin besucht die Schule Nord")).toContain("gemerkt");
+      expect(await ask("Wie heißt die Schule von dem Vater meiner Mutter?")).toContain("Schule Nord");
       pathRead = false;
 
       const docs = await admin.from("documents").insert(["Moorweg","Parkweg"].map(place => ({
