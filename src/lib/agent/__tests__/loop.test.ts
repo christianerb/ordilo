@@ -101,3 +101,15 @@ it("anchors durations to receipt across midnight and rejects out-of-window offse
   await expect(request(7)).resolves.toMatchObject({ reminder: { at: "2026-03-29T00:04:00.000Z" } });
   for (const minutes of [0, -1, 1381]) await expect(request(minutes)).rejects.toThrow();
 });
+
+it("restricts family documents to a direct, authorized private question", async () => {
+  const query = { anchor: "Naomi", steps: [], terms: ["Schulfest"] };
+  const request = (family: boolean, archive: boolean, researchOnly = false, previous = false) =>
+    decide(new MockLanguageModelV3({ doGenerate: [...(previous ? [call("count")] : []),call("familyDocument",query)] }),
+      { ...input, allowFamily: family, allowFamilyDocuments: archive, researchOnly },new AbortController().signal);
+  await expect(request(true,true)).resolves.toEqual({ kind: "familyDocument", query });
+  await expect(request(false,true)).rejects.toThrow();
+  await expect(request(true,false)).rejects.toThrow();
+  await expect(request(true,true,true)).rejects.toThrow();
+  await expect(request(true,true,false,true)).rejects.toThrow();
+});

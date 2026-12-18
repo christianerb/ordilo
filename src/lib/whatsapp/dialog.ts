@@ -1,3 +1,4 @@
+import { archiveEnabled, memberSearch } from "./selected-archive";
 import "server-only";
 import { z } from "zod";
 import { externalTaskWriteSchema, taskSummarySchema } from "@ordilo/action-contract";
@@ -48,7 +49,7 @@ const stale = reply("Diese Auswahl ist nicht mehr gültig. Bitte frag noch einma
 
 export async function dialog(client: ReturnType<typeof createClient>, config: Config, job: Job,
   auth: { actor: string; family: string; scopes: string[] }, msg: Inbound,
-  fileTask?: { title: string; due_date: string }): Promise<Reply | null> {
+  fileTask?: { title: string; due_date: string }, unlinkedFileQuestion = false): Promise<Reply | null> {
   const reads = channelTaskReads(client, { provider: "whatsapp", binding: job.binding, digest: job.subject });
   const enabled = whatsappPilot(job.binding);
   const conversational = conversationalPilot(job.binding, msg.to) && auth.scopes.includes("tasks.read");
@@ -132,6 +133,19 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     return reply("Die Hintergrundrecherche ist für diese Nachricht nicht verfügbar.");
   }
   async function pilot() {
+    if (unlinkedFileQuestion) {
+      if (!conversational || !profilesAllowed(job.binding,msg.to) || !archiveEnabled(job.binding) ||
+          process.env.ORDILO_AGENT_CALENDAR_BINDING !== job.binding || job.research_parent) return stale;
+      const { runLoop } = await import("@/lib/agent/loop");
+      const { masked } = await import("@/lib/agent/conversation");
+      const decision = await runLoop(auth.actor, {
+        allowFamily: true, allowFamilyDocuments: true, reads: {},
+        instructions: "For an explicit family document question with a person and topic, use familyDocument. Otherwise finish.",
+        message: JSON.stringify({ current: masked(msg.text) }),
+      }).catch(() => { throw new PlanningError("Document question unavailable"); });
+      if (decision.kind === "familyDocument") return memberSearch(client,config,job,auth,msg.to,msg.text,decision.query);
+      return reply("Schick mir die Datei oder antworte direkt auf die Ablagebestätigung.");
+    }
     if (conversational && msg.part?.purpose === "clock") {
       return reply("Woran und wann soll ich dich erinnern? Schreib mir bitte beides zusammen, dann kannst du es bestätigen.");
     }
@@ -222,6 +236,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         const done = job.research_parent && msg.run ? msg.run.results : [];
         if (msg.run && (msg.run.revision !== currentProfile.revision || done.length >= steps.length)) return stale;
         const answer = await converse({
+          allowFamilyDocuments: archiveEnabled(job.binding) && process.env.ORDILO_AGENT_CALENDAR_BINDING === job.binding,
           allowFamilyFollowUp: !!focus && focus.memory === currentProfile.revision,
           allowFamily: !job.research_parent && (!msg.context || !!focus) && profilesAllowed(job.binding, msg.to),
           actor: auth.actor, received: job.received_at, text: steps[done.length], reads,
@@ -255,6 +270,8 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           const store = memoryStore(client, config, job, auth);
           return store.handle(resolveFollowUp(field, focus.person), msg.to, { focus, current: msg.text });
         }
+        if (answer?.familyDocument) return memberSearch(client,config,{ ...job, binding: job.binding },auth,
+          msg.to,msg.text,answer.familyDocument);
         if (answer?.familyPath) return memoryStore(client,config,job,auth).path(answer.familyPath,msg.text,msg.to);
         if (answer?.familyIntent) {
           const command = resolveFamilyIntent(answer.familyIntent, msg.text);

@@ -1,3 +1,7 @@
+import { containsTerms, uniqueDocumentLine, type FamilyDocument } from "@/lib/agent/family-document";
+import { resolveSubject } from "@/lib/agent/family-path";
+import { loadFamily } from "./family";
+import type { Config } from "./config";
 import "server-only";
 import { z } from "zod";
 import type { createClient } from "@/lib/supabase/admin";
@@ -32,9 +36,11 @@ async function eligible(client: Client, job: Job, owner: Owner, ids: string[]) {
 
 const quote = (text: string) => "„"+text+"“";
 
-export async function archiveAllowed(client: Client, job: Job, owner: Owner, id: string, text: string) {
+export async function archiveAllowed(client: Client, job: Job, owner: Owner, id: string, text: string, member?: string) {
   if (!selected(job.binding).includes(id)) return false;
   const [doc] = await eligible(client,job,owner,[id]);
+  if (member && (!doc || process.env.ORDILO_AGENT_CALENDAR_BINDING !== job.binding ||
+      !(await linkedDocuments(client,owner,member,[id])).has(id))) return false;
   const line = text.slice(1,-1);
   return !!line && quote(line) === text && !!doc?.ocr_text && doc.ocr_text.includes(line);
 }
@@ -55,4 +61,44 @@ export async function archiveSearch(client: Client, job: Job, owner: Owner, inpu
     if (hit) return { ...reply(quote(hit.text)), archiveDoc: doc.id };
   }
   return reply("In den freigegebenen Texten finde ich dazu keine eindeutige Stelle. Hast du ein anderes Stichwort?");
+}
+
+// A calendar link establishes relevance, never a new right to read a document.
+async function linkedDocuments(client: Client, owner: Owner, member: string, ids: string[]) {
+  const linked = new Set<string>();
+  if (!ids.length) return linked;
+  const events = await client.from("calendar_events").select("id,document_id,responsible_member_id")
+    .eq("family_id",owner.family).in("document_id",ids).limit(101);
+  if (events.error || events.data.length > 100) throw Error("Calendar links unavailable");
+  if (!events.data.length) return linked;
+  const attendees = await client.from("calendar_event_attendees").select("event_id")
+    .eq("family_member_id",member).in("event_id",events.data.map(e => e.id));
+  if (attendees.error) throw Error("Attendance unavailable");
+  const attending = new Set(attendees.data.map(a => a.event_id));
+  for (const event of events.data) {
+    if (event.document_id && (event.responsible_member_id === member || attending.has(event.id))) linked.add(event.document_id);
+  }
+  return linked;
+}
+
+export async function memberSearch(client: Client, config: Config, job: Job, owner: Owner, to: string,
+  current: string, query: FamilyDocument): Promise<Reply> {
+  const missing = { private: true, text: "Ich finde keine eindeutige Stelle in den freigegebenen Terminunterlagen. Welches Dokument meinst du?" };
+  const ids = selected(job.binding);
+  if (!ids.length || process.env.ORDILO_AGENT_CALENDAR_BINDING !== job.binding ||
+      !owner.scopes.includes("tasks.read") || !containsTerms(current,query.terms)) return missing;
+  const consent = await client.rpc("wa_memory_read",{ job: job.id, claim: job.lease });
+  if (consent.error || !consent.data) return missing;
+  const family = await loadFamily(client,config,job.binding,to,owner);
+  const member = family && resolveSubject(family.graph,query,current);
+  if (!family || !member) return { private: true, text: "Für wen soll ich in den Unterlagen nachsehen?" };
+  const links = await linkedDocuments(client,owner,member.id,ids);
+  const docs = await eligible(client,job,owner,[...links]);
+  const hit = uniqueDocumentLine(docs,query.terms);
+  if (!hit || hit.text.length > 550) return missing;
+  const lines = passages([{ page_number:null,ocr_markdown:hit.text }],query.terms.join(" "));
+  if (lines.length !== 1 || lines[0].text !== hit.text) return missing;
+  return { private: true, conversational: true, fileSearch: true, calendarRead: true,
+    archiveMember: member.id, archiveDoc: hit.id, text: quote(hit.text),
+    familyRevision: family.revision, memoryRevision: consent.data.revision ?? undefined };
 }
