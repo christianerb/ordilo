@@ -109,3 +109,17 @@ it.each(["Ping me in twenty minutes about the laundry", "Avísame a las seis", "
     });
     expect((await converse({ actor: "actor", received, profile, reads, text }))?.reminderOffer).toBeUndefined();
   });
+
+it("signals a local subject without its identity only on permitted private turns", async () => {
+  for (const allowFamily of [false,true]) {
+    vi.mocked(runLoop).mockImplementationOnce(async (_,input) => {
+      expect(input.allowFamilyFollowUp).toBe(allowFamily);
+      expect(input.instructions.includes("familyFollowUp")).toBe(allowFamily);
+      expect(JSON.parse(input.message)).not.toHaveProperty("previous");
+      return allowFamily ? { kind: "familyFollowUp", field: "routine" } : { kind: "tasks" };
+    });
+    const answer = await converse({ actor: "actor", profile, reads, received, text: "Et ses habitudes ?",
+      allowFamily, allowFamilyFollowUp: true });
+    expect(answer?.familyFollowUp).toBe(allowFamily ? "routine" : undefined);
+  }
+});
