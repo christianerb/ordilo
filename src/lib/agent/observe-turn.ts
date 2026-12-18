@@ -7,7 +7,7 @@ import {groundObservation,observationPrompt,observationSchema,type ObservationIn
 
 const gapReply = z.strictObject({kind:z.enum(["institution_name","other"])});
 
-// Evaluation only until consent, storage and deletion are in place.
+// Only call after consent and scope checks or with synthetic evaluation data.
 export async function observeTurn(actor:string,input:ObservationInput) {
   const prompt=observationPrompt(input);
   const gap=prompt.answeringEducationGap;

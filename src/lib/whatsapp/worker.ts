@@ -18,6 +18,7 @@ import { dialogueIdentity, familyDialogue } from "@/lib/agent/family-dialogue";
 import { readContext, storeContext } from "./context";
 import { channelTaskReads } from "@/lib/channels/tasks";
 import { digest, open, seal, whatsappConfig, type Config } from "./config";
+import { stageLearning, runLearning, confirmTranscript } from "./learning";
 import { inbound, replySchema, type Inbound, type Reply } from "./messages";
 
 type Backend = ReturnType<typeof createClient>;
@@ -37,7 +38,7 @@ async function authority(client: Backend, job: Job) {
 }
 
 async function reply(config: Config, client: Backend, job: Job, msg: Inbound, auth: Access | undefined,
-  timing: (sample: VoiceTiming) => void): Promise<Reply | null> {
+  timing: (sample: VoiceTiming) => void, capture:(text:string)=>void): Promise<Reply | null> {
   const info = (text: string) => ({ text, private: false });
   if (/^(hilfe|support)[?!.]?$/i.test(msg.text) && job.binding && auth?.scopes.includes("tasks.read") && conversationalPilot(job.binding, msg.to)) {
     return { private: true, text: "Sprich mir deine Frage direkt hier ein oder schreib mir. PDFs, JPGs und PNGs bis 4 MB lege ich nach deinem Okay ab. Mit „Suche in meinen Dateien nach Elternabend“ finde ich Stellen aus den letzten 24 Stunden. „Offene Aufgaben“ zeigt deine Liste. „Automatisches Lernen“ zeigt dir, was ich mir merken darf. „Stopp“ trennt WhatsApp. Hilfe gibt’s bei info@ordilo.de." };
@@ -48,6 +49,10 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
     return info("Öffne in Ordilo die Verbindungen und aktualisiere die Liste. Prüfe deine Nummer und gib den Zugriff frei.");
   }
   if (!auth || !job.binding) return info("Öffne in Ordilo die Einstellungen und verbinde WhatsApp unter „Verbindungen“.");
+  if (msg.button?.startsWith("transcript:")) {
+    const confirmed=await confirmTranscript(client,config,{...job,binding:job.binding},msg);
+    return {private:true,text:confirmed?"Danke, dann prüfe ich die Schulangabe.":"Das Transkript lässt sich hier nicht mehr bestätigen."};
+  }
   if (job.research_parent) {
     const { dialog } = await import("./dialog");
     return dialog(client, config, { ...job, binding: job.binding }, auth, msg);
@@ -63,6 +68,7 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
       return current?.actor === auth.actor && current.family === auth.family;
     }, timing);
     if ("error" in result) return privateReply(result.error);
+    capture(result.text);
     msg = { command: "text", text: result.text, to: msg.to, context: msg.context };
   }
   if (msg.command === "text" && researchCommand(msg.text)) {
@@ -217,9 +223,23 @@ async function processJob(client: Backend, config: Config, job: Job) {
       const timing = (sample: VoiceTiming) => {
         measurement = recordVoiceTiming(client, job, sample);
       };
-      const [response] = await Promise.all([reply(config, client, job, msg, auth, timing), receipt]);
+      let transcript:string | undefined;
+      const [response] = await Promise.all([reply(config, client, job, msg, auth, timing, text=>{transcript=text;}), receipt]);
       await measurement;
       if (!response) return; // A split or memory edit already checkpointed the job.
+      if (auth && job.binding && !job.research_parent && !response.buttons && !response.fileSearch &&
+          response.conversational && response.memoryRevision && !response.deferred && !response.calendarWrite && !response.calendarRead && !response.archiveDoc && !response.reminder) {
+        try {
+          if (!msg.voice || (transcript && response.text.length+transcript.length<900)) {
+            const button=await stageLearning(client,config,{...job,binding:job.binding},auth,msg,transcript);
+            if (button) {
+              response.private=true;
+              response.text+="\n\nHabe ich dich richtig verstanden? „"+transcript+"“ Zum Lernen bitte innerhalb von zehn Minuten bestätigen.";
+              response.buttons=[button];
+            }
+          }
+        } catch { console.warn("whatsapp.learning_stage_failed"); }
+      }
       const { refs, ...output } = response;
       if (refs?.familyFocus && auth && job.binding && !msg.context && !msg.part &&
           !output.fileSearch && !output.calendarRead && output.familyRevision && output.conversational) {
@@ -351,4 +371,6 @@ export async function drainWhatsApp(client: Backend, remindersOnly = false) {
       break;
     }
   }
+  // Delivery has priority. Failed learning jobs never retry a response.
+  if (!remindersOnly) await runLearning(client,config);
 }

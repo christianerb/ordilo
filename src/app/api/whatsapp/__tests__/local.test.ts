@@ -47,6 +47,14 @@ vi.mock("@/lib/analytics/api-usage", () => ({
         throw Error("Unexpected model request");
       return measureFamilyCall(() => modelFetch(_url, { ...init, redirect: "error" }), decisions);
     }
+    if (request.text?.format?.name === "ordilo_observation") {
+      const {text,answeringEducationGap}=JSON.parse(request.input);
+      const answer=answeringEducationGap ? {kind:"institution_name"} : {
+        speechAct:"assertion",intent:"correction",field:"school",person:"Arin",value:text.split(" ").at(-1).replace(/\.$/,""),
+      };
+      return Response.json({object:"response",status:"completed",output:[{type:"message",
+        content:[{type:"output_text",text:JSON.stringify(answer)}]}]});
+    }
     if (Array.isArray(request.input)) {
       const completed = request.input.filter((part: { type: string }) => part.type === "function_call_output").length;
       if (completed === 2) {
@@ -322,7 +330,33 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = []) {
         await send({type:"text",context:{frequently_forwarded:true},text:{body}});
         expect(await ask("Automatisches Lernen")).toContain("Arin");
       }
+      // WhatsApp timestamps have second precision. Never backdate a grant.
+      const nextSecond=()=>new Promise(resolve=>setTimeout(resolve,1050));
+      await nextSecond();
+      const school="Welche Schule besucht Arin?";
+      expect(await ask(school)).not.toContain("Sternschule");
+      await nextSecond();
+      await ask("Sternschule");
+      expect(await ask(school)).toContain("Sternschule");
+      await nextSecond();
+      await ask("Arin besucht jetzt die Birkenschule.");
+      expect(await ask(school)).toContain("Birkenschule");
+      await nextSecond();
+      const previousTranscript=transcript;
+      transcript="Arin besucht jetzt die Waldschule.";
+      await send({type:"audio",audio});
+      transcript=previousTranscript;
+      const button=replies.at(-1)?.interactive?.action.buttons[0].reply;
+      expect(button?.id).toMatch(/^transcript:/);
+      const click={type:"interactive",context:{id:"sent-"+replies.length},
+        interactive:{type:"button_reply",button_reply:button}};
+      await send({...click,context:{id:"sent-0"}});
+      expect(await ask(school)).toContain("Birkenschule");
+      await send(click);
+      expect(await ask(school)).toContain("Waldschule");
+      expect(await ask("Automatisches Lernen")).toContain("bestätigten Transkript");
       expect(await ask("Lernen aus")).toContain("Notizen bleiben");
+      expect(await ask(school)).not.toContain("Waldschule");
       expect(await ask("Automatisches Lernen")).toContain("ist aus");
       const grandparent = randomUUID();
       await admin.from("family_members").insert({ id: grandparent, family_id: family, name: "Olin" }).throwOnError();
