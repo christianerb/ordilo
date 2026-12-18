@@ -38,5 +38,5 @@ export function topicTurn(topics: Topic[], command: Command, now: Date): { text:
   }
   if (!existing) return { text: "Dazu habe ich keinen Stand gespeichert. Mit „Meine Themen“ siehst du die Liste." };
   if (command.kind === "forgetTopic") return { text: "Den gespeicherten Stand habe ich gelöscht.", updated: topics.filter(t => t !== existing) };
-  return { text: "Zu „"+existing.name+"“ hast du am "+existing.day.split("-").reverse().join(".")+" festgehalten\n„"+existing.status+"“\nWas möchtest du als Nächstes angehen?" };
+  return { text: "Zu „"+existing.name+"“ hast du am "+existing.day.split("-").reverse().join(".")+" festgehalten\n„"+existing.status+"“" };
 }

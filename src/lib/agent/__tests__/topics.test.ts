@@ -31,7 +31,11 @@ it("replaces a named checkpoint, forgets only the requested topic and blocks sec
 it("resolves explicit topics locally before looking up matching notes", () => {
   const saved = turn("Merk dir zum Thema Umzug: Kartons abholen").next!;
   const state = {...saved,notes:["Umzug am Freitag","Besuch am Montag"]};
-  expect(turn("Was hast du dir zum Thema Umzug gemerkt?",state).text).toContain("Kartons");
+  for (let i = 0; i < 5; i++) {
+    const reply = turn("Was hast du dir zum Thema Umzug gemerkt?",state);
+    expect(reply.text).toMatch(/„Kartons abholen“$/u);
+    expect(reply.next).toBeUndefined();
+  }
   expect(turn("Was steht in meinen Notizen zum Thema Besuch?",state).text).toContain("Montag");
   expect(turn("Was hast du dir zum Thema Besuch gemerkt?",state).text).not.toContain("Kartons");
 });
