@@ -54,8 +54,55 @@ it("rejects replays, stale events and contradictions unless explicitly corrected
   const later=new Date(now.getTime()+1000);
   const updated={...fact,event:"b".repeat(64),value:"Neue Schule",observed:later.toISOString()};
   expect(learn(saved.learning!,graph,id,fact,true,later)).toBeUndefined();
-  expect(learn(saved.learning!,graph,id,updated,false,later)).toBeUndefined();
+  const disputed=learn(saved.learning!,graph,id,updated,false,later)!;
+  expect(JSON.stringify(disputed)).not.toContain(fact.value);
+  const state={...saved,learning:disputed};
+  const query=memoryCommand("Welche Schule besucht Sam?")!;
+  expect(editMemory(state,query,later,graph).text).toContain("unterschiedliche Angaben");
+  expect(learn(disputed,graph,id,fact,true,later)).toBeUndefined();
+  const resolved=new Date(later.getTime()+1000);
+  const confirmed=learn(disputed,graph,id,{...updated,event:"c".repeat(64),observed:resolved.toISOString()},true,resolved)!;
+  expect(editMemory({...saved,learning:confirmed},query,resolved,graph).text).toContain(updated.value);
   const next=learn(saved.learning!,graph,id,updated,true,later)!;
   expect(next[0].fact?.value).toBe(updated.value);
   expect(learn(next,graph,id,fact,true,later)).toBeUndefined();
 });
+
+it("uses the current relationship and immutable member identity, even after a rename",()=>{
+  const relative={kind:"family",field:"school",person:"",relation:"tochter"} as const;
+  const renamed={...graph,members:[graph.members[0],{...graph.members[1],name:"Robin"}],
+    edges:[{...graph.edges[0],role:"Tochter"}]};
+  expect(editMemory(saved,relative,now,renamed).text).toContain(fact.value);
+  expect(editMemory(saved,relative,now,graph).text).not.toContain(fact.value);
+  expect(editMemory({...saved,notes:["Sam ist meine Tochter"]},relative,now,graph).text).not.toContain(fact.value);
+  const replaced={...graph,members:[graph.members[0],{...graph.members[1],id:randomUUID()}]};
+  expect(turn("Welche Schule besucht Sam?",saved,replaced).text).not.toContain(fact.value);
+  const swapped={...graph,members:[{...graph.members[0],linked_user_id:null},{...graph.members[1],linked_user_id:graph.actor}]};
+  expect(turn("Welche Schule besucht Sam?",saved,swapped).text).not.toContain(fact.value);
+  expect(turn("Automatisches Lernen",saved,swapped).text).not.toContain(fact.value);
+});
+
+it("checks observation and expiry on every read including status",()=>{
+  for (const date of [new Date(now.getTime()-1),new Date(fact.validUntil)]) {
+    for (const query of ["Automatisches Lernen","Welche Schule besucht Sam?"])
+      expect(editMemory(saved,memoryCommand(query)!,date,graph).text).not.toContain(fact.value);
+  }
+  expect(editMemory(saved,memoryCommand("Welche Schule besucht Sam?")!,new Date(now.getTime()+86400000),graph).text).toContain(fact.value);
+});
+
+it.each([["Rolle","Klassensprecher",365],["Routine","mittwochs Chor",90],["Vorliebe","Lesen",180],["Ereignis","Erster Schultag",7]] as const)(
+  "keeps explicit %s details private, independently expiring and separate from grants", (label,value,days)=>{
+    const description=label+" für Sam: "+value;
+    const cmd="Merk dir "+description;
+    const next=turn(cmd,saved).next!;
+    expect(next.learning).toEqual(saved.learning);
+    expect(next.notes).toEqual(base.notes);
+    expect(turn("Was hast du dir gemerkt?",next).text).toContain(value);
+    expect(turn("Was hast du dir gemerkt?",next,{...graph,edges:[]}).text).not.toContain(value);
+    expect(editMemory(next,{kind:"show"},new Date(now.getTime()+days*86400000),graph).text).not.toContain(value);
+    expect(turn("Vergiss "+description,next).next?.details).toEqual([]);
+    expect(turn(cmd+"?",saved).next).toBeUndefined();
+    expect(turn(cmd+" 123456",saved).next).toBeUndefined();
+    expect(turn(cmd,saved,{...graph,edges:[]}).next).toBeUndefined();
+    expect(JSON.stringify(publicProfile(next))).not.toContain(value);
+  });

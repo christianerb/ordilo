@@ -24,7 +24,7 @@ information is a request even when its object contains a complete factual clause
 proposition as if the speaker had independently asserted it. Only proceed for a first-hand assertion. Otherwise ignore the entire utterance.
 Identify at most one current school attendance fact explicitly conveyed by the speaker, including in an anecdote.
 For statement or correction copy the person's name and current institution's full proper name verbatim from the message.
-Exclude surrounding articles and punctuation. Use correction only when explicitly replacing previous information.
+Exclude surrounding articles and punctuation. Use correction only for an explicit correction or a completed switch to a new school. Never treat a future transfer as current.
 Reject questions, commands, hypotheticals, history, negation, quotations, third party claims, ambiguous references,
 daycare, sensitive details and any uncertainty. Do not infer the institution from outside knowledge or resolve pronouns.
 For rejected messages return intent ignore, field none and both strings null. Otherwise field school.`,

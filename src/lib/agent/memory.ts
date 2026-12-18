@@ -1,3 +1,4 @@
+import {detailSchema,detailCommand,editDetail,showDetails} from "./personal-details";
 import { controlLearning, learningCommand, learningSchema, recallEducation } from "./learning";
 import { topicCommand, topicSchema, topicTurn } from "./topics";
 import { key, profileAnswer, type FamilyGraph } from "./family-graph";
@@ -8,6 +9,7 @@ export const maxNotes = 20;
 export const memorySchema = z.strictObject({
   version: z.literal(1),
   learning: learningSchema.optional(),
+  details:z.array(detailSchema).max(12).optional(),
   topics: z.array(topicSchema).max(5).optional(),
   notes: z.array(z.string().min(1).max(160)).max(maxNotes),
   emojis: z.boolean().optional(),
@@ -21,6 +23,8 @@ export function memoryCommand(input: string) {
   if (/^(was hast du dir gemerkt|was weißt du über mich|zeige? (?:mir )?meine notizen)[?!.]*$/i.test(text))
     return { kind: "show" } as const;
   if (/^vergiss alles(?:,? was du dir gemerkt hast)?[.!]*$/i.test(text)) return { kind: "clear" } as const;
+  const detail=detailCommand(text);
+  if (detail) return detail;
   const learning = learningCommand(text);
   if (learning) return learning;
   const topic = topicCommand(text);
@@ -44,6 +48,10 @@ export type MemoryCommand = NonNullable<ReturnType<typeof memoryCommand>>;
 export function editMemory(current: Memory, command: MemoryCommand, now: Date = new Date(), graph?: FamilyGraph): { text: string; gap?: KnowledgeGap; next?: Memory | null } {
   const { notes, short, emojis } = current;
   switch (command.kind) {
+    case "detail": {
+      const result=editDetail(current.details??[],command,now,graph);
+      return result.updated ? {text:result.text,next:{...current,details:result.updated}} : {text:result.text};
+    }
     case "learningOff":
     case "learningStatus":
     case "educationPermission": {
@@ -63,8 +71,9 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
       let gap: KnowledgeGap | undefined;
       const text = familyAnswer(notes,command,graph, missing => { gap = missing; });
       if (graph && gap?.field === "school" && gap.institution !== "kita" && current.learning?.length) {
-        const known = recallEducation(current.learning,graph,gap.person,notes,now);
-        if (known) return {text:known.name + " besucht die " + known.value + "."};
+        const known = recallEducation(current.learning,graph,gap.person,notes,now,command.relation);
+        if (known?.kind==="conflict") return {text:"Da habe ich unterschiedliche Angaben. Welche Schule besucht "+known.name+" jetzt?",gap};
+        if (known) return {text:known.name + " besucht die " + known.fact.value + "."};
       }
       return gap ? {text,gap} : {text};
     }
@@ -92,6 +101,7 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
     }
     case "show": {
       const items = [...notes];
+      if (current.details?.length && graph) items.push(...showDetails(current.details,graph,now));
       if (current.learning?.length) items.push("Mit „Automatisches Lernen“ siehst du deine Freigaben und was ich gelernt habe.");
       if (current.topics?.length) items.push("Gespeicherte Themen ("+current.topics.length+"). Frag mich „Meine Themen“.");
       if (short !== undefined) items.push(short ? "Kurze Bestätigungen" : "Normale Bestätigungen");

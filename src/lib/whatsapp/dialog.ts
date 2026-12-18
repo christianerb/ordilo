@@ -362,9 +362,9 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       if (msg.forwarded) return reply("Bitte schreib mir das selbst. Weitergeleitete Nachrichten ändern deine Notizen nicht.");
       if (memory.kind === "educationPermission" && memory.allow && process.env.ORDILO_AGENT_LEARNING_BINDING !== job.binding)
         return reply("Automatisches Lernen ist für diesen Chat noch nicht verfügbar.");
-      if (memory.kind === "educationPermission" && memory.allow &&
+      if ((memory.kind==="detail" || (memory.kind === "educationPermission" && memory.allow)) &&
           (!conversational || msg.context || !msg.messageId || !profilesAllowed(job.binding,msg.to)))
-        return reply("Bitte erteile die Freigabe selbst per Text im verbundenen Familienchat.");
+        return reply("Bitte schick mir das selbst per Text im verbundenen Familienchat.");
       if (!auth.scopes.includes("tasks.read")) return reply("Bitte prüfe zuerst die Lesefreigabe in Ordilo.");
       const store = memoryStore(client,config,job,auth);
       // A greedy shortcut may have captured additional words. Keep real compound names local.
