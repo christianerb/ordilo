@@ -106,10 +106,10 @@ export function learn(current: Learning, graph: FamilyGraph, memberId: string, f
   const last=grant.conflict ?? grant.fact;
   if (last && Date.parse(last.observed)>Date.parse(fact.observed)) return;
   const previous=active(grant,now);
-  if (previous?.kind==="current" && key(previous.fact.value)===key(fact.value)) return;
+  const same=previous?.kind==="current" && key(previous.fact.value)===key(fact.value);
   // Never pick a winner by arrival order. Discard both values until clarification.
   const simultaneous=last && Date.parse(last.observed)===Date.parse(fact.observed);
-  const next=previous && (!correction || simultaneous)
+  const next=previous && !same && (!correction || simultaneous)
     ? {...grant,fact:undefined,conflict:{event:fact.event,observed:fact.observed}}
     : {...grant,conflict:undefined,fact};
   return learningSchema.parse(current.map(g=>g===grant?next:g));

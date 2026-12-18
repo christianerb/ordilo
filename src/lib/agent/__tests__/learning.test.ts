@@ -127,3 +127,18 @@ it("removes exact legacy duplicates without disclosing inaccessible values",()=>
   expect(removed.next?.details).toEqual([]);
   expect(removed.next?.notes).toEqual([old+" und Sport"]);
 });
+
+it("advances the observation time even when the value stays the same",()=>{
+  const latest=new Date(now.getTime()+2000);
+  const next=learn(saved.learning!,graph,id,{...fact,event:"b".repeat(64),observed:latest.toISOString()},false,latest)!;
+  expect(next[0].fact?.observed).toBe(latest.toISOString());
+  expect(learn(next,graph,id,{...fact,event:"c".repeat(64),value:"West",observed:new Date(now.getTime()+1000).toISOString()},true,latest)).toBeUndefined();
+});
+
+it("removes old notes without profiles and normalizes terminal punctuation",()=>{
+  const value="Routine für Sam: Musik";
+  const state=turn("Merk dir "+value,{...base,notes:[value]}).next!;
+  const cmd=memoryCommand("Vergiss "+value+"!")!;
+  expect(editMemory(state,cmd,now).next?.notes).toEqual([]);
+  expect(editMemory(state,cmd,now,graph).next?.details).toEqual([]);
+});

@@ -15,6 +15,8 @@ export const detailSchema=z.strictObject({
 type Detail=z.infer<typeof detailSchema>;
 const kinds=Object.keys(labels) as DetailKind[];
 
+export const noteKey=(value:string)=>key(value).replace(/[.!]+$/u,"");
+
 export function detailCommand(text:string) {
   const match=/^(merke? dir|vergiss)\s+([\p{L}]+)\s+für\s+([\p{L}\p{M} -]+):\s*(.+)$/iu.exec(text);
   if (!match) return;
@@ -36,7 +38,7 @@ export function editDetail(items:Detail[],command:NonNullable<ReturnType<typeof 
   const members=graph?.members.filter(m=>key(m.name)===command.name);
   if (!graph || members?.length!==1) return {text:"Wen meinst du genau? Ich brauche ein eindeutiges Familienprofil."};
   const member=members[0],value=command.value;
-  const rest=items.filter(d=>!(d.member===member.id && d.kind===command.field && key(d.value)===key(value)));
+  const rest=items.filter(d=>!(d.member===member.id && d.kind===command.field && noteKey(d.value)===noteKey(value)));
   if (command.remove) return {text:"Falls die Angabe vorhanden war, ist sie jetzt gelöscht.",updated:rest};
   if (!eligible(graph,member.id)) return {text:"Das geht nur für dich oder ein direkt zugeordnetes Kind ohne eigenes Konto."};
   if (!value || value.length>120 || masked(value)!==value || /[\p{Cc}\p{Cf}<>?]|https?:|\p{N}{4}|passwort|kennwort|\bpin\b|token|geheim|code|api[- ]?key/iu.test(value))

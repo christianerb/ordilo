@@ -1,4 +1,4 @@
-import {detailSchema,detailCommand,editDetail,showDetails} from "./personal-details";
+import {noteKey,detailSchema,detailCommand,editDetail,showDetails} from "./personal-details";
 import { controlLearning, learningCommand, learningSchema, recallEducation } from "./learning";
 import { topicCommand, topicSchema, topicTurn } from "./topics";
 import { key, profileAnswer, type FamilyGraph } from "./family-graph";
@@ -50,12 +50,13 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
   switch (command.kind) {
     case "detail": {
       const result=editDetail(current.details??[],command,now,graph);
-      if (!result.updated) return {text:result.text};
       // Legacy notes may have been stored before structured details existed.
       const remaining=command.remove ? notes.filter(note=>{
         const old=detailCommand("Vergiss "+note);
-        return !old || old.field!==command.field || old.name!==command.name || key(old.value)!==key(command.value);
+        return !old || old.field!==command.field || old.name!==command.name || noteKey(old.value)!==noteKey(command.value);
       }) : notes;
+      if (!result.updated) return remaining.length===notes.length ? {text:result.text} :
+        {text:"Die alte Notiz ist gelöscht. "+result.text,next:{...current,notes:remaining}};
       return {text:result.text,next:{...current,notes:remaining,details:result.updated}};
     }
     case "learningOff":
@@ -122,7 +123,7 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
       next: { ...current, emojis: command.emojis } };
   }
   const note = command.note;
-  const normalize = (s: string) => s.toLowerCase().replace(/[.!]+$/, "");
+  const normalize=noteKey;
   const keep = notes.filter(n => normalize(n) !== normalize(note));
   if (command.kind === "remove") {
     if (keep.length === notes.length) return { text: "Ich finde diese Notiz nicht. Frag mich „Was hast du dir gemerkt?“" };
