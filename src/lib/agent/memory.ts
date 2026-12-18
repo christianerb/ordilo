@@ -1,9 +1,11 @@
+import { topicCommand, topicSchema, topicTurn } from "./topics";
 import { familyAnswer, familyQuestion } from "./family-context";
 import { z } from "zod";
 
 export const maxNotes = 20;
 export const memorySchema = z.strictObject({
   version: z.literal(1),
+  topics: z.array(topicSchema).max(5).optional(),
   notes: z.array(z.string().min(1).max(160)).max(maxNotes),
   emojis: z.boolean().optional(),
   short: z.boolean().optional(),
@@ -16,6 +18,8 @@ export function memoryCommand(input: string) {
   if (/^(was hast du dir gemerkt|was weißt du über mich|zeige? (?:mir )?meine notizen)[?!.]*$/i.test(text))
     return { kind: "show" } as const;
   if (/^vergiss alles(?:,? was du dir gemerkt hast)?[.!]*$/i.test(text)) return { kind: "clear" } as const;
+  const topic = topicCommand(text);
+  if (topic) return topic;
   const family = familyQuestion(text);
   if (family) return family;
   const lookup = /^(?:was hast du dir (?:noch )?(?:über|zu)|was steht in meinen notizen (?:über|zu)|such(?:e)? in meinen notizen nach) (.{2,100}?)\s*(?: gemerkt)?[?!.]*$/iu.exec(text);
@@ -31,9 +35,16 @@ export function memoryCommand(input: string) {
 }
 export type MemoryCommand = NonNullable<ReturnType<typeof memoryCommand>>;
 
-export function editMemory(current: Memory, command: MemoryCommand): { text: string; next?: Memory | null } {
+export function editMemory(current: Memory, command: MemoryCommand, now: Date = new Date()): { text: string; next?: Memory | null } {
   const { notes, short, emojis } = current;
   switch (command.kind) {
+    case "topics":
+    case "checkpoint":
+    case "resume":
+    case "forgetTopic": {
+      const result = topicTurn(current.topics ?? [],command,now);
+      return result.updated ? { text: result.text, next: { ...current, topics: result.updated } } : { text: result.text };
+    }
     case "family": return { text: familyAnswer(notes,command) };
     case "lookup": {
       // Only local matching. Never include a stored note in the model prompt.
@@ -50,12 +61,13 @@ export function editMemory(current: Memory, command: MemoryCommand): { text: str
     }
     case "show": {
       const items = [...notes];
+      if (current.topics?.length) items.push("Gespeicherte Themen ("+current.topics.length+"). Frag mich „Meine Themen“.");
       if (short !== undefined) items.push(short ? "Kurze Bestätigungen" : "Normale Bestätigungen");
       if (emojis !== undefined) items.push(emojis ? "Mit Emojis" : "Ohne Emojis");
       return { text: items.length ? "Das habe ich mir gemerkt\n• " + items.join("\n• ") +
         "\n\nMit „Vergiss“ und dem genauen Text löschst du eine Notiz. „Vergiss alles“ löscht die ganze Liste." : "Ich habe mir noch nichts gemerkt." };
     }
-    case "clear": return { text: "Deine Notizen und Antwortwünsche sind gelöscht.", next: null };
+    case "clear": return { text: "Deine Notizen, Themen und Antwortwünsche sind gelöscht.", next: null };
     case "length": return { text: command.short ? "Klar, ich halte Bestätigungen kurz." : "Klar, ich bestätige wieder wie gewohnt.",
       next: { ...current, short: command.short } };
     case "style": return { text: command.emojis ? "Gerne, ab und zu mit Emoji." : "Alles klar, ich lasse Emojis weg.",

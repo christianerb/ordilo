@@ -59,7 +59,7 @@ export async function transcribeNote(client: ReturnType<typeof createClient>, co
     onTiming?.({ downloadMs, transcriptionMs });
     // Speech recognition must never silently change preferences or account state.
     const memory = memoryCommand(text);
-    if ((memory && memory.kind !== "lookup" && memory.kind !== "family") || /^(?:stopp?|ordilo\s+[\w-]{32})[.!?]?$/i.test(text)) {
+    if ((memory && memory.kind !== "lookup" && memory.kind !== "family" && memory.kind !== "resume" && memory.kind !== "topics") || /^(?:stopp?|ordilo\s+[\w-]{32})[.!?]?$/i.test(text)) {
       return { error: "Schreib mir das bitte als Text, damit ich nichts falsch verstehe." };
     }
     return { text };
