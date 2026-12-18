@@ -15,3 +15,13 @@ export function supportedFigures(answer: string, evidence: string[]) {
   const seen = new Set(evidence.flatMap(figures));
   return evidence.length > 0 && figures(answer).every(n => seen.has(n));
 }
+
+export function researchEvidence(result: unknown): string[] {
+  if (!result || typeof result !== "object" || "unavailable" in result) return [];
+  const summary = "untrustedSummary" in result ? result.untrustedSummary : undefined;
+  const pages: unknown[] = "pages" in result && Array.isArray(result.pages) ? result.pages : [];
+  return [summary, ...pages.map(page =>
+    page && typeof page === "object" && !("unavailable" in page) && "untrustedPage" in page
+      ? page.untrustedPage : undefined
+  )].filter((value): value is string => typeof value === "string" && !!value.trim());
+}

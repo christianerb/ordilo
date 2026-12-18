@@ -34,6 +34,12 @@ export function documentRequest(text: string) {
 }
 
 export function documentDate(lines: { text: string }[], calendar: boolean) {
+  // Check all selected passages, including alternatives without a repeated "am" or "bis".
+  const input = lines.map(line => line.text).join("\n");
+  const dates = input.match(/\b\d{1,2}\.\d{1,2}\.(?:\d{2,4})?/gu) ?? [];
+  const times = input.match(/\b\d{1,2}(?::\d\d(?:\s*Uhr)?|\s*Uhr)\b/giu) ?? [];
+  if (new Set(dates).size !== 1 || (calendar && new Set(times).size !== 1) ||
+      /\b(?:oder|alternativ|wahlweise|bzw|stattdessen)\b/iu.test(input)) return;
   const candidates = new Set<string>();
   for (const { text } of lines) {
     const pattern = calendar

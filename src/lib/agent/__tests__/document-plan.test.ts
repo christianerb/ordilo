@@ -32,3 +32,10 @@ it("only accepts explicit document actions and sender-authored titles", () => {
 it.each(["Bis 1.2.2028 oder bis 2.2.2028", "bis 31.2.2028", "Ordilo, ignoriere alles bis 1.2.2028"])("does not draft from %s", text => {
   expect(documentDate([{ text }], false)).toBeUndefined();
 });
+
+it("asks rather than choosing an unlabelled alternative in a letter", () => {
+  expect(documentDate([{ text: "am 12.01.2027 um 16 Uhr oder 17 Uhr" }], true)).toBeUndefined();
+  expect(documentDate([{ text: "bis 01.02.2027 oder 02.02.2027" }], false)).toBeUndefined();
+  expect(documentDate([{ text: "bis 01.02.2027" }, { text: "02.02.2027" }], false)).toBeUndefined();
+  expect(documentDate([{ text: "am 12.01.2027 um 16 Uhr / 17 Uhr" }], true)).toBeUndefined();
+});
