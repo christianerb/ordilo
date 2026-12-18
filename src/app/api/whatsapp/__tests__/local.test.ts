@@ -286,7 +286,9 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = []) {
       expect(await ask("Wo geht Mira zur Schule?")).not.toContain("Birkenhain");
       followUp = false;
       plannedRead = true;
-      expect(await ask("Wie heißt die Schule von Milas Tochter?")).toContain("Wen meinst du");
+      const clarification = await ask("Wie heißt die Schule von Milas Tochter?");
+      expect(clarification).toMatch(/(?:wen|wessen|welche Person)\b[^?]*\?/iu);
+      expect(clarification).not.toMatch(/Birkenhain|Liora|Jorin|Grundschule|Gymnasium/i);
       plannedRead = false;
       expect(await ask("Wie heißt meine Tochter?")).toContain("Liora");
       followUp = true;
