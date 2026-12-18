@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { expect, it, vi } from "vitest";
 import { converse } from "../assistant";
 import type { Exchange } from "../contracts";
@@ -38,7 +39,26 @@ it.runIf(process.env.ORDILO_CONTEXT_PROBE === "1")("benchmarks implicit recall a
     }
     const pass = expected.test(answer) && !rejected.test(answer);
     if (!pass) failures.push(id);
-    console.info("implicit", id, pass ? "pass" : "miss");
+    console.info("implicit", id, pass ? "pass" : "miss", pass ? "" : answer.slice(0,200));
   }
   expect(failures).toEqual([]);
 }, 300000);
+
+it.runIf(process.env.ORDILO_CONTEXT_PROBE === "1")("learns an incidental decision, applies an update and ignores tentative ideas", async () => {
+  const {observePlan}=await import("../observe-plan");
+  const {plansAt}=await import("../plan-history");
+  const actor=crypto.randomUUID(),member=crypto.randomUUID();
+  const graph={actor,members:[{id:member,name:"Mio",birthdate:null,linked_user_id:actor}],edges:[]};
+  const since=new Date(Date.now()-60000).toISOString();
+  const input={actor,member,graph,source:"text" as const,observed:new Date(),event:"a".repeat(64),
+    memory:{version:1 as const,notes:[],plans:[{memberId:member,relationship:"self" as const,since,versions:[]}]},
+    text:"Wir fahren zum Konzert mit dem Bus."};
+  const first=await observePlan(input,new Date());
+  expect(first).toBeDefined();
+  const second=await observePlan({...input,memory:first!,event:"b".repeat(64),observed:new Date(),
+    text:"Zum Konzert nehmen wir doch den Zug statt des Busses."},new Date());
+  expect(second).toBeDefined();
+  expect(plansAt(second!,graph,new Date()).map(v=>v.statement)).toEqual([expect.stringMatching(/Zug/u)]);
+  expect(await observePlan({...input,memory:second!,event:"c".repeat(64),observed:new Date(),
+    text:"Maybe we could fly to the concert instead."},new Date())).toBeUndefined();
+},60000);
