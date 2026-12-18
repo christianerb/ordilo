@@ -10,6 +10,21 @@ alter table public.wa_pilot_windows enable row level security;
 revoke all on public.wa_pilot_windows from public,anon,authenticated,service_role;
 grant select,update(used) on public.wa_pilot_windows to service_role;
 
+-- Even a direct service-role update must not reset or refill an active window.
+create or replace function public.wa_guard_pilot_usage()
+returns trigger language plpgsql security invoker set search_path='' as $$
+begin
+  if new.used is distinct from old.used+1 then
+    raise exception 'Pilot consumption must advance by one' using errcode='23514';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.wa_guard_pilot_usage() from public,anon,authenticated;
+drop trigger if exists wa_pilot_usage_step on public.wa_pilot_windows;
+create trigger wa_pilot_usage_step before update of used on public.wa_pilot_windows
+  for each row execute function public.wa_guard_pilot_usage();
+
 -- One model attempt per event, including after a lost lease.
 create or replace function public.wa_reserve(job bigint,claim uuid,budget int,reply_to text default null)
 returns jsonb language plpgsql security invoker set search_path='' as $$

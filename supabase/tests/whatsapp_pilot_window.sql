@@ -23,15 +23,25 @@ begin
   exception when check_violation then null;
   end;
   insert into public.wa_pilot_windows(binding,expires_at,used) values(pilot,statement_timestamp()+interval '1 hour',99);
-  foreach x in array array['other','old','last','exhausted','expired','revoked'] loop
+  set local role service_role;
+  begin
+    update public.wa_pilot_windows set used=0 where binding=pilot;
+    raise exception 'Accepted a refill';
+  exception when check_violation then null;
+  end;
+  reset role;
+  foreach x in array array['other','old','expired','revoked','last','exhausted'] loop
     if x='expired' then
-      update public.wa_pilot_windows set used=0,starts_at=now()-interval '1 hour',expires_at=now()-interval '1 second';
+      update public.wa_pilot_windows set starts_at=now()-interval '1 hour',expires_at=now()-interval '1 second';
     elsif x='revoked' then
       update public.wa_pilot_windows set starts_at=statement_timestamp(),expires_at=statement_timestamp()+interval '1 hour';
       update public.channel_connections set revoked_at=now() where id=pilot;
+    elsif x='last' then
+      update public.channel_connections set revoked_at=null where id=pilot;
     end if;
     insert into public.wa_jobs(event_key,subject,binding,received_at,available_at,lease,grants)
-      select x,subject_digest,id,case when x='old' then now()-interval '1 day' else clock_timestamp() end,
+      select x,subject_digest,id,case when x='old' then now()-interval '1 day'
+        when x='expired' then now()-interval '30 minutes' else clock_timestamp() end,
         now()+interval '1 minute',claim_id,grants from public.channel_connections
         where id=case when x='other' then other_id else pilot end returning id into n;
     set local role service_role;
@@ -46,7 +56,7 @@ begin
     end if;
     reset role;
     assert (select used from public.wa_pilot_windows where binding=pilot)=
-      (case when x in ('other','old') then 99 when x in ('last','exhausted') then 100 else 0 end);
+      (case when x in ('last','exhausted') then 100 else 99 end);
     assert (select message_count from public.chat_usage where family_id=family)=1;
   end loop;
 end;
