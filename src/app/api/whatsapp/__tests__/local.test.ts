@@ -133,7 +133,7 @@ localTest("benchmarks family questions with signed WhatsApp turns", async () => 
   const count = !realFamily && process.env.ORDILO_BENCH_REPEAT === "3" ? 3 : 1;
   for (let i=0; i<count; i++) await runSigned(true, rounds);
   if (realFamily) {
-    const baseline = process.env.ORDILO_FAMILY_MODEL_BASE ? readBaseline(process.env.ORDILO_FAMILY_MODEL_BASE) : undefined;
+    const baseline = readBaseline(process.env.ORDILO_FAMILY_MODEL_BASE ?? "docs/quality/family-model-v1.json");
     const result = recordRun({ ...familyRun(rounds), suite: "signed-family-model-v1", model: CHAT_MODEL },
       "family-model", baseline);
     expect(result.regressions).toEqual([]);

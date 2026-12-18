@@ -113,3 +113,14 @@ it("restricts family documents to a direct, authorized private question", async 
   await expect(request(true,true,true)).rejects.toThrow();
   await expect(request(true,true,false,true)).rejects.toThrow();
 });
+
+it("restricts family summaries to the first step of an authorized private turn", async () => {
+  const query = {query:{operation:"countProfiles"}};
+  const request = (allowFamily: boolean, researchOnly = false, previous = false) =>
+    decide(new MockLanguageModelV3({ doGenerate: [...(previous ? [call("count")] : []),call("familySummary",query)] }),
+      { ...input, allowFamily, researchOnly },new AbortController().signal);
+  await expect(request(true)).resolves.toEqual({ kind: "familySummary", query });
+  await expect(request(false)).rejects.toThrow();
+  await expect(request(true,true)).rejects.toThrow();
+  await expect(request(true,false,true)).rejects.toThrow();
+});

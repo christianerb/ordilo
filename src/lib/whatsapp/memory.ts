@@ -1,3 +1,4 @@
+import { summarizeFamily, type FamilySummary } from "@/lib/agent/family-summary";
 import type { z } from "zod";
 import { resolveSubject, type familyPath } from "@/lib/agent/family-path";
 import { resolveFollowUp } from "@/lib/agent/family-intent";
@@ -46,6 +47,14 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     return { private: true, text: result.text.length > 3900 ? "Welche Angabe suchst du genau?" : result.text,
       refs: family ? focusFor(command,memory.notes,family,revision ?? null) : undefined,
       familyRevision: family?.revision, conversational: true, memoryRevision: revision ?? undefined };
+  }
+  async function summary(query: FamilySummary, current: string, to: string): Promise<Reply> {
+    const { sealed, revision } = await load();
+    const family = await loadFamily(client,config,job.binding,to,auth);
+    if (!family) return { private: true, text: "Ich kann hier keine Familienprofile lesen." };
+    const text = summarizeFamily(query,current,family.graph,decode(sealed).notes);
+    return { private: true, conversational: true, text: text.length > 3900 ? "Bitte grenze die Frage ein." : text,
+      familyRevision: family.revision, memoryRevision: revision ?? undefined };
   }
   async function path(query: z.infer<typeof familyPath>, current: string, to: string): Promise<Reply> {
     const { sealed, revision } = await load();
@@ -103,5 +112,5 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     const { sealed, revision } = await load();
     return { items: routinesForDay(decode(sealed).notes, day), revision: revision ?? undefined };
   }
-  return { path, about, preferences, handle, hamburg, profile, routines };
+  return { summary, path, about, preferences, handle, hamburg, profile, routines };
 }

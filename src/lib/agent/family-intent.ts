@@ -3,7 +3,7 @@ import { key } from "./family-graph";
 import type { MemoryCommand } from "./memory";
 
 // Semantic read plan only. No account IDs, model-provided answers, writes or web lookups.
-const roles = {
+export const roles = {
   daughter: "tochter", son: "sohn", children: "kinder", mother: "mutter", father: "vater",
   sister: "schwester", brother: "bruder",
 } as const;

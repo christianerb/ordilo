@@ -24,7 +24,7 @@ function planDay(text: string) {
   return /^(?:plan(?:e)? (?:mir )?(?:bitte )?(?:meinen |den )?tag|mach mir (?:bitte )?einen (?:tages)?plan)(?: für)? (heute|morgen)[.!?]*$/iu.exec(text.trim())?.[1].toLowerCase();
 }
 
-const weekdays = ["sonntag", "montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag"];
+export const weekdays = ["sonntag", "montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag"];
 export function routinesForDay(notes: string[], day: string) {
   const weekday = weekdays[new Date(day).getUTCDay()];
   return notes.filter(note => {
