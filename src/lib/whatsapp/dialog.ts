@@ -19,7 +19,7 @@ import { socialTurn, socialReply, correction } from "@/lib/agent/voice";
 import { memoryStore } from "./memory";
 import { directReply, missingTaskTime, timedTaskRequest } from "@/lib/agent/replies";
 import { briefingRequest, dailyBriefing } from "@/lib/agent/briefing";
-import { clockCorrection, retimeTitle } from "@/lib/agent/task-clock";
+import { draftFollowUp, resolveDraftClock, retimeTitle } from "@/lib/agent/task-clock";
 import { quickRequest } from "@/lib/agent/quick";
 import { ordinaryReminder, planTurn } from "@/lib/agent/plan";
 import { readContext } from "./context";
@@ -149,7 +149,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     const { day, planning } = conversational && !msg.part && !msg.context
       ? briefingRequest(msg.text, job.received_at) : { day: undefined, planning: false };
     const standalone = quick?.kind === "direct";
-    const clock = conversational && !msg.part ? clockCorrection(msg.text) : undefined;
+    const clock = conversational && !msg.part && !job.research_parent ? draftFollowUp(msg.text, job.received_at) : undefined;
     const chat = !!job.research_parent || conversational && !day && !quick && !msg.part && (msg.context || !timedTaskRequest(msg.text));
     const [history, pending, profile] = await Promise.all([
       !job.research_parent && !day && !standalone && auth.scopes.includes("tasks.read") ? client.rpc("wa_agent_context", source) : null,
@@ -168,12 +168,26 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       if (error) throw new Error("Revision failed");
       return data ? renderProposal(data, corrected) : reply("Ich konnte den Vorschlag nicht ändern. Bitte prüfe ihn noch einmal.");
     }
-    if (clock && context?.draftTitle) {
+    if (clock && (context?.draftTitle || clock.resume)) {
       if (sources.length > 1) return reply("Ich habe mehrere Vorschläge offen. Antworte direkt auf den, den du ändern möchtest.");
-      if (history?.data?.source !== sources[0]) return stale;
-      const title = retimeTitle(context.draftTitle, clock);
+      if (!sources.length) return stale;
+      let draft = context?.draftTitle;
+      if (clock.resume && !msg.context && history?.data?.source !== sources[0]) {
+        // Only use the live proposal selected by wa_revision_sources. Re-check
+        // access and the short retention window through the normal quoted path.
+        const sent = await client.from("wa_jobs").select("sent_digest")
+          .eq("event_key",sources[0]).eq("binding",job.binding).eq("phase","sent").maybeSingle();
+        if (!sent.data?.sent_digest) return stale;
+        const prior = await client.rpc("wa_agent_context", { ...lease, reply_to: sent.data.sent_digest });
+        if (prior.error || prior.data?.source !== sources[0]) return stale;
+        draft = readContext(config,job.binding,auth,prior.data)?.draftTitle;
+      } else if (history?.data?.source !== sources[0]) return stale;
+      if (!draft) return stale;
+      const time = resolveDraftClock(clock,draft);
+      if (!time) return reply("Welche Uhrzeit meinst du genau? Schreib sie mir bitte im 24-Stunden-Format.");
+      const title = retimeTitle(draft, time);
       if (!title) return reply("Wie soll die Aufgabe mit der neuen Uhrzeit genau heißen?");
-      return revise({ title }, true);
+      return revise(clock.due ? { title, due_date: clock.due } : { title }, true);
     }
     const reads: import("@/lib/agent/tasks").TaskReads = {
       get: input => invokeChannelTask(client, {
