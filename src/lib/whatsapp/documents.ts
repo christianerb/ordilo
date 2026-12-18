@@ -2,6 +2,7 @@ import "server-only";
 import { conversationalPilot } from "@/lib/agent/capabilities";
 import { filePassages, fileSearchTerm, searchFiles } from "./file-search";
 import { memoryCommand } from "@/lib/agent/memory";
+import { documentPlan, wantsPlan } from "@/lib/agent/document-plan";
 import { answerFromFile } from "@/lib/agent/document-answer";
 import { hasAiDataSharingConsent } from "@/lib/ai/consent";
 import { DAILY_MESSAGE_LIMIT } from "@/lib/ai/rate-limit";
@@ -21,7 +22,7 @@ const expired = reply("Diese Auswahl ist abgelaufen. Schick mir die Datei bitte 
 const consent = reply("Für die Texterkennung brauche ich deine KI-Einwilligung in Ordilo.");
 const saved = (fileRef: string, searchable: boolean) => ({
   ...reply("Die Datei ist im Familienposteingang angekommen. Ich lese sie jetzt ein. Antworte hier, wenn du eine Frage hast." +
-    (searchable ? " Du kannst auch 24 Stunden lang suchen, etwa mit „Suche in meinen Dateien nach Elternabend“." : "")),
+    (searchable ? " Frag mich zum Beispiel „Was muss ich tun?“ Du kannst auch 24 Stunden lang suchen, etwa mit „Suche in meinen Dateien nach Elternabend“." : "")),
   fileRef,
 });
 
@@ -74,6 +75,7 @@ async function question(client: Client, auth: Access, lease: Lease, event: strin
   if (data.document_type === "credentials" || data.corrections_text) return reply("Diese Datei kann ich hier nicht zuverlässig zitieren.");
   const choices = await filePassages(client, doc, data.ocr_text, text, AbortSignal.timeout(15000));
   if (!choices.length) return reply("Ich finde in dieser Datei keine lesbare Textstelle.");
+  if (wantsPlan(text)) return { ...reply(documentPlan(choices)), fileRef: doc };
   const budget = await client.rpc("wa_reserve", { ...lease, budget: DAILY_MESSAGE_LIMIT });
   if (budget.error || !budget.data || budget.data.limited) return reply("Ich kann gerade keine weitere Frage beantworten.");
   const quota = { familyId: auth.family, metric: "chat_answer" as const, operationKey: "wa:" + event };
@@ -118,6 +120,9 @@ export async function fileDialog(client: Client, config: Config, job: Job, auth:
   }
   const action = msg.command === "button" && /^(store|discard):/.exec(msg.button ?? "")?.[1];
   const wants = msg.command === "text" && /^(leg(e)? (das|es) (mal )?(an|ab)|speicher(e)? (das|es))[.!]?$/i.test(msg.text);
+  if (msg.command === "text" && !msg.context && wantsPlan(msg.text) && /brief|dokument/iu.test(msg.text)) {
+    return reply("Antworte bitte direkt auf die Ablagebestätigung, damit ich den richtigen Brief prüfe.");
+  }
   const asksAboutFile = /\b(dokument|datei|brief|pdf|schreiben|darin|da drin)\b/iu.test(msg.text) &&
     /^(wer|was|wieso|wann|wo|wie|bis|ab|welch|steht|ist|gibt)|\?$/iu.test(msg.text);
   if (!action && (msg.command !== "text" || (!msg.context && !wants && !asksAboutFile))) return;
