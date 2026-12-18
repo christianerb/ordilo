@@ -44,7 +44,8 @@ const reply = (text: string): Reply => ({ private: true, text });
 const stale = reply("Diese Auswahl ist nicht mehr gültig. Bitte frag noch einmal.");
 
 export async function dialog(client: ReturnType<typeof createClient>, config: Config, job: Job,
-  auth: { actor: string; family: string; scopes: string[] }, msg: Inbound): Promise<Reply | null> {
+  auth: { actor: string; family: string; scopes: string[] }, msg: Inbound,
+  fileTask?: { title: string; due_date: string }): Promise<Reply | null> {
   const reads = channelTaskReads(client, { provider: "whatsapp", binding: job.binding, digest: job.subject });
   const enabled = whatsappPilot(job.binding);
   const conversational = conversationalPilot(job.binding, msg.to) && auth.scopes.includes("tasks.read");
@@ -300,6 +301,10 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     if (error) throw new Error("Budget unavailable");
     if (data?.limited) return reply("Euer KI-Limit für heute ist erreicht. „Offene Aufgaben“ geht weiter.");
     if (!data) return reply("Bitte sende deine Frage noch einmal.");
+    if (fileTask) {
+      if (!conversational || !propose || !msg.context) return stale;
+      return prepare({ action: "tasks.create", values: fileTask });
+    }
     const previous = !enabled && typeof data.context === "string"
       ? z.string().parse(open(config, "question:" + data.source, data.context)) : undefined;
     const quota = { familyId: auth.family, metric: "chat_answer" as const, operationKey: "wa:" + job.event_key };

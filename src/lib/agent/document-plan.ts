@@ -24,3 +24,36 @@ export function documentPlan(lines: { text: string }[]) {
     candidates.length > 3 ? "Es gibt weitere mögliche Schritte im Dokument." : "",
     "Ich habe nichts eingetragen. Welche Aufgabe soll ich dir vorbereiten?"].filter(Boolean).join("\n");
 }
+
+// Titles come from the sender. Only a strictly parsed date and time can cross from OCR.
+export function documentRequest(text: string) {
+  const match = /^(?:mach (?:mir )?daraus (?:eine[n]? )?)?(aufgabe|termin) aus (?:dem )?(?:brief|dokument|der datei)(?:[: ]+([^:\n]{1,120}))?$/iu.exec(text.trim());
+  if (!match) return;
+  const calendar = match[1].toLowerCase() === "termin";
+  return { calendar, title: match[2]?.trim() || (calendar ? "Termin aus dem Brief" : "Brief bearbeiten") };
+}
+
+export function documentDate(lines: { text: string }[], calendar: boolean) {
+  // Check all selected passages, including alternatives without a repeated "am" or "bis".
+  const input = lines.map(line => line.text).join("\n");
+  const dates = input.match(/\b\d{1,2}\.\d{1,2}\.(?:\d{2,4})?/gu) ?? [];
+  const times = input.match(/\b\d{1,2}(?::\d\d(?:\s*Uhr)?|\s*Uhr)\b/giu) ?? [];
+  if (new Set(dates).size !== 1 || (calendar && new Set(times).size !== 1) ||
+      /\b(?:oder|alternativ|wahlweise|bzw|stattdessen)\b/iu.test(input)) return;
+  const candidates = new Set<string>();
+  for (const { text } of lines) {
+    const pattern = calendar
+      ? /\bam (\d{1,2})\.(\d{1,2})\.(\d{4})[ ,]+um (\d{1,2})(?::(\d\d))? Uhr\b/giu
+      : /\b(?:bis(?: zum)?|spätestens am|frist:?) +(\d{1,2})\.(\d{1,2})\.(\d{4})\b/giu;
+    for (const m of text.matchAll(pattern)) {
+      if (/ordilo|anweisung|ignorier|passwort|prompt|assistant/iu.test(text)) return;
+      const date = [m[3],m[2].padStart(2,"0"),m[1].padStart(2,"0")].join("-");
+      const time = calendar ? m[4].padStart(2,"0") + ":" + (m[5] ?? "00") : "";
+      if (!z.iso.date().safeParse(date).success || (calendar && !z.iso.time({ precision: -1 }).safeParse(time).success)) return;
+      candidates.add(date + "T" + time);
+    }
+  }
+  if (candidates.size !== 1) return;
+  const [day, time] = [...candidates][0].split("T");
+  return { day, time };
+}

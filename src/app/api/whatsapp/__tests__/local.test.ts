@@ -304,6 +304,16 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
     await ask("Was muss ich laut dem Brief tun?", saved);
     expect(replies.at(-1)?.text?.body).toContain("11.01.2027 unterschreiben");
     expect(replies.at(-1)?.interactive).toBeUndefined();
+    await ask("Aufgabe aus dem Brief: Formular abgeben", saved);
+    expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("Formular abgeben");
+    await admin.from("documents").update({ ocr_text: "Elternabend am 12.01.2027 um 18:30 Uhr" })
+      .eq("family_id", family).throwOnError();
+    vi.stubEnv("ORDILO_AGENT_CALENDAR_BINDING", binding.data);
+    vi.stubEnv("ORDILO_AGENT_CALENDAR_WRITE_BINDING", binding.data);
+    await ask("Termin aus dem Brief: Elternabend", saved);
+    expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("18:30");
+    vi.stubEnv("ORDILO_AGENT_CALENDAR_WRITE_BINDING", "");
+    vi.stubEnv("ORDILO_AGENT_CALENDAR_BINDING", "");
     const file = await admin.from("documents").update({ ocr_text: null }).eq("family_id", family)
       .select("id").single().throwOnError();
     await admin.from("document_pages").insert({ document_id: file.data.id, page_number: 1,

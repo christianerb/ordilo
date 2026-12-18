@@ -10,6 +10,7 @@ import { archiveAllowed, archiveSearch } from "./selected-archive";
 import { researchCommand } from "./background";
 import { decideReminder } from "./reminders";
 import { holidays } from "./holidays";
+import { documentRequest } from "@/lib/agent/document-plan";
 import { fileDialog } from "./documents";
 import { renderList } from "@/lib/agent/replies";
 import { storeContext } from "./context";
@@ -73,6 +74,11 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
   if (msg.command === "text" && !msg.part && !msg.afterFile &&
       /^(?:meine freigaben|was darfst du|berechtigungen)[?!.]?$/iu.test(msg.text)) {
     return { private: true, permissionStatus: true, text: "" };
+  }
+  if (msg.command === "text" && !msg.part && !msg.afterFile && documentRequest(msg.text)) {
+    if (!extendedPilot(job.binding, msg.to)) return info("Dokumente sind hier nicht freigegeben.");
+    return await fileDialog(client, config, { ...job, binding: job.binding }, auth, msg)
+      ?? info("Bitte antworte direkt auf die Ablagebestätigung.");
   }
   if (calendarWrites(job.binding, msg.to, auth.scopes)) {
     const { calendarAction } = await import("./calendar-actions");

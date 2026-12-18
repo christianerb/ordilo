@@ -2,7 +2,8 @@ import "server-only";
 import { conversationalPilot } from "@/lib/agent/capabilities";
 import { filePassages, fileSearchTerm, searchFiles } from "./file-search";
 import { memoryCommand } from "@/lib/agent/memory";
-import { documentPlan, wantsPlan } from "@/lib/agent/document-plan";
+import { calendarWrites } from "./permissions";
+import { documentDate, documentRequest, documentPlan, wantsPlan } from "@/lib/agent/document-plan";
 import { answerFromFile } from "@/lib/agent/document-answer";
 import { hasAiDataSharingConsent } from "@/lib/ai/consent";
 import { DAILY_MESSAGE_LIMIT } from "@/lib/ai/rate-limit";
@@ -14,8 +15,8 @@ import type { Inbound, Reply } from "./messages";
 import { attachment, downloadMedia, extension, type Attachment } from "./media";
 
 type Client = ReturnType<typeof createClient>;
-type Job = { id: number; lease: string; event_key: string; binding: string; received_at: string };
-type Access = { actor: string; family: string };
+type Job = { id: number; lease: string; event_key: string; binding: string; received_at: string; subject?: string; proposal_id?: string | null };
+type Access = { actor: string; family: string; scopes?: string[] };
 type Lease = { job: number; claim: string };
 const reply = (text: string): Reply => ({ private: true, text });
 const expired = reply("Diese Auswahl ist abgelaufen. Schick mir die Datei bitte noch einmal.");
@@ -64,7 +65,8 @@ export async function waitForFile(client: Client, config: Config, job: Job, msg:
   return data ? null : expired;
 }
 
-async function question(client: Client, auth: Access, lease: Lease, event: string, doc: string, text: string, defer?: () => Promise<Reply | null>) {
+async function question(client: Client, auth: Access, lease: Lease, event: string, doc: string, text: string, defer?: () => Promise<Reply | null>,
+  draft?: (lines: { text: string }[]) => Promise<Reply | null>) {
   const access = await client.rpc("wa_file_access", { ...lease, doc });
   if (!access.data || access.error) return expired;
   const { data, error } = await client.from("documents").select("status,document_type,ocr_text,corrections_text")
@@ -75,6 +77,7 @@ async function question(client: Client, auth: Access, lease: Lease, event: strin
   if (data.document_type === "credentials" || data.corrections_text) return reply("Diese Datei kann ich hier nicht zuverlässig zitieren.");
   const choices = await filePassages(client, doc, data.ocr_text, text, AbortSignal.timeout(15000));
   if (!choices.length) return reply("Ich finde in dieser Datei keine lesbare Textstelle.");
+  if (draft) return draft(choices);
   if (wantsPlan(text)) return { ...reply(documentPlan(choices)), fileRef: doc };
   const budget = await client.rpc("wa_reserve", { ...lease, budget: DAILY_MESSAGE_LIMIT });
   if (budget.error || !budget.data || budget.data.limited) return reply("Ich kann gerade keine weitere Frage beantworten.");
@@ -97,6 +100,9 @@ export async function fileDialog(client: Client, config: Config, job: Job, auth:
     return result && { ...result, deferred: true, statusFile: msg.afterFile };
   }
   const searchable = conversationalPilot(job.binding, msg.to);
+  const request = msg.command === "text" && documentRequest(msg.text);
+  const quote = reply("Antworte dafür direkt auf die Ablagebestätigung des Dokuments.");
+  if (request && (!msg.context || !searchable)) return quote;
   const term = msg.command === "text" && fileSearchTerm(msg.text);
   if (term) return searchable
     ? searchFiles(client, job, auth, term)
@@ -132,6 +138,7 @@ export async function fileDialog(client: Client, config: Config, job: Job, auth:
   if (error) throw new Error("Cannot load file context");
   if (!data) {
     if (action) return expired;
+    if (request) return quote;
     if (wants || asksAboutFile) return reply("Schick mir die Datei oder antworte direkt auf meine Ablagebestätigung aus den letzten 24 Stunden.");
     return;
   }
@@ -144,6 +151,28 @@ export async function fileDialog(client: Client, config: Config, job: Job, auth:
     });
     if (!link.data) return expired;
     const doc = data.document;
+    if (request) {
+      const scopes = auth.scopes ?? [];
+      if (!job.subject || !scopes.includes("tasks.read") || !scopes.includes("tasks.propose") ||
+          !await hasAiDataSharingConsent(auth.actor, client)) return reply("Bitte prüfe zuerst deine Freigaben in Ordilo.");
+      const subject = job.subject;
+      return question(client, auth, lease, job.event_key, doc, msg.text, undefined, async lines => {
+        const date = documentDate(lines, request.calendar);
+        if (!date) return reply("Ich finde keine eindeutige Frist oder Uhrzeit. Schreib mir bitte Titel, Datum und bei Terminen die Uhrzeit.");
+        let result;
+        if (request.calendar) {
+          if (!calendarWrites(job.binding, msg.to, scopes)) return reply("Der Kalender ist hier nicht freigegeben.");
+          const { calendarAction } = await import("./calendar-actions");
+          const text = "Termin " + request.title + " am " + date.day.split("-").reverse().join(".") + " um " + date.time;
+          result = await calendarAction(client, config, job, { ...msg, text }, auth.family);
+        } else {
+          const { dialog } = await import("./dialog");
+          result = await dialog(client, config, { ...job, subject }, { ...auth, scopes }, msg,
+            { title: request.title, due_date: date.day });
+        }
+        return result ? { ...result, fileRef: doc, refs: undefined } : expired;
+      });
+    }
     return question(client, auth, lease, job.event_key, doc, msg.text,
       conversationalPilot(job.binding, msg.to) ? () => waitForFile(client, config, job, msg, doc,
         "Ich lese das Dokument noch ein. Sobald es fertig ist, antworte ich dir hier auf deine Frage.") : undefined);
