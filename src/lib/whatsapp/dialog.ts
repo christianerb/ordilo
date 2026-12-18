@@ -29,7 +29,7 @@ import { ordinaryReminder, planTurn } from "@/lib/agent/plan";
 import { readContext } from "./context";
 import { briefingCalendar, busyDays } from "@/lib/agent/availability";
 import { holidays } from "./holidays";
-import { singleClockTime } from "@/lib/agent/task-clock";
+import { pointTime } from "@/lib/agent/initiative";
 import { watchesEnabled, offerReminder, offerSeries, scheduledBriefing } from "./reminders";
 import { understand } from "./intent";
 
@@ -107,7 +107,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         : undefined;
     const at=p.action==="tasks.create" && p.values.title && p.values.due_date && conversational &&
       !msg.forwarded && !msg.part && !msg.afterFile && !job.research_parent && watchesEnabled(job.binding,msg.to)
-      ? singleClockTime(p.values.title) : undefined;
+      ? pointTime(p.values.title) : undefined;
     const proposedSlot=at && p.values.due_date ? {at,day:p.values.due_date} : undefined;
     return { proposedSlot,...reply(corrected ? correction(text) : text), refs, expires: p.expires, buttons: [
       { id: button("confirm", job.event_key), title: label },

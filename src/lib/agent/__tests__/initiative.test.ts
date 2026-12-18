@@ -1,5 +1,5 @@
 import {it,expect} from "vitest";
-import {futureSlot,planningHint} from "../initiative";
+import {pointTime,futureSlot,planningHint} from "../initiative";
 import {editMemory,memoryCommand,type Memory} from "../memory";
 
 const slot={day:"2027-01-08",at:"15:00"};
@@ -25,4 +25,10 @@ it("respects calendar boundaries and local midnight",()=>{
   expect(planningHint(slot,[],[],[event],{},now)).toBeUndefined();
   expect(planningHint(slot,[],[],[{...event,end:"15:30"}],{},now)).toContain("Kalender");
   expect(futureSlot(slot,new Date("2027-01-08T23:00:00Z"))).toBe(false);
+});
+
+it.each(["14–15 Uhr","14 bis 15 Uhr","14:00–15 Uhr","14 to 15:00","14, 15 Uhr"])("rejects shared units on either side %s",range=>{
+  expect(pointTime(range)).toBeUndefined();
+  expect(planningHint(slot,[range],[],[],{},now)).toBeUndefined();
+  expect(pointTime("Abholen um 15 Uhr")).toBe("15:00");
 });

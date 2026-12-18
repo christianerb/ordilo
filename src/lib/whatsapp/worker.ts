@@ -9,6 +9,7 @@ import { loadFamily } from "./family";
 import { permissions, calendarWrites, calendarPrefix } from "./permissions";
 import { archiveAllowed, archiveSearch } from "./selected-archive";
 import { researchCommand } from "./background";
+import {proposalHint} from "./initiative";
 import { watchDispatch } from "@/lib/agent/watch";
 import { decideReminder, watchRequest, watchesEnabled } from "./reminders";
 import { holidays } from "./holidays";
@@ -302,8 +303,9 @@ async function processJob(client: Backend, config: Config, job: Job) {
       return finish("outbox", content);
     }
     const output = outbound.parse(payload);
+    const recipient=output.private ? await authority(client,job) : undefined;
     if (digest(config, "sender", output.to) !== job.subject ||
-        (output.private && !await authority(client, job)) ||
+        (output.private && !recipient) ||
         Date.now() >= Date.parse(job.received_at) + 86400000 - 10000) return finish("dead");
     if (output.expires && Date.parse(output.expires) <= Date.now()) return finish("dead");
     if (output.permissionStatus) {
@@ -384,11 +386,8 @@ async function processJob(client: Backend, config: Config, job: Job) {
       if (!(reminderDue > Date.now())) return finish("dead");
     }
     if (output.watch && output.briefing && !watchDispatch(new Date())) return finish("dead");
-    if (output.proposedSlot && output.buttons && output.private && job.binding && watchesEnabled(job.binding,output.to)) {
-      const current=await authority(client,job);
-      if (!current) return finish("dead");
-      const {proposalHint}=await import("./initiative");
-      const hint=await proposalHint(client,config,{...job,binding:job.binding},current,output.to,output.proposedSlot);
+    if (output.proposedSlot && output.buttons && recipient && job.binding && watchesEnabled(job.binding,output.to)) {
+      const hint=await proposalHint(client,config,{...job,binding:job.binding},recipient,output.to,output.proposedSlot);
       if (output.expires && Date.parse(output.expires)<=Date.now()) return finish("dead");
       if (hint && output.text.length+hint.length+2<=1024) {
         output.text=hint+"\n\n"+output.text;
