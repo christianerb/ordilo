@@ -1,0 +1,37 @@
+import {expect, it} from "vitest";
+import {editMemory, memoryCommand, memorySchema, type Memory} from "../memory";
+import {plansAt, revisePlan} from "../plan-history";
+
+const actor=crypto.randomUUID(), id=crypto.randomUUID();
+const graph={actor,members:[{id,name:"Ari",linked_user_id:actor,birthdate:null}],edges:[]};
+const now=new Date("2026-04-04T12:00:00Z");
+const before=new Date("2026-04-02T12:00:00Z");
+const initial:Memory={version:1,notes:["keep"]};
+const allowed=editMemory(initial,memoryCommand("Pläne erlauben für Ari")!,before,graph).next!;
+const first={source:"text" as const,statement:"Ich fahre mit dem Rad",topic:"Tour",event:"a".repeat(64),observed:before.toISOString()};
+const saved=revisePlan(allowed,graph,id,now,first)!;
+
+it("keeps historical evidence separate from the current plan and ignores replays",()=>{
+  const change={...first,replaces:first.event,event:"b".repeat(64),observed:now.toISOString(),statement:"Ich nehme den Zug"};
+  const next=memorySchema.parse(revisePlan(saved,graph,id,now,change));
+  expect(plansAt(next,graph,now,before).map(v=>v.statement)).toEqual([first.statement]);
+  expect(plansAt(next,graph,now).map(v=>v.statement)).toEqual([change.statement]);
+  expect(revisePlan(next,graph,id,now,first)).toBeUndefined();
+  expect(revisePlan(next,graph,id,now,change)).toBeUndefined();
+  expect(plansAt(next,graph,new Date("2026-06-01"),before)).toEqual([]);
+});
+it("never inherits another actor's memory and clears all versions on revocation",()=>{
+  expect(revisePlan(initial,graph,id,now,first)).toBeUndefined();
+  expect(plansAt(saved,{...graph,actor:crypto.randomUUID()},now)).toEqual([]);
+  expect(plansAt(saved,{...graph,edges:[],members:[]},now)).toEqual([]);
+  for(const text of ["Pläne löschen für Ari","Lernen aus","Vergiss alles"]) {
+    const next=editMemory(saved,memoryCommand(text)!,now,graph).next;
+    expect(next?.plans?.length??0).toBe(0);
+    if(next) expect(next.notes).toEqual(initial.notes);
+  }
+});
+it("closes a cancelled plan without introducing a replacement",()=>{
+  const next=revisePlan(saved,graph,id,now,{...first,cancel:true,replaces:first.event,event:"c".repeat(64),observed:now.toISOString()})!;
+  expect(plansAt(next,graph,now)).toEqual([]);
+  expect(plansAt(next,graph,now,before)).toHaveLength(1);
+});
