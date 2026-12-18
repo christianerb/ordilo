@@ -261,7 +261,7 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = []) {
       if (realFamily) return;
       // Inject the same structured plan in each locale. This tests execution, not model accuracy.
       plannedRead = true;
-      for (const prompt of ["Welche Schule besucht meine Tochter?", "Where does my daughter attend school?",
+      for (const prompt of ["Wie heißt die Schule von meiner Tochter?", "Welche Schule besucht meine Tochter?", "Where does my daughter attend school?",
         "¿A qué escuela va mi hija?", "Che scuola frequenta mia figlia?"]) {
         expect(await ask(prompt)).toContain("Birkenhain");
       }
@@ -269,6 +269,7 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = []) {
 
       expect(await ask("Wie heißt meine Tochter?")).toContain("Liora");
       followUp = true;
+      expect(await ask("Und wo geht sie zur Schule?")).toContain("Birkenhain");
       expect(await ask("Where does she go to school?")).toContain("Birkenhain");
       followUp = false;
       expect(await ask("Wie heißt mein Sohn?")).toContain("Jorin");

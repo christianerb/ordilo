@@ -49,6 +49,11 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       refs: family ? focusFor(command,memory.notes,family,revision ?? null) : undefined,
       familyRevision: family?.revision, conversational: true, memoryRevision: revision ?? undefined };
   }
+  async function hasSubject(name: string, to: string) {
+    const { sealed } = await load();
+    const family = await loadFamily(client,config,job.binding,to,auth);
+    return !!aboutPerson(normalize(name),decode(sealed).notes,family?.graph);
+  }
   async function hasProfile(name: string, to: string) {
     await load();
     const family = await loadFamily(client,config,job.binding,to,auth);
@@ -129,5 +134,5 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     const { sealed, revision } = await load();
     return { items: routinesForDay(decode(sealed).notes, day), revision: revision ?? undefined };
   }
-  return { reference, hasProfile, summary, path, about, preferences, handle, hamburg, profile, routines };
+  return { reference, hasSubject, hasProfile, summary, path, about, preferences, handle, hamburg, profile, routines };
 }

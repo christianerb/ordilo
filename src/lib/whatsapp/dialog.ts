@@ -132,16 +132,29 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       (control === "start" && process.env.ORDILO_AGENT_WEB !== "1"))) {
     return reply("Die Hintergrundrecherche ist für diese Nachricht nicht verfügbar.");
   }
-  let uncertainProfile = false;
+  let uncertainProfile: "birthday" | "school" | undefined;
+  let priorSubject: import("@/lib/agent/family-focus").Focus | undefined;
   async function pilot() {
     if (uncertainProfile) {
       // Reparse only the person. No public tools or writes on a private profile fallback.
       const { runLoop } = await import("@/lib/agent/loop");
       const { masked } = await import("@/lib/agent/conversation");
       const decision = await runLoop(auth.actor, {
-        allowFamily: true, reads: {}, message: JSON.stringify({ current: masked(msg.text) }),
-        instructions: "Extract the exact personal name for a birthday lookup via familyRead. Exclude filler words. If ambiguous, finish.",
+        allowFamily: true, allowFamilyFollowUp: !!priorSubject, reads: {}, message: JSON.stringify({ current: masked(msg.text) }),
+        instructions: uncertainProfile === "birthday"
+          ? "Extract the exact personal name for a birthday lookup via familyRead. Exclude filler words. If ambiguous, finish."
+          : "Resolve only the subject of a school lookup. For an explicit relative use familyRead. Use familyFollowUp only for a singular pronoun with no explicit name or relative. Otherwise finish.",
       }).catch(() => { throw new PlanningError("Private profile unavailable"); });
+      if (uncertainProfile === "school") {
+        const store = memoryStore(client,config,job,auth);
+        if (decision.kind === "familyFollowUp" && decision.field === "school" && priorSubject)
+          return store.handle(resolveFollowUp("school",priorSubject.person),msg.to,{ focus: priorSubject, current: msg.text });
+        if (decision.kind === "family" && decision.intent.field === "school" && decision.intent.relative) {
+          const command = resolveFamilyIntent(decision.intent,msg.text);
+          if (command) return store.handle(command,msg.to);
+        }
+        return reply("Dazu habe ich keine passende Familiennotiz. Wen meinst du genau?");
+      }
       if (decision.kind === "family" && decision.intent.field === "birthday") {
         const command = resolveFamilyIntent(decision.intent,msg.text);
         if (command) return memoryStore(client,config,job,auth).handle(command,msg.to);
@@ -352,9 +365,16 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       if (!auth.scopes.includes("tasks.read")) return reply("Bitte prüfe zuerst die Lesefreigabe in Ordilo.");
       const store = memoryStore(client,config,job,auth);
       // A greedy shortcut may have captured additional words. Keep real compound names local.
-      uncertainProfile = conversational && !msg.context && profilesAllowed(job.binding,msg.to) &&
-        memory.kind === "profiles" && memory.query.type === "birthday" && memory.query.name.includes(" ") &&
-        !await store.hasProfile(memory.query.name,msg.to);
+      if (conversational && !msg.context && !msg.part && !job.research_parent && profilesAllowed(job.binding,msg.to)) {
+        if (memory.kind === "profiles" && memory.query.type === "birthday" && memory.query.name.includes(" ") &&
+            !await store.hasProfile(memory.query.name,msg.to)) uncertainProfile = "birthday";
+        if (memory.kind === "family" && memory.field === "school" && memory.person &&
+            !await store.hasSubject(memory.person,msg.to)) {
+          const history = await client.rpc("wa_agent_context", lease);
+          if (!history.error && history.data) priorSubject = readContext(config,job.binding,auth,history.data)?.familyFocus;
+          if (priorSubject || memory.person.includes(" ")) uncertainProfile = "school";
+        }
+      }
       if (!uncertainProfile) return store.handle(memory,msg.to);
     }
     const name = conversational && !msg.context && aboutName(msg.text);
