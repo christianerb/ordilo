@@ -10,12 +10,14 @@ export function profilesAllowed(binding: string, recipient: string) {
 
 // Call only after wa_memory_read has verified the job's live consent.
 export async function loadFamily(client: ReturnType<typeof createClient>, config: Config,
-  binding: string, recipient: string, auth: { family: string; actor: string; scopes: readonly string[] }) {
+  binding: string, recipient: string, auth: { family: string; actor: string; scopes: readonly string[] }, signal?:AbortSignal) {
   if (!profilesAllowed(binding, recipient) || !auth.scopes.includes("tasks.read")) return;
-  const [members, edges] = await Promise.all([
+  const requests = [
     client.from("family_members").select("id,name,birthdate,linked_user_id").eq("family_id",auth.family).order("id").limit(101),
     client.from("family_member_relations").select("member_id,related_member_id,role").eq("family_id",auth.family).order("id").limit(501),
-  ]);
+  ] as const;
+  if (signal) for (const request of requests) request.abortSignal(signal);
+  const [members,edges]=await Promise.all(requests);
   if (members.error || edges.error || members.data.length > 100 || edges.data.length > 500)
     throw Error("Family graph unavailable");
   const graph: FamilyGraph = { members: members.data, edges: edges.data, actor: auth.actor };

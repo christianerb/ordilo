@@ -26,3 +26,13 @@ Vor Pilotstart müssen auch Abruf nach Neustart, konkurrierende Korrekturen, Rec
 ## Reproduzierbare Lernmessung
 
 Mit einem lokalen Testschlüssel in OPENAI_API_KEY startet `npm run eval:memory:model` die isolierte Erkennung. Die 36 Fälle laufen mit zwei verschiedenen Paaren aus Person und Schule. Der Modellaufruf erhält nur die synthetische Nachricht und die Information, ob eine passende Rückfrage offen ist. Die Zuordnung zu einer Mitglieds-ID passiert danach lokal. Jede Abweichung lässt den Test fehlschlagen. Ausgaben unter `test-results/ordilo/incidental.json` enthalten Fall-IDs, Ergebnis und Dauer. Der Test misst Vorschläge, keine Speicherung oder spätere Erinnerung.
+
+## Lernpilot für Schulangaben
+
+Erst Migration 0124 und Worker gemeinsam ausrollen. Ohne ORDILO_AGENT_LEARNING_BINDING bleibt die Verarbeitung aus. Dieselbe Verbindung muss für den Dialog und Familienprofile freigeschaltet sein. Auch dann lernt Ordilo erst nach „Schulwissen erlauben für <Name>“. „Automatisches Lernen“ zeigt Freigaben, Herkunft und Stand. „Schulwissen löschen für <Name>“ oder „Lernen aus“ löscht die entsprechenden Freigaben und Schulangaben. Manuell gespeicherte Notizen bleiben erhalten und haben beim Lesen Vorrang.
+
+Der Pilot nutzt nur den eigenen Chat. Er gilt für die eigene Person oder direkt zugeordnete Kinder ohne eigenes Konto. Schulangaben gelten höchstens ein Jahr. Danach werden sie beim Lesen ignoriert. Der verschlüsselte Speicher wird beim Ablauf nicht automatisch physisch bereinigt. Für einen breiteren Rollout muss die Bereinigung geregelt sein.
+
+Nur der aktuelle direkte Text oder ein durch die passende Antworttaste bestätigtes Transkript kommt infrage. Die Bestätigung prüft die Abschrift, sie ist keine Zusage, dass eine Angabe gelernt wurde. Ein kurzer Textnachtrag braucht eine passende offene Frage aus den letzten zehn Minuten. Die Verarbeitung nach dem Versand kostet einen zusätzlichen Modellaufruf je geprüftem Kandidaten. Bei einer sofortigen Rückfrage kann der neue Stand noch fehlen.
+
+Die Warteschlange enthält verschlüsselte Eingaben für höchstens zehn Minuten plus Bereinigungsintervall. Nach drei Versuchen endet die Verarbeitung. Bei Fehlern zuerst die Zähler für whatsapp.learning, whatsapp.learning_stage_failed und whatsapp.learning_failed prüfen. Keine Nachrichten oder Identifikatoren protokollieren. Zum Pausieren die Lernvariable entfernen. Das stoppt neue Verarbeitung, löscht aber keine bestehenden Angaben und sperrt deren Abruf nicht. Zum Sperren des Profilabrufs auch ORDILO_AGENT_FAMILY_READ_BINDING entfernen.

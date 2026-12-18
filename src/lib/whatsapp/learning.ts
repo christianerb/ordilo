@@ -1,0 +1,141 @@
+import "server-only";
+import { z } from "zod";
+import { masked } from "@/lib/agent/conversation";
+import { key } from "@/lib/agent/family-graph";
+import { mentionsName } from "@/lib/agent/family-names";
+import { eligible, learn, validUntil } from "@/lib/agent/learning";
+import { memoryCommand, memorySchema } from "@/lib/agent/memory";
+import { observeTurn } from "@/lib/agent/observe-turn";
+import type { createClient } from "@/lib/supabase/admin";
+import { digest, open, seal, type Config } from "./config";
+import { readContext } from "./context";
+import { loadFamily, profilesAllowed } from "./family";
+import { memoryKey } from "./memory";
+import type { Inbound } from "./messages";
+
+type Client = ReturnType<typeof createClient>;
+type Job = {id:number;lease:string;binding:string;event_key:string};
+type Auth = {actor:string;family:string;scopes:string[]};
+const queueEntry = z.object({
+  id:z.number(), claim:z.uuid(), event:z.string().regex(/^[a-f0-9]{64}$/),
+  binding:z.uuid(),actor:z.uuid(),family:z.uuid(),scopes:z.array(z.string()),
+  revision:z.uuid(),memory:z.string(),input:z.string(),received:z.iso.datetime({offset:true}),
+});
+const snapshot = z.strictObject({
+  to:z.string(),text:z.string().max(600), graph:z.string(), target:z.uuid(), gap:z.boolean(),voice:z.boolean()
+});
+
+function enabled(binding:string, to:string) {
+  return process.env.ORDILO_AGENT_LEARNING_BINDING === binding && profilesAllowed(binding,to);
+}
+
+export function eligibleMessage(msg:Inbound) {
+  return msg.command==="text" && !!msg.messageId && !msg.context && !msg.forwarded &&
+    !msg.part && !msg.media && !msg.afterFile && !msg.voice && !msg.run && !!msg.text &&
+    msg.text.length<=600 && !memoryCommand(msg.text) && masked(msg.text)===msg.text &&
+    !/[\p{Cc}“”„«»"<>?]|https?:\/\/|\p{N}{4}/iu.test(msg.text);
+}
+
+// Stage only an encrypted copy of the user's own eligible turn. No model in the delivery path.
+export async function stageLearning(client:Client, config:Config, job:Job, auth:Auth, message:Inbound, transcript?:string) {
+  if (!enabled(job.binding,message.to)) return;
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),750);
+  try {
+    return await Promise.race([
+      prepareLearning(client,config,job,auth,message,controller.signal,transcript),
+      new Promise<undefined>(resolve=>controller.signal.addEventListener("abort",()=>resolve(undefined),{once:true})),
+    ]);
+  } finally {clearTimeout(timeout);}
+}
+
+async function prepareLearning(client:Client, config:Config, job:Job, auth:Auth, message:Inbound,
+  signal:AbortSignal, transcript?:string) {
+  const voice=!!message.voice;
+  if (voice && !transcript) return;
+  const msg:Inbound=voice ? {...message,voice:undefined,text:transcript!,command:"text"} : message;
+  if (!enabled(job.binding,msg.to) || !eligibleMessage(msg)) return;
+  const lease = {job:job.id,claim:job.lease};
+  const {data,error} = await client.rpc("wa_memory_read",lease).abortSignal(signal);
+  if (error || !data?.revision || !data.sealed) return;
+  const memory = memorySchema.parse(open(config,memoryKey(job.binding,auth),data.sealed));
+  if (!memory.learning?.length) return;
+  const family = await loadFamily(client,config,job.binding,msg.to,auth,signal);
+  if (!family) return;
+  const named = family.graph.members.filter(m=>mentionsName(msg.text,m.name));
+  let target = named.length===1 ? named[0] : undefined;
+  if (named.length>1) return;
+  let prior:string|undefined;
+  if (!target) {
+    if (voice) return;
+    const history=await client.rpc("wa_agent_context",lease).abortSignal(signal);
+    const focus=!history.error && history.data && readContext(config,job.binding,auth,history.data)?.familyFocus;
+    if (!focus || focus.field!=="school" || !focus.gap || focus.institution==="kita" ||
+        focus.graph!==family.revision || focus.memory!==data.revision) return;
+    prior=history.data?.source;
+    if (!prior) return;
+    target=family.graph.members.find(m=>key(m.name)===focus.person);
+  }
+  if (!target || !eligible(family.graph,target.id) || !memory.learning.some(g=>g.memberId===target.id)) return;
+  const known=memory.learning.find(g=>g.memberId===target.id)?.fact;
+  if (prior && known && Date.parse(known.validUntil)>Date.now()) return;
+  const cipher=seal(config,"learning:"+job.event_key,{
+    voice,to:msg.to,text:msg.text,target:target.id,gap:!named.length,graph:family.revision
+  });
+  const result=await client.rpc("wa_stage_learning",{...lease,expected_revision:data.revision,cipher,voice,prior}).abortSignal(signal);
+  if (result.error) throw Error("Learning unavailable");
+  if (result.data && voice) return {id:"transcript:"+job.event_key,title:"Stimmt so"};
+}
+
+export async function confirmTranscript(client:Client,config:Config,job:Job,msg:Inbound) {
+  if (!enabled(job.binding,msg.to) || msg.forwarded || !msg.context || msg.command!=="button" ||
+      !msg.button || !/^transcript:[a-f0-9]{64}$/.test(msg.button)) return false;
+  const result=await client.rpc("wa_confirm_learning",{job:job.id,claim:job.lease,
+    original:msg.button.slice("transcript:".length),reply_to:digest(config,"sent",msg.context)});
+  return !result.error && result.data===true;
+}
+
+async function proposal(client:Client,config:Config,job:z.infer<typeof queueEntry>) {
+  const turn=snapshot.parse(open(config,"learning:"+job.event,job.input));
+  if (!enabled(job.binding,turn.to)) return null;
+  const memory=memorySchema.parse(open(config,memoryKey(job.binding,job),job.memory));
+  const grant=memory.learning?.find(g=>g.memberId===turn.target);
+  const observed=new Date(job.received);
+  if (!grant || !memory.learning || observed.getTime()<Date.parse(grant.since)) return null;
+  const family=await loadFamily(client,config,job.binding,turn.to,job);
+  if (!family || family.revision!==turn.graph || !eligible(family.graph,turn.target)) return null;
+  const allowed=await client.rpc("wa_check_learning",{job:job.id,claim:job.claim,expected_revision:job.revision});
+  if (allowed.error) throw Error("Learning check failed");
+  if (!allowed.data || !enabled(job.binding,turn.to)) return null;
+  const observation=await observeTurn(job.actor,{
+    text:turn.text,members:family.graph.members,now:Date.now(),revision:family.revision,
+    gap:turn.gap ? {field:"education",memberId:turn.target,revision:turn.graph,
+      expiresAt:observed.getTime()+600000} : undefined,
+  });
+  if (!observation || observation.memberId!==turn.target) return null;
+
+  const learning=learn(memory.learning,family.graph,turn.target,{
+    value:observation.value,event:job.event,observed:observed.toISOString(),validUntil:validUntil(observed),
+    institution:observation.field,source:turn.voice?"confirmed_transcript":"text"
+  },observation.correction,new Date());
+  if (!learning || (await loadFamily(client,config,job.binding,turn.to,job))?.revision!==turn.graph) return null;
+  const cipher=seal(config,memoryKey(job.binding,job),{...memory,learning});
+  return cipher.length<=8192 ? cipher : null;
+}
+
+export async function runLearning(client:Client,config:Config) {
+  if (!process.env.ORDILO_AGENT_LEARNING_BINDING) return;
+  try {
+    const {data,error}=await client.rpc("wa_claim_learning",{});
+    if (error) throw Error("Claim unavailable");
+    if (!data) return;
+    const job=queueEntry.parse(data);
+    const cipher=await proposal(client,config,job);
+    const result=await client.rpc("wa_complete_learning",{job:job.id,claim:job.claim,cipher});
+    if (result.error) throw Error("Write unavailable");
+    console.info("whatsapp.learning",{outcome:!result.data?"stale":cipher?"learned":"skipped"});
+  } catch {
+    // The short lease bounds retries. Never log text, provider errors or identities.
+    console.warn("whatsapp.learning_failed");
+  }
+}
