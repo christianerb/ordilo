@@ -16,6 +16,7 @@ import { familyReport } from "@/lib/ai/evals/family-report";
 import { family100 } from "@/lib/ai/evals/family-100";
 import { familyCases, familyNotes, familyProfiles } from "@/lib/ai/evals/whatsapp-family-v1";
 
+import { measureFamilyCall } from "@/lib/ai/evals/family-model-fetch";
 import { CHAT_MODEL } from "@/lib/ai/models";
 
 const realFamily = process.env.ORDILO_FAMILY_MODEL === "1";
@@ -43,13 +44,7 @@ vi.mock("@/lib/analytics/api-usage", () => ({
     if (measuring) {
       if (String(_url) !== "https://api.openai.com/v1/responses" || request.model !== CHAT_MODEL)
         throw Error("Unexpected model request");
-      const response = await modelFetch(_url, { ...init, redirect: "error" });
-      if (!response.ok) { decisions.push("providerError"); throw Error("Model unavailable"); }
-      const body = await response.clone().json();
-      for (const call of body.output ?? []) {
-        if (call.type === "function_call" && /^[a-zA-Z]{1,40}$/.test(call.name)) decisions.push(call.name);
-      }
-      return response;
+      return measureFamilyCall(() => modelFetch(_url, { ...init, redirect: "error" }), decisions);
     }
     if (Array.isArray(request.input)) {
       const completed = request.input.filter((part: { type: string }) => part.type === "function_call_output").length;
