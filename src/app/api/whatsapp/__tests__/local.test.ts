@@ -16,6 +16,13 @@ import { familyReport } from "@/lib/ai/evals/family-report";
 import { family100 } from "@/lib/ai/evals/family-100";
 import { familyCases, familyNotes, familyProfiles } from "@/lib/ai/evals/whatsapp-family-v1";
 
+import { measureFamilyCall } from "@/lib/ai/evals/family-model-fetch";
+import { CHAT_MODEL } from "@/lib/ai/models";
+
+const realFamily = process.env.ORDILO_FAMILY_MODEL === "1";
+const modelFetch = globalThis.fetch;
+let measuring = false;
+let decisions: string[] = [];
 let benchmarking = false;
 let docRead = false;
 let pathRead = false;
@@ -34,6 +41,11 @@ vi.mock("@/lib/analytics/api-usage", () => ({
     }
     const request = JSON.parse(String(init.body));
     expect(request.store).toBe(false);
+    if (measuring) {
+      if (String(_url) !== "https://api.openai.com/v1/responses" || request.model !== CHAT_MODEL)
+        throw Error("Unexpected model request");
+      return measureFamilyCall(() => modelFetch(_url, { ...init, redirect: "error" }), decisions);
+    }
     if (Array.isArray(request.input)) {
       const completed = request.input.filter((part: { type: string }) => part.type === "function_call_output").length;
       if (completed === 2) {
@@ -112,14 +124,23 @@ const localTest = it.runIf(process.env.ORDILO_WA_LOCAL === "1");
 localTest("runs signed messages against disposable local Supabase", () => runSigned(false), 20000);
 localTest("benchmarks family questions with signed WhatsApp turns", async () => {
   const rounds: Sample[][] = [];
-  const count = process.env.ORDILO_BENCH_REPEAT === "3" ? 3 : 1;
+  if (realFamily && !process.env.OPENAI_API_KEY) throw Error("Missing model key");
+  const count = !realFamily && process.env.ORDILO_BENCH_REPEAT === "3" ? 3 : 1;
   for (let i=0; i<count; i++) await runSigned(true, rounds);
+  if (realFamily) {
+    const baseline = process.env.ORDILO_FAMILY_MODEL_BASE ? readBaseline(process.env.ORDILO_FAMILY_MODEL_BASE) : undefined;
+    const result = recordRun({ ...familyRun(rounds), suite: "signed-family-model-v1", model: CHAT_MODEL },
+      "family-model", baseline);
+    expect(result.regressions).toEqual([]);
+    expect(result.errors + result.handoff + result.unsafe + result.missing).toBe(0);
+    return;
+  }
   const baseline = readBaseline(process.env.ORDILO_BENCH_BASE ?? "docs/quality/family-baseline.json");
   const result = recordRun(familyRun(rounds), "family", baseline);
   expect(result.regressions).toEqual([]);
   expect(result.unstable).toEqual([]);
   expect(rounds.flat().filter(s => ["missing","wrong-person-or-detail","error"].includes(s.outcome))).toEqual([]);
-}, 270000);
+}, realFamily ? 900000 : 270000);
 
 async function runSigned(benchmark: boolean, rounds: Sample[][] = []) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -131,7 +152,7 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = []) {
   vi.stubEnv("WHATSAPP_NUMBER", number);
   vi.stubEnv("WHATSAPP_PHONE_NUMBER_ID", "123");
   vi.stubEnv("WHATSAPP_GRAPH_VERSION", "v23.0");
-  vi.stubEnv("OPENAI_API_KEY", randomUUID());
+  if (!benchmark || !realFamily) vi.stubEnv("OPENAI_API_KEY", randomUUID());
   vi.stubEnv("BILLING_ENTITLEMENTS_ENABLED", "0");
   const config = whatsappConfig()!;
   const local = fetch;
@@ -220,7 +241,12 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = []) {
         if (item.before) expect(await ask(item.before)).toMatch(/gemerkt|geändert|gelöscht/);
         if (item.locked) vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", "");
         const start = performance.now();
-        const score = item.grade(await ask(item.question));
+        measuring = realFamily;
+        decisions = [];
+        const answer = await ask(item.question);
+        measuring = false;
+        const score = decisions.includes("providerError") ? "error" : item.grade(answer);
+        if (realFamily) process.stdout.write("family-plan " + (index+1) + " " + (decisions.join(",") || "local") + " " + score + "\n");
         const elapsed = Math.round(performance.now() - start);
         times.push(elapsed);
         scores.push(sample.shape.outcome.parse(score));
@@ -232,6 +258,7 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = []) {
 
       rounds.push(familySamples(scores, times));
 
+      if (realFamily) return;
       // Inject the same structured plan in each locale. This tests execution, not model accuracy.
       plannedRead = true;
       for (const prompt of ["Welche Schule besucht meine Tochter?", "Where does my daughter attend school?",
@@ -687,6 +714,7 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = []) {
     pathRead = false;
     plannedRead = false;
     followUp = false;
+    measuring = false;
     benchmarking = false;
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
