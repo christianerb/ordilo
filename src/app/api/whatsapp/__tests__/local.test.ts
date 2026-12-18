@@ -408,6 +408,10 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
     await ask("Vergiss das Thema Klassenfahrt");
     await ask("Wo waren wir bei Klassenfahrt?");
     expect(replies.at(-1)?.text?.body).toContain("keinen Stand");
+    transcript = "Kannst du eine Aufgabe für mich einstellen, dass ich Hanna heute um 15 Uhr hole?";
+    await send({ type: "audio", audio });
+    expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("Hanna um 15 Uhr holen");
+    expect(replies.at(-1)?.interactive?.action.buttons[0].reply).toMatchObject({ title: "Anlegen" });
     const deliveryDay = berlinDay(new Date(Date.now()+20*60000));
     const weekday = new Intl.DateTimeFormat("de-DE", { weekday: "long", timeZone: "Europe/Berlin" }).format(new Date(deliveryDay));
     await session.from("tasks").update({ title: "Vorher", due_date: deliveryDay }).eq("id", task.data.id).throwOnError();
