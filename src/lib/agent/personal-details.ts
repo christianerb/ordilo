@@ -3,13 +3,14 @@ import {key,type FamilyGraph} from "./family-graph";
 import {eligible} from "./learning";
 import {masked} from "./conversation";
 
-// These fields require an explicit write. A school grant never covers them.
-const lifetimes={role:365,routine:90,preference:180,event:7} as const;
-const labels={role:"Rolle",routine:"Routine",preference:"Vorliebe",event:"Ereignis"} as const;
+// Automatic details require a separate scoped grant.
+const lifetimes={role:365,routine:90,preference:180,event:7,friend:90,hobby:180} as const;
+const labels={role:"Rolle",routine:"Routine",preference:"Vorliebe",event:"Ereignis",friend:"Freundschaft",hobby:"Hobby"} as const;
 export type DetailKind=keyof typeof labels;
 export const detailSchema=z.strictObject({
-  member:z.uuid(),kind:z.enum(["role","routine","preference","event"]),
+  member:z.uuid(),kind:z.enum(["role","routine","preference","event","friend","hobby"]),
   value:z.string().min(1).max(120),observed:z.iso.datetime(),
+  source:z.enum(["text","confirmed_transcript"]).optional(),
   relationship:z.enum(["self","child"]),
 });
 type Detail=z.infer<typeof detailSchema>;
@@ -46,7 +47,7 @@ export function editDetail(items:Detail[],command:NonNullable<ReturnType<typeof 
   const active=rest.filter(d=>Date.parse(d.observed)+lifetimes[d.kind]*86400000>now.getTime());
   if (active.length>=12) return {text:"Bitte lösche zuerst eine ältere Angabe."};
   const item=detailSchema.parse({kind:command.field,member:member.id,value,observed:now.toISOString(),
-    relationship:member.linked_user_id===graph.actor?"self":"child"});
+  relationship:member.linked_user_id===graph.actor?"self":"child"});
   return {text:"Für "+member.name+" merke ich mir „"+value+"“ für "+lifetimes[item.kind]+" Tage. Das bleibt in diesem Chat.",updated:[...active,item]};
 }
 

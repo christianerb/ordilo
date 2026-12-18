@@ -1,0 +1,39 @@
+import {it,expect} from "vitest";
+import {randomUUID} from "node:crypto";
+import {applyEveryday} from "../everyday";
+import {editMemory,memoryCommand,memorySchema,type Memory} from "../memory";
+import {currentDetails} from "../personal-details";
+
+const id=randomUUID(),actor=randomUUID();
+const graph={actor,members:[{id,name:"Noa",linked_user_id:actor,birthdate:null}],edges:[]};
+const now=new Date("2026-06-11T12:00Z");
+const base:Memory={version:1,notes:[]};
+const edit=(text:string,state=base)=>editMemory(state,memoryCommand(text)!,new Date(+now-5000),graph).next!;
+const allowed=edit("Hobbys erlauben für Noa");
+const raw={field:"hobby",person:"Noa",value:"Tennis",intent:"assertion",previous:null};
+const apply=(state:Memory,change={},text="Noa plays Tennis",at=now)=>
+  applyEveryday(state,graph,id,text,{...raw,...change},at,"text",now);
+it("requires a matching current permission and literal evidence",()=>{
+  expect(apply(edit("Schulwissen erlauben für Noa"))).toBeUndefined();
+  expect(apply(allowed,{field:"routine"})).toBeUndefined();
+  expect(apply(allowed,{value:"Ten"})).toBeUndefined();
+  expect(apply(allowed,{person:"Bo"})).toBeUndefined();
+  expect(apply(allowed,{},undefined,new Date(+now-6000))).toBeUndefined();
+  expect(apply(edit("Hobbys löschen für Noa",allowed))).toBeUndefined();
+});
+it("forgets learned details while preserving explicit entries",()=>{
+  const state=memorySchema.parse(apply(edit("Merk dir Vorliebe für Noa: Pfefferminze",allowed)));
+  expect(currentDetails(state.details!,graph,"Noa",now)).toHaveLength(2);
+  expect(currentDetails(state.details!,graph,"Noa",new Date(+now+181*86400000))).toHaveLength(0);
+  expect(currentDetails(state.details!,{...graph,actor:randomUUID()},"Noa",now)).toHaveLength(0);
+  for (const command of ["Lernen aus","Hobbys löschen für Noa"])
+    expect(edit(command,state).details?.map(d=>d.value)).toEqual(["Pfefferminze"]);
+});
+it("corrects a single value without overwriting explicit entries",()=>{
+  const saved=apply(allowed,{},undefined,new Date(+now-2000))!;
+  expect(apply(saved,{intent:"correction",previous:"Tennis",value:"Golf"},"Noa plays Golf instead of Tennis")?.details?.map(d=>d.value)).toEqual(["Golf"]);
+  const withdrawn=apply(saved,{intent:"withdraw"})!;
+  expect(withdrawn.details).toEqual([]);
+  expect(apply(withdrawn,{},undefined,new Date(+now-1000))).toBeUndefined();
+  expect(apply(edit("Merk dir Hobby für Noa: Lesen",allowed))).toBeUndefined();
+});

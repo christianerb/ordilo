@@ -63,7 +63,7 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
     return {private:true,text:"Frag mich mit „Automatisches Lernen“ nach deinen Freigaben."};
   if (msg.button?.startsWith("transcript:")) {
     const confirmed=await confirmTranscript(client,config,{...job,binding:job.binding},msg);
-    return {private:true,text:confirmed?"Danke, dann prüfe ich die Schulangabe.":"Das Transkript lässt sich hier nicht mehr bestätigen."};
+    return {private:true,text:confirmed?"Danke, dann prüfe ich die freigegebenen Angaben.":"Das Transkript lässt sich hier nicht mehr bestätigen."};
   }
   if (job.research_parent) {
     const { dialog } = await import("./dialog");

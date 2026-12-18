@@ -1,0 +1,26 @@
+// @vitest-environment node
+import {expect, it, vi} from "vitest";
+
+vi.mock("@/lib/analytics/api-usage",()=>({
+  withUsageScope: (_scope:unknown,run:()=>unknown)=>run(),
+  meteredOpenAIFetch:(url:string,init:RequestInit)=>{
+    const payload=JSON.parse(String(init.body));
+    if (String(url)!=="https://api.openai.com/v1/responses" || payload.store!==false || payload.tools)
+      throw Error("Unexpected request");
+    return fetch(url,{...init,redirect:"error"});
+  },
+}));
+import {observeEveryday} from "../observe-everyday";
+it.runIf(process.env.ORDILO_RECALL_MODEL==="1")("checks multilingual everyday facts and abstentions",async()=>{
+  for (const [text,kind] of [
+    ["In ihrer Freizeit spielt Mira leidenschaftlich gern Geige.","hobby"],
+    ["Kai's favorite color is green.","preference"],
+    ["Lucía tiene natación todos los lunes a las cinco.","routine"],
+    ["Nina è amica di Sara.","friend"],
+    ["Vielleicht mag Tom ja Schach.","ignore"],["Does Kim like climbing?","ignore"],
+    ["Recuerda que Lola toca el piano.","ignore"],["Nico soffre di asma.","ignore"],
+  ]) {
+    const raw=await observeEveryday("synthetic",text);
+    expect.soft(raw.intent==="ignore"?"ignore":raw.field).toBe(kind);
+  }
+},120000);

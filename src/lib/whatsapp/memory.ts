@@ -117,13 +117,13 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
   async function handle(command: MemoryCommand, to: string, continuation?: { focus: Focus; current: string }, current = "", offer?:{graph:string;memory:string|null}): Promise<Reply | null> {
     const { sealed, revision } = await load();
     // An explicit reset also works after a key rotation.
-    const control = !!offer || command.kind==="detail" || command.kind==="show" || command.kind === "learningStatus" || command.kind === "educationPermission";
+    const control = !!offer || command.kind==="everydayPermission" || command.kind==="detail" || command.kind==="show" || command.kind === "learningStatus" || command.kind === "educationPermission";
     const family = control || command.kind === "profiles" || command.kind === "family" || command.kind === "lookup"
       ? await loadFamily(client,config,job.binding,to,auth) : undefined;
     const memory = decode(command.kind === "clear" ? null : sealed);
     if (offer && (family?.revision!==offer.graph || revision!==offer.memory))
       return {private:true,text:"Deine Angaben haben sich geändert. Mit „Gedächtnis einrichten“ kannst du neu wählen."};
-    if (offer && command.kind==="learningOff" && memory.learning?.length)
+    if (offer && command.kind==="learningOff" && (memory.learning?.length || memory.everyday?.length))
       return {private:true,text:"Alles klar, deine bisherigen Freigaben bleiben unverändert."};
     if (continuation && !validContinuation(continuation.focus, continuation.current, family, revision ?? null, memory.notes))
       return { private: true, text: "Wen genau meinst du?" };
