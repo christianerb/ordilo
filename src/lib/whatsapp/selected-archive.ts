@@ -1,4 +1,4 @@
-import { containsTerms, type FamilyDocument } from "@/lib/agent/family-document";
+import { containsTerms, uniqueDocumentLine, type FamilyDocument } from "@/lib/agent/family-document";
 import { resolveSubject } from "@/lib/agent/family-path";
 import { loadFamily } from "./family";
 import type { Config } from "./config";
@@ -94,15 +94,11 @@ export async function memberSearch(client: Client, config: Config, job: Job, own
   if (!family || !member) return { private: true, text: "Für wen soll ich in den Unterlagen nachsehen?" };
   const links = await linkedDocuments(client,owner,member.id,ids);
   const docs = await eligible(client,job,owner,[...links]);
-  const hits = docs.flatMap(doc => {
-    const source = doc.ocr_text?.slice(0,100000);
-    if (!source) return [];
-    return passages([{ page_number: null, ocr_markdown: source }],query.terms.join(" "))
-      .filter(line => containsTerms(line.text,query.terms) && source.includes(line.text))
-      .map(line => ({ id: doc.id, text: quote(line.text) }));
-  });
-  if (hits.length !== 1) return missing;
+  const hit = uniqueDocumentLine(docs,query.terms);
+  if (!hit || hit.text.length > 550) return missing;
+  const lines = passages([{ page_number:null,ocr_markdown:hit.text }],query.terms.join(" "));
+  if (lines.length !== 1 || lines[0].text !== hit.text) return missing;
   return { private: true, conversational: true, fileSearch: true, calendarRead: true,
-    archiveMember: member.id, archiveDoc: hits[0].id, text: hits[0].text,
+    archiveMember: member.id, archiveDoc: hit.id, text: quote(hit.text),
     familyRevision: family.revision, memoryRevision: consent.data.revision ?? undefined };
 }
