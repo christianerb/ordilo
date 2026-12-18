@@ -61,3 +61,15 @@ it("can identify a confirmed weekly activity without an explicit time", () => {
   expect(askDay("Paz hat dienstags kein Judo mehr")).not.toContain("Paz");
   expect(askDay("Paz hat dienstags frei")).not.toContain("Paz");
 });
+
+it("distinguishes a roster from a count and ranks only complete profiles", () => {
+  expect(ask({operation:"listProfiles"})).toContain("Sam, Paz");
+  expect(ask({operation:"listProfiles"})).not.toContain("1983");
+  expect(ask({operation:"youngest"})).toContain("ist Paz");
+  expect(ask({operation:"oldest"})).toContain("ist Sam");
+  for (const operation of ["oldest","youngest"] as const) {
+    const tie = graph.members.map(m => ({...m,birthdate:"1980-01-02"}));
+    expect(ask({operation},"",{...graph,members:tie})).toContain("sind Sam und Paz");
+    expect(ask({operation},"",{...graph,members:[tie[0],{...tie[1],birthdate:null}]})).not.toMatch(/Sam|Paz/);
+  }
+});

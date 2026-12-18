@@ -84,7 +84,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
         inputSchema: familyDocument,
       }) } : {}),
       ...(input.allowFamily && !input.researchOnly ? { familySummary: tool({
-        description: "First step only, any language. Count family profiles or relatives, compare ages of two explicitly named people, filter birthdays by month, or find who participates in a recurring activity. Do not invent names or criteria. For a single person use familyRead.",
+        description: "First step only, any language. Use listProfiles for household member names, countProfiles only for a quantity, youngest or oldest for a whole-family age ranking. Count relatives, compare ages of two explicitly named people, filter birthdays by month, or find who participates in a recurring activity. Do not invent names or criteria. For a single person use familyRead.",
         inputSchema: familySummary,
       }) } : {}),
       ...(input.allowFamily && !input.researchOnly ? { familyRead: tool({
