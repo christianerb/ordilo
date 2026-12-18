@@ -100,3 +100,12 @@ it("isolates background research from private tools and rejects ungrounded resul
     expect(answer?.text).toContain("keine verlässlichen");
   } finally { vi.unstubAllEnvs(); }
 });
+
+it.each(["Ping me in twenty minutes about the laundry", "Avísame a las seis", "Ricordamelo domani", "Bitte gib mir später Bescheid"])(
+  "offers the same tools independent of input language (%s)", async text => {
+    vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+      expect(input.allowReminder).toBe(true);
+      return { kind: "answer", text: "Wann genau?" };
+    });
+    expect((await converse({ actor: "actor", received, profile, reads, text }))?.reminderOffer).toBeUndefined();
+  });

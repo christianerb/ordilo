@@ -266,7 +266,11 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         if (answer?.holidayOffer) {
           return await holidays(client, config, { ...job, binding: job.binding }, auth, msg, answer.holidayOffer) ?? stale;
         }
-        if (answer?.reminderOffer) return offerReminder(client, config, job, msg.to, answer.reminderOffer);
+        if (answer?.reminderOffer) {
+          const safe = await ordinaryReminder(auth.actor, msg.text, answer.reminderOffer, job.received_at);
+          if (!safe) return reply("Woran und wann soll ich dich erinnern? Ich kann nur einfache Alltagserinnerungen übernehmen.");
+          return offerReminder(client, config, job, msg.to, answer.reminderOffer);
+        }
         if (answer) return answer;
       } catch {
         throw new PlanningError("Conversation unavailable");
