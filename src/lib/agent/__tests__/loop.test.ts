@@ -72,3 +72,15 @@ it("reserves time for the answer when web search starts late", async () => {
     expect(timeout).toHaveBeenCalledWith(2000);
   } finally { now.mockRestore(); timeout.mockRestore(); }
 });
+
+it("allows only a standalone family read on an authorized private turn", async () => {
+  const intent = { field: "school", relative: "daughter", person: null };
+  const enabled = { ...input, allowFamily: true };
+  const runFamily = (options: typeof enabled & { researchOnly?: boolean }, prior = false) =>
+    decide(new MockLanguageModelV3({ doGenerate: [...(prior ? [call("count")] : []), call("familyRead", intent)] }),
+      options, new AbortController().signal);
+  await expect(runFamily(enabled)).resolves.toEqual({ kind: "family", intent });
+  await expect(runFamily({ ...enabled, allowFamily: false })).rejects.toThrow();
+  await expect(runFamily({ ...enabled, researchOnly: true })).rejects.toThrow();
+  await expect(runFamily(enabled, true)).rejects.toThrow();
+});

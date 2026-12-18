@@ -34,7 +34,7 @@ export function routinesForDay(notes: string[], day: string) {
   });
 }
 
-export async function dailyBriefing(day: string, reads: TaskReads, routines: string[], calendar?: () => Promise<string[] | { dates: string[]; events: FamilyEvent[] }>, planning = false) {
+export async function dailyBriefing(day: string, reads: TaskReads, routines: string[], calendar?: () => Promise<string[] | { dates: string[]; events: FamilyEvent[] }>, planning = false, now = new Date()) {
   const filter = { from: day, through: day, match: null };
   const [tasks, calendarResult] = await Promise.all([
     taskTools(reads, true).search(filter).catch(() => null),
@@ -58,11 +58,17 @@ export async function dailyBriefing(day: string, reads: TaskReads, routines: str
     dates.includes(day) ? "Im Familienkalender steht mindestens ein Termin." : "Im Familienkalender steht kein Termin.");
   const slots = calendarResult && !Array.isArray(calendarResult) ? calendarResult.events : [];
   const events = familyEvents(day, tasks?.visible.map(task => task.title) ?? [], routines, slots);
-  const conflicts = conflictingTimes(events);
-  if (conflicts.length) lines.push("Um " + conflicts.join(" Uhr und um ") + " Uhr stehen mehrere Dinge gleichzeitig an. Passt das für euch?");
+  // Only surface actionable collisions. Keep the requested full day in the list.
+  const today = berlinDay(now);
+  const clock = new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(now);
+  const conflicts = conflictingTimes(events).filter(at => day > today || (day === today && at >= clock));
+  if (conflicts.length) {
+    const hint = "Um " + conflicts.join(" Uhr und um ") + " Uhr";
+    lines.splice(1, 0, hint + " stehen mehrere Dinge gleichzeitig an. " +
+      (planning ? "Das würde ich zuerst klären." : "Was davon könnt ihr verschieben?"));
+  }
   if (planning) {
-    if (conflicts.length) lines.push("Ich würde zuerst die Überschneidungen klären. Was davon ist verschiebbar?");
-    else if (tasks?.visible.length) {
+    if (!conflicts.length && tasks?.visible.length) {
       const first = tasks.visible.findIndex(task => !singleClockTime(task.title));
       if (first >= 0) lines.push("Bei Aufgabe " + (first+1) + " erkenne ich keine eindeutige Uhrzeit. Sag mir zum Verschieben bitte die Nummer und den neuen Tag.");
       else lines.push("Die Aufgaben sind nach Uhrzeit sortiert. Soll ich eine davon verschieben?");

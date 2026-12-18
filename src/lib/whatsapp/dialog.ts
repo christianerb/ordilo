@@ -13,6 +13,8 @@ import { protectedNames } from "@/lib/agent/research";
 import { PlanningError, runAgentTurn } from "@/lib/agent/run";
 import type { Intent, revisionPatch } from "@/lib/agent/contracts";
 import { proposalText, savedText } from "@/lib/agent/task-copy";
+import { profilesAllowed } from "./family";
+import { resolveFamilyIntent } from "@/lib/agent/family-intent";
 import { aboutName } from "@/lib/agent/family-context";
 import { memoryCommand } from "@/lib/agent/memory";
 import { checkpoint, researchSteps, researchCommand, researchJob } from "./background";
@@ -218,6 +220,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         const done = job.research_parent && msg.run ? msg.run.results : [];
         if (msg.run && (msg.run.revision !== currentProfile.revision || done.length >= steps.length)) return stale;
         const answer = await converse({
+          allowFamily: !job.research_parent && !msg.context && profilesAllowed(job.binding, msg.to),
           actor: auth.actor, received: job.received_at, text: steps[done.length], reads,
           researchOnly: !!job.research_parent, originalRequest: job.research_parent ? msg.text : undefined, pendingTasks: sources.length, listedTasks: context?.visible.length,
           calendar: process.env.ORDILO_AGENT_CALENDAR_BINDING === job.binding
@@ -242,6 +245,11 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           }
           return { private: true, text: "Zu deiner Recherche\n" + answer.text, conversational: true,
             memoryRevision: profile?.revision ?? undefined };
+        }
+        if (answer?.familyIntent) {
+          const command = resolveFamilyIntent(answer.familyIntent, msg.text);
+          if (!command) return reply("Wen genau meinst du?");
+          return memoryStore(client, config, job, auth).handle(command, msg.to);
         }
         if (answer?.holidayOffer) {
           return await holidays(client, config, { ...job, binding: job.binding }, auth, msg, answer.holidayOffer) ?? stale;
