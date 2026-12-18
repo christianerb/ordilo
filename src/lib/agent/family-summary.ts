@@ -67,7 +67,7 @@ export function summarizeFamily({ query }: FamilySummary, current: string, graph
         const tail = details.join(" ");
         if (activity && !mentionsName(tail,activity)) continue;
         const entry = /^(?:(?:um )?(?:[01]?\d|2[0-3])(?::[0-5]\d(?: uhr)?| uhr) )?(?:zum |zur )?([\p{L}\p{M}-]+)$/u.exec(tail);
-        if (!entry || (activity ? entry[1] !== key(activity) : !/\d/.test(tail)))
+        if (!entry || (activity ? entry[1] !== key(activity) : !/\d/.test(tail) && !/^[\p{Lu}]/u.test(fact.value.split(/\s+/).at(-1) ?? "")))
           return "Welche Aktivität meinst du genau? Die Notizen sind nicht eindeutig.";
         people.set(key(fact.person),fact.person);
       }
