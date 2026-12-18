@@ -496,6 +496,11 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
     await ask("Lösche Termin Zahnarzt morgen");
     await clickProposal(replies.length);
     expect(replies.at(-1)?.text?.body).toContain("gelöscht");
+    await session.rpc("manage_channels", { family, operation: "allow", connection_id: binding.data, scopes: ["tasks.propose"] }).throwOnError();
+    await ask("Was darfst du?");
+    expect(replies.at(-1)?.text?.body).toContain("Aufgaben lesen ist gesperrt");
+    expect(replies.at(-1)?.text?.body).toContain("nach deinem Klick");
+    expect(replies.at(-1)?.text?.body).not.toContain("fehlt die KI-Einwilligung");
   } finally {
     await admin.from("families").delete().eq("id", family);
     await admin.auth.admin.deleteUser(actor);

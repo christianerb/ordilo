@@ -19,8 +19,8 @@ begin
     return 'cancelled';
   elsif operation='status' then
     return case when work.id is null then 'idle' when work.phase='outbox' then 'sending'
-      when work.research_step in (1,2) then 'step-'||work.research_step::text
       when work.lease is null and work.attempts>0 then 'retrying'
+      when work.research_step in (1,2) then 'step-'||work.research_step::text
       when work.lease is null then 'waiting' else 'running' end;
   end if;
   if operation is distinct from 'start' or not j.reserved or next_key is null or next_key !~ '^[a-f0-9]{64}$'

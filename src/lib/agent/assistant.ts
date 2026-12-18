@@ -6,7 +6,7 @@ import { taskTools, type TaskReads } from "./tasks";
 import { browserTool } from "./browser";
 import { webTool } from "./research";
 import { holidayIntent, holidayRequest, researchHamburg } from "./school-holidays";
-import { supportedFigures } from "./research-plan";
+import { researchEvidence, supportedFigures } from "./research-plan";
 import { voice } from "./voice";
 import type { Exchange } from "./contracts";
 
@@ -90,16 +90,10 @@ export async function converse(input: Input) {
   }
   if (input.researchOnly) {
     for (const name of Object.keys(reads)) if (!["searchWeb", "openSource"].includes(name)) delete reads[name];
-  }
-  if (input.researchOnly) {
     for (const [name, tool] of Object.entries(reads)) {
       reads[name] = { ...tool, async read(args, signal) {
         const result = await tool.read(args, signal);
-        if (result && typeof result === "object" && !("unavailable" in result)) {
-          for (const [key, value] of Object.entries(result)) {
-            if (key.startsWith("untrusted") && typeof value === "string" && value.trim()) evidence.push(value);
-          }
-        }
+        evidence.push(...researchEvidence(result));
         return result;
       } };
     }

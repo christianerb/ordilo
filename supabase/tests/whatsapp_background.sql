@@ -35,6 +35,11 @@ begin
     values('control',h,b,now(),g) returning id into next_job;
   select (public.wa_claim_job()->>'lease')::uuid into l;
   assert public.wa_research(next_job,l,'status')='step-1';
+  assert public.wa_finish((pending->>'id')::bigint,(pending->>'lease')::uuid,'retry',null);
+  assert public.wa_research(next_job,l,'status')='retrying';
+  update public.wa_jobs set available_at=now() where id=(pending->>'id')::bigint;
+  pending:=public.wa_claim_job();
+  assert pending->>'attempts'='2' and pending->>'payload'='sealed';
   assert public.wa_research(next_job,l,'cancel')='cancelled';
   assert not public.wa_finish((pending->>'id')::bigint,(pending->>'lease')::uuid,'outbox','late answer');
   assert public.wa_research(next_job,l,'status')='idle';
