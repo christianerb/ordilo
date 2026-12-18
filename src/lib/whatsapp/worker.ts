@@ -14,7 +14,7 @@ import { holidays } from "./holidays";
 import { documentRequest } from "@/lib/agent/document-plan";
 import { fileDialog } from "./documents";
 import { renderList } from "@/lib/agent/replies";
-import { familyDialogue } from "@/lib/agent/family-dialogue";
+import { dialogueIdentity, familyDialogue } from "@/lib/agent/family-dialogue";
 import { readContext, storeContext } from "./context";
 import { channelTaskReads } from "@/lib/channels/tasks";
 import { digest, open, seal, whatsappConfig, type Config } from "./config";
@@ -225,8 +225,7 @@ async function processJob(client: Backend, config: Config, job: Job) {
           !output.fileSearch && !output.calendarRead && output.familyRevision && output.conversational) {
         const { data,error } = await client.rpc("wa_agent_context",{job:job.id,claim:job.lease});
         const prior = !error && data ? readContext(config,job.binding,auth,data)?.familyFocus : undefined;
-        const { person,field } = refs.familyFocus;
-        const fingerprint = digest(config,"family-answer",JSON.stringify([person,field,output.text]));
+        const fingerprint = digest(config,"family-answer",dialogueIdentity(refs.familyFocus,output.text));
         const turn = familyDialogue(output.text,refs.familyFocus,fingerprint,prior,Date.now());
         refs.familyFocus = turn.next;
         output.text = turn.text;

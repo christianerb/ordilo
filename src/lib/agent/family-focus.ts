@@ -29,10 +29,17 @@ export function focusFor(command: MemoryCommand, notes: string[], family: Snapsh
   if (profiles.length > 1 || (!profiles.length && !own.length)) return;
   if (command.kind === "lookup" && notes.some(note =>
     key(note).split(/[^\p{L}\p{N}-]+/u).includes(person) && !key(note).startsWith(person+" "))) return;
-  let gap = false;
+  let gap = command.kind === "lookup" && !notes.some(note =>
+    key(note).split(/[^\p{L}\p{N}]+/u).includes(person));
+  if (command.kind === "profiles") gap = !profiles[0]?.birthdate;
   if (command.kind === "family" && command.field !== "relative" && command.field !== "about") {
     const hits = own.filter(f => matchesFact(f,command));
     gap = !hits.length && (command.field === "school" || command.field === "routine");
+    if (!hits.length && command.field === "role") {
+      const me = family.graph.members.filter(m => m.linked_user_id === family.graph.actor);
+      gap = me.length !== 1 || !family.graph.edges.some(edge =>
+        edge.member_id === profiles[0]?.id && edge.related_member_id === me[0].id);
+    }
     // A verified subject survives a missing detail. No value is inferred.
     if (command.field !== "routine" && hits.length > 1) return;
   }

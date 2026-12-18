@@ -1,8 +1,8 @@
 import { expect, it } from "vitest";
 import { familyVoice } from "@/lib/ai/evals/family-voice";
 import { familyAnswer } from "../family-context";
-import { familyDialogue } from "../family-dialogue";
-import type { Focus } from "../family-focus";
+import { dialogueIdentity, familyDialogue } from "../family-dialogue";
+import { focusFor, type Focus } from "../family-focus";
 
 it("detects repeated boilerplate without retaining the replies", () => {
   const answer = "Dazu habe ich keine passende Familiennotiz.";
@@ -47,4 +47,37 @@ it("remembers a gap across another topic and resets when data changes or expires
   expect(familyDialogue(text,unknown,hash,other.next,1800010).text).toBe(text);
   expect(familyDialogue(text,{...unknown,graph:"e".repeat(64)},hash,other.next,30).text).toBe(text);
   expect(familyDialogue(text,{...unknown,memory:"changed"},hash,other.next,30).text).toBe(text);
+});
+
+it("asks a shared gap question only once across five distinct people", () => {
+  let prior: Focus | undefined;
+  const answers = ["Kim","Alex","Sam","Noa","Mika"].map(person => {
+    const current = {...focus,person:person.toLowerCase(),gap:true};
+    const text = "Welche Schule " + person + " besucht, weiß ich nicht. Wie heißt sie?";
+    const response = familyDialogue(text,current,dialogueIdentity(current,text),prior,100);
+    prior = response.next;
+    expect(response.text).toContain(person);
+    return response.text;
+  });
+  expect(answers.filter(text => text.includes("Wie heißt sie?"))).toHaveLength(1);
+});
+
+it("never implies knowledge of a missing relationship, birthday or note", () => {
+  const snapshot = {revision:focus.graph,graph:{actor:"a",edges:[],members:[
+    {name:"Nika",id:"n",birthdate:null,linked_user_id:null},
+  ]}};
+  for (const command of [
+    {kind:"lookup",topic:"Nika"},
+    {kind:"family",field:"role",person:"Nika"},
+    {kind:"profiles",query:{type:"birthday",name:"nika"}},
+  ] as const) {
+    const current = focusFor(command,[],snapshot,null)!.familyFocus!;
+    expect(current.gap).toBe(true);
+    let prior: Focus | undefined;
+    for (let i=0;i<5;i++) {
+      const turn = familyDialogue("Eine Angabe fehlt. Was möchtest du wissen?",current,hash,prior,i);
+      if (i) expect(turn.text).toBe("Eine Angabe fehlt.");
+      prior = turn.next;
+    }
+  }
 });

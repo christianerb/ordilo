@@ -18,6 +18,13 @@ function clarify(focus: Focus) {
   }
 }
 
+// Missing fields share a conversational pattern across people. Only the
+// current reader supplies a name or value. History cannot authorize a fact.
+export function dialogueIdentity(focus: Focus, text: string) {
+  return JSON.stringify(focus.gap ? ["gap",focus.field,focus.institution ?? ""] :
+    ["answer",focus.person,focus.field,text]);
+}
+
 // Keep only a keyed fingerprint inside the encrypted, short-lived context.
 // A changed fact, person, grant or topic starts a fresh exchange.
 export function familyDialogue(text: string, focus: Focus, fingerprint: string, previous: Focus | undefined, now: number) {
@@ -27,15 +34,16 @@ export function familyDialogue(text: string, focus: Focus, fingerprint: string, 
   const depth = last ? Math.min(last.depth + 1, 4) : 0;
   const next = { ...focus, recent:[{key:fingerprint, depth, at:last?.at ?? now},
     ...recent.filter(item => item.key !== fingerprint)].slice(0,12) };
-  if (!depth || !focus.field || text.length > 700 || text.includes("\n")) return { text, next };
+  if (!depth || text.length > 700 || text.includes("\n")) return { text, next };
   if (focus.gap) {
     const statement = text.split(/(?<=\.)\s+(?=[^.!?]+\?$)/u)[0];
+    if (focus.field !== "school" && focus.field !== "routine") return { text:statement, next };
     if (depth === 1) return { text:statement + " Hast du die Nachricht dazu noch? Schick sie mir gern hier rein.", next };
-    if (depth === 2) return { text:statement + " " + clarify(focus), next };
+    if (depth === 2) return { text:statement, next };
     if (depth === 3) return { text:statement + " Sobald du es weißt, kannst du mir mit „Merk dir“ Bescheid geben.", next };
     return { text:statement, next };
   }
-  if (text.includes("?") || !text.endsWith(".")) return { text, next };
+  if (!focus.field || text.includes("?") || !text.endsWith(".")) return { text, next };
   const short = brief(text,focus);
   if (depth === 1 && focus.field === "birthday") {
     const date = / hat am (\d{2}\.\d{2}\.\d{4}) Geburtstag\.$/u.exec(text);
