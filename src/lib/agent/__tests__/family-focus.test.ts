@@ -39,6 +39,7 @@ it("rejects stale permissions, changed data and explicit switches of subject", (
   const snapshot = {graph,revision:subject.graph};
   expect(validContinuation(subject,"Which school?",snapshot,null,notes)).toBe(true);
   expect(validContinuation(subject,"Und Rin?",snapshot,null,notes)).toBe(false);
+  expect(validContinuation(subject,"Und Rins Schule?",snapshot,null,notes)).toBe(false);
   expect(validContinuation(subject,"Und sie?",undefined,null,notes)).toBe(false);
   expect(validContinuation(subject,"Und sie?",{...snapshot,revision:"changed"},null,notes)).toBe(false);
   expect(validContinuation(subject,"Und sie?",snapshot,"changed",notes)).toBe(false);
