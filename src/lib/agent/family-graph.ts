@@ -58,7 +58,8 @@ export function profileAnswer(graph: FamilyGraph, query: NonNullable<ReturnType<
   if (query.type === "youngest") {
     if (dated.length !== members.length) return missing;
     const latest = dated.map(m => m.iso).sort().at(-1);
-    return "Am jüngsten in euren Profilen ist " + dated.filter(m => m.iso === latest).map(m => m.name).join(" und ") + ".";
+    const names = dated.filter(m => m.iso === latest).map(m => m.name);
+    return "Am jüngsten in euren Profilen " + (names.length === 1 ? "ist " : "sind ") + names.join(" und ") + ".";
   }
   const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(now);
   const upcoming = dated.map(m => {
