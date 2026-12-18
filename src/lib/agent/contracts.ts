@@ -23,7 +23,10 @@ export const exchange = z.strictObject({
 export type Exchange = z.infer<typeof exchange>;
 
 export const references = z.strictObject({
+  welcome:z.strictObject({graph:z.string().regex(/^[a-f0-9]{64}$/),memory:z.uuid().nullable(),
+    members:z.array(z.uuid()).min(1).max(2)}).optional(),
   familyFocus: z.strictObject({
+    display:z.string().min(1).max(100).optional(),
     evidence:z.strictObject({
       member:z.uuid(),kind:z.enum(["school","role","routine","preference","event"]),
     }).optional(),

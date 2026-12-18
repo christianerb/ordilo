@@ -46,3 +46,7 @@ Weitere Angaben lassen sich ausdrücklich in diesem Chat hinterlegen. „Merk di
 Nur der lokale Leser bekommt die gespeicherten Werte. Das Modell bestimmt das gewünschte Feld und den Bezug der aktuellen Frage. Für „Woher weißt du das?“ prüft der Leser Person, aktuellen Familienstand, Speicherrevision und Gültigkeit erneut. Bei einer automatisch gelernten Schule nennt er Datum und Nachrichtenart. Bei einer expliziten persönlichen Angabe nennt er das Datum der Eingabe. Das funktioniert im aktuellen Gespräch für diese beiden Speicherwege. Es gibt keinen familienübergreifenden Suchindex.
 
 Die acht mehrsprachigen Modellfragen in recall-model.test.ts laufen separat mit ORDILO_RECALL_MODEL=1. Sie prüfen die Werkzeugwahl zusätzlich zu den unveränderten 100 Familienfragen und 72 Erkennungsfällen.
+
+## Erste Einladung
+
+Migration 0125 speichert pro Verbindung nur, ob die Einladung versandt wurde. Die erste geeignete kurze Textantwort im Lernpilot bietet freiwilliges Lernen für die Schule einer einzelnen Person an. Offene Entscheidungen haben Vorrang. „Nein, danke“ lässt den Chat nutzbar. Über „Gedächtnis einrichten“ kann man später weitere Personen auswählen. Ohne passende Freigabe wird kein Schulwissen automatisch übernommen. Bei nicht erreichbarem Speicher bleibt die ursprüngliche Antwort erhalten.

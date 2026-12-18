@@ -145,6 +145,7 @@ export type Database = {
   public: {
     Tables: {
       // Read-only projection. Mutations require the lease-checked RPCs.
+      wa_introduced: {Row:{binding:string};Insert:never;Update:never;Relationships:[]};
       wa_jobs: {
         Row: {
           id: number; binding: string | null; phase: string; event_key: string;
@@ -1851,6 +1852,7 @@ export type Database = {
       wa_memory_save: { Args: { job: number; claim: string; expected: string | null; sealed_value: string | null; content: string }; Returns: boolean };
       wa_revise: { Args: { job: number; claim: string; source_key: string; patch: Record<string, unknown>; reply_to?: string }; Returns: Record<string, unknown> | null };
       wa_agent_context: { Args: { job: number; claim: string; reply_to?: string }; Returns: { source: string; sealed: string } | null };
+      wa_welcome_outbox: { Args: { job: number; claim: string; content: string; sealed: string; actor: string; family: string }; Returns: boolean };
       wa_agent_outbox: { Args: { job: number; claim: string; content: string; sealed: string; actor: string; family: string }; Returns: boolean };
       wa_reserve: { Args: { job: number; claim: string; budget: number; reply_to?: string }; Returns: Record<string, unknown> | null };
       wa_clarify: { Args: { job: number; claim: string; sealed: string }; Returns: boolean };

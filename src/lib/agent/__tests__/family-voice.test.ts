@@ -86,3 +86,24 @@ it("never implies knowledge of a missing relationship, birthday or note", () => 
     }
   }
 });
+
+it("keeps a private answer intact and never invents history when the source is known",()=>{
+  const learned={...focus,evidence:{member:"id",kind:"school" as const}};
+  let prior:Focus|undefined;
+  for (let i=0;i<5;i++){
+    const answer=familyDialogue("Freie Schule.",learned,hash,prior,i);
+    expect(answer.text).toBe("Freie Schule.");
+    prior=answer.next;
+  }
+});
+
+it("acknowledges a change of person without repeating the request for information",()=>{
+  const missing={...focus,gap:true};
+  const first=familyDialogue("Eine Schule fehlt.",missing,hash,undefined,10);
+  const second=familyDialogue("Eine Schule fehlt.",missing,hash,first.next,20);
+  const third=familyDialogue("Welche Schule Ela besucht, weiß ich nicht.",
+    {...missing,person:"ela",display:"Ela"},hash,second.next,30);
+  expect(third.text).toContain("Ela");
+  expect(third.text).not.toContain("?");
+  expect(third.text).not.toContain("Nika");
+});

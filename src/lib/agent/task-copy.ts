@@ -1,4 +1,5 @@
 import "server-only";
+import {replyStyle} from "./voice";
 import type { TaskSummary } from "@ordilo/action-contract";
 import { berlinDay } from "@/lib/berlin-date";
 import type { Preferences } from "./memory";
@@ -30,7 +31,7 @@ export function proposalText(p: Preview, received: string) {
   if (p.action === "tasks.create") {
     if (!p.values.title) throw new Error("Missing task title");
     if (when && hasClockTime(p.values.title)) {
-      return "Für " + when + " habe ich „" + displayTitle(p.values.title) + "“ verstanden. Passt das so für deine Liste?";
+      return quote(p.values.title) + " für " + when + ". Passt das so für deine Liste?";
     }
     return "Soll ich dir " + quote(p.values.title) + (when ? " für " + when : " ohne Datum") + " auf die Liste setzen?";
   }
@@ -53,11 +54,12 @@ export function proposalText(p: Preview, received: string) {
 }
 
 export function savedText(task: TaskSummary, received: string, preferences: Preferences = {}) {
+  const style=replyStyle(preferences);
   const title = quote(task.title);
   if (task.status === "done") return title + " ist abgehakt." +
-    (preferences.emojis === false ? "" : " ✅");
+    (!style.celebrate ? "" : " ✅");
   if (task.status !== "open") return "Alles klar, die Änderung ist gespeichert.";
-  if (preferences.short) return title + " ist eingetragen" +
+  if (style.compact) return title + " ist eingetragen" +
     (task.due_date ? " für " + dayLabel(task.due_date, received) : " ohne Datum") + ".";
   return task.due_date
     ? title + " steht jetzt für " + dayLabel(task.due_date, received) + " auf deiner Liste."

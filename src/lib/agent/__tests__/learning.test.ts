@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { editMemory, memoryCommand, memorySchema, type Memory } from "../memory";
-import { learn, type LearnedFact } from "../learning";
+import { authorizedMember, learn, type LearnedFact } from "../learning";
 import type { FamilyGraph } from "../family-graph";
 import { publicProfile } from "../conversation";
 
@@ -141,4 +141,11 @@ it("removes old notes without profiles and normalizes terminal punctuation",()=>
   const cmd=memoryCommand("Vergiss "+value+"!")!;
   expect(editMemory(state,cmd,now).next?.notes).toEqual([]);
   expect(editMemory(state,cmd,now,graph).next?.details).toEqual([]);
+});
+
+it("makes a legacy grant eligible for a fresh decision",()=>{
+  const legacy={memberId:id,since:now.toISOString()};
+  expect(authorizedMember(graph,legacy)).toBeUndefined();
+  const renewed=turn("Schulwissen erlauben für Sam",{...base,learning:[legacy]}).next!;
+  expect(authorizedMember(graph,renewed.learning![0])?.id).toBe(id);
 });

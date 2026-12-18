@@ -38,11 +38,25 @@ export function familyDialogue(text: string, focus: Focus, fingerprint: string, 
   if (focus.gap) {
     const statement = text.split(/(?<=\.)\s+(?=[^.!?]+\?$)/u)[0];
     if (focus.field !== "school" && focus.field !== "routine") return { text:statement, next };
-    if (depth === 1) return { text:statement + " Hast du die Nachricht dazu noch? Schick sie mir gern hier rein.", next };
+    if (statement.includes("?")) return {text:statement,next};
+    const sameSubject=previous?.person===focus.person && previous.field===focus.field;
+    if (depth===1) {
+      const question=focus.field==="school"
+        ? (sameSubject?"Hast du vielleicht einen Brief dazu?":"Weißt du, wie sie heißt?")
+        : "Magst du mir den Wochenplan schicken?";
+      return {text:statement+" "+question,next};
+    }
+    if (!sameSubject && focus.field==="school") {
+      const label=focus.institution==="kita"?"Kita":"Schule";
+      const name=focus.display;
+      if (name && name.normalize("NFC").toLocaleLowerCase("de")===focus.person && previous?.field==="school" && previous.gap && (previous.institution??"schule")===(focus.institution??"schule"))
+        return {text:"Auch bei "+name+" weiß ich nicht, welche "+label+" es ist.",next};
+    }
     if (depth === 2) return { text:statement, next };
-    if (depth === 3) return { text:statement + " Sobald du es weißt, kannst du mir mit „Merk dir“ Bescheid geben.", next };
+    if (depth===3 && sameSubject) return {text:statement+" Ich möchte da nicht raten.",next};
     return { text:statement, next };
   }
+  if (focus.evidence) return {text,next};
   if (!focus.field || text.includes("?") || !text.endsWith(".")) return { text, next };
   const short = brief(text,focus);
   if (depth === 1 && focus.field === "birthday") {

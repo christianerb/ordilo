@@ -114,13 +114,17 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       refs: focusFor(command,memory.notes,family,revision ?? null,result.schoolMember),
       familyRevision: family.revision, memoryRevision: revision ?? undefined };
   }
-  async function handle(command: MemoryCommand, to: string, continuation?: { focus: Focus; current: string }, current = ""): Promise<Reply | null> {
+  async function handle(command: MemoryCommand, to: string, continuation?: { focus: Focus; current: string }, current = "", offer?:{graph:string;memory:string|null}): Promise<Reply | null> {
     const { sealed, revision } = await load();
     // An explicit reset also works after a key rotation.
-    const control = command.kind==="detail" || command.kind==="show" || command.kind === "learningStatus" || command.kind === "educationPermission";
+    const control = !!offer || command.kind==="detail" || command.kind==="show" || command.kind === "learningStatus" || command.kind === "educationPermission";
     const family = control || command.kind === "profiles" || command.kind === "family" || command.kind === "lookup"
       ? await loadFamily(client,config,job.binding,to,auth) : undefined;
     const memory = decode(command.kind === "clear" ? null : sealed);
+    if (offer && (family?.revision!==offer.graph || revision!==offer.memory))
+      return {private:true,text:"Deine Angaben haben sich geändert. Mit „Gedächtnis einrichten“ kannst du neu wählen."};
+    if (offer && command.kind==="learningOff" && memory.learning?.length)
+      return {private:true,text:"Alles klar, deine bisherigen Freigaben bleiben unverändert."};
     if (continuation && !validContinuation(continuation.focus, continuation.current, family, revision ?? null, memory.notes))
       return { private: true, text: "Wen genau meinst du?" };
     const result = editMemory(memory, command, new Date(), family?.graph);
@@ -144,7 +148,8 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     if (family && result.next === undefined) return { private: true, text: result.text.length > 3900 ? "Das sind viele Angaben. Nach wem suchst du?" : result.text,
       refs: focusFor(command,memory.notes,family,revision ?? null,result.schoolMember),
       familyRevision: family.revision, conversational: true, memoryRevision: revision ?? undefined };
-    const response = { private: true, text: result.text };
+    const response = { private: true, text: offer && command.kind==="learningOff"
+      ? "Alles klar, dann bleibt das automatische Lernen aus." : result.text };
     if (result.next === undefined) return { ...response, memoryRevision: revision ?? undefined };
     const encrypted = result.next ? seal(config, key, memorySchema.parse(result.next)) : null;
     // The database limit applies to base64 ciphertext, not character count.
