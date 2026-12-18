@@ -1,3 +1,4 @@
+import { omittedHop } from "./family-path";
 import { mentionsName } from "./family-names";
 import { z } from "zod";
 import { key } from "./family-graph";
@@ -20,6 +21,7 @@ export { mentionsName, namesOtherPerson } from "./family-names";
 
 export function resolveFamilyIntent(intent: FamilyIntent, current: string): MemoryCommand | undefined {
   const { field, person, relative } = intent;
+  if (relative && omittedHop(current,1)) return;
   if (!!person === !!relative) return;
   if (person) {
     if (!mentionsName(current,person)) return;

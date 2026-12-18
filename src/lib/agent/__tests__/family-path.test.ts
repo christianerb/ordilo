@@ -1,3 +1,4 @@
+import { resolveFamilyIntent } from "../family-intent";
 import { expect, it } from "vitest";
 import { resolveSubject, familyPath } from "../family-path";
 import type { FamilyGraph } from "../family-graph";
@@ -45,4 +46,29 @@ it("accepts a unique inflected path anchor and rejects a competing exact profile
   const members = [...graph.members,{ ...graph.members[1],id:"4",name:"Tonis" }];
   expect(resolveSubject({ ...graph,members },request,current)).toBeUndefined();
   expect(resolveSubject(graph,{ anchor:"Toni", steps:["children"] },current)).toBeUndefined();
+});
+
+it("follows the stored partner role and rejects a shortened kinship plan", () => {
+  const family = { ...graph, edges: [
+    { member_id: "1", related_member_id: "0", role: "Partner:in" },
+    { member_id: "2", related_member_id: "0", role: "Sohn" },
+    { member_id: "1", related_member_id: "2", role: "Mutter" },
+  ] };
+  const question = "Wie heißt die Mutter meines Sohnes?";
+  expect(resolveFamilyIntent({ field:"names", person:null, relative:"son" },question)).toBeUndefined();
+  const plan = familyPath.parse({ anchor:null, steps:["son","mother"], field:"names" });
+  expect(resolveSubject(family,plan,question)?.name).toBe("Toni");
+  expect(resolveSubject(family,{ ...plan, steps:["son"] },question)).toBeUndefined();
+  expect(resolveSubject(family,{ anchor:null, steps:["partner"] },"")?.name).toBe("Toni");
+  expect(resolveSubject({ ...family, edges:family.edges.slice(0,2) },plan,question)).toBeUndefined();
+});
+
+it.each(["Die Mutter meiner Kinder", "My children's mother", "La madre de mis hijos", "La madre dei miei figli"])(
+  "vetoes partial relative reads across locales · %s", current => {
+    expect(resolveFamilyIntent({ field:"names", person:null, relative:"children" },current)).toBeUndefined();
+  });
+
+it("does not count homonyms from separate languages as extra relatives", () => {
+  expect(resolveFamilyIntent({ field:"names", person:null, relative:"children" },"¿Quiénes son mis hijos?"))
+    .toMatchObject({ relation:"kinder" });
 });

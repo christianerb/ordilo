@@ -1,3 +1,4 @@
+import { inverseRole } from "@/lib/family/relations";
 // A projection of one authorized family. IDs, never names, identify endpoints.
 export type FamilyGraph = {
   members: { id: string; name: string; birthdate: string | null; linked_user_id: string | null }[];
@@ -6,8 +7,12 @@ export type FamilyGraph = {
 };
 
 export const key = (text: string) => text.trim().normalize("NFC").toLocaleLowerCase("de");
+export function partnerRole(role: string) {
+  return inverseRole(role) === "Partner:in";
+}
+
 export const matchesRole = (role: string, wanted: string) =>
-  key(role) === wanted || (wanted === "kinder" && ["tochter", "sohn", "kind"].includes(key(role)));
+  key(role) === wanted || (partnerRole(wanted) && partnerRole(role)) || (wanted === "kinder" && ["tochter", "sohn", "kind"].includes(key(role)));
 
 export function relatives(graph: FamilyGraph, wanted: string) {
   const self = graph.members.filter(m => m.linked_user_id === graph.actor);
@@ -15,6 +20,7 @@ export function relatives(graph: FamilyGraph, wanted: string) {
   const me = self[0].id;
   return graph.members.filter(m => m.id !== me && graph.edges.some(e =>
     (e.member_id === m.id && e.related_member_id === me && matchesRole(e.role, wanted)) ||
+    (partnerRole(wanted) && e.member_id === me && e.related_member_id === m.id && partnerRole(e.role)) ||
     (wanted === "kinder" && e.member_id === me && e.related_member_id === m.id &&
       ["mutter","vater","elternteil"].includes(key(e.role)))));
 }
