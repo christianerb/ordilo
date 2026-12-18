@@ -50,3 +50,14 @@ it("retains the institution when switching profiles", () => {
   expect(answer.text).toContain("Kita West");
   expect(answer.text).not.toContain("Nord");
 });
+
+it("keeps a known subject without a role and carries activity filters locally", () => {
+  const role = focusFor({kind:"family",field:"role",person:"Robin"},[],state,null);
+  expect(role?.familyFocus?.person).toBe("robin");
+  const notes = ["Juno hat montags um 13 Uhr Handball","Juno hat mittwochs um 15 Uhr Judo"];
+  const context = focusFor({kind:"family",field:"routine",activity:"judo",person:"Robin"},notes,state,null);
+  const command = resolveReference(repeat,"What about Juno?",state,notes,null,context?.familyFocus);
+  const answer = editMemory({version:1,notes},command!,new Date(),state.graph);
+  expect(answer.text).toContain("Judo");
+  expect(answer.text).not.toContain("Handball");
+});

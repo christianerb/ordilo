@@ -15,6 +15,7 @@ const holiday = holidayRequest.omit({ write: true });
 type Profile = { preferences: ReturnType<typeof publicProfile>; revision: string | null };
 type Input = {
   actor: string; received: string; text: string; profile: Profile;
+  canRepeatField?: boolean;
   allowFamilyDocuments?: boolean;
   allowFamilyFollowUp?: boolean; allowFamily?: boolean; researchOnly?: boolean; originalRequest?: string; pendingTasks?: number; listedTasks?: number;
   calendar?: (from: string, through: string) => Promise<string[]>;
@@ -108,7 +109,10 @@ export async function converse(input: Input) {
     allowFamilyFollowUp: hasSubject,
     allowFamily: !!input.allowFamily && !input.researchOnly, researchOnly: input.researchOnly, allowReminder, received, allowHolidayProposal: !input.researchOnly && !!known,
     instructions: voice(received, preferences) + (hasSubject ? `
-Wenn nur die Person wechselt und die Frage ausgelassen wurde, nutze familyRead mit field previous. Das letzte Feld bleibt lokal.
+${input.canRepeatField ? "Das vorige Thema kann lokal wiederverwendet werden" +
+  ". Wenn nur die Person wechselt, auch bei Sprachwechsel, nutze familyRead mit field previous und dem neuen Namen. Das Thema gilt auch, wenn die vorige Antwort offen blieb." :
+  "Kein vorheriges Feld verfügbar. Übernimm nur die Person, wenn die neue Frage das Thema nennt."}
+Eine Profilliste nur auf ausdrückliche Frage nach allen Personen. Bei unklarer Zuordnung oder fehlendem Bezug gezielt nachfragen.
 Der letzte private Austausch hat genau eine Person als Bezug. Für einen Vergleich fehlen ohne zwei eindeutige Namen die Beteiligten. Frage mit finish, wen genau die Person vergleichen möchte. Ihr Name bleibt absichtlich lokal, auch wenn previous fehlt.
 Bei einer eindeutigen Folgefrage zu dieser Person per Pronomen oder ausgelassenem Subjekt direkt familyFollowUp wählen.
 Der lokale Dienst kennt die Person. Frage nicht allein wegen des fehlenden Namens nach. Bei einem neuen Namen oder Verwandtschaftsbezug neu auflösen, bei echtem Zweifel nachfragen.` : "") + (input.researchOnly ? " Nur öffentliche Recherche. Nutze searchWeb und antworte mit finish. Keine Änderungen." : "") + `
