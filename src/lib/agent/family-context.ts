@@ -1,3 +1,4 @@
+import { joinNames } from "@/lib/family/relations";
 import { key, matchesRole, profileQuestion, relatives, type FamilyGraph } from "./family-graph";
 // Derive a local index from explicit notes. No second store or automatic inference.
 type Fact = { field: "school" | "role" | "routine"; person: string; value: string };
@@ -123,17 +124,45 @@ export function familyAnswer(notes: string[], query: Question, graph?: FamilyGra
   if (graph && profiles.length && (query.field === "role" || query.field === "about")) {
     const person = profiles[0];
     const self = graph.members.filter(m => m.linked_user_id === graph.actor);
+    let couple = false;
+    const roles = new Set<string>();
+    const others = new Map<string, Set<string>>();
     for (const edge of graph.edges.filter(e => e.member_id === person.id)) {
-      if (query.field === "role" && (self.length !== 1 || edge.related_member_id !== self[0].id)) continue;
       const target = graph.members.find(m => m.id === edge.related_member_id);
       if (edge.related_member_id && !target) continue;
       const direct = target && self.length === 1 && target.id === self[0].id;
-      lines.push(direct && /^(tochter|mutter|schwester|sohn|vater|bruder)$/u.test(key(edge.role))
-        ? person.name + " ist " + (/^(tochter|mutter|schwester)$/u.test(key(edge.role)) ? "deine " : "dein ") + edge.role + "."
-        : person.name + " · " + edge.role + (target ? " von " + target.name : ""));
+      if (query.field === "role" && !direct) continue;
+      const role = edge.role.trim();
+      if (!target) {
+        roles.add(role);
+      } else if (key(role) === "partner:in") {
+        if (direct) couple = true;
+        else roles.add("mit " + target.name + " zusammen");
+      } else if (direct && /^(tochter|mutter|schwester|partnerin|ehefrau|frau|oma|tante)$/u.test(key(role))) {
+        roles.add("deine " + role);
+      } else if (direct && /^(kind|sohn|vater|bruder|partner|ehemann|mann|opa|onkel)$/u.test(key(role))) {
+        roles.add("dein " + role);
+      } else {
+        const names = others.get(role) ?? new Set<string>();
+        names.add(direct ? "dir" : target.name);
+        others.set(role,names);
+      }
     }
-    if (query.field === "about" && person.birthdate)
-      lines.push("Geburtstag am " + person.birthdate.split("-").reverse().join("."));
+    for (const [role,names] of others) roles.add(role + " von " + joinNames([...names]));
+    if (couple && !roles.size) roles.add("mit dir zusammen");
+    const clauses: string[] = [];
+    // A standalone role cannot identify a child or parent.
+    if (roles.size) clauses.push("ist " + joinNames([...roles]));
+    if (query.field === "about" && person.birthdate) {
+      const date = new Intl.DateTimeFormat("de-DE", {dateStyle:"long",timeZone:"UTC"}).format(new Date(person.birthdate));
+      if (roles.size > 1 || others.size) {
+        clauses.unshift("wurde am " + date + " geboren");
+      } else {
+        clauses.push("wurde am " + date + " geboren");
+      }
+    }
+    if (clauses.length) lines.push(person.name + " " + joinNames(clauses) + ".");
+    if (couple && !roles.has("mit dir zusammen")) lines.push("Ihr beide seid zusammen.");
   }
   if (!hits.length && !lines.length) {
     const person = profiles[0]?.name ?? facts.find(f => key(f.person) === key(name))?.person;
