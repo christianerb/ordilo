@@ -50,7 +50,7 @@ vi.mock("@/lib/analytics/api-usage", () => ({
     }
     if (request.text?.format?.name === "ordilo_observation") {
       const {text,answeringEducationGap}=JSON.parse(request.input);
-      const answer=answeringEducationGap ? {kind:"institution_name"} : {
+      const answer=answeringEducationGap ? {kind:"institution_name",subject:null,institution:text.trim().replace(/\.$/u,"")} : {
         speechAct:"assertion",intent:"correction",field:"school",person:"Arin",value:text.split(" ").at(-1).replace(/\.$/,""),
       };
       return Response.json({object:"response",status:"completed",output:[{type:"message",
