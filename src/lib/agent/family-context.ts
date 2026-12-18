@@ -1,14 +1,18 @@
 import { key, matchesRole, profileQuestion, relatives, type FamilyGraph } from "./family-graph";
 // Derive a local index from explicit notes. No second store or automatic inference.
 type Fact = { field: "school" | "role" | "routine"; person: string; value: string };
-type Question = { kind: "family"; field: Fact["field"] | "about" | "relative"; person: string; activity?: string; relation?: string; day?: string; schedule?: string };
+export type Question = { kind: "family"; field: Fact["field"] | "about" | "relative"; person: string; activity?: string; relation?: string; day?: string; schedule?: string };
+
+function roleOf(value: string) {
+  return /^(?:mein|unser)(?:e)? (Tochter|Sohn|Kind|Partnerin|Partner|Frau|Mann|Mutter|Vater|Bruder|Schwester)$/iu.exec(key(value))?.[1];
+}
 
 export function familyFacts(notes: readonly string[]): Fact[] {
   const facts: Fact[] = [];
   for (const raw of notes) {
     const note = raw.trim().replace(/[.!]$/u,"");
-    const role = /^([\p{L}-]+) ist (?:mein|unser)(?:e)? (Tochter|Sohn|Kind|Partnerin|Partner|Frau|Mann|Mutter|Vater|Bruder|Schwester)$/iu.exec(note);
-    if (role) facts.push({ field: "role", person: role[1], value: note });
+    const role = /^([\p{L}-]+) ist (.+)$/iu.exec(note);
+    if (role && roleOf(role[2])) facts.push({ field: "role", person: role[1], value: note });
     const school = /^([\p{L}-]+) (?:geht (?:auf|in) (?:die |den |das )?|besucht (?:die |den |das )?)([\p{L} -]*(?:schule|gymnasium|kita|kindergarten)[\p{L} -]*)$/iu.exec(note);
     if (school) facts.push({ field: "school", person: school[1], value: note });
     const routine = /^([\p{L}-]+) (?:hat|geht) ((?:montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)s) .+$/iu.exec(note);
@@ -33,7 +37,12 @@ export function familyQuestion(text: string): Question | { kind: "profiles"; que
   const relative = /^wie (?:heißt|heißen) (?:noch mal )?mein(?:e)? (tochter|sohn|kinder|partner|partnerin|frau|mann|mutter|vater|bruder|schwester)$/.exec(q);
   if (relative) return { kind: "family", field: "relative", person: "", relation: relative[1] };
   const place = /^(?:(?:auf|in) welche schule geht (.+)|wo geht (.+) zur schule|wie heißt die schule (?:von (.+)|mein(?:er|es) (tochter|sohn)s?))$/u.exec(q);
-  if (place) return { kind: "family", field: "school", person: place[1] ?? place[2] ?? place[3] ?? "", relation: place[4] };
+  if (place) {
+    const person = place[1] ?? place[2] ?? place[3] ?? "";
+    // Reuse the same relationship vocabulary as explicit notes.
+    const relation = place[4] ?? roleOf(person);
+    return { kind: "family", field: "school", person: relation ? "" : person, relation };
+  }
   const when = /^(?:an welchem tag|wann|um wie viel uhr) (?:geht|hat) ([\p{L}-]+) (?:zum )?([\p{L}-]+)$/u.exec(q);
   if (when && /^(schwimmen|training|fußball|musik|ballett|sport|klavier|tennis)$/.test(when[2]))
     return { kind: "family", field: "routine", person: when[1], activity: when[2] };
@@ -51,6 +60,16 @@ export function familyQuestion(text: string): Question | { kind: "profiles"; que
   if (routine) return { kind: "family", field: "routine", person: routine[1], activity: routine[2].toLowerCase() };
 }
 
+export function relationNames(facts: Fact[], role: string, graph?: FamilyGraph) {
+  const linked = graph ? relatives(graph,role) : [];
+  const names = new Map(linked.map(m => [key(m.name),m.name]));
+  const duplicate = names.size !== linked.length;
+  for (const f of facts) {
+    if (f.field === "role" && matchesRole(f.value.split(" ").at(-1)!,role)) names.set(key(f.person), f.person);
+  }
+  return { names, duplicate };
+}
+
 export function familyAnswer(notes: string[], query: Question, graph?: FamilyGraph) {
   const facts = familyFacts(notes);
   let name = query.person;
@@ -60,13 +79,9 @@ export function familyAnswer(notes: string[], query: Question, graph?: FamilyGra
     return matches.length ? "Aus deinen Notizen\n" + matches.map(f => f.value).join("\n") : missing;
   }
   if (query.relation) {
-    const linked = graph ? relatives(graph, query.relation) : [];
-    const names = new Map(linked.map(m => [key(m.name), m.name]));
-    for (const f of facts) {
-      if (f.field === "role" && matchesRole(f.value.split(" ").at(-1)!,query.relation)) names.set(key(f.person), f.person);
-    }
+    const { names, duplicate } = relationNames(facts,query.relation,graph);
     if (!names.size) return missing;
-    if (names.size < linked.length) return "Mehrere Profile haben denselben Namen. Wen meinst du genau?";
+    if (duplicate) return "Mehrere Profile haben denselben Namen. Wen meinst du genau?";
     if (query.field === "relative") return "Dazu finde ich " + [...names.values()].join(" und ") + ".";
     if (names.size !== 1) return "Wen meinst du genau? " + [...names.values()].join(" oder ") + "?";
     name = [...names.values()][0];

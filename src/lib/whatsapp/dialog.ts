@@ -212,7 +212,9 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         calendarRead ? () => briefingCalendar(client, auth.family, day) : undefined, planning);
       return { ...result, private: true, conversational: true, calendarRead, memoryRevision: routines.revision };
     }
-    if (chat && (!msg.context || context?.exchange)) {
+    const focus = profilesAllowed(job.binding, msg.to) && !job.research_parent && !msg.part
+      ? context?.familyFocus : undefined;
+    if (chat && (!msg.context || context?.exchange || focus)) {
       try {
         const { converse } = await import("@/lib/agent/assistant");
         const currentProfile = profile ?? await memoryStore(client, config, job, auth).profile();
@@ -220,7 +222,8 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         const done = job.research_parent && msg.run ? msg.run.results : [];
         if (msg.run && (msg.run.revision !== currentProfile.revision || done.length >= steps.length)) return stale;
         const answer = await converse({
-          allowFamily: !job.research_parent && !msg.context && profilesAllowed(job.binding, msg.to),
+          allowFamilyFollowUp: !!focus && focus.memory === currentProfile.revision,
+          allowFamily: !job.research_parent && (!msg.context || !!focus) && profilesAllowed(job.binding, msg.to),
           actor: auth.actor, received: job.received_at, text: steps[done.length], reads,
           researchOnly: !!job.research_parent, originalRequest: job.research_parent ? msg.text : undefined, pendingTasks: sources.length, listedTasks: context?.visible.length,
           calendar: process.env.ORDILO_AGENT_CALENDAR_BINDING === job.binding
@@ -246,6 +249,15 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           return { private: true, text: "Zu deiner Recherche\n" + answer.text, conversational: true,
             memoryRevision: profile?.revision ?? undefined };
         }
+        if (answer?.familyFollowUp) {
+          if (!focus) return reply("Wen genau meinst du?");
+          const field = answer.familyFollowUp;
+          const store = memoryStore(client, config, job, auth);
+          return store.handle(field === "birthday"
+            ? { kind: "profiles", query: { type: "birthday", name: focus.person } }
+            : { kind: "family", field: field === "relationship" ? "role" : field, person: focus.person },
+          msg.to, { focus, current: msg.text });
+        }
         if (answer?.familyIntent) {
           const command = resolveFamilyIntent(answer.familyIntent, msg.text);
           if (!command) return reply("Wen genau meinst du?");
@@ -262,7 +274,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     }
     const result = await runAgentTurn({
       pendingCount: sources.length, text: msg.text, received: job.received_at,
-      context: context?.exchange || context?.draftTitle ? undefined : context, quoted: !!msg.context, part: msg.part, scopes: auth.scopes,
+      context: context?.familyFocus || context?.exchange || context?.draftTitle ? undefined : context, quoted: !!msg.context, part: msg.part, scopes: auth.scopes,
     }, {
       plan: async input => standalone ? [quick.intent] : planTurn(auth.actor, input, quick?.kind === "planCreate"), ...reads,
     });

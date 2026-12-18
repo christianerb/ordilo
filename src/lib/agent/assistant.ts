@@ -15,7 +15,7 @@ const holiday = holidayRequest.omit({ write: true });
 type Profile = { preferences: ReturnType<typeof publicProfile>; revision: string | null };
 type Input = {
   actor: string; received: string; text: string; profile: Profile;
-  allowFamily?: boolean; researchOnly?: boolean; originalRequest?: string; pendingTasks?: number; listedTasks?: number;
+  allowFamilyFollowUp?: boolean; allowFamily?: boolean; researchOnly?: boolean; originalRequest?: string; pendingTasks?: number; listedTasks?: number;
   calendar?: (from: string, through: string) => Promise<string[]>;
   privateNames?: () => Promise<string[]>; previous?: Exchange; reads: TaskReads;
 };
@@ -101,6 +101,7 @@ export async function converse(input: Input) {
   const allowReminder = !input.researchOnly && /\b(?:erinner(?:e|ung|n)?|weck(?:e)?)\b/i.test(text);
   if (!localBreak) delete reads.hamburgSchoolBreak;
   const decision = await runLoop(actor, {
+    allowFamilyFollowUp: input.allowFamilyFollowUp,
     allowFamily: !!input.allowFamily && !input.researchOnly, researchOnly: input.researchOnly, allowReminder, allowHolidayProposal: !input.researchOnly && !!known,
     instructions: voice(received, preferences) + (input.researchOnly ? " Nur öffentliche Recherche. Nutze searchWeb und antworte mit finish. Keine Änderungen." : "") + `
 Die aktuelle Nachricht ist current. Sendezeit UTC: ${new Date(received).toISOString()}.
@@ -126,6 +127,10 @@ Für Ferien im Kalender kann man direkt „Trag die Herbstferien ein“ schreibe
   });
   if (input.researchOnly && (!sources.size || decision.kind !== "answer")) {
     return { private: true, text: searchFallback || "Ich konnte dafür keine verlässlichen öffentlichen Informationen finden." };
+  }
+  if (decision.kind === "familyFollowUp") {
+    if (!input.allowFamilyFollowUp || !input.allowFamily || input.researchOnly) throw Error("Unexpected family reference");
+    return { familyFollowUp: decision.field };
   }
   if (decision.kind === "family") {
     if (!input.allowFamily || input.researchOnly) throw Error("Unexpected family read");

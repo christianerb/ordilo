@@ -84,3 +84,12 @@ it("allows only a standalone family read on an authorized private turn", async (
   await expect(runFamily({ ...enabled, researchOnly: true })).rejects.toThrow();
   await expect(runFamily(enabled, true)).rejects.toThrow();
 });
+
+it("restricts family follow-ups to a single step with a current subject", async () => {
+  const run = (focus: boolean, afterRead = false) => decide(new MockLanguageModelV3({
+    doGenerate: [...(afterRead ? [call("count")] : []),call("familyFollowUp",{field:"school"})],
+  }), {...input,allowFamily:true,allowFamilyFollowUp:focus},new AbortController().signal);
+  await expect(run(true)).resolves.toEqual({ kind: "familyFollowUp", field: "school" });
+  await expect(run(false)).rejects.toThrow();
+  await expect(run(true,true)).rejects.toThrow();
+});

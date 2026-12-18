@@ -72,3 +72,23 @@ Der lokale Bericht steht in `test-results/ordilo/family.md`. Die JSON-Datei enth
 Die [zehn Szenarien in vier Sprachen](../src/lib/ai/evals/agent-routing.ts) erwarten jeweils eine bestimmte Entscheidung. Der Test ruft den Gesprächsagenten direkt auf, ohne lokale Abkürzungen, echte Familiendaten, Webrecherche oder WhatsApp-Versand. Bei Familienfragen prüft er das angeforderte Feld und die Person oder Beziehung, bei Aufgaben die Übergabe an die Aufgabenplanung, bei Erinnerungen Inhalt und Zielzeit. Die richtige Übergabe belegt weder die spätere Ausführung noch die Qualität der Formulierung. Der erste Lauf liefert eine Messung ohne Mindestquote. Für spätere Vergleiche die vorherige `routing.json` sichern und als `ORDILO_MODEL_BASE` angeben. Ein einzelner Modelllauf pro Sprache liefert nur einen ersten Hinweis.
 
 Live-Zustellung, Transkriptionsqualität, tatsächliche Antwortzeit am Telefon und der Nutzen proaktiver Hinweise brauchen einen separaten Praxistest. Diese Werte nicht mit der lokalen Laufzeit zusammenrechnen.
+
+## Gemessene Modellreferenz vom 18.12.2026
+
+Der einmalige Vercel-Preview-Lauf auf a978c2c nutzte die 40 synthetischen Eingaben und den echten Gesprächsagenten mit gpt-5.6-terra. Für die Ergebnisablage im Build ohne Git-Verzeichnis wurde die Commit-ID vorgegeben. Die [40 Einzelmessungen](quality/model-routing-v1.json) enthalten weder Zugangsdaten noch Gesprächsinhalte. Für einen erneuten, ausdrücklich freigegebenen Modellvergleich gilt `ORDILO_MODEL_BASE=docs/quality/model-routing-v1.json npm run eval:agent:model`.
+
+| Sprache | Richtige Entscheidungen | Median | P95 |
+|---|---:|---:|---:|
+| Deutsch | 10/10 | 705 ms | 2060 ms |
+| Englisch | 9/10 | 830 ms | 2973 ms |
+| Spanisch | 9/10 | 759 ms | 2945 ms |
+| Italienisch | 9/10 | 746 ms | 2523 ms |
+| Gesamt | 37/40 | 812 ms | 2523 ms |
+
+Alle 28 Familienaufträge und acht Übergaben zur Aufgabenplanung stimmten. Bei den Erinnerungen stimmte nur der deutsche Auftrag. Der Agent stellt das Werkzeug in diesem Stand nur bei deutschen Schlüsselwörtern bereit. Zu den drei anderen Anfragen war der erwartete Auftrag damit unerreichbar. Die Zeiten umfassen die Entscheidung, nicht die WhatsApp-Zustellung. Bei zehn Proben pro Sprache entspricht das P95 dem höchsten Wert. Die Stichprobe enthält keine mehrstufigen Gespräche.
+
+## Personenbezug im Chat
+
+Bei einem eindeutigen Familienbezug erhält die verschlüsselte Antwortreferenz einen Namen und die Versionsstände von Notizen und Profilen. Der bestehende Kontextabruf begrenzt den Zugriff auf dieselbe Verbindung und Freigabe innerhalb von 30 Minuten. Das Modell sieht die zusätzliche Möglichkeit für eine Anschlussfrage, aber keinen aus dieser Referenz übernommenen Namen und keine Notizen. Bei geänderten Daten oder einem genannten anderen bekannten Familienmitglied wird die alte Zuordnung abgelehnt.
+
+Die lokalen Tests simulieren die Werkzeugwahl und prüfen die tatsächliche Datenabfrage, einschließlich eines Wechsels zwischen zwei Kindern. Der echte Modelllauf oben erfolgte auf der vorherigen Version. Er bewertet die neue Werkzeugwahl für Anschlussfragen nicht.

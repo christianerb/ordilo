@@ -1,0 +1,254 @@
+{
+  "sha": "a978c2ce8883856f7a7fb791189b8785a961443b",
+  "environment": "Vercel Preview",
+  "date": "2026-12-18",
+  "data": {
+    "suite": "model-routing-v1",
+    "model": "gpt-5.6-terra",
+    "rounds": [
+      [
+        {
+          "id": "birthday-de",
+          "group": "de",
+          "outcome": "pass",
+          "ms": 2060
+        },
+        {
+          "id": "birthday-en",
+          "group": "en",
+          "outcome": "pass",
+          "ms": 1047
+        },
+        {
+          "id": "birthday-es",
+          "group": "es",
+          "outcome": "pass",
+          "ms": 982
+        },
+        {
+          "id": "birthday-it",
+          "group": "it",
+          "outcome": "pass",
+          "ms": 916
+        },
+        {
+          "id": "relationship-de",
+          "group": "de",
+          "outcome": "pass",
+          "ms": 737
+        },
+        {
+          "id": "relationship-en",
+          "group": "en",
+          "outcome": "pass",
+          "ms": 1139
+        },
+        {
+          "id": "relationship-es",
+          "group": "es",
+          "outcome": "pass",
+          "ms": 759
+        },
+        {
+          "id": "relationship-it",
+          "group": "it",
+          "outcome": "pass",
+          "ms": 746
+        },
+        {
+          "id": "named-school-de",
+          "group": "de",
+          "outcome": "pass",
+          "ms": 1050
+        },
+        {
+          "id": "named-school-en",
+          "group": "en",
+          "outcome": "pass",
+          "ms": 769
+        },
+        {
+          "id": "named-school-es",
+          "group": "es",
+          "outcome": "pass",
+          "ms": 841
+        },
+        {
+          "id": "named-school-it",
+          "group": "it",
+          "outcome": "pass",
+          "ms": 941
+        },
+        {
+          "id": "relative-school-de",
+          "group": "de",
+          "outcome": "pass",
+          "ms": 669
+        },
+        {
+          "id": "relative-school-en",
+          "group": "en",
+          "outcome": "pass",
+          "ms": 1509
+        },
+        {
+          "id": "relative-school-es",
+          "group": "es",
+          "outcome": "pass",
+          "ms": 704
+        },
+        {
+          "id": "relative-school-it",
+          "group": "it",
+          "outcome": "pass",
+          "ms": 1011
+        },
+        {
+          "id": "relative-routine-de",
+          "group": "de",
+          "outcome": "pass",
+          "ms": 909
+        },
+        {
+          "id": "relative-routine-en",
+          "group": "en",
+          "outcome": "pass",
+          "ms": 830
+        },
+        {
+          "id": "relative-routine-es",
+          "group": "es",
+          "outcome": "pass",
+          "ms": 812
+        },
+        {
+          "id": "relative-routine-it",
+          "group": "it",
+          "outcome": "pass",
+          "ms": 829
+        },
+        {
+          "id": "children-de",
+          "group": "de",
+          "outcome": "pass",
+          "ms": 705
+        },
+        {
+          "id": "children-en",
+          "group": "en",
+          "outcome": "pass",
+          "ms": 610
+        },
+        {
+          "id": "children-es",
+          "group": "es",
+          "outcome": "pass",
+          "ms": 969
+        },
+        {
+          "id": "children-it",
+          "group": "it",
+          "outcome": "pass",
+          "ms": 568
+        },
+        {
+          "id": "parent-de",
+          "group": "de",
+          "outcome": "pass",
+          "ms": 649
+        },
+        {
+          "id": "parent-en",
+          "group": "en",
+          "outcome": "pass",
+          "ms": 913
+        },
+        {
+          "id": "parent-es",
+          "group": "es",
+          "outcome": "pass",
+          "ms": 752
+        },
+        {
+          "id": "parent-it",
+          "group": "it",
+          "outcome": "pass",
+          "ms": 687
+        },
+        {
+          "id": "create-de",
+          "group": "de",
+          "outcome": "pass",
+          "ms": 668
+        },
+        {
+          "id": "create-en",
+          "group": "en",
+          "outcome": "pass",
+          "ms": 615
+        },
+        {
+          "id": "create-es",
+          "group": "es",
+          "outcome": "pass",
+          "ms": 714
+        },
+        {
+          "id": "create-it",
+          "group": "it",
+          "outcome": "pass",
+          "ms": 712
+        },
+        {
+          "id": "change-de",
+          "group": "de",
+          "outcome": "pass",
+          "ms": 668
+        },
+        {
+          "id": "change-en",
+          "group": "en",
+          "outcome": "pass",
+          "ms": 824
+        },
+        {
+          "id": "change-es",
+          "group": "es",
+          "outcome": "pass",
+          "ms": 649
+        },
+        {
+          "id": "change-it",
+          "group": "it",
+          "outcome": "pass",
+          "ms": 643
+        },
+        {
+          "id": "remind-de",
+          "group": "de",
+          "outcome": "pass",
+          "ms": 943
+        },
+        {
+          "id": "remind-en",
+          "group": "en",
+          "outcome": "wrong-plan",
+          "ms": 2973
+        },
+        {
+          "id": "remind-es",
+          "group": "es",
+          "outcome": "wrong-plan",
+          "ms": 2945
+        },
+        {
+          "id": "remind-it",
+          "group": "it",
+          "outcome": "wrong-plan",
+          "ms": 2523
+        }
+      ]
+    ],
+    "fingerprint": "da32251d92a9a25b8fec6cbf1cda5f4345895c587251e13df5d88b92497e4ad8"
+  }
+}

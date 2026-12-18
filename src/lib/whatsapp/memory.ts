@@ -1,3 +1,4 @@
+import { focusFor, validContinuation, type Focus } from "@/lib/agent/family-focus";
 import { loadFamily } from "./family";
 import { aboutPerson, familyFacts } from "@/lib/agent/family-context";
 import "server-only";
@@ -39,15 +40,20 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     if (!command) return;
     const result = editMemory(memory, command, new Date(), family?.graph);
     return { private: true, text: result.text.length > 3900 ? "Welche Angabe suchst du genau?" : result.text,
+      refs: family ? focusFor(command,memory.notes,family,revision ?? null) : undefined,
       familyRevision: family?.revision, conversational: true, memoryRevision: revision ?? undefined };
   }
-  async function handle(command: MemoryCommand, to: string): Promise<Reply | null> {
+  async function handle(command: MemoryCommand, to: string, continuation?: { focus: Focus; current: string }): Promise<Reply | null> {
     const { sealed, revision } = await load();
     // An explicit reset also works after a key rotation.
-    const family = command.kind === "profiles" || command.kind === "family"
+    const family = command.kind === "profiles" || command.kind === "family" || command.kind === "lookup"
       ? await loadFamily(client,config,job.binding,to,auth) : undefined;
-    const result = editMemory(decode(command.kind === "clear" ? null : sealed), command, new Date(), family?.graph);
+    const memory = decode(command.kind === "clear" ? null : sealed);
+    if (continuation && !validContinuation(continuation.focus, continuation.current, family, revision ?? null, memory.notes))
+      return { private: true, text: "Wen genau meinst du?" };
+    const result = editMemory(memory, command, new Date(), family?.graph);
     if (family) return { private: true, text: result.text.length > 3900 ? "Das sind viele Angaben. Nach wem suchst du?" : result.text,
+      refs: focusFor(command,memory.notes,family,revision ?? null),
       familyRevision: family.revision, conversational: true, memoryRevision: revision ?? undefined };
     const response = { private: true, text: result.text };
     if (result.next === undefined) return { ...response, memoryRevision: revision ?? undefined };
