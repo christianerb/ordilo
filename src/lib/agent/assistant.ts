@@ -108,9 +108,12 @@ export async function converse(input: Input) {
     allowFamilyFollowUp: hasSubject,
     allowFamily: !!input.allowFamily && !input.researchOnly, researchOnly: input.researchOnly, allowReminder, received, allowHolidayProposal: !input.researchOnly && !!known,
     instructions: voice(received, preferences) + (hasSubject ? `
+Wenn nur die Person wechselt und die Frage ausgelassen wurde, nutze familyRead mit field previous. Das letzte Feld bleibt lokal.
 Der letzte private Austausch hat genau eine Person als Bezug. Ihr Name bleibt absichtlich lokal, auch wenn previous fehlt.
 Bei einer eindeutigen Folgefrage zu dieser Person per Pronomen oder ausgelassenem Subjekt direkt familyFollowUp wählen.
 Der lokale Dienst kennt die Person. Frage nicht allein wegen des fehlenden Namens nach. Bei einem neuen Namen oder Verwandtschaftsbezug neu auflösen, bei echtem Zweifel nachfragen.` : "") + (input.researchOnly ? " Nur öffentliche Recherche. Nutze searchWeb und antworte mit finish. Keine Änderungen." : "") + `
+Anzahl, Altersvergleich, Geburtstage nach Monat und Teilnehmer einer Routine direkt mit familySummary ermitteln.
+Bei familyRead für Personennamen die Grundform ohne Genitivendung verwenden. Keine Rechtschreibkorrekturen. Bei Verwandtschaft ohne Namen nur relative setzen.
 Die aktuelle Nachricht ist current. Sendezeit UTC: ${new Date(received).toISOString()}.
 Eine Uhrzeit im Auftrag zum Anlegen einer Aufgabe gehört in den Titel. Sie ist kein Erinnerungswunsch.
 Wenn für eine Erinnerung erst die Aufgabenliste gelesen werden muss, nutze tasks. Rate keine Aufgabentitel.
@@ -150,6 +153,10 @@ Für Ferien im Kalender kann man direkt „Trag die Herbstferien ein“ schreibe
   if (decision.kind === "familySummary") {
     if (!(input.allowFamily && !input.researchOnly)) throw Error("Unexpected family query");
     return { familySummary: decision.query };
+  }
+  if (decision.kind === "familyReference") {
+    if (!(input.allowFamily && !input.researchOnly)) throw Error("Unexpected family query");
+    return { familyReference: decision.query };
   }
   if (decision.kind === "family") {
     if (!input.allowFamily || input.researchOnly) throw Error("Unexpected family read");

@@ -124,3 +124,24 @@ it("restricts family summaries to the first step of an authorized private turn",
   await expect(request(true,true)).rejects.toThrow();
   await expect(request(true,false,true)).rejects.toThrow();
 });
+
+it("does not grant a family reference to research or a second model step", async () => {
+  const query = { person:"Riley", field:"previous" };
+  const request = (allowFamily: boolean, researchOnly = false, previous = false) =>
+    decide(new MockLanguageModelV3({ doGenerate: [...(previous ? [call("count")] : []),call("familyRead",{...query,relative:null})] }),
+      { ...input, allowFamily, allowFamilyFollowUp:true, researchOnly },new AbortController().signal);
+  await expect(request(true)).resolves.toEqual({ kind: "familyReference", query });
+  await expect(request(false)).rejects.toThrow();
+  await expect(request(true,true)).rejects.toThrow();
+  await expect(request(true,false,true)).rejects.toThrow();
+});
+
+it("requires a live subject before reusing a field and rejects mixed references", async () => {
+  const request = (allowFamilyFollowUp: boolean, relative: string | null) =>
+    decide(new MockLanguageModelV3({doGenerate: [call("familyRead", {
+      field: "previous", person: "Niko", relative,
+    })]}),{ ...input, allowFamily:true, allowFamilyFollowUp },new AbortController().signal);
+  await expect(request(false,null)).rejects.toThrow();
+  await expect(request(true,"son")).rejects.toThrow();
+  await expect(request(true,null)).resolves.toMatchObject({kind:"familyReference",query:{person:"Niko",field:"previous"}});
+});

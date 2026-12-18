@@ -1,3 +1,4 @@
+import { familyReference } from "./family-reference";
 import { familySummary } from "./family-summary";
 import { familyDocument } from "./family-document";
 import { familyPath } from "./family-path";
@@ -18,6 +19,10 @@ const reminder = z.strictObject({
 const relativeReminder = reminder.omit({ at: true }).extend({
   minutes: z.number().int().positive().max(23 * 60),
 });
+const familyRead = familyIntent.extend({
+  field: z.enum([...familyIntent.shape.field.options, "previous"]),
+  person: familyReference.shape.person.nullable(),
+});
 const followFamily = z.strictObject({ field: z.enum(["school","routine","birthday","relationship"]) });
 const handoff = z.strictObject({});
 export type ReadTool = {
@@ -37,7 +42,7 @@ export type LoopInput = {
   allowHolidayProposal?: boolean;
   reads: Record<string, ReadTool>;
 };
-export type Decision = { kind: "familySummary"; query: z.infer<typeof familySummary> } | { kind: "familyDocument"; query: z.infer<typeof familyDocument> } | { kind: "familyPath"; query: z.infer<typeof familyPath> } | { kind: "familyFollowUp"; field: z.infer<typeof followFamily>["field"] } | { kind: "family"; intent: FamilyIntent } | { kind: "answer"; text: string } | { kind: "tasks" } | { kind: "holidayProposal" } | { kind: "reminder"; reminder: z.infer<typeof reminder> };
+export type Decision = { kind: "familyReference"; query: z.infer<typeof familyReference> } | { kind: "familySummary"; query: z.infer<typeof familySummary> } | { kind: "familyDocument"; query: z.infer<typeof familyDocument> } | { kind: "familyPath"; query: z.infer<typeof familyPath> } | { kind: "familyFollowUp"; field: z.infer<typeof followFamily>["field"] } | { kind: "family"; intent: FamilyIntent } | { kind: "answer"; text: string } | { kind: "tasks" } | { kind: "holidayProposal" } | { kind: "reminder"; reminder: z.infer<typeof reminder> };
 
 // Only trusted server code registers tools. No user or model input selects
 // credentials, an actor, a channel, or a destination for a write.
@@ -47,7 +52,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
   const deadline = Date.now() + 53000;
   const browserTurns = 8;
   const reads = Object.fromEntries(Object.entries(input.reads).map(([name, spec]) => {
-    if (!/^[a-z][A-Za-z0-9_]{0,40}$/.test(name) || ["finish", "tasks", "reminder", "relativeReminder", "holidayProposal", "familyPath", "familyDocument", "familySummary", "familyRead", "familyFollowUp"].includes(name)) throw Error("Invalid tool");
+    if (!/^[a-z][A-Za-z0-9_]{0,40}$/.test(name) || ["finish", "tasks", "reminder", "relativeReminder", "holidayProposal", "familyPath", "familyDocument", "familySummary", "familyReference", "familyRead", "familyFollowUp"].includes(name)) throw Error("Invalid tool");
     return [name, tool({
       description: spec.description, inputSchema: spec.input,
       execute: async args => {
@@ -88,8 +93,8 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
         inputSchema: familySummary,
       }) } : {}),
       ...(input.allowFamily && !input.researchOnly ? { familyRead: tool({
-        description: "First step only, any language. Hand off a direct question about the user's own family to the local reader. For names by relationship, school, general routines, relationship or birthday only. Never infer a name from prior context. Ask for clarification if ambiguous. Do not combine with other tools.",
-        inputSchema: familyIntent,
+        description: "First step only, any language. Hand off a direct question about the user's own family to the local reader. Use relationship for how a named person relates to the speaker. Extract the base name without a grammatical case ending. For a relative set person to null. Counts and comparisons always use familySummary. Use previous only for a named switch with the field omitted. Never infer a name from prior context. Ask for clarification if ambiguous. Do not combine with other tools.",
+        inputSchema: familyRead,
       }) } : {}),
       ...(input.allowHolidayProposal ? { holidayProposal: tool({
         description: "Den zuletzt recherchierten Hamburger Ferienzeitraum zum Eintragen vorschlagen. Nur auf ausdrücklichen Wunsch.",
@@ -120,8 +125,16 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
     return { kind: "familyDocument", query: familyDocument.parse(call.input) };
   if (call.toolName === "familySummary" && input.allowFamily && !input.researchOnly && result.steps.length === 1)
     return { kind: "familySummary", query: familySummary.parse(call.input) };
-  if (call.toolName === "familyRead" && input.allowFamily && !input.researchOnly && result.steps.length === 1)
-    return { kind: "family", intent: familyIntent.parse(call.input) };
+  if (call.toolName === "familyRead" && input.allowFamily && !input.researchOnly && result.steps.length === 1) {
+    const intent = familyRead.parse(call.input);
+    if (intent.field === "previous") {
+      if (intent.relative || !input.allowFamilyFollowUp) throw Error("Invalid reference");
+      return { kind: "familyReference", query: familyReference.parse({
+        person: intent.person, field: intent.field,
+      }) };
+    }
+    return { kind: "family", intent: familyIntent.parse(intent) };
+  }
   if (call.toolName === "holidayProposal" && input.allowHolidayProposal && result.steps.length === 1) {
     handoff.parse(call.input);
     return { kind: "holidayProposal" };

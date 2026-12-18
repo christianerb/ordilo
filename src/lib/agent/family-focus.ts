@@ -42,8 +42,13 @@ export function focusFor(command: MemoryCommand, notes: string[], family: Snapsh
     if (command.field !== "routine" && hits.length > 1) return;
   }
   if (command.kind === "profiles" && !profiles[0]?.birthdate) return;
+  const field = command.kind === "profiles" ? "birthday" :
+    command.kind === "family" && !command.day && !command.activity
+      ? command.field === "role" ? "relationship" :
+        command.field === "school" || command.field === "routine" ? command.field : undefined
+      : undefined;
   return { visible: [], more: false, filter: { match: null, from: null, through: null },
-    familyFocus: { person, graph: family.revision, memory } };
+    familyFocus: { person, field, graph: family.revision, memory } };
 }
 
 // A model must not silently reuse the last subject when the message names a different one.

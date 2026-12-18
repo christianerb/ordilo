@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { familyIntent, resolveFamilyIntent } from "../family-intent";
+import { familyIntent, namesOtherPerson, resolveFamilyIntent } from "../family-intent";
 import { editMemory } from "../memory";
 
 it.each(["Wann wurde %s geboren?", "When was %s born?", "¿Cuándo nació %s?", "Quando è nata %s?"])(
@@ -24,4 +24,12 @@ it("cannot use an ambiguous subject, model-supplied family ID or write operation
   expect(familyIntent.safeParse({ ...plan, field: "save" }).success).toBe(false);
   const command = resolveFamilyIntent({ ...plan, person: null }, "¿A qué escuela va mi hijo?");
   expect(editMemory({ version: 1, notes: ["Kai ist mein Sohn", "Kai besucht das Gymnasium West"] },command!).text).toContain("West");
+});
+
+it("distinguishes overlapping profiles from a second independent mention", () => {
+  const names = ["ana","ana sofia","sofia"];
+  expect(namesOtherPerson("Ana Sofias Schule",names,"ana sofia")).toBe(false);
+  expect(namesOtherPerson("Ana und Ana Sofia",names,"ana sofia")).toBe(true);
+  expect(namesOtherPerson("Ana Sofia",names,"ana")).toBe(true);
+  expect(namesOtherPerson("Hans",["han","hans"],"han")).toBe(true);
 });

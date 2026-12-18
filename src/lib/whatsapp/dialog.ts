@@ -132,7 +132,31 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       (control === "start" && process.env.ORDILO_AGENT_WEB !== "1"))) {
     return reply("Die Hintergrundrecherche ist für diese Nachricht nicht verfügbar.");
   }
+  let uncertainProfile: "birthday" | "school" | undefined;
+
   async function pilot() {
+    if (uncertainProfile) {
+      // Reparse only the person. No public tools or writes on a private profile fallback.
+      const { runLoop } = await import("@/lib/agent/loop");
+      const { masked } = await import("@/lib/agent/conversation");
+      const decision = await runLoop(auth.actor, {
+        allowFamily: true, reads: {}, message: JSON.stringify({ current: masked(msg.text) }),
+        instructions: uncertainProfile === "birthday"
+          ? "Extract the exact personal name for a birthday lookup via familyRead. Exclude filler words. If ambiguous, finish."
+          : "Use familyPath only for an explicit relationship chain or a relative of a named anchor. Resolve only the school field. Otherwise finish.",
+      }).catch(() => { throw new PlanningError("Private profile unavailable"); });
+      if (uncertainProfile === "school") {
+        if (decision.kind === "familyPath" && decision.query.field === "school" &&
+            (decision.query.anchor || decision.query.steps.length > 1))
+          return memoryStore(client,config,job,auth).path(decision.query,msg.text,msg.to);
+        return reply("Dazu habe ich keine passende Familiennotiz. Wen meinst du genau?");
+      }
+      if (decision.kind === "family" && decision.intent.field === "birthday") {
+        const command = resolveFamilyIntent(decision.intent,msg.text);
+        if (command) return memoryStore(client,config,job,auth).handle(command,msg.to);
+      }
+      return reply("Wessen Geburtstag meinst du?");
+    }
     if (unlinkedFileQuestion) {
       if (!conversational || !profilesAllowed(job.binding,msg.to) || !archiveEnabled(job.binding) ||
           process.env.ORDILO_AGENT_CALENDAR_BINDING !== job.binding || job.research_parent) return stale;
@@ -272,10 +296,15 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         }
         if (answer?.familyDocument) return memberSearch(client,config,{ ...job, binding: job.binding },auth,
           msg.to,msg.text,answer.familyDocument);
+        if (answer?.familyReference) return memoryStore(client,config,job,auth).reference(answer.familyReference,msg.text,msg.to,focus);
         if (answer?.familySummary) return memoryStore(client,config,job,auth).summary(answer.familySummary,msg.text,msg.to);
         if (answer?.familyPath) return memoryStore(client,config,job,auth).path(answer.familyPath,msg.text,msg.to);
         if (answer?.familyIntent) {
           const command = resolveFamilyIntent(answer.familyIntent, msg.text);
+          const { person, field, relative } = answer.familyIntent;
+          if (!command && person && !relative && field !== "names") {
+            return memoryStore(client,config,job,auth).reference({ person, field },msg.text,msg.to);
+          }
           if (!command) return reply("Wen genau meinst du?");
           return memoryStore(client, config, job, auth).handle(command, msg.to);
         }
@@ -330,7 +359,27 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     const memory = enabled && memoryCommand(msg.text);
     if (memory) {
       if (!auth.scopes.includes("tasks.read")) return reply("Bitte prüfe zuerst die Lesefreigabe in Ordilo.");
-      return memoryStore(client, config, job, auth).handle(memory, msg.to);
+      const store = memoryStore(client,config,job,auth);
+      // A greedy shortcut may have captured additional words. Keep real compound names local.
+      if (conversational && !msg.context && !msg.part && !job.research_parent && profilesAllowed(job.binding,msg.to)) {
+        if (memory.kind === "profiles" && memory.query.type === "birthday" && memory.query.name.includes(" ") &&
+            !await store.hasProfile(memory.query.name,msg.to)) uncertainProfile = "birthday";
+        if (memory.kind === "family" && memory.field === "school" && memory.person) {
+          // The local parser recognizes German clauses. Only a singular subject pronoun
+          // can inherit context. Unknown names never fall back to the last person.
+          const pronoun = /^(?:er|sie|es)$/u.test(memory.person);
+          if ((pronoun || memory.person.includes(" ")) && !await store.hasSubject(memory.person,msg.to)) {
+            if (pronoun) {
+              const history = await client.rpc("wa_agent_context", lease);
+              const focus = !history.error && history.data && readContext(config,job.binding,auth,history.data)?.familyFocus;
+              if (!focus) return reply("Wen genau meinst du?");
+              return store.handle(resolveFollowUp("school",focus.person),msg.to,{ focus, current: msg.text });
+            }
+            uncertainProfile = "school";
+          }
+        }
+      }
+      if (!uncertainProfile) return store.handle(memory,msg.to);
     }
     const name = conversational && !msg.context && aboutName(msg.text);
     if (name) {

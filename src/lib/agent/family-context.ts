@@ -40,7 +40,8 @@ export function familyQuestion(text: string): Question | { kind: "profiles"; que
   if (place) {
     const person = place[1] ?? place[2] ?? place[3] ?? "";
     // Reuse the same relationship vocabulary as explicit notes.
-    const relation = place[4] ?? roleOf(person);
+    // Normalize the possessive case only in a question, never in stored facts.
+    const relation = place[4] ?? roleOf(person.replace(/^(mein|unser)e[rmns] /u,"$1 "));
     return { kind: "family", field: "school", person: relation ? "" : person, relation };
   }
   const when = /^(?:an welchem tag|wann|um wie viel uhr) (?:geht|hat) ([\p{L}-]+) (?:zum )?([\p{L}-]+)$/u.exec(q);
