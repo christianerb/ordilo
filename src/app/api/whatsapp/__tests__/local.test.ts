@@ -183,7 +183,12 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
   const receipts: unknown[] = [];
   let downloads = 0;
   const replies: { interactive?: { action: { buttons: { reply: { id: string } }[] } }; text?: { body: string } }[] = [];
+  let failWelcome=onboarding;
   vi.stubGlobal("fetch", (input: string, init?: RequestInit) => {
+    if (failWelcome && String(input).includes("/rpc/wa_welcome_outbox")) {
+      failWelcome=false;
+      return Response.json({message:"unavailable"},{status:400});
+    }
     if (String(input) === "https://www.hamburg.de/leben-in-hamburg/ferien-feiertage-termine-378818") {
       return new Response("<td><strong>Herbstferien:</strong><br/>Mo., 11.10.2027 bis Fr., 22.10.2027</td>");
     }
@@ -265,6 +270,8 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
             interactive:{type:"button_reply",button_reply:buttons![i].reply}});
         };
         expect(await ask("Meine Freigaben")).toContain("Deine Freigaben");
+        expect(await ask("Hey")).not.toContain("Schule");
+        expect(failWelcome).toBe(false);
         const ignored=await prompt("Hey");
         expect(await ask("Hey")).not.toContain("Schule");
         await ignored(0);

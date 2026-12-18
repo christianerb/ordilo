@@ -245,6 +245,7 @@ async function processJob(client: Backend, config: Config, job: Job) {
           }
         } catch { console.warn("whatsapp.learning_stage_failed"); }
       }
+      const original=response;
       if (auth && job.binding && !job.research_parent && process.env.ORDILO_AGENT_LEARNING_BINDING===job.binding) {
         try {
           const proposed = {...response};
@@ -274,6 +275,20 @@ async function processJob(client: Backend, config: Config, job: Job) {
           job: job.id, claim: job.lease, actor: auth.actor, family: auth.family, content,
           sealed: storeContext(config, job.binding, job.event_key, auth, refs),
         });
+        if ((error || !data) && refs.welcome) {
+          // A lost response may have committed. Only retry against the same inbox lease.
+          const current=await client.from("wa_jobs").select("phase,lease").eq("id",job.id).single();
+          if (current.error) throw new Error("Welcome checkpoint unknown");
+          if (current.data.phase!=="inbox" || current.data.lease!==job.lease) return;
+          const {refs:prior,...plain}=original;
+          const fallback=seal(config,"outbox:"+job.event_key,{to:msg.to,...plain});
+          if (!prior) return finish("outbox",fallback);
+          const retry=await client.rpc("wa_agent_outbox",{
+            job:job.id,claim:job.lease,actor:auth.actor,family:auth.family,content:fallback,
+            sealed:storeContext(config,job.binding,job.event_key,auth,prior),
+          });
+          if (!retry.error && retry.data) return;
+        }
         if (error || !data) throw new Error("Context checkpoint failed");
         return;
       }

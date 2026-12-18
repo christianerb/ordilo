@@ -1,6 +1,6 @@
 import "server-only";
 import {socialTurn} from "@/lib/agent/voice";
-import { eligible } from "@/lib/agent/learning";
+import { authorizedMember, eligible, learningCommand } from "@/lib/agent/learning";
 import { key } from "@/lib/agent/family-graph";
 import { memorySchema } from "@/lib/agent/memory";
 import { digest, equals, open } from "./config";
@@ -24,7 +24,7 @@ export async function welcome(client:Args[0],config:Args[1],job:Job,auth:Args[3]
       response.refs?.pending || response.refs?.question || response.refs?.draftTitle || response.text.length>420 ||
       !auth.scopes.includes("tasks.read")) return;
   if (!setup(msg)) {
-    if (response.text.includes("?") && socialTurn(msg.text)!=="hello") return;
+    if (learningCommand(msg.text) || (response.text.includes("?") && socialTurn(msg.text)!=="hello")) return;
     const earlier=await client.from("wa_introduced").select("binding").eq("binding",job.binding).limit(1);
     if (earlier.error || earlier.data?.length) return;
   }
@@ -35,7 +35,7 @@ export async function welcome(client:Args[0],config:Args[1],job:Job,auth:Args[3]
   const family=await loadFamily(client,config,job.binding,msg.to,auth);
   if (!family || (response.familyRevision && response.familyRevision!==family.revision)) return;
   const selected=memory ? memory.learning??[] : [];
-  const choices=family.graph.members.filter(m=>eligible(family.graph,m.id) && !selected.some(g=>g.memberId===m.id) &&
+  const choices=family.graph.members.filter(m=>eligible(family.graph,m.id) && !selected.some(g=>authorizedMember(family.graph,g)?.id===m.id) &&
     (m.linked_user_id===auth.actor || (/^[\p{L}\p{M} -]+$/u.test(m.name) && m.name.length<=12)))
     .sort((a,b)=>Number(!!a.linked_user_id)-Number(!!b.linked_user_id)).slice(0,2);
   const direct="Weitere Personen kannst du einzeln mit „Schulwissen erlauben für“ und dem Namen auswählen.";
