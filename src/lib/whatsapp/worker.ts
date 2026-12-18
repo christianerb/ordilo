@@ -221,6 +221,22 @@ async function processJob(client: Backend, config: Config, job: Job) {
         (output.private && !await authority(client, job)) ||
         Date.now() >= Date.parse(job.received_at) + 86400000 - 10000) return finish("dead");
     if (output.expires && Date.parse(output.expires) <= Date.now()) return finish("dead");
+    if (output.briefing) {
+      const current = await authority(client, job);
+      if (!job.binding || !current?.scopes.includes("tasks.read") || !output.reminder || !output.deferred ||
+          !output.expires || !conversationalPilot(job.binding, output.to)) return finish("dead");
+      const { dailyBriefing } = await import("@/lib/agent/briefing");
+      const { memoryStore } = await import("./memory");
+      const routines = await memoryStore(client, config, { ...job, binding: job.binding }, current).routines(output.briefing);
+      const channel = { provider: "whatsapp" as const, binding: job.binding, digest: job.subject };
+      const briefing = await dailyBriefing(output.briefing, {
+        list: input => invokeChannelTask(client, channel, { action: "tasks.list", input }),
+        get: input => invokeChannelTask(client, channel, { action: "tasks.get", input }),
+      }, routines.items);
+      output.text = briefing.text;
+      output.conversational = true;
+      output.memoryRevision = routines.revision;
+    }
     if (job.research_parent && (!job.binding || !conversationalPilot(job.binding, output.to) ||
         process.env.ORDILO_AGENT_WEB !== "1")) return finish("dead");
     if (output.calendarRead && (!job.binding || process.env.ORDILO_AGENT_CALENDAR_BINDING !== job.binding)) return finish("dead");

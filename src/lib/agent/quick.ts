@@ -56,8 +56,13 @@ export function quickRequest(raw: string, received: string): QuickRequest | unde
   if (!match) return;
   const [, amount, unit, day, hour, minute, subject] = match;
   if (/\b(?:aufgabe|termin|heute|morgen|uhr|ihn|sie|es|dich|mich|vorher|später)\b/i.test(subject)) return;
+  const at = reminderTime(time, amount, unit, day, hour, minute);
+  if (at) return { kind: "reminder", at, subject };
+}
+
+export function reminderTime(time: number, amount?: string, unit?: string, day?: string, hour?: string, minute?: string) {
   let at: number;
-  if (amount) {
+  if (amount && unit) {
     at = time + Number(amount) * (/^stunde/i.test(unit) ? 3600000 : 60000);
   } else {
     const start = day?.toLowerCase() === "morgen" ? nextBerlinMidnight(time) : startOfBerlinDay(time);
@@ -65,5 +70,5 @@ export function quickRequest(raw: string, received: string): QuickRequest | unde
     if (nextBerlinMidnight(start) - start !== 86400000) return;
     at = start + Number(hour) * 3600000 + Number(minute ?? 0) * 60000;
   }
-  return { kind: "reminder", at: new Date(at).toISOString(), subject };
+  if (Number.isFinite(at)) return new Date(at).toISOString();
 }

@@ -24,7 +24,7 @@ import { ordinaryReminder, planTurn } from "@/lib/agent/plan";
 import { readContext } from "./context";
 import { busyDays } from "@/lib/agent/availability";
 import { holidays } from "./holidays";
-import { offerReminder, offerSeries } from "./reminders";
+import { offerReminder, offerSeries, scheduledBriefing } from "./reminders";
 import { understand } from "./intent";
 
 type Job = {
@@ -133,6 +133,9 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       return researchJob(client, config, job, msg.to, msg.text, control);
     }
     if (conversational && !job.research_parent && !msg.part && !msg.afterFile && !msg.context) {
+      const schedule = scheduledBriefing(msg.text, job.received_at);
+      if (schedule === null) return reply("Wann soll ich dir den Überblick schicken? Schreib zum Beispiel „Morgenbriefing morgen um 7 Uhr“.");
+      if (schedule) return offerReminder(client, config, job, msg.to, schedule);
       const series = await offerSeries(client, config, job, msg, request => ordinaryReminder(auth.actor, request));
       if (series !== undefined) return series;
     }
