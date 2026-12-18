@@ -1,3 +1,4 @@
+import { mentionsName } from "./family-names";
 import { z } from "zod";
 import { key } from "./family-graph";
 import type { MemoryCommand } from "./memory";
@@ -15,11 +16,7 @@ export const familyIntent = z.strictObject({
 });
 export type FamilyIntent = z.infer<typeof familyIntent>;
 
-export function mentionsName(current: string, person: string) {
-  const tokens = (s: string) => key(s).match(/[\p{L}\p{M}-]+/gu) ?? [];
-  const words = tokens(current), name = tokens(person);
-  return name.length > 0 && words.some((_,i) => name.every((part,j) => words[i+j] === part));
-}
+export { mentionsName, namesOtherPerson } from "./family-names";
 
 export function resolveFamilyIntent(intent: FamilyIntent, current: string): MemoryCommand | undefined {
   const { field, person, relative } = intent;
