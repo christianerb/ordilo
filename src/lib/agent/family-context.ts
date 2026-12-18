@@ -169,7 +169,7 @@ export function familyAnswer(notes: string[], query: Question, graph?: FamilyGra
     // A standalone role cannot identify a child or parent.
     if (roles.size) clauses.push("ist " + joinNames([...roles]));
     if (query.field === "about" && person.birthdate) {
-      const date = new Intl.DateTimeFormat("de-DE", {dateStyle:"long",timeZone:"UTC"}).format(new Date(person.birthdate));
+      const date = person.birthdate.split("-").reverse().join(".");
       if (roles.size > 1 || others.size) {
         clauses.unshift("wurde am " + date + " geboren");
       } else {
