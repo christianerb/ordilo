@@ -17,8 +17,10 @@ function accepts(hop: z.infer<typeof step>, role: string) {
 
 // A plan cannot discard an explicit edge. Unrecognized vocabulary never grants access.
 export function omittedHop(current: string, count: number) {
-  const tokens = key(current).match(/[\p{L}\p{M}:-]+/gu) ?? [];
-  return tokens.filter(token => step.options.some(hop => accepts(hop, token))).length > count;
+  const words = key(current).match(/[\p{L}\p{M}:-]+/gu) ?? [];
+  const recognized = (word: string) => step.options.some(hop => accepts(hop,word));
+  // Inflections are a veto only. Never use a stem to identify a person or grant a role.
+  return words.filter(word => recognized(word) || recognized(word.replace(/(?:es|s|en|n)$/u,""))).length > count;
 }
 
 export const subject = z.strictObject({

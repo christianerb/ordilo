@@ -1,3 +1,4 @@
+import { resolveFamilyIntent } from "../family-intent";
 import { expect, it } from "vitest";
 import { resolveSubject, familyPath } from "../family-path";
 import type { FamilyGraph } from "../family-graph";
@@ -53,7 +54,8 @@ it("follows the stored partner role and rejects a shortened kinship plan", () =>
     { member_id: "2", related_member_id: "0", role: "Sohn" },
     { member_id: "1", related_member_id: "2", role: "Mutter" },
   ] };
-  const question = "Wie heißt die Mutter von meinem Sohn?";
+  const question = "Wie heißt die Mutter meines Sohnes?";
+  expect(resolveFamilyIntent({ field:"names", person:null, relative:"son" },question)).toBeUndefined();
   const plan = familyPath.parse({ anchor:null, steps:["son","mother"], field:"names" });
   expect(resolveSubject(family,plan,question)?.name).toBe("Toni");
   expect(resolveSubject(family,{ ...plan, steps:["son"] },question)).toBeUndefined();
