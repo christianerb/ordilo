@@ -311,7 +311,7 @@ it("keeps a casual plan across thanks and an unrelated exchange without an expli
       prior = storeContext(config,job.binding,job.event_key,auth,result!.refs!);
     }
     await text("Was hatten wir nochmal offen?");
-    expect(JSON.parse(run.mock.calls.at(-1)![1].message).earlier).toEqual([{text:"Zum Treffen nehmen wir den Zug, die Uhrzeit ist offen.",at:received}]);
+    expect(JSON.parse(run.mock.calls.at(-1)![1].message).earlier).toEqual([{text:"Zum Treffen nehmen wir den Zug, die Uhrzeit ist offen.",at:new Date(received).toISOString()}]);
     expect(calls()).not.toContain("wa_memory_save");
   } finally { run.mockRestore(); }
 });
