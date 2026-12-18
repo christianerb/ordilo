@@ -6,6 +6,21 @@ import type { Reply } from "./messages";
 type Client = ReturnType<typeof createClient>;
 type Job = { id: number; lease: string; event_key: string };
 
+export function researchSteps(text: string) {
+  const parts = text.replace(/^(?:bitte )?recherchiere? (?:bitte )?im hintergrund[,:]? /iu, "").split(/;\s+/).map(s => s.trim());
+  return parts.length >= 2 && parts.length <= 3 && parts.every(p => p.length >= 5) ? parts : [text];
+}
+
+export async function checkpoint(client: Client, config: Config, job: Job, to: string, text: string,
+  results: string[], revision: string | null) {
+  const sealed = seal(config, "inbox:" + job.event_key, { to, command: "text", text, run: { results, revision } });
+  const result = await client.rpc("wa_checkpoint_research", {
+    job: job.id, claim: job.lease, completed: results.length, sealed,
+  });
+  if (result.error || !result.data) throw Error("Research checkpoint unavailable");
+  return null;
+}
+
 export function researchCommand(text: string) {
   if (/^(?:bitte )?recherche (?:abbrechen|stoppen)[.!]?$/i.test(text)) return "cancel";
   if (/^(?:recherchestatus|wie weit ist die recherche)[?!.]?$/i.test(text)) return "status";
