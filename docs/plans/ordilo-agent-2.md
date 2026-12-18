@@ -22,3 +22,7 @@ Stand #351. Die 100 kontrollierten Fälle sind grün. Im echten Verlauf auf #350
 Je PR Lint, Typprüfung, Tests, Build, drei lokale Durchläufe und Modellvergleich mit der unveränderten Familienreferenz über ORDILO_FAMILY_MODEL_BASE. Fehler je Fall untersuchen, Gewinne dürfen keine Verluste ausgleichen. Neue Testreihe separat ausweisen. Keine falsche Person, keine unzulässige Übernahme und keine nach Löschung wiederhergestellte Erinnerung zulassen. Fehlgeschlagene Modellaufrufe zählen als Fehler, nie als korrektes Schweigen.
 
 Vor Pilotstart müssen auch Abruf nach Neustart, konkurrierende Korrekturen, Rechtewechsel und Widerruf grün sein. Für den Live-Vergleich separat Median, P95, Anteil unter fünf Sekunden, Ausfälle, Wortwiederholungen, sinngleiche Rückfragen und sachliche Fehler erfassen. Lokale Modellzeiten sind keine WhatsApp-Zustellzeiten. Keine Namen, Chattexte oder Rohantworten in Berichten.
+
+## Reproduzierbare Lernmessung
+
+Mit einem lokalen Testschlüssel in OPENAI_API_KEY startet `npm run eval:memory:model` die isolierte Erkennung. Die 36 Fälle laufen mit zwei verschiedenen Paaren aus Person und Schule. Der Modellaufruf erhält nur die synthetische Nachricht und die Information, ob eine passende Rückfrage offen ist. Die Zuordnung zu einer Mitglieds-ID passiert danach lokal. Jede Abweichung lässt den Test fehlschlagen. Ausgaben unter `test-results/ordilo/incidental.json` enthalten Fall-IDs, Ergebnis und Dauer. Der Test misst Vorschläge, keine Speicherung oder spätere Erinnerung.
