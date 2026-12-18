@@ -1,6 +1,8 @@
 import { expect, it } from "vitest";
 import { familyVoice } from "@/lib/ai/evals/family-voice";
 import { familyAnswer } from "../family-context";
+import { familyDialogue } from "../family-dialogue";
+import type { Focus } from "../family-focus";
 
 it("detects repeated boilerplate without retaining the replies", () => {
   const answer = "Dazu habe ich keine passende Familiennotiz.";
@@ -16,4 +18,33 @@ it("names the gap with a single useful question at most", () => {
   }));
   for (const {answer} of rows) expect(answer).toContain("Nika");
   expect(familyVoice(rows)).toEqual({cases:3,crossTopic:0,longestRun:1,interrogations:0});
+});
+
+
+const focus: Focus = { person:"nika", field:"school", graph:"f".repeat(64), memory:null };
+const fact = "Nika besucht die Grundschule West.";
+const hash = "a".repeat(64);
+
+it("uses the verified fact differently as the conversation advances", () => {
+  let prior: Focus | undefined;
+  const answers = Array.from({length:5}, () => {
+    const response = familyDialogue(fact,focus,hash,prior,100);
+    prior = response.next;
+    return response.text;
+  });
+  expect(new Set(answers).size).toBeGreaterThanOrEqual(4);
+  expect(answers.every(answer => answer.includes("Grundschule West"))).toBe(true);
+  expect(answers.filter(answer => answer.includes("?"))).toHaveLength(1);
+  expect(JSON.stringify(prior)).not.toContain("West");
+});
+
+it("remembers a gap across another topic and resets when data changes or expires", () => {
+  const unknown = {...focus,gap:true};
+  const text = "Welche Schule Nika besucht, weiß ich nicht. Wie heißt sie?";
+  const first = familyDialogue(text,unknown,hash,undefined,10);
+  const other = familyDialogue("Eine andere Antwort.",{...focus,field:"birthday"},"b".repeat(64),first.next,20);
+  expect(familyDialogue(text,unknown,hash,other.next,30).text).not.toContain("Wie heißt sie?");
+  expect(familyDialogue(text,unknown,hash,other.next,1800010).text).toBe(text);
+  expect(familyDialogue(text,{...unknown,graph:"e".repeat(64)},hash,other.next,30).text).toBe(text);
+  expect(familyDialogue(text,{...unknown,memory:"changed"},hash,other.next,30).text).toBe(text);
 });

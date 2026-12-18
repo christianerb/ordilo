@@ -14,7 +14,8 @@ import { holidays } from "./holidays";
 import { documentRequest } from "@/lib/agent/document-plan";
 import { fileDialog } from "./documents";
 import { renderList } from "@/lib/agent/replies";
-import { storeContext } from "./context";
+import { familyDialogue } from "@/lib/agent/family-dialogue";
+import { readContext, storeContext } from "./context";
 import { channelTaskReads } from "@/lib/channels/tasks";
 import { digest, open, seal, whatsappConfig, type Config } from "./config";
 import { inbound, replySchema, type Inbound, type Reply } from "./messages";
@@ -220,6 +221,16 @@ async function processJob(client: Backend, config: Config, job: Job) {
       await measurement;
       if (!response) return; // A split or memory edit already checkpointed the job.
       const { refs, ...output } = response;
+      if (refs?.familyFocus && auth && job.binding && !msg.context && !msg.part &&
+          !output.fileSearch && !output.calendarRead && output.familyRevision && output.conversational) {
+        const { data,error } = await client.rpc("wa_agent_context",{job:job.id,claim:job.lease});
+        const prior = !error && data ? readContext(config,job.binding,auth,data)?.familyFocus : undefined;
+        const { person,field } = refs.familyFocus;
+        const fingerprint = digest(config,"family-answer",JSON.stringify([person,field,output.text]));
+        const turn = familyDialogue(output.text,refs.familyFocus,fingerprint,prior,Date.now());
+        refs.familyFocus = turn.next;
+        output.text = turn.text;
+      }
       const content = seal(config, "outbox:" + job.event_key, { to: msg.to, ...output });
       if (refs && auth && job.binding) {
         const { data, error } = await client.rpc("wa_agent_outbox", {

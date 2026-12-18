@@ -1,5 +1,5 @@
 import { topicCommand, topicSchema, topicTurn } from "./topics";
-import { profileAnswer, type FamilyGraph } from "./family-graph";
+import { key, profileAnswer, type FamilyGraph } from "./family-graph";
 import { type KnowledgeGap, familyAnswer, familyQuestion } from "./family-context";
 import { z } from "zod";
 
@@ -62,7 +62,14 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
         const tokens = new Set(words(note));
         return terms.every(term => tokens.has(term));
       }) : [];
-      if (!hits.length) return { text: "Dazu finde ich in deinen Notizen nichts. Was soll ich mir dazu merken?" };
+      if (!hits.length) {
+        const profile = graph?.members.filter(m => key(m.name) === key(command.topic));
+        if (profile?.length === 1)
+          return { text:"Zu " + profile[0].name + " finde ich in deinen Notizen nichts. Was möchtest du wissen?" };
+        return {text: /^[\p{L}\p{M}-]{2,32}$/u.test(command.topic)
+          ? "Unter „" + command.topic + "“ finde ich in deinen Notizen nichts."
+          : "In deinen Notizen steht dazu noch nichts."};
+      }
       return { text: hits.length === 1 ? "Du hast mir das hier gesagt\n„" + hits[0] + "“"
         : "Das habe ich mir dazu gemerkt\n• " + hits.join("\n• ") };
     }
