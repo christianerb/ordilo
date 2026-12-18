@@ -19,7 +19,7 @@ import { resolveFamilyIntent, resolveFollowUp } from "@/lib/agent/family-intent"
 import { aboutName } from "@/lib/agent/family-context";
 import { memoryCommand } from "@/lib/agent/memory";
 import { checkpoint, researchSteps, researchCommand, researchJob } from "./background";
-import { socialTurn, socialReply, correction } from "@/lib/agent/voice";
+import { socialTurn, socialReply, socialDepth, correction } from "@/lib/agent/voice";
 import { memoryStore } from "./memory";
 import { directReply, missingTaskTime, timedTaskRequest } from "@/lib/agent/replies";
 import { briefingRequest, dailyBriefing } from "@/lib/agent/briefing";
@@ -247,7 +247,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       const routines = await memoryStore(client, config, job, auth).routines(day);
       const calendarRead = process.env.ORDILO_AGENT_CALENDAR_BINDING === job.binding;
       const result = await dailyBriefing(day, reads, routines.items,
-        calendarRead ? () => briefingCalendar(client, auth.family, day) : undefined, planning);
+        calendarRead ? () => briefingCalendar(client, auth.family, day) : undefined, planning,new Date(),routines.preferences);
       return { ...result, private: true, conversational: true, calendarRead, memoryRevision: routines.revision };
     }
     const focus = profilesAllowed(job.binding, msg.to) && !job.research_parent && !msg.part
@@ -401,7 +401,16 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       if (known) return known;
     }
     const social = enabled && !msg.context && !job.research_parent && socialTurn(msg.text);
-    if (social) return reply(socialReply(social, await memoryStore(client, config, job, auth).preferences()));
+    if (social) {
+      const prefs=await memoryStore(client,config,job,auth).preferences();
+      if (!conversational || !auth.scopes.includes("tasks.read") || msg.part || msg.forwarded || msg.afterFile || msg.run)
+        return reply(socialReply(social,prefs));
+      const history=await client.rpc("wa_agent_context",lease);
+      const prior=!history.error && history.data ? readContext(config,job.binding,auth,history.data)?.social : undefined;
+      const depth=socialDepth(social,prior);
+      return {...reply(socialReply(social,prefs,depth)),
+        refs:{social:{turn:social,depth},visible:[],more:false,filter:{from:null,through:null,match:null}}};
+    }
     const local = enabled && !conversational && directReply(msg.text);
     if (local) return reply(local);
     const { data, error } = await client.rpc("wa_reserve", { ...lease, budget: DAILY_MESSAGE_LIMIT,

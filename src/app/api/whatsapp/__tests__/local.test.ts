@@ -254,6 +254,13 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
       };
       benchmarking = true;
       if (onboarding) {
+        const previous=transcript;
+        try {
+          transcript="Antwortstil direkt";
+          await send({type:"audio",audio,context:{forwarded:true}});
+          expect(replies.at(-1)?.text?.body).toContain("Schreib mir das bitte als Text");
+          expect(await ask("Was hast du dir gemerkt?")).not.toContain("Direkter Ton");
+        } finally {transcript=previous;}
         expect(await ask("Tagescheck")).toContain("nicht verfügbar");
         vi.stubEnv("ORDILO_AGENT_PROACTIVE_BINDING",binding.data);
         const berlin=new Intl.DateTimeFormat("de-DE",{timeZone:"Europe/Berlin",hour:"2-digit",hourCycle:"h23"});

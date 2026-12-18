@@ -15,10 +15,11 @@ export const memorySchema = z.strictObject({
   topics: z.array(topicSchema).max(5).optional(),
   notes: z.array(z.string().min(1).max(160)).max(maxNotes),
   emojis: z.boolean().optional(),
+  tone:z.enum(["direct","warm"]).optional(),
   short: z.boolean().optional(),
 });
 export type Memory = z.infer<typeof memorySchema>;
-export type Preferences = Pick<Memory, "short" | "emojis">;
+export type Preferences = Pick<Memory, "short" | "emojis" | "tone">;
 
 export function memoryCommand(input: string) {
   const text = input.trim().replace(/^bitte +/i, "");
@@ -40,6 +41,8 @@ export function memoryCommand(input: string) {
     ...(/\bzum thema\b/iu.test(text) ? { includeTopic:true } : {}) } as const;
   const emojis = /^(?:antworte (?:mir )?(?:bitte )?(?:ab jetzt )?)?(mit|ohne) emojis?[.!]*$/i.exec(text);
   if (emojis) return { kind: "style", emojis: emojis[1].toLowerCase() === "mit" } as const;
+  const tone=/^(?:antworte (?:mir )?(?:bitte )?(?:ab jetzt |wieder )?|antwortstil )(direkt|locker|standard)[.!]*$/iu.exec(text);
+  if (tone) return {kind:"tone",tone:key(tone[1])==="direkt"?"direct":key(tone[1])==="locker"?"warm":undefined} as const;
   const length = /^antworte (?:mir )?(?:bitte )?(?:ab jetzt |immer |wieder )?(kurz|knapp|normal)[.!]*$/i.exec(text);
   if (length) return { kind: "length", short: length[1].toLowerCase() !== "normal" } as const;
   const replace = /^(?:ändere|korrigiere) (?:die |meine )?notiz [„"]([^“"]+)[“"] (?:in|zu) [„"]([^“"]+)[“"][.!]?$/iu.exec(text);
@@ -121,12 +124,15 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
       if (current.details?.length && graph) items.push(...showDetails(current.details,graph,now));
       if (current.learning?.length) items.push("Mit „Automatisches Lernen“ siehst du deine Freigaben und was ich gelernt habe.");
       if (current.topics?.length) items.push("Gespeicherte Themen ("+current.topics.length+"). Frag mich „Meine Themen“.");
+      if (current.tone) items.push(current.tone==="direct"?"Direkter Ton":"Lockerer Ton");
       if (short !== undefined) items.push(short ? "Kurze Bestätigungen" : "Normale Bestätigungen");
       if (emojis !== undefined) items.push(emojis ? "Mit Emojis" : "Ohne Emojis");
       return { text: items.length ? "Das habe ich mir gemerkt\n• " + items.join("\n• ") +
         "\n\nMit „Vergiss“ und dem genauen Text löschst du eine Notiz. „Vergiss alles“ löscht die ganze Liste." : "Ich habe mir noch nichts gemerkt." };
     }
     case "clear": return { text: "Deine Notizen, Themen und Antwortwünsche sind gelöscht. Automatisches Lernen ist aus und die gelernten Angaben sind gelöscht.", next: null };
+    case "tone": return {text:command.tone==="direct"?"Ich komme direkt zum Punkt.":command.tone==="warm"?"Klar, machen wir’s ein bisschen lockerer.":"Ich antworte wieder wie gewohnt.",
+      next:{...current,tone:command.tone}};
     case "length": return { text: command.short ? "Klar, ich halte Bestätigungen kurz." : "Klar, ich bestätige wieder wie gewohnt.",
       next: { ...current, short: command.short } };
     case "style": return { text: command.emojis ? "Gerne, ab und zu mit Emoji." : "Alles klar, ich lasse Emojis weg.",
