@@ -6,6 +6,7 @@ import { taskTools, type TaskReads } from "./tasks";
 import { browserTool } from "./browser";
 import { webTool } from "./research";
 import { holidayIntent, holidayRequest, researchHamburg } from "./school-holidays";
+import { researchEvidence, supportedFigures } from "./research-plan";
 import { voice } from "./voice";
 import type { Exchange } from "./contracts";
 
@@ -14,7 +15,7 @@ const holiday = holidayRequest.omit({ write: true });
 type Profile = { preferences: ReturnType<typeof publicProfile>; revision: string | null };
 type Input = {
   actor: string; received: string; text: string; profile: Profile;
-  researchOnly?: boolean; pendingTasks?: number; listedTasks?: number;
+  researchOnly?: boolean; originalRequest?: string; pendingTasks?: number; listedTasks?: number;
   calendar?: (from: string, through: string) => Promise<string[]>;
   privateNames?: () => Promise<string[]>; previous?: Exchange; reads: TaskReads;
 };
@@ -71,9 +72,10 @@ export async function converse(input: Input) {
     },
   };
   const sources = new Set<string>();
+  const evidence: string[] = [];
   let searchFallback = "";
   if (input.privateNames && process.env.ORDILO_AGENT_WEB === "1") {
-    const search = webTool(text, input.privateNames, sources);
+    const search = webTool(input.originalRequest ?? text, input.privateNames, sources);
     reads.searchWeb = { ...search, async read(args, signal) {
       searchFallback = "Das konnte ich gerade nicht sicher herausfinden. Da würde ich lieber nicht raten.";
       const result = await search.read(args, signal);
@@ -88,6 +90,13 @@ export async function converse(input: Input) {
   }
   if (input.researchOnly) {
     for (const name of Object.keys(reads)) if (!["searchWeb", "openSource"].includes(name)) delete reads[name];
+    for (const [name, tool] of Object.entries(reads)) {
+      reads[name] = { ...tool, async read(args, signal) {
+        const result = await tool.read(args, signal);
+        evidence.push(...researchEvidence(result));
+        return result;
+      } };
+    }
   }
   const allowReminder = !input.researchOnly && /\b(?:erinner(?:e|ung|n)?|weck(?:e)?)\b/i.test(text);
   if (!localBreak) delete reads.hamburgSchoolBreak;
@@ -132,6 +141,9 @@ Für Ferien im Kalender kann man direkt „Trag die Herbstferien ein“ schreibe
     .trim();
   if (!clean || /https?:|www\./i.test(clean)) return { private: true, text: "Den Link konnte ich gerade nicht prüfen." };
   const answer = clean.replace(/\*\*([^*\n]+)\*\*/g, "$1");
+  if (input.researchOnly && !supportedFigures(answer, evidence)) {
+    return { private: true, text: "Die Angaben konnte ich nicht sicher prüfen. Ich lasse den Punkt lieber offen." };
+  }
   const refs = remember(text, calendarRead ? publicPeriod : answer, revision);
   if (periods.size === 1 && !sources.size) refs.exchange.holiday = periods.get(publicPeriod);
   return { private: true, text: answer, memoryRevision: revision ?? undefined,
