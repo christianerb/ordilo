@@ -390,6 +390,25 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")("runs signed messages against disp
     expect(replies.at(-1)?.text?.body).toContain("erinnere dich");
     await ask("Erinnere mich 6-mal alle 4 Stunden an Wasser trinken");
     expect(replies.at(-1)?.text?.body).toContain("23 Stunden");
+    await ask("Suche im Archiv nach Elternabend");
+    expect(replies.at(-1)?.text?.body).toContain("gesperrt");
+    vi.stubEnv("ORDILO_AGENT_ARCHIVE_BINDING", binding.data);
+    vi.stubEnv("ORDILO_AGENT_ARCHIVE_IDS", file.data.id);
+    await admin.from("documents").update({ status: "confirmed", document_type: "letter",
+      ocr_text: "Der Elternabend beginnt um 19 Uhr." }).eq("id", file.data.id).throwOnError();
+    await ask("Archiv, wann beginnt der Elternabend?");
+    expect(replies.at(-1)?.text?.body).toContain("19 Uhr");
+    const secondDoc = await admin.from("documents").insert({ family_id: family, uploaded_by: actor,
+      status: "confirmed", document_type: "letter", ocr_text: "Elternabend Max ist um 18 Uhr." }).select("id").single().throwOnError();
+    vi.stubEnv("ORDILO_AGENT_ARCHIVE_IDS", file.data.id + "," + secondDoc.data.id);
+    await ask("Suche im Archiv nach Elternabend Max");
+    expect(replies.at(-1)?.text?.body).toContain("18 Uhr");
+    await ask("Suche im Archiv nach Elternabend Mia");
+    expect(replies.at(-1)?.text?.body).toContain("keine eindeutige Stelle");
+    vi.stubEnv("ORDILO_AGENT_ARCHIVE_IDS", file.data.id);
+    await admin.from("documents").update({ document_type: "credentials" }).eq("id", file.data.id).throwOnError();
+    await ask("Suche im Archiv nach Elternabend");
+    expect(replies.at(-1)?.text?.body).toContain("keine eindeutige Stelle");
     vi.stubEnv("ORDILO_AGENT_CALENDAR_WRITE_BINDING", binding.data);
     await ask("Termin Zahnarzt morgen von 15 bis 15:30 Uhr");
     expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("15:00 bis 15:30");
