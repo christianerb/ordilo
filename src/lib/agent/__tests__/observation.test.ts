@@ -4,8 +4,8 @@ import {groundObservation,observationPrompt,type ObservationInput} from "../obse
 const members=[{id:"a",name:"Lin"},{id:"b",name:"Sasha"}];
 const gap={field:"education" as const,memberId:"a",revision:"r",expiresAt:20};
 const input:ObservationInput={text:"Lin besucht die Sternschule.",members,revision:"r",now:10};
-const fact={intent:"statement",field:"education",person:"Lin",value:"Sternschule"};
-const answer={...fact,intent:"short_answer",person:null};
+const fact={speechAct:"assertion",intent:"statement",field:"education",person:"Lin",value:"Sternschule"};
+const answer={...fact,speechAct:"answer",intent:"short_answer",person:null};
 
 it("binds a suggestion to an existing unique ID using verbatim evidence",()=>{
   expect(groundObservation(input,fact)).toEqual({memberId:"a",field:"education",value:fact.value,correction:false});
@@ -24,4 +24,9 @@ it("accepts an isolated answer only for a current unambiguous gap",()=>{
   for (const change of [{gap:undefined},{revision:"other"},{now:20},{members:members.slice(1)},
     {text:fact.value+"?"},{text:"Sasha besucht die Sternschule."}])
     expect(groundObservation({...turn,...change},answer)).toBeNull();
+});
+
+it.each(["request","question","quotation","speculation","other"])("rejects an embedded claim in a %s",speechAct=>{
+  expect(groundObservation(input,{...fact,speechAct})).toBeNull();
+  expect(groundObservation({...input,gap,text:fact.value},{...answer,speechAct})).toBeNull();
 });

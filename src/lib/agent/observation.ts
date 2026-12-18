@@ -4,6 +4,7 @@ import {mentionsName, namesOtherPerson} from "./family-names";
 
 // Suggestions only. The caller must revalidate consent, revisions and authority before any write.
 export const observationSchema = z.strictObject({
+  speechAct:z.enum(["assertion","answer","request","question","quotation","speculation","other"]),
   intent:z.enum(["statement","correction","short_answer","ignore"]),
   field:z.enum(["education","none"]),
   person:z.string().nullable(),
@@ -42,7 +43,8 @@ export function observationPrompt(input:ObservationInput) {
 export function groundObservation(input:ObservationInput, raw:unknown) {
   const parsed=observationSchema.safeParse(raw);
   if (!parsed.success) return null;
-  const {intent,field,person,value}=parsed.data;
+  const {speechAct,intent,field,person,value}=parsed.data;
+  if (speechAct !== (intent==="short_answer" ? "answer" : "assertion")) return null;
   if (intent==="ignore" || field!=="education" || !value || value.length>100 ||
     !/^[\p{L}][\p{L}\p{M} .’'\-]*$/u.test(value) || value!==value.trim()) return null;
 
