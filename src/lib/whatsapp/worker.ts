@@ -1,4 +1,4 @@
-import { hasAiDataSharingConsent } from "@/lib/ai/consent";
+import { getAiDataSharingStatus } from "@/lib/ai/consent";
 import "server-only";
 import { z } from "zod";
 import { taskSummarySchema, scopesSchema } from "@ordilo/action-contract";
@@ -232,7 +232,7 @@ async function processJob(client: Backend, config: Config, job: Job) {
     if (output.permissionStatus) {
       const current = await authority(client, job);
       if (!job.binding || !current) return finish("dead");
-      const consent = await hasAiDataSharingConsent(current.actor, client);
+      const consent = (await getAiDataSharingStatus(current.actor, client)) === "granted";
       output.text = permissions(job.binding, output.to, current.scopes, consent);
     }
     if (output.briefing) {
