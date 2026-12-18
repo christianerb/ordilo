@@ -51,3 +51,11 @@ it("rejects a stale subject when another name occurs in the possessive", () => {
   expect(validContinuation(subject,"Und Rins Schule?",snapshot,null,notes)).toBe(false);
   expect(validContinuation(subject,"Und Avas und Rins Schule?",snapshot,null,notes)).toBe(false);
 });
+it("does not inherit a subject across a first-name reference to another profile", () => {
+  const subject = focus("Wie heißt meine Tochter?")!.familyFocus!;
+  const members = [...graph.members,{ ...graph.members[1],id:"3",name:"Kai Sommer" }];
+  const snapshot = { graph:{ ...graph,members },revision:subject.graph };
+  expect(validContinuation(subject,"Und Kais Schule?",snapshot,null,notes)).toBe(false);
+  expect(validContinuation(subject,"And Kai?",snapshot,null,notes)).toBe(false);
+  expect(validContinuation(subject,"And her school?",snapshot,null,notes)).toBe(true);
+});
