@@ -270,7 +270,13 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
         realRecall=true;
         expect(await ask("Pläne erlauben für Arin")).toContain("30 Tage");
         await new Promise(resolve=>setTimeout(resolve,1050));
-        await ask("Wir fahren zum Konzert mit dem Bus.");
+        vi.stubEnv("ORDILO_AGENT_PROACTIVE_BINDING",binding.data);
+        expect(await ask("Planhinweise an")).toContain("Planhinweise aus");
+        await ask("Wir fahren morgen zum Konzert mit dem Bus, die Abfahrtszeit ist noch offen.");
+        const followUp=await ask("Wie kommen wir zum Konzert?");
+        expect(followUp).toMatch(/Bus/iu);
+        expect(followUp).toMatch(/Abfahrt|Uhr|offen|ungeklärt|unklar/iu);
+        expect(await ask("Planhinweise aus")).toContain("weg");
         expect(await ask("Was hast du dir gemerkt?")).toContain("Bus");
         await ask("Planänderung, wir nehmen zum Konzert jetzt den Zug.");
         expect(await ask("Was hast du dir gemerkt?")).toContain("Zug");

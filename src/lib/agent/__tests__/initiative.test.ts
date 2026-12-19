@@ -32,3 +32,12 @@ it.each(["14–15 Uhr","14 bis 15 Uhr","14:00–15 Uhr","14 to 15:00","14, 15 Uh
   expect(planningHint(slot,[range],[],[],{},now)).toBeUndefined();
   expect(pointTime("Abholen um 15 Uhr")).toBe("15:00");
 });
+
+it("does not extend task consent to plan hints",()=>{
+  const existing=editMemory(base,memoryCommand("Mitdenken an")!).next!;
+  expect(existing.planHints).toBeUndefined();
+  const active=editMemory(existing,memoryCommand("Planhinweise an")!).next!;
+  expect(active.planHints).toBe(true);
+  expect(editMemory(active,{kind:"show"}).text).toContain("Planhinweise aus");
+  expect(editMemory(active,memoryCommand("Planhinweise aus")!).next).toMatchObject({initiative:true,planHints:false});
+});

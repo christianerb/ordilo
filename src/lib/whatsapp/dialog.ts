@@ -298,7 +298,10 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           return { private: true, text: "Zu deiner Recherche\n" + answer.text, conversational: true,
             memoryRevision: profile?.revision ?? undefined };
         }
-        if (answer?.privateQuery) return memoryStore(client,config,job,auth).retrieve(answer.privateQuery,msg.text,msg.to,currentProfile.revision);
+        if (answer?.privateQuery) return memoryStore(client,config,job,auth).retrieve(
+          answer.privateQuery,msg.text,msg.to,currentProfile.revision,
+          context && !msg.context && !msg.forwarded && !msg.afterFile && !msg.run && watchesEnabled(job.binding,msg.to)
+            ? history?.data?.source : undefined);
         if (answer?.memorySource || answer?.personalDetail)
           return memoryStore(client,config,job,auth).recall(answer.personalDetail,msg.text,msg.to,focus);
         if (answer?.familyFollowUp) {
@@ -371,7 +374,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     }
     const memory = enabled && memoryCommand(msg.text);
     if (memory) {
-      if (memory.kind==="initiative") {
+      if (memory.kind==="initiative" || memory.kind==="planHints") {
         if (!msg.messageId || msg.context || msg.run || msg.part || msg.afterFile || job.research_parent || msg.forwarded)
           return reply("Schick mir deine Entscheidung bitte direkt als Text.");
         if (memory.enabled && !watchesEnabled(job.binding,msg.to)) return reply("Die Hinweise sind hier noch nicht verfügbar.");

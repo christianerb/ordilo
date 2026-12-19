@@ -181,7 +181,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     try { return knownHamburg(decode((await load()).sealed).notes); }
     catch { return false; }
   }
-  async function retrieve(query:PrivateQuery,text:string,to:string,expected:string|null):Promise<Reply> {
+  async function retrieve(query:PrivateQuery,text:string,to:string,expected:string|null,source?:string):Promise<Reply> {
     const {sealed,revision}=await load();
     if (!expected || revision!==expected) return {private:true,text:"Da hat sich gerade etwas geändert. Frag mich bitte noch mal."};
     const memory=decode(sealed);
@@ -192,9 +192,9 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     if (local.length && family) return {...base,familyRevision:family.revision,text:local.length===1?"„"+local[0]+"“":"Welche der Absprachen meinst du genau?"};
     if (enabled && family) {
       const plans=scopedPlans(memory,family.graph,text,query,new Date());
-      const hit=await searchPlans(auth.actor,text,plans,publicProfile(memory));
+      const hit=await searchPlans(auth.actor,text,plans,publicProfile(memory),memory.planHints && !query.history ? source : undefined);
       if (hit && Date.parse(hit.expires)>Date.now()) return {...base,familyRevision:family.revision,expires:hit.expires,learnedPlan:true,
-        text:hit.text};
+        watch:hit.watch,text:hit.text};
     }
     return {...base,text:"Mir fehlt der Zusammenhang. Um welchen Plan oder Gegenstand geht’s?"};
   }
