@@ -1,11 +1,11 @@
 import "server-only";
-import { conversationalPilot } from "@/lib/agent/capabilities";
+import { conversationalPilot, familyReadFeatureEnabled } from "@/lib/agent/capabilities";
 import type { FamilyGraph } from "@/lib/agent/family-graph";
 import type { createClient } from "@/lib/supabase/admin";
 import { digest, type Config } from "./config";
 
 export function profilesAllowed(binding: string, recipient: string) {
-  return conversationalPilot(binding, recipient) && process.env.ORDILO_AGENT_FAMILY_READ_BINDING === binding;
+  return conversationalPilot(binding, recipient) && familyReadFeatureEnabled(binding);
 }
 
 // Call only after wa_memory_read has verified the job's live consent.

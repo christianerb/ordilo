@@ -9,7 +9,7 @@ import { DAILY_MESSAGE_LIMIT } from "@/lib/ai/rate-limit";
 import { channelTaskReads } from "@/lib/channels/tasks";
 import { digest, equals, open, seal, type Config } from "./config";
 import type { Inbound, Reply } from "./messages";
-import { conversationalPilot, whatsappPilot } from "@/lib/agent/capabilities";
+import { calendarReadEnabled, conversationalPilot, learningFeatureEnabled, webSearchEnabled, whatsappPilot } from "@/lib/agent/capabilities";
 import { protectedNames } from "@/lib/agent/research";
 import { PlanningError, runAgentTurn } from "@/lib/agent/run";
 import type { Intent, revisionPatch } from "@/lib/agent/contracts";
@@ -134,7 +134,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
   }
   const control = researchCommand(msg.text);
   if (control && (!conversational || !enabled || msg.part || msg.context ||
-      (control === "start" && process.env.ORDILO_AGENT_WEB !== "1"))) {
+      (control === "start" && !webSearchEnabled()))) {
     return reply("Die Hintergrundrecherche ist für diese Nachricht nicht verfügbar.");
   }
   let uncertainProfile: "birthday" | "school" | undefined;
@@ -164,7 +164,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     }
     if (unlinkedFileQuestion) {
       if (!conversational || !profilesAllowed(job.binding,msg.to) || !archiveEnabled(job.binding) ||
-          process.env.ORDILO_AGENT_CALENDAR_BINDING !== job.binding || job.research_parent) return stale;
+          !calendarReadEnabled(job.binding) || job.research_parent) return stale;
       const { runLoop } = await import("@/lib/agent/loop");
       const { masked } = await import("@/lib/agent/conversation");
       const decision = await runLoop(auth.actor, {
@@ -250,10 +250,10 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     }
     if (day) {
       const routines = await memoryStore(client, config, job, auth).routines(day);
-      const calendarRead = process.env.ORDILO_AGENT_CALENDAR_BINDING === job.binding;
+      const calendarRead = calendarReadEnabled(job.binding);
       const result = await dailyBriefing(day, reads, routines.items,
         calendarRead ? () => briefingCalendar(client, auth.family, day) : undefined, planning,new Date(),routines.preferences);
-      return { ...result, private: true, conversational: true, calendarRead, memoryRevision: routines.revision };
+      return { ...result, private: true, conversational: true, calendarRead, memoryRevision: routines.revision, contextRevision: routines.contextRevision };
     }
     const focus = profilesAllowed(job.binding, msg.to) && !job.research_parent && !msg.part
       ? context?.familyFocus : undefined;
@@ -264,25 +264,26 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         const steps = job.research_parent ? researchSteps(msg.text) : [msg.text];
         const done = job.research_parent && msg.run ? msg.run.results : [];
         if (msg.run && (msg.run.revision !== currentProfile.revision || done.length >= steps.length)) return stale;
+        const focusMatch = focus?.memory === currentProfile.contextRevision;
         const answer = await converse({
-          allowFamilyDocuments: archiveEnabled(job.binding) && process.env.ORDILO_AGENT_CALENDAR_BINDING === job.binding,
+          allowFamilyDocuments: archiveEnabled(job.binding) && calendarReadEnabled(job.binding),
           allowRecall:currentProfile.allowRecall,
           isolated: !!(msg.forwarded || msg.afterFile || msg.run),
           allowFamilyDetails:currentProfile.hasDetails,
-          allowFamilySource:!!focus?.evidence && focus.memory===currentProfile.revision,
-          canRepeatField: !!focus?.field && focus.memory === currentProfile.revision,
-          allowFamilyFollowUp: !!focus && focus.memory === currentProfile.revision,
+          allowFamilySource:!!focus?.evidence && focusMatch,
+          canRepeatField: !!focus?.field && focusMatch,
+          allowFamilyFollowUp: !!focus && focusMatch,
           allowFamily: !job.research_parent && (!msg.context || !!focus) && profilesAllowed(job.binding, msg.to),
           actor: auth.actor, received: job.received_at, text: steps[done.length], reads,
           researchOnly: !!job.research_parent, originalRequest: job.research_parent ? msg.text : undefined, pendingTasks: sources.length, listedTasks: context?.visible.length,
-          calendar: process.env.ORDILO_AGENT_CALENDAR_BINDING === job.binding
+          calendar: calendarReadEnabled(job.binding)
             ? (from, through) => busyDays(client, auth.family, from, through) : undefined,
           privateNames: async () => {
             const names = await client.from("family_members").select("name,linked_user_id").eq("family_id", auth.family);
             if (names.error || !names.data) throw Error("Privacy filter unavailable");
             return [...protectedNames(auth.actor, names.data), ...currentProfile.privateNames];
           },
-          previous: context?.exchange, profile: { preferences: currentProfile.preferences, revision: currentProfile.revision },
+          previous: context?.exchange, profile: { preferences: currentProfile.preferences, revision: currentProfile.revision, contextRevision: currentProfile.contextRevision },
         });
         if (job.research_parent) {
           if (!answer?.text) throw new PlanningError("Missing research result");
@@ -293,15 +294,14 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
               return await checkpoint(client, config, job, msg.to, msg.text, results, currentProfile.revision);
             }
             return { private: true, text: results.map((r, i) => (i + 1) + ". " + r).join("\n\n"),
-              conversational: true, memoryRevision: currentProfile.revision ?? undefined };
+              conversational: true, memoryRevision: currentProfile.revision ?? undefined, contextRevision: currentProfile.contextRevision ?? undefined };
           }
           return { private: true, text: "Zu deiner Recherche\n" + answer.text, conversational: true,
-            memoryRevision: profile?.revision ?? undefined };
+            memoryRevision: currentProfile.revision ?? undefined, contextRevision: currentProfile.contextRevision ?? undefined };
         }
         if (answer?.privateQuery) return memoryStore(client,config,job,auth).retrieve(
           answer.privateQuery,msg.text,msg.to,currentProfile.revision,
-          context && !msg.context && !msg.forwarded && !msg.afterFile && !msg.run && watchesEnabled(job.binding,msg.to)
-            ? history?.data?.source : undefined);
+          !msg.context && !msg.forwarded && !msg.afterFile && !msg.run && watchesEnabled(job.binding,msg.to));
         if (answer?.memorySource || answer?.personalDetail)
           return memoryStore(client,config,job,auth).recall(answer.personalDetail,msg.text,msg.to,focus);
         if (answer?.familyFollowUp) {
@@ -357,7 +357,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     }
   }
   if (job.research_parent) {
-    if (!conversational || !enabled || process.env.ORDILO_AGENT_WEB !== "1" || msg.context || msg.part ||
+    if (!conversational || !enabled || !webSearchEnabled() || msg.context || msg.part ||
         control !== "start" || !await hasAiDataSharingConsent(auth.actor, client)) return stale;
     return pilot();
   }
@@ -382,7 +382,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       if ((memory.kind==="everydayPermission" || memory.kind==="planPermission") && (!msg.messageId || msg.context || msg.run || msg.part || msg.afterFile || job.research_parent))
         return reply("Schick mir deine Entscheidung bitte direkt als Text.");
       if (msg.forwarded) return reply("Bitte schreib mir das selbst. Weitergeleitete Nachrichten ändern deine Notizen nicht.");
-      if ((memory.kind === "educationPermission" || memory.kind==="everydayPermission" || memory.kind==="planPermission") && memory.allow && process.env.ORDILO_AGENT_LEARNING_BINDING !== job.binding)
+      if ((memory.kind === "educationPermission" || memory.kind==="everydayPermission" || memory.kind==="planPermission" || memory.kind==="learningOn") && (memory.kind==="learningOn" || memory.allow) && !learningFeatureEnabled(job.binding))
         return reply("Automatisches Lernen ist für diesen Chat noch nicht verfügbar.");
       if (memory.kind==="detail" && memory.remove && (msg.context || !msg.messageId)) return reply("Bitte schick mir die Löschung direkt als Text.");
       if (((memory.kind==="detail" && !memory.remove) || ((memory.kind === "educationPermission" || memory.kind==="everydayPermission" || memory.kind==="planPermission") && memory.allow)) &&

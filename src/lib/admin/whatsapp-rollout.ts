@@ -10,14 +10,16 @@ export async function pilotWarnings() {
   const warnings: string[] = [];
   if (!whatsappConfig()) warnings.push("Die WhatsApp-Konfiguration ist unvollständig.");
   const env = process.env;
-  const ids = env.ORDILO_AGENT_WHATSAPP_BINDINGS?.split(",").map(value => value.trim()) ?? [];
+  const restricted = env.ORDILO_AGENT_WHATSAPP_BINDINGS !== undefined;
+  const ids = env.ORDILO_AGENT_WHATSAPP_BINDINGS?.split(",").map(value => value.trim()).filter(Boolean) ?? [];
   const recipient = env.ORDILO_WHATSAPP_PILOT_RECIPIENT ?? "";
-  if (ids.length !== 1 || !conversationalPilot(ids[0],recipient)) {
+  if (env.ORDILO_AGENT_WHATSAPP === "0" || env.ORDILO_AGENT_LOOP === "0" ||
+      (restricted && (ids.length !== 1 || !conversationalPilot(ids[0],recipient)))) {
     warnings.push("Der Gesprächspilot ist aus oder nicht auf genau eine Verbindung eingestellt.");
   }
   const read = env.ORDILO_AGENT_CALENDAR_BINDING;
   const write = env.ORDILO_AGENT_CALENDAR_WRITE_BINDING;
-  if ((read && !ids.includes(read)) || (write && write !== read)) {
+  if ((restricted && read && !ids.includes(read)) || (write && write !== "0" && read !== undefined && write !== read) || (restricted && write && write !== "0" && !ids.includes(write))) {
     warnings.push("Kalenderfreigaben passen nicht zur Testverbindung.");
   }
   if ((env.ORDILO_AGENT_ARCHIVE_BINDING || env.ORDILO_AGENT_ARCHIVE_IDS) &&

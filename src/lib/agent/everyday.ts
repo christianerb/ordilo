@@ -19,13 +19,22 @@ export function everydayCommand(text:string) {
   if (field) return {kind:"everydayPermission",field,name:key(match[3]),allow:match[2]==="erlauben"} as const;
 }
 
+export function isEverydayAllowed(memory:Memory,graph:FamilyGraph,memberId:string,field:z.infer<typeof everydayKind>) {
+  if (memory.learningOff) return false;
+  if (memory.disabledEveryday?.some(d=>d.memberId===memberId && d.field===field)) return false;
+  const grant=memory.everyday?.find(g=>g.memberId===memberId && g.field===field);
+  return grant ? Boolean(authorizedMember(graph,grant)) : Boolean(eligible(graph,memberId));
+}
+
 export function everydayStatus(memory:Memory,graph:FamilyGraph) {
   const active=(memory.everyday??[]).map(g=>{
     const member=authorizedMember(graph,g);
     return member?categories[g.field]+" für "+member.name:"Veraltete Freigabe. Bitte neu einrichten.";
   });
-  return [...active,"Du kannst auch Vorlieben, Hobbys, Routinen oder Freundschaften einzeln erlauben. Dann prüfe ich deine Nachrichten hier per KI. Ich nutze die Angaben bis zu 180 Tage nur in diesem Chat. Bei Freunden merke ich mir nur den Vornamen.",
-    "Schreib zum Beispiel „Hobbys erlauben für“ oder „Hobbys löschen für“ mit dem Namen. „Was hast du dir gemerkt?“ zeigt dir die Angaben."].join("\n");
+  return [...active,memory.learningOff
+    ? "Automatisches Lernen ist aus. Mit „Lernen an“ oder zum Beispiel „Hobbys erlauben für“ mit dem Namen schaltest du es wieder ein."
+    : "Vorlieben, Hobbys, Routinen und Freundschaften merke ich mir automatisch für dich und deine Kinder (bis zu 180 Tage, nur in diesem Chat; bei Freunden nur den Vornamen).",
+    "Mit „Hobbys löschen für“ (oder Vorlieben, Routinen, Freundschaften) und dem Namen stoppst du einzelne Bereiche. „Was hast du dir gemerkt?“ zeigt dir alles."].join("\n");
 }
 
 export function controlEveryday(memory:Memory,command:NonNullable<ReturnType<typeof everydayCommand>>,now:Date,graph?:FamilyGraph) {
@@ -36,13 +45,19 @@ export function controlEveryday(memory:Memory,command:NonNullable<ReturnType<typ
   const grants=memory.everyday??[];
   const other=grants.filter(g=>!matches(g));
   const details=memory.details?.filter(d=>!d.source || d.member!==member.id || d.kind!==command.field);
-  const next={...memory,details,everyday:other};
-  if (!command.allow) return {text:"Die Freigabe und die dazu gelernten Angaben sind gelöscht.",next};
+  const disabled=(memory.disabledEveryday??[]).filter(d=>!(d.memberId===member.id && d.field===command.field));
+  if (!command.allow) {
+    const nextDisabled=[...disabled,{memberId:member.id,field:command.field}];
+    return {text:"Die Freigabe und die dazu gelernten Angaben sind gelöscht.",
+      next:{...memory,details,everyday:other,disabledEveryday:nextDisabled.slice(-32)}};
+  }
   if (!eligible(graph,member.id)) return {text:"Das geht nur für dich oder ein direkt zugeordnetes Kind ohne eigenes Konto."};
-  if (grants.some(g=>matches(g)&&authorizedMember(graph,g))) return {text:"Das hast du schon erlaubt."};
+  if (grants.some(g=>matches(g)&&authorizedMember(graph,g)) && !memory.learningOff && disabled.length===(memory.disabledEveryday??[]).length)
+    return {text:"Das hast du schon erlaubt."};
   if (other.length>=20) return {text:"Bitte entferne zuerst eine Freigabe."};
   other.push({memberId:member.id,relationship:member.linked_user_id===graph.actor?"self":"child",
     field:command.field,since:now.toISOString()});
+  const next={...memory,learningOff:undefined,details,everyday:other,disabledEveryday:disabled.length?disabled:undefined};
   return {text:"Ab jetzt darf ich mir "+categories[command.field]+" für "+member.name+" hier merken. Mit „Lernen aus“ löschst du das Gelernte.",next};
 }
 
@@ -72,17 +87,26 @@ export function applyEveryday(memory:Memory,graph:FamilyGraph,target:string,text
   const self = speaker ? speakerProfile(graph, text) : undefined;
   const person = speaker ? self?.name : parsed.data.person;
   if (speaker && (parsed.data.person || self?.id !== target)) return;
-  const grant=memory.everyday?.find(g=>g.memberId===target && g.field===field);
-  const member=grant && authorizedMember(graph,grant);
-  if (!member || !grant || (grant.last && observed.getTime()<=Date.parse(grant.last)) || observed.getTime()<Date.parse(grant.since) || !person || key(person)!==key(member.name)) return;
+  if (!isEverydayAllowed(memory,graph,target,field)) return;
+  const existingGrants=memory.everyday??[];
+  let grant=existingGrants.find(g=>g.memberId===target && g.field===field);
+  let grantsList=existingGrants;
+  if (!grant) {
+    const auto=eligible(graph,target);
+    if (!auto || existingGrants.length>=20) return;
+    grant={memberId:auto.id,relationship:auto.linked_user_id===graph.actor?"self":"child",field,since:new Date(0).toISOString()};
+    grantsList=[...existingGrants,grant];
+  }
+  const member=authorizedMember(graph,grant);
+  if (!member || (grant.last && observed.getTime()<Date.parse(grant.last)) || observed.getTime()<Date.parse(grant.since) || !person || key(person)!==key(member.name)) return;
   const literal=(v:string)=>new RegExp("(?<![\\p{L}\\p{M}\\p{N}-])"+v.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"(?![\\p{L}\\p{M}\\p{N}-])","u").test(text);
   if ((!speaker && !literal(person)) || !literal(value) || !value.trim() || value!==value.trim() ||
       key(person)===key(value) || !/^[\p{L}\p{M}\p{N} :.’'-]{1,80}$/u.test(value) ||
       (field==="friend" && !givenName(value))) return;
-  const everyday=memory.everyday?.map(g=>g===grant?{...g,last:observed.toISOString()}:g);
+  const everyday=grantsList.map(g=>g===grant?{...g,last:observed.toISOString()}:g);
   const items=activeDetails(memory.details??[],now);
   const same=items.filter(d=>d.member===target && d.kind===field);
-  if (same.some(d=>d.source && Date.parse(d.observed)>=observed.getTime())) return;
+  if (same.some(d=>d.source && Date.parse(d.observed)>observed.getTime())) return;
   let previous = parsed.data.previous;
   if (intent === "correction") {
     if (previous !== null) {
@@ -97,6 +121,7 @@ export function applyEveryday(memory:Memory,graph:FamilyGraph,target:string,text
   const rest=items.filter(d=>!same.includes(d)||!previous||noteKey(d.value)!==noteKey(previous));
   if (intent==="withdraw") {
     const details=items.filter(d=>!d.source || !same.includes(d)||noteKey(d.value)!==noteKey(value));
+    if (details.length===items.length) return;
     return {...memory,everyday,details};
   }
   if (same.some(d=>!d.source)) return;

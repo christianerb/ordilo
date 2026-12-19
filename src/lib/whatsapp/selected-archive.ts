@@ -1,3 +1,4 @@
+import { calendarReadEnabled } from "@/lib/agent/capabilities";
 import { containsTerms, uniqueDocumentLine, type FamilyDocument } from "@/lib/agent/family-document";
 import { resolveSubject } from "@/lib/agent/family-path";
 import { loadFamily } from "./family";
@@ -39,7 +40,7 @@ const quote = (text: string) => "„"+text+"“";
 export async function archiveAllowed(client: Client, job: Job, owner: Owner, id: string, text: string, member?: string) {
   if (!selected(job.binding).includes(id)) return false;
   const [doc] = await eligible(client,job,owner,[id]);
-  if (member && (!doc || process.env.ORDILO_AGENT_CALENDAR_BINDING !== job.binding ||
+  if (member && (!doc || !calendarReadEnabled(job.binding) ||
       !(await linkedDocuments(client,owner,member,[id])).has(id))) return false;
   const line = text.slice(1,-1);
   return !!line && quote(line) === text && !!doc?.ocr_text && doc.ocr_text.includes(line);
@@ -85,7 +86,7 @@ export async function memberSearch(client: Client, config: Config, job: Job, own
   current: string, query: FamilyDocument): Promise<Reply> {
   const missing = { private: true, text: "Ich finde keine eindeutige Stelle in den freigegebenen Terminunterlagen. Welches Dokument meinst du?" };
   const ids = selected(job.binding);
-  if (!ids.length || process.env.ORDILO_AGENT_CALENDAR_BINDING !== job.binding ||
+  if (!ids.length || !calendarReadEnabled(job.binding) ||
       !owner.scopes.includes("tasks.read") || !containsTerms(current,query.terms)) return missing;
   const consent = await client.rpc("wa_memory_read",{ job: job.id, claim: job.lease });
   if (consent.error || !consent.data) return missing;

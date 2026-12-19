@@ -27,6 +27,16 @@ No headings, quotation wrapper, memory explanation, emojis, links, or claims to 
 Closed versions are historical. Make that clear. Never invent times, commitments or bookings.`;
 }
 
+function numbersSupported(line: string, span: string) {
+  const spanNums: string[] = span.match(/\p{N}+/gu) ?? [];
+  const spanValues = new Set(spanNums.map(n => String(Number(n))));
+  // Allow natural hour formatting ("14 Uhr" -> "14:00") and zero-padded dates ("5." -> "05.").
+  const normalized = line.replace(/(\p{N}{1,2}):00\b/gu, (full, hour: string) =>
+    spanValues.has(String(Number(hour))) ? hour : full);
+  const lineNums: string[] = normalized.match(/\p{N}+/gu) ?? [];
+  return lineNums.every(n => spanNums.includes(n) || spanValues.has(String(Number(n))));
+}
+
 type Source = { ended?: string; statement: string };
 export function planReply(hit: Source, choice: Omit<Selection,"hint"|"when"|"day">, check: Pick<z.infer<typeof verification>,"relevant"|"entailed">) {
   if (!check.relevant) return;
@@ -34,16 +44,17 @@ export function planReply(hit: Source, choice: Omit<Selection,"hint"|"when"|"day
   const span = choice.evidence.trim();
   const supported = check.entailed && span && hit.statement.includes(span) && line && line.length <= 240 &&
     masked(line) === line && !/[\p{Cc}\p{Cf}]|https?:|www\./iu.test(line) &&
-    (line.match(/\p{N}+/gu) ?? []).every(n => span.match(/\p{N}+/gu)?.includes(n));
+    numbersSupported(line, span);
   if (supported) return line;
   return (hit.ended ? "Damals war der Plan „" : "„") + hit.statement + "“";
 }
 
 type ActiveDecision = Source & { event:string; observed:string; expires:string };
-export function hintDeadline(hit:ActiveDecision, source:string|undefined, preferences:Preferences, now:Date) {
+export function hintDeadline(hit:ActiveDecision, source:string|boolean|undefined, preferences:Preferences, now:Date) {
   const observed = new Date(hit.observed);
-  if (!source || hit.event!==source || hit.ended || preferences.short || preferences.tone==="direct" ||
-      !Number.isFinite(observed.getTime()) || observed>now || berlinDay(observed)!==berlinDay(now)) return;
+  const allowed = typeof source === "boolean" ? source : Boolean(source);
+  if (!allowed || hit.ended || preferences.short || preferences.tone==="direct" ||
+      !Number.isFinite(observed.getTime()) || observed>now) return;
   const until=Math.min(Date.parse(hit.expires),nextBerlinMidnight(now.getTime()));
   if (until>now.getTime()) return new Date(until).toISOString();
 }
@@ -56,11 +67,11 @@ function containsDate(statement:string, when:string) {
   return false;
 }
 
-export function checkedReply(hit:ActiveDecision, choice:Selection, check:z.infer<typeof verification>, until?:string) {
+export function checkedReply(hit:ActiveDecision, choice:Selection, check:z.infer<typeof verification>, until?:string, now:Date = new Date(Date.parse(hit.observed))) {
   const text=planReply(hit,choice,check);
   // The full fallback quote may contain unsolicited details. Ask for clarification instead.
   if (!text || !check.entailed || text!==choice.answer.trim()) return;
-  const nextDay=berlinDay(new Date(nextBerlinMidnight(Date.parse(hit.observed))));
+  const nextDay=berlinDay(new Date(nextBerlinMidnight(now.getTime())));
   if (until && choice.day===nextDay && choice.when?.trim() && containsDate(hit.statement,choice.when.trim()) &&
       choice.hint?.trim() && check.dateSupported && check.open && !check.repeatsAnswer && !text.toLowerCase().includes(choice.hint.trim().toLowerCase())) {
     const combined=text+" "+choice.hint.trim();

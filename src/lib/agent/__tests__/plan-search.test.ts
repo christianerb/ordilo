@@ -40,8 +40,14 @@ it("never substitutes another person's local evidence", () => {
   const query = {...q, subject:"named" as const, anchor:"Kletterkurse", name:"Kai"};
   expect(scopedLocalEvidence(data, graph, "Kai und Kletterkurse?", query)).toEqual([]);
   expect(scopedLocalEvidence(data, graph, "Isa und Kletterkurse?", {...query,name:"Isa"})).toEqual(data.notes);
-  const home = {version:1 as const, notes:["Wir leben in Bremen"]};
+  const home = {version:1 as const, notes:["Wir leben in Bremen","Die Impfpässe von Isa und mir liegen im Flur.","Der Pass liegt im Safe."]};
   expect(hasLocalHit(home, "Wetter in Bremen?")).toBe(true);
+  expect(hasLocalHit(home, "Wo ist die Impfpassmappe?")).toBe(false);
+  expect(hasLocalHit({version:1,notes:["Der Impfpass liegt im Flur."]}, "Wo ist mein Impfpass?")).toBe(true);
+  expect(hasLocalHit({version:1,notes:["Die Dokumentenmappe liegt im Flur."]}, "Wo ist die Mappe?")).toBe(true);
+  expect(hasLocalHit(home, "Wo ist der Pass?")).toBe(true);
+  expect(scopedLocalEvidence(home, graph, "Wo liegen die Impfpässe?", {subject:"self",name:null,anchor:"Impfpässe",history:false}))
+    .toEqual(["Die Impfpässe von Isa und mir liegen im Flur."]);
 });
 it("compares competing lexical and semantic rankings for the same query", () => {
   const [v]=scopedPlans(memory,graph,"Wie fahren wir?",{...q,subject:"self"},now);

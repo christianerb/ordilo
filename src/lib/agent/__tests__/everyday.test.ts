@@ -13,9 +13,10 @@ const allowed=edit("Hobbys erlauben für Noa");
 const raw={field:"hobby",person:"Noa",value:"Tennis",intent:"assertion",previous:null};
 const apply=(state:Memory,change={},text="Noa plays Tennis",at=now)=>
   applyEveryday(state,graph,id,text,{...raw,...change},at,"text",now);
-it("requires a matching current permission and literal evidence",()=>{
-  expect(apply(edit("Schulwissen erlauben für Noa"))).toBeUndefined();
-  expect(apply(allowed,{field:"routine"})).toBeUndefined();
+it("learns by default for eligible members, honors opt-out, and requires literal evidence",()=>{
+  expect(apply(base)?.details?.[0].value).toBe("Tennis");
+  expect(apply(edit("Lernen aus"))).toBeUndefined();
+  expect(apply(edit("Lernen an", edit("Lernen aus")))?.details?.[0].value).toBe("Tennis");
   expect(apply(allowed,{value:"Ten"})).toBeUndefined();
   expect(apply(allowed,{person:"Bo"})).toBeUndefined();
   expect(apply(allowed,{},undefined,new Date(+now-6000))).toBeUndefined();
@@ -60,7 +61,7 @@ it("binds first person only to a unique consenting speaker, including implicit s
     expect(apply(allowed,own,text)?.details?.[0]).toMatchObject({member:id,value:"Origami"});
   }
   expect(apply(allowed,own,"Meine Tochter macht Origami")).toBeUndefined();
-  expect(apply(base,own,"I enjoy Origami")).toBeUndefined();
+  expect(apply(edit("Lernen aus"),own,"I enjoy Origami")).toBeUndefined();
   expect(apply(allowed,{...own,speaker:false},"I enjoy Origami")).toBeUndefined();
   const ambiguous = {...graph,members:[...graph.members,{...graph.members[0],id:randomUUID()}]};
   expect(applyEveryday(allowed,ambiguous,id,"I enjoy Origami",{...raw,...own},now,"text",now)).toBeUndefined();

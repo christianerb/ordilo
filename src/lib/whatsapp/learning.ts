@@ -5,9 +5,10 @@ import { z } from "zod";
 import { masked } from "@/lib/agent/conversation";
 import { key } from "@/lib/agent/family-graph";
 import { mentionsName } from "@/lib/agent/family-names";
-import { authorizedMember, learn, validUntil } from "@/lib/agent/learning";
-import { memoryCommand, memorySchema } from "@/lib/agent/memory";
-import { applyEveryday, everydaySubject, speakerProfile } from "@/lib/agent/everyday";
+import { learningFeatureEnabled, learningWorkerEnabled } from "@/lib/agent/capabilities";
+import { authorizedMember, eligible, learn, validUntil } from "@/lib/agent/learning";
+import { compactMemory, memoryCommand, memorySchema } from "@/lib/agent/memory";
+import { applyEveryday, everydayKind, everydaySubject, isEverydayAllowed, speakerProfile } from "@/lib/agent/everyday";
 import { observeEveryday } from "@/lib/agent/observe-everyday";
 import { observeTurn } from "@/lib/agent/observe-turn";
 import type { createClient } from "@/lib/supabase/admin";
@@ -30,14 +31,30 @@ const snapshot = z.strictObject({
 });
 
 function enabled(binding:string, to:string) {
-  return process.env.ORDILO_AGENT_LEARNING_BINDING === binding && profilesAllowed(binding,to);
+  return learningFeatureEnabled(binding) && profilesAllowed(binding,to);
+}
+
+function schoolAllowed(memory:z.infer<typeof memorySchema>, graph:Awaited<ReturnType<typeof loadFamily>> extends infer F ? F extends {graph:infer G} ? G : never : never, memberId:string, at?:Date) {
+  if (memory.learningOff || memory.disabledEducation?.includes(memberId)) return false;
+  const grant=memory.learning?.find(g=>g.memberId===memberId);
+  if (grant) return Boolean(authorizedMember(graph,grant)) && (!at || at.getTime()>=Date.parse(grant.since));
+  return Boolean(eligible(graph,memberId));
+}
+
+function everydayAllowedAny(memory:z.infer<typeof memorySchema>, graph:Awaited<ReturnType<typeof loadFamily>> extends infer F ? F extends {graph:infer G} ? G : never : never, memberId:string, at?:Date) {
+  return everydayKind.options.some(field => {
+    if (!isEverydayAllowed(memory,graph,memberId,field)) return false;
+    const grant=memory.everyday?.find(g=>g.memberId===memberId && g.field===field);
+    return !grant || !at || at.getTime()>=Date.parse(grant.since);
+  });
 }
 
 export function eligibleMessage(msg:Inbound) {
+  const isPureQuestion = msg.text.includes("?") && !/[.!]\s+\S/u.test(msg.text);
   return msg.command==="text" && !!msg.messageId && !msg.context && !msg.forwarded &&
     !msg.part && !msg.media && !msg.afterFile && !msg.voice && !msg.run && !!msg.text &&
     msg.text.length<=600 && !memoryCommand(msg.text) && !socialTurn(msg.text) && masked(msg.text)===msg.text &&
-    !/[\p{Cc}“”„«»"<>?]|https?:\/\/|\p{N}{4}/iu.test(msg.text);
+    !isPureQuestion && !/[\p{Cc}“”„«»"<>]|https?:\/\/|(?!(?:19|20)\d{2}\b)\p{N}{4}/iu.test(msg.text);
 }
 
 // Stage only an encrypted copy of the user's own eligible turn. No model in the delivery path.
@@ -61,40 +78,47 @@ async function prepareLearning(client:Client, config:Config, job:Job, auth:Auth,
   if (!enabled(job.binding,msg.to) || !eligibleMessage(msg)) return;
   const lease = {job:job.id,claim:job.lease};
   const {data,error} = await client.rpc("wa_memory_read",lease).abortSignal(signal);
-  if (error || !data?.revision || !data.sealed) return;
-  const memory = memorySchema.parse(open(config,memoryKey(job.binding,auth),data.sealed));
-  if (!memory.learning?.length && !memory.everyday?.length && !memory.plans?.length) return;
+  if (error || !data) return;
+  const memory = data.sealed ? memorySchema.parse(open(config,memoryKey(job.binding,auth),data.sealed)) : { version: 1 as const, notes: [] };
+  if (memory.learningOff) return;
+  const ctxRev = data.context_revision !== undefined ? (data.context_revision ?? null) : (data.revision ?? null);
   const family = await loadFamily(client,config,job.binding,msg.to,auth,signal);
   if (!family) return;
   const named = family.graph.members.filter(m=>mentionsName(msg.text,m.name));
-  let target = named.length===1 ? named[0] : undefined;
-  if (named.length>1) return;
   const plan=planSubject(family.graph,memory,msg.text);
+  let target = named.length===1 ? named[0] : undefined;
   let prior:string|undefined;
-  if (!target && !voice && memory.learning?.length) {
+  if (!target && named.length===0 && !voice) {
     const history=await client.rpc("wa_agent_context",lease).abortSignal(signal);
     const focus=!history.error && history.data && readContext(config,job.binding,auth,history.data)?.familyFocus;
     if (focus && focus.field==="school" && focus.gap && focus.institution!=="kita" &&
-        focus.graph===family.revision && focus.memory===data.revision) {
+        focus.graph===family.revision && focus.memory===ctxRev) {
       const matches = family.graph.members.filter(m => key(m.name) === focus.person);
-      const grant = matches.length === 1 && memory.learning.find(g => g.memberId === matches[0].id);
-      if (grant && authorizedMember(family.graph, grant) && history.data?.source &&
-          (!grant.fact || Date.parse(grant.fact.validUntil) <= Date.now())) {
-        target = matches[0];
+      const member = matches.length === 1 ? matches[0] : undefined;
+      const grant = member && memory.learning?.find(g => g.memberId === member.id);
+      if (member && schoolAllowed(memory, family.graph, member.id) && history.data?.source &&
+          (!grant?.fact || Date.parse(grant.fact.validUntil) <= Date.now())) {
+        target = member;
         prior = history.data.source;
       }
     }
   }
-  const self = !target && speakerProfile(family.graph, msg.text);
-  const selfOnly = !!self && !!memory.everyday?.some(g => g.memberId === self.id && authorizedMember(family.graph, g));
+  const self = !target && named.length===0 && speakerProfile(family.graph, msg.text);
+  const selfOnly = !!self && everydayAllowedAny(memory, family.graph, self.id);
   if (self && selfOnly) target = self;
+  const canSchoolOrEveryday = (memberId:string) =>
+    schoolAllowed(memory, family.graph, memberId) || (!prior && everydayAllowedAny(memory, family.graph, memberId));
+  if (target && !canSchoolOrEveryday(target.id) && plan?.id !== target.id) target = undefined;
   const planOnly=!target && !!plan;
   if (planOnly) target=plan;
-  if (!target || (plan?.id!==target.id && ![...memory.learning??[],...prior?[]:memory.everyday??[]].some(g=>g.memberId===target.id && authorizedMember(family.graph,g)))) return;
+  if (!target) return;
   const cipher=seal(config,"learning:"+job.event_key,{
     voice,to:msg.to,text:msg.text,target:target.id,gap:!!prior,planOnly,selfOnly,graph:family.revision
   });
-  const result=await client.rpc("wa_stage_learning",{...lease,expected_revision:data.revision,cipher,voice,prior}).abortSignal(signal);
+  const result=await client.rpc("wa_stage_learning", data.revision
+    ? {...lease,expected_revision:data.revision,cipher,voice,prior}
+    : {...lease,expected_revision:null,cipher,voice,prior,initial_memory:seal(config, memoryKey(job.binding, auth), memory)}
+  ).abortSignal(signal);
   if (result.error) throw Error("Learning unavailable");
   if (result.data && voice) return {id:"transcript:"+job.event_key,title:"Stimmt so"};
 }
@@ -111,16 +135,16 @@ async function proposal(client:Client,config:Config,job:z.infer<typeof queueEntr
   const turn=snapshot.parse(open(config,"learning:"+job.event,job.input));
   if (!enabled(job.binding,turn.to)) return null;
   const memory=memorySchema.parse(open(config,memoryKey(job.binding,job),job.memory));
+  if (memory.learningOff) return null;
   const grant=memory.learning?.find(g=>g.memberId===turn.target);
   const observed=new Date(job.received);
 
   const family=await loadFamily(client,config,job.binding,turn.to,job);
   if (!family || family.revision!==turn.graph) return null;
   const plan = planSubject(family.graph, memory, turn.text, observed);
-  const school=!turn.selfOnly && !turn.planOnly && grant && observed.getTime()>=Date.parse(grant.since) && authorizedMember(family.graph,grant);
+  const school=!turn.selfOnly && !turn.planOnly && schoolAllowed(memory, family.graph, turn.target, observed);
   const subject = everydaySubject(family.graph, turn.text, turn);
-  const everyday=subject && memory.everyday?.some(g=>g.memberId===subject &&
-    observed.getTime()>=Date.parse(g.since) && authorizedMember(family.graph,g));
+  const everyday=subject && everydayAllowedAny(memory, family.graph, subject, observed);
   if (!school && !everyday && !plan) return null;
   const allowed=await client.rpc("wa_check_learning",{job:job.id,claim:job.claim,expected_revision:job.revision});
   if (allowed.error) throw Error("Learning check failed");
@@ -132,11 +156,11 @@ async function proposal(client:Client,config:Config,job:z.infer<typeof queueEntr
   });
   const source=turn.voice?"confirmed_transcript":"text";
   let next;
-  if (observation && observation.memberId===turn.target && grant && memory.learning) {
-    const learning=learn(memory.learning,family.graph,turn.target,{
+  if (observation && observation.memberId===turn.target) {
+    const learning=learn(memory.learning??[],family.graph,turn.target,{
       value:observation.value,event:job.event,observed:observed.toISOString(),validUntil:validUntil(observed),
       institution:observation.field,source
-    },observation.correction || (turn.gap && !!grant.conflict),new Date());
+    },observation.correction || (turn.gap && !!grant?.conflict),new Date(),true);
     if (learning) next={...memory,learning};
   } else if (subject && everyday && !observation) {
     const check=await client.rpc("wa_check_learning",{job:job.id,claim:job.claim,expected_revision:job.revision});
@@ -151,12 +175,16 @@ async function proposal(client:Client,config:Config,job:z.infer<typeof queueEntr
       text:turn.text,source,observed,event:job.event},new Date());
   }
   if (!next || (await loadFamily(client,config,job.binding,turn.to,job))?.revision!==turn.graph) return null;
-  const cipher=seal(config,memoryKey(job.binding,job),memorySchema.parse(next));
-  return cipher.length<=8192 ? cipher : null;
+  const now=new Date();
+  for (const candidate of [next, compactMemory(next, now, false), compactMemory(next, now, true)]) {
+    const cipher=seal(config,memoryKey(job.binding,job),memorySchema.parse(candidate));
+    if (cipher.length<=8192) return cipher;
+  }
+  return null;
 }
 
 export async function runLearning(client:Client,config:Config) {
-  if (!process.env.ORDILO_AGENT_LEARNING_BINDING) return;
+  if (!learningWorkerEnabled()) return;
   try {
     const {data,error}=await client.rpc("wa_claim_learning",{});
     if (error) throw Error("Claim unavailable");

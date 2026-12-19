@@ -5,8 +5,10 @@ import type { Inbound } from "../messages";
 const text:Inbound={command:"text",text:"Ari besucht die Nordschule.",messageId:"message",to:"49123456789"};
 
 describe("learning worker boundary",()=>{
-  it("only accepts direct, unquoted text without sensitive spans",()=>{
+  it("accepts natural statements with years or trailing questions while rejecting pure questions and sensitive spans",()=>{
     expect(eligibleMessage(text)).toBe(true);
+    expect(eligibleMessage({...text,text:"Ari wird 2026 eingeschult."})).toBe(true);
+    expect(eligibleMessage({...text,text:"Wir fahren morgen nach Berlin. Wie wird das Wetter?"})).toBe(true);
     for(const delta of [
       {messageId:undefined},{forwarded:true},{context:"other"},{afterFile:"upload"},
       {text:"¿A qué escuela va Ari?"},{text:"„Ari besucht die Nordschule.“"},

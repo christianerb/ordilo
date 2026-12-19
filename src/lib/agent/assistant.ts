@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { webSearchEnabled } from "./capabilities";
 import { masked, conversationWindow, remember, type publicProfile } from "./conversation";
 import { runLoop, type ReadTool } from "./loop";
 import { taskTools, type TaskReads } from "./tasks";
@@ -12,7 +13,7 @@ import type { Exchange } from "./contracts";
 
 const dates = z.strictObject({ from: z.iso.date(), through: z.iso.date() });
 const holiday = holidayRequest.omit({ write: true });
-type Profile = { preferences: ReturnType<typeof publicProfile>; revision: string | null };
+type Profile = { preferences: ReturnType<typeof publicProfile>; revision: string | null; contextRevision?: string | null };
 type Input = {
   actor: string; received: string; text: string; profile: Profile;
   canRepeatField?: boolean;
@@ -27,9 +28,10 @@ type Input = {
 };
 
 export async function converse(input: Input) {
-  const { actor, received, text, profile: { preferences, revision } } = input;
+  const { actor, received, text, profile: { preferences, revision, contextRevision } } = input;
+  const windowRevision = contextRevision !== undefined ? contextRevision : revision;
   const history = input.researchOnly || input.isolated ? undefined : input.previous;
-  const { recent, previous, earlier } = conversationWindow(history, revision, received);
+  const { recent, previous, earlier } = conversationWindow(history, windowRevision, received);
   const allowRecall=!!input.allowRecall && !!revision && !input.researchOnly && !input.isolated;
   const tasks = taskTools(input.reads, true);
   let publicPeriod = "";
@@ -82,7 +84,7 @@ export async function converse(input: Input) {
   const sources = new Set<string>();
   const evidence: string[] = [];
   let searchFallback = "";
-  if (input.privateNames && process.env.ORDILO_AGENT_WEB === "1") {
+  if (input.privateNames && webSearchEnabled()) {
     const search = webTool(input.originalRequest ?? text, input.privateNames, sources);
     reads.searchWeb = { ...search, async read(args, signal) {
       searchFallback = "Das konnte ich gerade nicht sicher herausfinden. Da würde ich lieber nicht raten.";
@@ -201,13 +203,14 @@ Für Ferien im Kalender kann man direkt „Trag die Herbstferien ein“ schreibe
   if (input.researchOnly && !supportedFigures(answer, evidence)) {
     return { private: true, text: "Die Angaben konnte ich nicht sicher prüfen. Ich lasse den Punkt lieber offen." };
   }
-  const refs = remember(text, calendarRead ? publicPeriod : answer, revision);
+  const refs = remember(text, calendarRead ? publicPeriod : answer, windowRevision);
   if (!input.isolated && !input.researchOnly && !calendarRead && !sources.size) {
     refs.exchange.received = new Date(received).toISOString();
     if (recent.length) refs.exchange.earlier = recent;
   }
   if (periods.size === 1 && !sources.size) refs.exchange.holiday = periods.get(publicPeriod);
   return { private: true, text: answer, memoryRevision: revision ?? undefined,
+    contextRevision: windowRevision ?? undefined,
     conversational: true, calendarRead,
     refs: input.isolated ? undefined : refs };
 }
