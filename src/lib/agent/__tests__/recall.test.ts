@@ -82,3 +82,11 @@ it("retains numeric activity qualifiers and carries a narrowed routine into a fo
   expect(readDetail({...next,weekday:1},"Und montags?",family,memory,revision,now,prior)?.text).toBe(result.text);
   expect(readDetail(request,"Wann hat Jo Training U14?",family,memory,revision,now)).toBeUndefined();
 });
+
+it("uses the authenticated speaker before a previous child focus, without relabelling a child", () => {
+  const saved = write("Merk dir Hobby für Ari: Segeln");
+  const own = {field:"hobby",person:null,relative:"self",weekday:null,activity:null} as const;
+  expect(readDetail(own,"What do I do for fun?",family,saved,revision,now,focus)?.person).toBe("ari");
+  expect(readDetail(own,"What does Jo do for fun?",family,saved,revision,now,focus)).toBeUndefined();
+  expect(readDetail(own,"Was macht mein Sohn?",family,saved,revision,now,focus)).toBeUndefined();
+});

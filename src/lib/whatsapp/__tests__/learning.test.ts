@@ -10,7 +10,7 @@ describe("learning worker boundary",()=>{
     for(const delta of [
       {messageId:undefined},{forwarded:true},{context:"other"},{afterFile:"upload"},
       {text:"¿A qué escuela va Ari?"},{text:"„Ari besucht die Nordschule.“"},
-      {text:"Ari https://example.com"},{text:"Lernen aus"},{text:"Ari 123456"},
+      {text:"Ari https://example.com"},{text:"Lernen aus"},{text:"Vielen Dank!"},{text:"Ari 123456"},
       {text:"Ari <a>"},{text:"Ari a@example.com"},{text:"a".repeat(601)}
     ]) expect(eligibleMessage({...text,...delta})).toBe(false);
   });

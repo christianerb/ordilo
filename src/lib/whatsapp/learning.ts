@@ -1,3 +1,4 @@
+import { socialTurn } from "@/lib/agent/voice";
 import {observePlan,planSubject} from "@/lib/agent/observe-plan";
 import "server-only";
 import { z } from "zod";
@@ -6,7 +7,7 @@ import { key } from "@/lib/agent/family-graph";
 import { mentionsName } from "@/lib/agent/family-names";
 import { authorizedMember, learn, validUntil } from "@/lib/agent/learning";
 import { memoryCommand, memorySchema } from "@/lib/agent/memory";
-import { applyEveryday } from "@/lib/agent/everyday";
+import { applyEveryday, everydaySubject, speakerProfile } from "@/lib/agent/everyday";
 import { observeEveryday } from "@/lib/agent/observe-everyday";
 import { observeTurn } from "@/lib/agent/observe-turn";
 import type { createClient } from "@/lib/supabase/admin";
@@ -25,7 +26,7 @@ const queueEntry = z.object({
   revision:z.uuid(),memory:z.string(),input:z.string(),received:z.iso.datetime({offset:true}),
 });
 const snapshot = z.strictObject({
-  to:z.string(),text:z.string().max(600), graph:z.string(), target:z.uuid(), gap:z.boolean(),voice:z.boolean(),planOnly:z.boolean().optional()
+  to:z.string(),text:z.string().max(600), graph:z.string(), target:z.uuid(), gap:z.boolean(),voice:z.boolean(),planOnly:z.boolean().optional(),selfOnly:z.boolean().optional()
 });
 
 function enabled(binding:string, to:string) {
@@ -35,7 +36,7 @@ function enabled(binding:string, to:string) {
 export function eligibleMessage(msg:Inbound) {
   return msg.command==="text" && !!msg.messageId && !msg.context && !msg.forwarded &&
     !msg.part && !msg.media && !msg.afterFile && !msg.voice && !msg.run && !!msg.text &&
-    msg.text.length<=600 && !memoryCommand(msg.text) && masked(msg.text)===msg.text &&
+    msg.text.length<=600 && !memoryCommand(msg.text) && !socialTurn(msg.text) && masked(msg.text)===msg.text &&
     !/[\p{Cc}“”„«»"<>?]|https?:\/\/|\p{N}{4}/iu.test(msg.text);
 }
 
@@ -84,11 +85,14 @@ async function prepareLearning(client:Client, config:Config, job:Job, auth:Auth,
       }
     }
   }
+  const self = !target && speakerProfile(family.graph, msg.text);
+  const selfOnly = !!self && !!memory.everyday?.some(g => g.memberId === self.id && authorizedMember(family.graph, g));
+  if (self && selfOnly) target = self;
   const planOnly=!target && !!plan;
   if (planOnly) target=plan;
   if (!target || (plan?.id!==target.id && ![...memory.learning??[],...prior?[]:memory.everyday??[]].some(g=>g.memberId===target.id && authorizedMember(family.graph,g)))) return;
   const cipher=seal(config,"learning:"+job.event_key,{
-    voice,to:msg.to,text:msg.text,target:target.id,gap:!!prior,planOnly,graph:family.revision
+    voice,to:msg.to,text:msg.text,target:target.id,gap:!!prior,planOnly,selfOnly,graph:family.revision
   });
   const result=await client.rpc("wa_stage_learning",{...lease,expected_revision:data.revision,cipher,voice,prior}).abortSignal(signal);
   if (result.error) throw Error("Learning unavailable");
@@ -112,10 +116,10 @@ async function proposal(client:Client,config:Config,job:z.infer<typeof queueEntr
 
   const family=await loadFamily(client,config,job.binding,turn.to,job);
   if (!family || family.revision!==turn.graph) return null;
-  // Resolve a new decision independently of the previous school question.
   const plan = planSubject(family.graph, memory, turn.text, observed);
-  const school=!turn.planOnly && grant && observed.getTime()>=Date.parse(grant.since) && authorizedMember(family.graph,grant);
-  const everyday=!turn.planOnly && !turn.gap && memory.everyday?.some(g=>g.memberId===turn.target &&
+  const school=!turn.selfOnly && !turn.planOnly && grant && observed.getTime()>=Date.parse(grant.since) && authorizedMember(family.graph,grant);
+  const subject = everydaySubject(family.graph, turn.text, turn);
+  const everyday=subject && memory.everyday?.some(g=>g.memberId===subject &&
     observed.getTime()>=Date.parse(g.since) && authorizedMember(family.graph,g));
   if (!school && !everyday && !plan) return null;
   const allowed=await client.rpc("wa_check_learning",{job:job.id,claim:job.claim,expected_revision:job.revision});
@@ -134,11 +138,11 @@ async function proposal(client:Client,config:Config,job:z.infer<typeof queueEntr
       institution:observation.field,source
     },observation.correction || (turn.gap && !!grant.conflict),new Date());
     if (learning) next={...memory,learning};
-  } else if (everyday && !observation) {
+  } else if (subject && everyday && !observation) {
     const check=await client.rpc("wa_check_learning",{job:job.id,claim:job.claim,expected_revision:job.revision});
     if (check.error || !check.data || !enabled(job.binding,turn.to)) return null;
     const raw=await observeEveryday(job.actor,turn.text);
-    next=applyEveryday(memory,family.graph,turn.target,turn.text,raw,observed,source,new Date());
+    if ((!!turn.selfOnly || turn.gap) === raw.speaker) next=applyEveryday(memory,family.graph,subject,turn.text,raw,observed,source,new Date());
   }
   if (plan && !next && !observation) {
     const check=await client.rpc("wa_check_learning",{job:job.id,claim:job.claim,expected_revision:job.revision});
