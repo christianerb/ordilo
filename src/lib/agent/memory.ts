@@ -83,8 +83,7 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
       if (command.kind==="learningStatus" && graph) {
         const school=(current.everyday?.length || current.plans?.length) && !current.learning?.length ? result.text.split("\n\n").slice(1).join("\n\n") : result.text;
         const permissions=(current.plans??[]).map(g=>authorizedMember(graph,g)?.name).filter(Boolean);
-        return {text:[school,everydayStatus(current,graph),permissions.length?"Pläne für "+permissions.join(", "):"",
-          "Mit „Pläne erlauben für“ und dem Namen darf ich hier direkt erzählte Pläne per KI erkennen und wiederfinden, bis zu 30 Tage lang. „Pläne löschen für“ mit dem Namen entfernt sie."].filter(Boolean).join("\n\n")};
+        return {text:[school,everydayStatus(current,graph),permissions.length?"Pläne für "+permissions.join(", "):""].filter(Boolean).join("\n\n")};
       }
       return result.updated ? {text:result.text, next:{...current,learning:result.updated}} : {text:result.text};
     }
