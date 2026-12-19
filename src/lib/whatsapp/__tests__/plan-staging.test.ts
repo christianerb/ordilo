@@ -51,5 +51,23 @@ it("stages the speaker's plan after a school question about an ungranted child",
     const lazy = lazyRpc.mock.calls.find(([name]) => name==="wa_stage_learning");
     expect(lazy?.[1]).toMatchObject({expected_revision:null,initial_memory:expect.any(String)});
     expect(open(config,"learning:test",lazy![1].cipher!)).toMatchObject({target:id,planOnly:true});
+
+    // Voice notes stage automatically without a confirmation button by default.
+    const voiceButtonDefault = await stageLearning({rpc} as unknown as Parameters<typeof stageLearning>[0],config,job,auth,
+      {command:"text",text:"",voice:{id:"v1",sha256:"abc",mime_type:"audio/ogg"},messageId:"message-v1",to:config.number},
+      "We are taking the tram.");
+    expect(voiceButtonDefault).toBeUndefined();
+    const voiceStageDefault = rpc.mock.calls.filter(([name]) => name==="wa_stage_learning").at(-1);
+    expect(voiceStageDefault?.[1]).toMatchObject({voice:false});
+    expect(open(config,"learning:test",voiceStageDefault![1].cipher!)).toMatchObject({voice:true});
+
+    // Strict voice transcript confirmation can still be re-enabled via ORDILO_AGENT_VOICE_CONFIRM=1.
+    vi.stubEnv("ORDILO_AGENT_VOICE_CONFIRM","1");
+    const voiceButtonStrict = await stageLearning({rpc} as unknown as Parameters<typeof stageLearning>[0],config,job,auth,
+      {command:"text",text:"",voice:{id:"v2",sha256:"def",mime_type:"audio/ogg"},messageId:"message-v2",to:config.number},
+      "We are taking the tram.");
+    expect(voiceButtonStrict).toEqual({id:"transcript:test",title:"Stimmt so"});
+    const voiceStageStrict = rpc.mock.calls.filter(([name]) => name==="wa_stage_learning").at(-1);
+    expect(voiceStageStrict?.[1]).toMatchObject({voice:true});
   } finally { vi.unstubAllEnvs(); }
 });

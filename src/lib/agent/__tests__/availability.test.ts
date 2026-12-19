@@ -1,36 +1,51 @@
 import { expect, it } from "vitest";
-import { calendarEventsForDay, calendarSlotsForDay, occupied, overlapNotice } from "../availability";
+import { calendarEntriesByDay, calendarEventsForDay, calendarSlotsForDay, occupied, overlapNotice } from "../availability";
 
-const event = { title: "Privat", starts_on: "2027-10-04", ends_on: "2027-10-04", recurrence: "weekly",
+const event = { title: "Kinderarzt", starts_on: "2027-10-04", ends_on: "2027-10-04", recurrence: "weekly",
   recurrence_until: null, recurrence_exceptions: ["2027-10-11"] };
-it("covers recurrences, exceptions and multi-day overlaps without revealing titles", () => {
+
+it("covers recurrences, exceptions and multi-day overlaps without revealing titles in occupied", () => {
   expect(occupied([event, { ...event, recurrence: "none", starts_on: "2027-10-14", ends_on: "2027-10-15" }],
     "2027-10-11", "2027-10-22")).toEqual(["2027-10-14", "2027-10-15", "2027-10-18"]);
 });
+
 it("never reports a free calendar from incomplete data", () => {
   expect(() => occupied(Array(501).fill(event), "2027-10-11", "2027-10-22")).toThrow();
   expect(() => occupied([], "2027-01-01", "2027-10-22")).toThrow();
 });
 
-it("warns before overlapping a recurring event without disclosing details", () => {
+it("warns with event title before overlapping a recurring event and falls back when untitled", () => {
   const row = { ...event, id: "00000000-0000-4000-8000-000000000001", all_day: false, starts_time: "15:00:00", ends_time: "16:00:00" };
   const slot = { day: "2027-10-18", start: "15:30", end: "16:30" };
-  const warning = overlapNotice([row],slot);
-  expect(warning).toContain("schon ein Termin");
-  expect(warning).not.toContain("Privat");
-  expect(overlapNotice([row],{ ...slot, id: row.id })).toBe("");
-  expect(overlapNotice([row],{ ...slot, day: "2027-10-11" })).toBe("");
-  expect(overlapNotice([row],{ ...slot, start: "16:00" })).toBe("");
-  expect(overlapNotice([row],{ ...slot, start: "14:00", end: "15:00" })).toBe("");
+  const warning = overlapNotice([row], slot);
+  expect(warning).toContain("„Kinderarzt“ (15:00–16:00 Uhr)");
+  expect(overlapNotice([{ ...row, title: null }], slot)).toContain("schon ein Termin");
+  expect(overlapNotice([{ ...row, all_day: true, starts_time: null, ends_time: null }], slot)).toContain("ganztägig „Kinderarzt“");
+  expect(overlapNotice([row], { ...slot, id: row.id })).toBe("");
+  expect(overlapNotice([row], { ...slot, day: "2027-10-11" })).toBe("");
+  expect(overlapNotice([row], { ...slot, start: "16:00" })).toBe("");
+  expect(overlapNotice([row], { ...slot, start: "14:00", end: "15:00" })).toBe("");
 });
 
-it("projects only authorized intervals on actual recurrence days", () => {
+it("projects day entries and intervals on actual recurrence days and expands weekly entries", () => {
   const row = { ...event, id: "00000000-0000-4000-8000-000000000001", all_day: false, starts_time: "15:00:00", ends_time: "16:00:00" };
   const day = "2027-10-18";
-  expect(calendarEventsForDay([row],day)).toEqual({ dates: [day], events: [{ kind: "calendar", day, start: "15:00", end: "16:00" }] });
-  expect(calendarEventsForDay([row],"2027-10-11")).toEqual({ dates: [], events: [] });
-  expect(calendarEventsForDay([{ ...row, all_day: true }],day)).toEqual({ dates: [day], events: [] });
+  expect(calendarEventsForDay([row], day)).toEqual({
+    dates: [day],
+    events: [{ kind: "calendar", day, start: "15:00", end: "16:00", title: "Kinderarzt" }],
+    entries: [{ title: "Kinderarzt", start: "15:00", end: "16:00", allDay: false }],
+  });
+  expect(calendarEventsForDay([row], "2027-10-11")).toEqual({ dates: [], events: [], entries: [] });
+  expect(calendarEventsForDay([{ ...row, all_day: true }], day)).toEqual({
+    dates: [day],
+    events: [],
+    entries: [{ title: "Kinderarzt", allDay: true }],
+  });
+  expect(calendarEntriesByDay([row], "2027-10-11", "2027-10-19")).toEqual({
+    "2027-10-18": [{ title: "Kinderarzt", start: "15:00", end: "16:00", allDay: false }],
+  });
 });
+
 it("reports both all-day presence and sorted busy intervals on mixed days without revealing titles", () => {
   const day = "2027-10-18";
   const allDay = { ...event, id: "00000000-0000-4000-8000-000000000002", all_day: true, starts_time: null, ends_time: null };
@@ -41,5 +56,5 @@ it("reports both all-day presence and sorted busy intervals on mixed days withou
     hasAllDay: true,
     busyIntervals: [{ start: "09:30", end: "10:15" }, { start: "15:00", end: "16:00" }],
   });
-  expect(JSON.stringify(slots)).not.toContain("Privat");
+  expect(JSON.stringify(slots)).not.toContain("Kinderarzt");
 });
