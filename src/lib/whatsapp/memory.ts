@@ -1,6 +1,6 @@
 import {hasLocalHit,scopedLocalEvidence,scopedPlans,searchPlans,type PrivateQuery} from "@/lib/agent/plan-search";
 import { plansAt } from "@/lib/agent/plan-history";
-import { currentDetails } from "@/lib/agent/personal-details";
+import { activeDetails, currentDetails } from "@/lib/agent/personal-details";
 import {days,readDetail,explainRecall,type DetailRead} from "@/lib/agent/recall";
 import { additionalEvidence } from "./family-evidence";
 import { resolveReference, type FamilyReference } from "@/lib/agent/family-reference";
@@ -86,6 +86,10 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     const memory=decode(sealed);
     const now=new Date();
     const result=query && readDetail(query,current,family,memory,revision,now,focus);
+    if (!result && query?.suggest) {
+      const fallback={de:"Wie wär’s mit einem Spaziergang ohne festes Ziel?",en:"How about a walk with no particular destination?",es:"¿Qué tal un paseo sin rumbo?",it:"Che ne dici di una passeggiata senza meta?",other:""};
+      return {private:true,conversational:true,text:fallback[query.language??"de"]};
+    }
     const origin=!query && focus && explainRecall(focus,current,family,memory,revision,now);
     const refs=result ? {visible:[],more:false,filter:{match:null,from:null,through:null},
       familyFocus:{person:result.person,day:result.day,activity:result.activity,graph:family.revision,memory:revision,evidence:result.evidence}} : undefined;
@@ -181,7 +185,9 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     try { return knownHamburg(decode((await load()).sealed).notes); }
     catch { return false; }
   }
-  async function retrieve(query:PrivateQuery,text:string,to:string,expected:string|null,source?:string):Promise<Reply> {
+  async function retrieve(query:PrivateQuery,text:string,to:string,expected:string|null,turn?:{
+    previous?:string;focus?:{event:string;memory:string;graph:string};hints:boolean
+  }):Promise<Reply> {
     const {sealed,revision}=await load();
     if (!expected || revision!==expected) return {private:true,text:"Da hat sich gerade etwas geändert. Frag mich bitte noch mal."};
     const memory=decode(sealed);
@@ -192,17 +198,30 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     if (local.length && family) return {...base,familyRevision:family.revision,text:local.length===1?"„"+local[0]+"“":"Welche der Absprachen meinst du genau?"};
     if (enabled && family) {
       const plans=scopedPlans(memory,family.graph,text,query,new Date());
-      const hit=await searchPlans(auth.actor,text,plans,publicProfile(memory),memory.planHints && !query.history ? source : undefined);
+      // Only a reference survives the turn. Re-authorize its evidence before resolving pronouns.
+      const prior=turn?.focus;
+      const focus=prior ? prior.graph===family.revision && prior.memory===revision ? prior.event : undefined : turn?.previous;
+      const hit=await searchPlans(auth.actor,text,plans,publicProfile(memory),
+        turn?.hints && memory.planHints && !query.history ? turn.previous : undefined,
+        query.history ? undefined : focus);
       if (hit && Date.parse(hit.expires)>Date.now()) return {...base,familyRevision:family.revision,expires:hit.expires,learnedPlan:true,
+        refs:query.history ? undefined : {visible:[],more:false,filter:{match:null,from:null,through:null},
+          planFocus:{event:hit.event,memory:expected,graph:family.revision}},
         watch:hit.watch,text:hit.text};
     }
-    return {...base,text:"Mir fehlt der Zusammenhang. Um welchen Plan oder Gegenstand geht’s?"};
+    return {...base,text:query.anchor && text.includes(query.anchor) && query.anchor.length<=60 &&
+      /^[\p{L}\p{M} -]+$/u.test(query.anchor)
+      ? "Zu „"+query.anchor+"“ finde ich keine eindeutige Absprache."
+      : "Ich bin nicht sicher, worauf du dich beziehst. Gib mir kurz ein Stichwort."};
   }
   async function profile(current?:string) {
     if (!auth.scopes.includes("tasks.read")) throw Error("Profile unavailable");
     const { sealed, revision } = await load();
     const memory = decode(sealed);
-    return {allowRecall:(!!current && hasLocalHit(memory,current)) || (!!current && process.env.ORDILO_AGENT_LEARNING_BINDING===job.binding && !!memory.plans?.some(g=>g.versions.length)),hasDetails:!!memory.details?.length, privateNames: familyFacts(memory.notes).map(f => f.person), preferences: publicProfile(memory), revision: revision ?? null };
+    return {activePlanEvents:process.env.ORDILO_AGENT_LEARNING_BINDING===job.binding ?
+      memory.plans?.flatMap(g=>g.versions.filter(v=>!v.ended && Date.parse(v.expires)>Date.now()).map(v=>v.event)) : undefined,
+      hasPastime:activeDetails(memory.details??[],new Date()).some(d=>d.kind==="hobby" && d.relationship==="self" && Date.parse(d.observed)<=Date.now()),
+      allowRecall:(!!current && hasLocalHit(memory,current)) || (!!current && process.env.ORDILO_AGENT_LEARNING_BINDING===job.binding && !!memory.plans?.some(g=>g.versions.length)),hasDetails:!!memory.details?.length, privateNames: familyFacts(memory.notes).map(f => f.person), preferences: publicProfile(memory), revision: revision ?? null };
   }
   async function planningRoutines(day:string,to:string,revision:string) {
     const current=await load();

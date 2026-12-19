@@ -38,3 +38,24 @@ it("restricts the plan overview to the pilot and binds delivery to the earliest 
     });
   } finally { vi.unstubAllEnvs(); }
 });
+
+it("does not offer expired or other people's hobbies for a personal suggestion",async()=>{
+  const config={number:"49123456789",phoneId:"123",access:"",key:randomBytes(32).toString("hex"),
+    secret:"",verify:"",version:"v27.0"};
+  const job={id:1,lease:randomUUID(),binding:randomUUID(),event_key:"test"};
+  const auth={actor,family:randomUUID(),scopes:["tasks.read"]};
+  const key="memory:"+JSON.stringify([job.binding,actor,auth.family,auth.scopes]);
+  const revision=randomUUID();
+  const rpc=vi.fn();
+  const store=memoryStore({rpc} as unknown as Parameters<typeof memoryStore>[0],config,job,auth);
+  const own={member:id,kind:"hobby",value:"drawing",relationship:"self",observed:new Date().toISOString()};
+  for (const [detail,expected] of [
+    [own,true],
+    [{...own,observed:new Date(Date.now()-181*86400000).toISOString()},false],
+    [{...own,relationship:"child",member:randomUUID()},false],
+  ] as const){
+    const sealed=seal(config,key,{version:1,notes:[],details:[detail]});
+    rpc.mockResolvedValue({data:{sealed,revision}});
+    expect((await store.profile()).hasPastime).toBe(expected);
+  }
+});

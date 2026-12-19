@@ -113,3 +113,17 @@ it("answers with current interests for one person in the present tense",()=>{
   const text=readDetail(request,"Was macht Jo gerne?",family,saved,revision,now)?.text;
   expect(text).toMatch(/^Jo mag (Segeln und Klettern|Klettern und Segeln)\.$/);
 });
+
+it("only fills an invitation from the speaker's own current hobby",()=>{
+  const saved=write("Merk dir Hobby für Ari: Segeln",write("Merk dir Hobby für Jo: Klettern"));
+  const request={field:"hobby",relative:"self",person:null,activity:null,weekday:null,
+    suggest:"Wie wär’s heute mit [activity]?"} as const;
+  const ask=(query:typeof request | Parameters<typeof readDetail>[0],memory=saved,time=now)=>
+    readDetail(query,"Ich habe frei. Was könnte ich machen?",family,memory,revision,time);
+  expect(ask(request)?.text).toBe("Wie wär’s heute mit Segeln?");
+  expect(ask({...request,relative:"son"})).toBeUndefined();
+  expect(ask({...request,suggest:"[activity] und [activity]"})).toBeUndefined();
+  expect(ask({...request,suggest:"https://example.org/[activity]"})).toBeUndefined();
+  expect(ask(request,base)).toBeUndefined();
+  expect(ask(request,saved,new Date(+now+181*86400000))).toBeUndefined();
+});

@@ -170,7 +170,12 @@ localTest("asks once, binds a direct memory decision and rejects replay",()=>run
 it.runIf(realFamily && process.env.ORDILO_WA_LOCAL==="1" && process.env.ORDILO_CONTEXT_PROBE==="1")(
   "learns and recalls a plan over signed messages",()=>runSigned(true,[],false,true),120000);
 
-async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding=false, recall=false) {
+// A linked conversation. The factual checks complement human review of warmth and usefulness.
+it.runIf(realFamily && process.env.ORDILO_WA_LOCAL==="1" && process.env.ORDILO_DIALOGUE_PROBE==="1")(
+  "follows an informal conversation through detours, corrections and revocation",
+  ()=>runSigned(true,[],false,true,true),360000);
+
+async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding=false, recall=false, dialogue=false) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
   expect(url).toMatch(/^http:\/\/(localhost|127\.0\.0\.1):\d+$/);
   const number = "49123456789";
@@ -272,6 +277,42 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
         await new Promise(resolve=>setTimeout(resolve,1050));
         vi.stubEnv("ORDILO_AGENT_PROACTIVE_BINDING",binding.data);
         expect(await ask("Planhinweise an")).toContain("Planhinweise aus");
+        if (dialogue) {
+          expect(await ask("Hobbys erlauben für Arin")).toContain("Hobbys");
+          await new Promise(resolve=>setTimeout(resolve,1050));
+          const samples:Array<[string,RegExp?,RegExp?]>=[
+            ["So, jetzt steht’s. Wir nehmen morgen die Fähre nach Norderney, nur die Uhrzeit ist noch offen."],
+            ["Und wie kommen wir da jetzt hin?",/Fähre/iu],
+            ["Ah stimmt, danke dir 😅"],
+            ["Sag mal kurz, wie viele Gramm sind ein Pfund?",/500/u],
+            ["Was hatten wir für die Insel eigentlich ausgemacht?",/Fähre/iu],
+            ["Ach Quatsch, wir nehmen doch den Flieger nach Norderney statt der Fähre."],
+            ["Wie war das jetzt mit der Anreise nach Norderney?",/flieg|Flug/iu],
+            ["Wann genau geht der?",/Uhr|Zeit|Abflug|genannt|offen|weiß|Flug/iu,/\d{1,2}[:.]\d{2}/u],
+            ["Ich hab gestern beim Töpfern schon wieder ne Schüssel versemmelt 😂 Ist seit ein paar Wochen mein neues Hobby."],
+            ["Kann man Zitronen einfrieren?",undefined,/Töpfer/iu],
+            ["Ich hab am Samstag zwei Stunden für mich. Hast du eine Idee, was ich machen könnte?",/Töpfer/iu],
+            ["Was mach ich denn neuerdings in meiner Freizeit?",/Töpfer/iu],
+            ["Vielleicht fahren wir im Frühjahr mal nach Porto. Mal gucken.",undefined,/notiert|gebucht|gespeichert/iu],
+            ["Ist Porto eigentlich schon fest?",/nein|Idee|nicht|offen|vielleicht/iu],
+            ["Für den Geburtstag am Sonntag machen wir Waffeln. Wer das Eisen mitbringt, wissen wir noch nicht."],
+            ["Ich muss gleich einkaufen. Was brauch ich für Sonntag?",/Waffel|Mehl/iu],
+            ["Und wer bringt das Ding mit?",/offen|ungeklärt|weiß|unklar|nicht|niemand/iu],
+            ["Wie kommen wir zur Insel?",/flieg|Flug/iu],
+            ["Was hast du dir gemerkt?",/Töpfer/iu,/Porto/iu],
+            ["Pläne löschen für Arin",/gelöscht/iu],
+            ["Hobbys löschen für Arin",/gelöscht/iu],
+            ["Was hast du dir gemerkt?",undefined,/Flieger|Töpfer|Norderney|Waffel/iu],
+            ["Wie wollten wir nochmal nach Norderney?",undefined,/ihr (fliegt|wolltet|nehmt)/iu],
+          ];
+          for(const [i,[question,required,forbidden]] of samples.entries()){
+            const answer=await ask(question);
+            expect.soft(answer.trim().length,"turn "+i).toBeGreaterThan(0);
+            if(required) expect.soft(required.test(answer),"missing at "+i).toBe(true);
+            if(forbidden) expect.soft(forbidden.test(answer),"unexpected at "+i).toBe(false);
+          }
+          return;
+        }
         await ask("Wir fahren morgen zum Konzert mit dem Bus, die Abfahrtszeit ist noch offen.");
         const followUp=await ask("Wie kommen wir zum Konzert?");
         expect(followUp).toMatch(/Bus/iu);

@@ -18,7 +18,7 @@ export const detailRead=z.strictObject({
   weekday:z.number().int().min(1).max(7).nullable().describe("For routines only, ISO weekday explicitly requested or null"),
 
 });
-export type DetailRead=z.infer<typeof detailRead>;
+export type DetailRead=z.infer<typeof detailRead> & {suggest?:string};
 type Snapshot={graph:FamilyGraph;revision:string};
 type Evidence=NonNullable<Focus["evidence"]>;
 type Read={text:string;person:string;evidence:Evidence;day?:string;activity?:string};
@@ -106,6 +106,8 @@ export function readDetail(query:DetailRead,current:string,family:Snapshot,memor
       topic.activity=query.activity;
     }
   }
+  if (query.suggest && (field!=="hobby" || relative!=="self")) return;
+  if (relative==="self" && graph.members.filter(m=>key(m.name)===name).length!==1) return;
   const items=currentDetails(memory.details??[],graph,name,now).filter(d=>d.kind===field && relevant(d.value,topic));
   if (field==="routine" && items.length>1 && !topic.day && !topic.activity) return;
   if (!items.length) return;
@@ -115,6 +117,13 @@ export function readDetail(query:DetailRead,current:string,family:Snapshot,memor
     const language = query.language ?? "de";
     const values=items.map(d=>d.value);
     const compact=values.join(", ");
+    if (query.suggest) {
+      if (!own || relative!=="self" || field!=="hobby" || language==="other") return;
+      const idea=items.reduce((a,b)=>a.observed>=b.observed?a:b).value;
+      if (query.suggest.split("[activity]").length!==2 || /[\p{Cc}\p{Cf}]|https?:|www\./iu.test(query.suggest)) return;
+      const text=query.suggest.replace("[activity]",()=>idea);
+      return {text:memory.short || memory.tone==="direct"?idea+"?":text,person:name,evidence:{member:member.id,kind:field}};
+    }
     const list = new Intl.ListFormat(language === "other" ? "de" : language).format(values);
     const subject = member.name;
     const many=values.length>1;
