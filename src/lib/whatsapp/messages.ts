@@ -40,6 +40,11 @@ export type Inbound = z.infer<typeof inbound>;
 export const replySchema = z.object({
   text: z.string(), private: z.boolean(),
   buttons: z.array(z.object({ id: z.string(), title: z.string() })).optional(),
+  template: z.strictObject({
+    name: z.string().min(1).max(128),
+    language: z.string().min(2).max(16),
+    params: z.array(z.string().max(400)).max(4),
+  }).optional(),
   archiveMember: z.uuid().optional(),
   archiveDoc: z.uuid().optional(),
   fileSearch: z.boolean().optional(),

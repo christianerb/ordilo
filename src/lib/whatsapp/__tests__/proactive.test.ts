@@ -1,0 +1,422 @@
+// @vitest-environment node
+import { randomBytes, randomUUID } from "node:crypto";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { digest, type Config } from "../config";
+import {
+  handleProactiveCommand,
+  isSessionWindowOpen,
+  isTimeDue,
+  isWithinQuietHours,
+  localClock,
+  openRecipient,
+  parseProactiveCommand,
+  runProactiveWhatsApp,
+  sealRecipient,
+} from "../proactive";
+
+const config: Config = {
+  number: "491701234567",
+  phoneId: "123",
+  access: "a".repeat(20),
+  key: randomBytes(32).toString("hex"),
+  secret: "s".repeat(20),
+  verify: "v".repeat(20),
+  version: "v27.0",
+};
+
+const envKeys = [
+  "ORDILO_AGENT_PROACTIVE_BINDING",
+  "WHATSAPP_TEMPLATE_BRIEFING",
+  "WHATSAPP_TEMPLATE_WEEKLY",
+  "WHATSAPP_TEMPLATE_NUDGE",
+  "WHATSAPP_TEMPLATE_LANGUAGE",
+];
+
+afterEach(() => {
+  for (const key of envKeys) delete process.env[key];
+});
+
+describe("proactive WhatsApp commands and scheduling helpers", () => {
+  it("parses German opt-in, schedule, status, and opt-out commands", () => {
+    expect(parseProactiveCommand("Morgenbriefing an")).toEqual({ kind: "morning", enabled: true });
+    expect(parseProactiveCommand("Morgenbriefing an um 7:30")).toEqual({ kind: "morning", enabled: true, time: "07:30" });
+    expect(parseProactiveCommand("Morgenbriefing um 8 Uhr")).toEqual({ kind: "morning", enabled: true, time: "08:00" });
+    expect(parseProactiveCommand("Morgenbriefing aus")).toEqual({ kind: "morning", enabled: false });
+    expect(parseProactiveCommand("Wochenbriefing an")).toEqual({ kind: "weekly", enabled: true });
+    expect(parseProactiveCommand("Wochenbriefing an sonntags um 18:30")).toEqual({
+      kind: "weekly", enabled: true, day: 0, time: "18:30",
+    });
+    expect(parseProactiveCommand("Wochenbriefing montags um 8 Uhr")).toEqual({
+      kind: "weekly", enabled: true, day: 1, time: "08:00",
+    });
+    expect(parseProactiveCommand("Wochenbriefing aus")).toEqual({ kind: "weekly", enabled: false });
+    expect(parseProactiveCommand("Hinweise an")).toEqual({ kind: "nudges", enabled: true });
+    expect(parseProactiveCommand("Hinweise aus")).toEqual({ kind: "nudges", enabled: false });
+    expect(parseProactiveCommand("Meine Briefings")).toEqual({ kind: "status" });
+    // Plain requests for today's briefing must NOT mutate schedule settings
+    expect(parseProactiveCommand("Morgenbriefing")).toBeUndefined();
+    expect(parseProactiveCommand("Wochenüberblick")).toBeUndefined();
+  });
+
+  it("seals and verifies recipient phone number against subject_digest", () => {
+    const binding = randomUUID();
+    const to = "4917612345678";
+    const expectedDigest = digest(config, "sender", to);
+    const sealed = sealRecipient(config, binding, to);
+
+    expect(openRecipient(config, binding, sealed, expectedDigest)).toBe(to);
+    expect(openRecipient(config, binding, sealed, digest(config, "sender", "4917699999999"))).toBeNull();
+    expect(openRecipient(config, randomUUID(), sealed, expectedDigest)).toBeNull();
+  });
+
+  it("computes local clock, overnight quiet hours, 24h window, and due windows", () => {
+    // 2026-06-14 is a Sunday; Europe/Berlin is UTC+2 (CEST)
+    const morning = new Date("2026-06-14T05:35:00Z"); // 07:35 Berlin
+    const clock = localClock(morning, "Europe/Berlin");
+    expect(clock.day).toBe("2026-06-14");
+    expect(clock.weekday).toBe(0);
+    expect(clock.hhmm).toBe("07:35");
+
+    expect(isWithinQuietHours(new Date("2026-06-14T05:35:00Z"), "Europe/Berlin", "20:00", "08:00")).toBe(true);
+    expect(isWithinQuietHours(new Date("2026-06-14T08:00:00Z"), "Europe/Berlin", "20:00", "08:00")).toBe(false);
+    expect(isWithinQuietHours(new Date("2026-06-14T19:00:00Z"), "Europe/Berlin", "20:00", "08:00")).toBe(true);
+
+    expect(isSessionWindowOpen("2026-06-14T00:00:00Z", new Date("2026-06-14T12:00:00Z"))).toBe(true);
+    expect(isSessionWindowOpen("2026-06-13T00:00:00Z", new Date("2026-06-14T12:00:00Z"))).toBe(false);
+    expect(isSessionWindowOpen(null, new Date("2026-06-14T12:00:00Z"))).toBe(false);
+
+    expect(isTimeDue("07:30", "07:30")).toBe(true);
+    expect(isTimeDue("07:45", "07:30")).toBe(true);
+    expect(isTimeDue("07:59", "07:30")).toBe(false);
+    expect(isTimeDue("07:29", "07:30")).toBe(false);
+  });
+
+  it("handles opt-in, status, and opt-out persistence cleanly", async () => {
+    const binding = randomUUID();
+    const to = "4917612345678";
+    let stored: Record<string, unknown> | undefined;
+
+    const client = {
+      from: (table: string) => {
+        expect(table).toBe("wa_proactive_schedules");
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({ data: stored, error: null }),
+            }),
+          }),
+          upsert: async (row: Record<string, unknown>) => {
+            stored = row;
+            return { error: null };
+          },
+        };
+      },
+    } as unknown as Parameters<typeof handleProactiveCommand>[0];
+
+    const on = await handleProactiveCommand(client, config, binding, to, "2026-06-14T06:00:00Z", {
+      kind: "morning", enabled: true, time: "07:15",
+    });
+    expect(on.text).toContain("07:15 Uhr");
+    expect(stored?.morning_enabled).toBe(true);
+    expect(stored?.morning_time).toBe("07:15");
+
+    const status = await handleProactiveCommand(client, config, binding, to, "2026-06-14T06:05:00Z", {
+      kind: "status",
+    });
+    expect(status.text).toContain("Morgenbriefing: an (07:15 Uhr)");
+    expect(status.text).toContain("Wochenbriefing: aus");
+
+    const off = await handleProactiveCommand(client, config, binding, to, "2026-06-14T06:10:00Z", {
+      kind: "morning", enabled: false,
+    });
+    expect(off.text).toContain("aus");
+    expect(stored?.morning_enabled).toBe(false);
+  });
+});
+
+function createProactiveClient(rows: Record<string, unknown>[], options?: {
+  tasks?: Record<string, unknown>[];
+  pushEnabled?: boolean;
+  devices?: { id: string; timezone: string }[];
+}) {
+  const updates: Record<string, unknown>[] = [];
+  const pushQueued: Record<string, unknown>[] = [];
+
+  const client = {
+    rpc: vi.fn(async (name: string) => {
+      if (name === "wa_proactive_eligible") return { data: rows, error: null };
+      if (name === "channel_tasks") return { data: { tasks: options?.tasks ?? [], nextOffset: null }, error: null };
+      if (name === "wa_family") return { data: null, error: null };
+      return { data: null, error: null };
+    }),
+    from: (table: string) => {
+      if (table === "wa_proactive_schedules") {
+        return {
+          update: (patch: Record<string, unknown>) => ({
+            eq: async () => {
+              updates.push(patch);
+              return { error: null };
+            },
+          }),
+        };
+      }
+      if (table === "calendar_events") {
+        const chain = {
+          select: () => chain,
+          eq: () => chain,
+          lte: () => chain,
+          gte: () => chain,
+          order: () => chain,
+          limit: async () => ({ data: [], error: null }),
+        };
+        return chain;
+      }
+      if (table === "notification_preferences") {
+        const chain = {
+          select: () => chain,
+          eq: () => chain,
+          maybeSingle: async () => ({
+            data: options?.pushEnabled === false ? { enabled: false } : null,
+            error: null,
+          }),
+        };
+        return chain;
+      }
+      if (table === "push_devices") {
+        const chain = {
+          select: () => chain,
+          eq: () => chain,
+          limit: async () => ({ data: options?.devices ?? [], error: null }),
+        };
+        return chain;
+      }
+      if (table === "push_deliveries") {
+        return {
+          upsert: async (row: Record<string, unknown>) => {
+            pushQueued.push(row);
+            return { error: null };
+          },
+        };
+      }
+      throw new Error(`Unexpected table: ${table}`);
+    },
+  } as unknown as Parameters<typeof runProactiveWhatsApp>[0];
+
+  return { client, updates, pushQueued };
+}
+
+describe("runProactiveWhatsApp delivery & fallback", () => {
+  it("sends free-form WhatsApp text when 24h window is open and marks dedupe day", async () => {
+    const binding = randomUUID();
+    const to = "4917612345678";
+    const now = new Date("2026-06-15T05:35:00Z"); // Monday 07:35 Europe/Berlin
+    const { client, updates } = createProactiveClient([{
+      binding,
+      actor_id: randomUUID(),
+      family_id: randomUUID(),
+      subject_digest: digest(config, "sender", to),
+      grants: ["tasks.read"],
+      sealed_recipient: sealRecipient(config, binding, to),
+      morning_enabled: true,
+      morning_time: "07:30",
+      weekly_enabled: false,
+      weekly_day: 0,
+      weekly_time: "18:00",
+      nudges_enabled: false,
+      quiet_start: "20:00",
+      quiet_end: "08:00",
+      timezone: "Europe/Berlin",
+      last_inbound_at: "2026-06-14T20:00:00Z", // 9.5h ago -> open
+      last_morning_day: null,
+      last_weekly_day: null,
+      last_nudge_day: null,
+      personal_sealed: null,
+      family_sealed: null,
+    }]);
+
+    const sender = vi.fn<typeof import("../worker").deliverWhatsAppMessage>(async () => ({
+      ok: true as const,
+      sentDigest: "sent1",
+    }));
+    const summary = await runProactiveWhatsApp(client, now, config, sender);
+
+    expect(summary).toEqual({ morning: 1, weekly: 0, nudges: 0, templates: 0, pushFallback: 0, skipped: 0 });
+    expect(sender).toHaveBeenCalledTimes(1);
+    expect(sender.mock.calls[0]?.[2].template).toBeUndefined();
+    expect(updates).toEqual([expect.objectContaining({ last_morning_day: "2026-06-15" })]);
+  });
+
+  it("falls back to Meta utility template when 24h session window returns 131047", async () => {
+    process.env.WHATSAPP_TEMPLATE_BRIEFING = "ordilo_morning_briefing";
+    const binding = randomUUID();
+    const to = "4917612345678";
+    const now = new Date("2026-06-15T05:35:00Z"); // 07:35 Berlin
+    const { client, updates } = createProactiveClient([{
+      binding,
+      actor_id: randomUUID(),
+      family_id: randomUUID(),
+      subject_digest: digest(config, "sender", to),
+      grants: ["tasks.read"],
+      sealed_recipient: sealRecipient(config, binding, to),
+      morning_enabled: true,
+      morning_time: "07:30",
+      weekly_enabled: false,
+      weekly_day: 0,
+      weekly_time: "18:00",
+      nudges_enabled: false,
+      quiet_start: "20:00",
+      quiet_end: "08:00",
+      timezone: "Europe/Berlin",
+      last_inbound_at: "2026-06-14T20:00:00Z", // appears open locally, rejected by Meta with 131047
+      last_morning_day: null,
+      last_weekly_day: null,
+      last_nudge_day: null,
+      personal_sealed: null,
+      family_sealed: null,
+    }]);
+
+    const sender = vi.fn<typeof import("../worker").deliverWhatsAppMessage>()
+      .mockResolvedValueOnce({ ok: false as const, outsideWindow: true })
+      .mockResolvedValueOnce({ ok: true as const, sentDigest: "tpl1" });
+
+    const summary = await runProactiveWhatsApp(client, now, config, sender);
+
+    expect(summary).toEqual({ morning: 1, weekly: 0, nudges: 0, templates: 1, pushFallback: 0, skipped: 0 });
+    expect(sender).toHaveBeenCalledTimes(2);
+    expect(sender.mock.calls[1]?.[2].template?.name).toBe("ordilo_morning_briefing");
+    expect(updates).toEqual([expect.objectContaining({ last_morning_day: "2026-06-15" })]);
+  });
+
+  it("falls back to iOS push_deliveries when 24h window is closed and no template is configured", async () => {
+    const binding = randomUUID();
+    const deviceId = randomUUID();
+    const familyId = randomUUID();
+    const to = "4917612345678";
+    const now = new Date("2026-06-14T16:05:00Z"); // Sunday 18:05 Berlin
+    const { client, pushQueued, updates } = createProactiveClient([{
+      binding,
+      actor_id: randomUUID(),
+      family_id: familyId,
+      subject_digest: digest(config, "sender", to),
+      grants: ["tasks.read"],
+      sealed_recipient: sealRecipient(config, binding, to),
+      morning_enabled: false,
+      morning_time: "07:30",
+      weekly_enabled: true,
+      weekly_day: 0,
+      weekly_time: "18:00",
+      nudges_enabled: false,
+      quiet_start: "20:00",
+      quiet_end: "08:00",
+      timezone: "Europe/Berlin",
+      last_inbound_at: "2026-06-10T10:00:00Z", // > 24h old
+      last_morning_day: null,
+      last_weekly_day: null,
+      last_nudge_day: null,
+      personal_sealed: null,
+      family_sealed: null,
+    }], {
+      devices: [{ id: deviceId, timezone: "Europe/Berlin" }],
+    });
+
+    const sender = vi.fn(async () => ({ ok: true as const, sentDigest: "unused" }));
+    const summary = await runProactiveWhatsApp(client, now, config, sender);
+
+    expect(summary).toEqual({ morning: 0, weekly: 1, nudges: 0, templates: 0, pushFallback: 1, skipped: 0 });
+    expect(sender).not.toHaveBeenCalled();
+    expect(pushQueued).toHaveLength(1);
+    expect(pushQueued[0]).toMatchObject({
+      device_id: deviceId,
+      kind: "daily",
+      event_key: `proactive:weekly:${familyId}:2026-06-14`,
+    });
+    expect(updates).toEqual([expect.objectContaining({ last_weekly_day: "2026-06-14" })]);
+  });
+
+  it("sends a daily clash nudge during daytime hours when tasks collide", async () => {
+    const binding = randomUUID();
+    const to = "4917612345678";
+    const now = new Date("2026-06-15T08:30:00Z"); // Monday 10:30 Berlin
+    const { client, updates } = createProactiveClient([{
+      binding,
+      actor_id: randomUUID(),
+      family_id: randomUUID(),
+      subject_digest: digest(config, "sender", to),
+      grants: ["tasks.read"],
+      sealed_recipient: sealRecipient(config, binding, to),
+      morning_enabled: false,
+      morning_time: "07:30",
+      weekly_enabled: false,
+      weekly_day: 0,
+      weekly_time: "18:00",
+      nudges_enabled: true,
+      quiet_start: "20:00",
+      quiet_end: "08:00",
+      timezone: "Europe/Berlin",
+      last_inbound_at: "2026-06-15T07:00:00Z",
+      last_morning_day: null,
+      last_weekly_day: null,
+      last_nudge_day: null,
+      personal_sealed: null,
+      family_sealed: null,
+    }], {
+      tasks: [
+        { id: randomUUID(), title: "Zahnarzt 15:00", due_date: "2026-06-15", status: "open" },
+        { id: randomUUID(), title: "Fußball 15:00", due_date: "2026-06-15", status: "open" },
+      ],
+    });
+
+    const sender = vi.fn<typeof import("../worker").deliverWhatsAppMessage>(async () => ({
+      ok: true as const,
+      sentDigest: "nudge1",
+    }));
+    const summary = await runProactiveWhatsApp(client, now, config, sender);
+
+    expect(summary).toEqual({ morning: 0, weekly: 0, nudges: 1, templates: 0, pushFallback: 0, skipped: 0 });
+    expect(sender.mock.calls[0]?.[2].text).toContain("15:00 Uhr");
+    expect(updates).toEqual([expect.objectContaining({ last_nudge_day: "2026-06-15" })]);
+  });
+
+  it("skips already-sent days and honors ORDILO_AGENT_PROACTIVE_BINDING=0 kill-switch", async () => {
+    const binding = randomUUID();
+    const to = "4917612345678";
+    const now = new Date("2026-06-15T05:35:00Z"); // Monday 07:35 Berlin
+    const row = {
+      binding,
+      actor_id: randomUUID(),
+      family_id: randomUUID(),
+      subject_digest: digest(config, "sender", to),
+      grants: ["tasks.read"],
+      sealed_recipient: sealRecipient(config, binding, to),
+      morning_enabled: true,
+      morning_time: "07:30",
+      weekly_enabled: false,
+      weekly_day: 0,
+      weekly_time: "18:00",
+      nudges_enabled: false,
+      quiet_start: "20:00",
+      quiet_end: "08:00",
+      timezone: "Europe/Berlin",
+      last_inbound_at: "2026-06-14T20:00:00Z",
+      last_morning_day: "2026-06-15", // already sent today
+      last_weekly_day: null,
+      last_nudge_day: null,
+      personal_sealed: null,
+      family_sealed: null,
+    };
+
+    const { client } = createProactiveClient([row]);
+    const sender = vi.fn(async () => ({ ok: true as const, sentDigest: "sent" }));
+    const deduped = await runProactiveWhatsApp(client, now, config, sender);
+    expect(deduped.morning).toBe(0);
+    expect(deduped.skipped).toBe(1);
+    expect(sender).not.toHaveBeenCalled();
+
+    process.env.ORDILO_AGENT_PROACTIVE_BINDING = "0";
+    const { client: client2 } = createProactiveClient([{ ...row, last_morning_day: null }]);
+    const killed = await runProactiveWhatsApp(client2, now, config, sender);
+    expect(killed.morning).toBe(0);
+    expect(killed.skipped).toBe(1);
+    expect(sender).not.toHaveBeenCalled();
+  });
+});

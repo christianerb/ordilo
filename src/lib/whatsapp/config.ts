@@ -19,6 +19,15 @@ export function whatsappConfig() {
 }
 export type Config = z.infer<typeof schema>;
 
+export function proactiveTemplates() {
+  return {
+    briefing: process.env.WHATSAPP_TEMPLATE_BRIEFING?.trim() || undefined,
+    weekly: process.env.WHATSAPP_TEMPLATE_WEEKLY?.trim() || undefined,
+    nudge: process.env.WHATSAPP_TEMPLATE_NUDGE?.trim() || undefined,
+    language: process.env.WHATSAPP_TEMPLATE_LANGUAGE?.trim() || "de",
+  };
+}
+
 export function equals(a: string, b: string) {
   const left = Buffer.from(a), right = Buffer.from(b);
   return left.length === right.length && timingSafeEqual(left, right);

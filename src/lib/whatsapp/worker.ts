@@ -92,6 +92,15 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
     const result = await archiveSearch(client, { ...job, binding: job.binding }, auth, msg.text);
     if (result) return result;
   }
+  if (job.binding && msg.to) {
+    const { touchProactiveInbound } = await import("./proactive");
+    await touchProactiveInbound(client, config, job.binding, msg.to, job.received_at);
+  }
+  if (msg.command === "text" && !msg.part && !msg.afterFile && !msg.context && conversationalPilot(job.binding, msg.to)) {
+    const { parseProactiveCommand, handleProactiveCommand } = await import("./proactive");
+    const cmd = parseProactiveCommand(msg.text);
+    if (cmd) return handleProactiveCommand(client, config, job.binding, msg.to, job.received_at, cmd);
+  }
   if (msg.command === "text" && !msg.part && !msg.afterFile &&
       /^(?:meine freigaben|was darfst du|berechtigungen)[?!.]?$/iu.test(msg.text)) {
     return { private: true, permissionStatus: true, text: "" };
@@ -161,19 +170,45 @@ async function acknowledge(config: Config, messageId: string) {
   }
 }
 
-async function deliver(config: Config, to: string, response: Reply, attempt?: number) {
+export async function deliverWhatsAppMessage(
+  config: Config,
+  to: string,
+  response: Reply,
+  attempt?: number,
+): Promise<{ ok: true; sentDigest: string } | { ok: false; outsideWindow: boolean }> {
   let status: number | null = null;
   try {
+    const messagePayload = response.template
+      ? {
+          type: "template",
+          template: {
+            name: response.template.name,
+            language: { code: response.template.language },
+            ...(response.template.params.length
+              ? {
+                  components: [{
+                    type: "body",
+                    parameters: response.template.params.map(text => ({ type: "text", text })),
+                  }],
+                }
+              : {}),
+          },
+        }
+      : response.buttons
+        ? {
+            type: "interactive",
+            interactive: {
+              type: "button",
+              body: { text: response.text },
+              action: { buttons: response.buttons.map(reply => ({ type: "reply", reply })) },
+            },
+          }
+        : { type: "text", text: { body: response.text, preview_url: false } };
+
     const result = await fetch(`https://graph.facebook.com/${config.version}/${config.phoneId}/messages`, {
       method: "POST", redirect: "error", signal: AbortSignal.timeout(8000),
       headers: { Authorization: "Bearer " + config.access, "Content-Type": "application/json" },
-      body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to,
-        ...(response.buttons ? {
-          type: "interactive", interactive: {
-            type: "button", body: { text: response.text },
-            action: { buttons: response.buttons.map(reply => ({ type: "reply", reply })) },
-          },
-        } : { type: "text", text: { body: response.text, preview_url: false } }) }),
+      body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to, ...messagePayload }),
     });
     status = result.status;
     const body: unknown = await result.json().catch((err: unknown) => {
@@ -185,19 +220,24 @@ async function deliver(config: Config, to: string, response: Reply, attempt?: nu
       console.warn("whatsapp.delivery_failed", {
         reason: "rejected", status, attempt, code: error?.code, subcode: error?.error_subcode,
       });
-      return null;
+      return { ok: false, outsideWindow: error?.code === 131047 };
     }
     const data = graphSuccess.safeParse(body);
     if (!data.success) {
       console.warn("whatsapp.delivery_failed", { reason: "invalid_response", status, attempt });
-      return null;
+      return { ok: false, outsideWindow: false };
     }
-    return digest(config, "sent", data.data.messages[0].id);
+    return { ok: true, sentDigest: digest(config, "sent", data.data.messages[0].id) };
   } catch (err) {
     const reason = err instanceof Error && err.name === "TimeoutError" ? "timeout" : "network";
     console.warn("whatsapp.delivery_failed", { reason, status, attempt });
-    return null;
+    return { ok: false, outsideWindow: false };
   }
+}
+
+async function deliver(config: Config, to: string, response: Reply, attempt?: number) {
+  const result = await deliverWhatsAppMessage(config, to, response, attempt);
+  return result.ok ? result.sentDigest : null;
 }
 
 async function recordVoiceTiming(client: Backend, job: Job, sample: VoiceTiming) {

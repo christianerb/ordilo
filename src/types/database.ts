@@ -432,6 +432,63 @@ export type Database = {
         };
         Relationships: [];
       };
+      wa_proactive_schedules: {
+        Row: {
+          binding: string;
+          sealed_recipient: string | null;
+          morning_enabled: boolean;
+          morning_time: string;
+          weekly_enabled: boolean;
+          weekly_day: number;
+          weekly_time: string;
+          nudges_enabled: boolean;
+          quiet_start: string;
+          quiet_end: string;
+          timezone: string;
+          last_inbound_at: string | null;
+          last_morning_day: string | null;
+          last_weekly_day: string | null;
+          last_nudge_day: string | null;
+          updated_at: string;
+        };
+        Insert: {
+          binding: string;
+          sealed_recipient?: string | null;
+          morning_enabled?: boolean;
+          morning_time?: string;
+          weekly_enabled?: boolean;
+          weekly_day?: number;
+          weekly_time?: string;
+          nudges_enabled?: boolean;
+          quiet_start?: string;
+          quiet_end?: string;
+          timezone?: string;
+          last_inbound_at?: string | null;
+          last_morning_day?: string | null;
+          last_weekly_day?: string | null;
+          last_nudge_day?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          binding?: string;
+          sealed_recipient?: string | null;
+          morning_enabled?: boolean;
+          morning_time?: string;
+          weekly_enabled?: boolean;
+          weekly_day?: number;
+          weekly_time?: string;
+          nudges_enabled?: boolean;
+          quiet_start?: string;
+          quiet_end?: string;
+          timezone?: string;
+          last_inbound_at?: string | null;
+          last_morning_day?: string | null;
+          last_weekly_day?: string | null;
+          last_nudge_day?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       family_invite_notifications: {
         Row: {
           id: string;
@@ -1891,6 +1948,7 @@ export type Database = {
       wa_research: { Args: { job: number; claim: string; operation: string; next_key?: string; sealed?: string; acknowledgement?: string }; Returns: string };
       wa_voice_latency: { Args: Record<never, never>; Returns: unknown };
       wa_health_metrics: { Args: Record<string, never>; Returns: Record<string, number | null> };
+      wa_proactive_eligible: { Args: { p_limit?: number }; Returns: Record<string, unknown>[] };
       wa_voice_metrics: { Args: { job: number; claim: string; download_ms: number; transcription_ms: number }; Returns: undefined };
       wa_claim_job: { Args: Record<string, never>; Returns: Record<string, unknown> | null };
       wa_claim_reminder: { Args: Record<string, never>; Returns: Record<string, unknown> | null };
