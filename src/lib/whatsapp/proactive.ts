@@ -1,0 +1,556 @@
+import "server-only";
+import { z } from "zod";
+import {
+  birthdaysOnDay,
+  dailyBriefing,
+  routinesForDay,
+  weeklyBriefing,
+  type BriefingBirthday,
+  type BriefingPlan,
+} from "@/lib/agent/briefing";
+import { briefingCalendar, weeklyCalendarEntries } from "@/lib/agent/availability";
+import { calendarReadEnabled, learningFeatureEnabled, proactiveFeatureEnabled } from "@/lib/agent/capabilities";
+import { plansAt } from "@/lib/agent/plan-history";
+import { currentDetails } from "@/lib/agent/personal-details";
+import { days } from "@/lib/agent/recall";
+import { key as normalize } from "@/lib/agent/family-graph";
+import { watchHint } from "@/lib/agent/watch";
+import { channelTaskReads } from "@/lib/channels/tasks";
+import { isPushQuietTime } from "@/lib/push";
+import type { createClient } from "@/lib/supabase/admin";
+import { digest, open, proactiveTemplates, seal, whatsappConfig, type Config } from "./config";
+import { loadFamily } from "./family";
+import { decodeMergedMemory, memoryKey } from "./memory";
+import type { Reply } from "./messages";
+import { deliverWhatsAppMessage } from "./worker";
+
+type Client = ReturnType<typeof createClient>;
+
+export type ProactiveCommand =
+  | { kind: "morning"; enabled: boolean; time?: string }
+  | { kind: "weekly"; enabled: boolean; day?: number; time?: string }
+  | { kind: "nudges"; enabled: boolean }
+  | { kind: "status" };
+
+const WEEKDAY_NAMES = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"] as const;
+const WEEKDAY_PARSE: Record<string, number> = {
+  sonntag: 0, sonntags: 0,
+  montag: 1, montags: 1,
+  dienstag: 2, dienstags: 2,
+  mittwoch: 3, mittwochs: 3,
+  donnerstag: 4, donnerstags: 4,
+  freitag: 5, freitags: 5,
+  samstag: 6, samstags: 6,
+};
+
+function parseTime(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  const m = /^(?:um\s+)?([01]?\d|2[0-3])(?:[:.](\d{2}))?(?:\s*uhr)?$/iu.exec(raw.trim());
+  if (!m) return undefined;
+  const hour = Number(m[1]);
+  const minute = m[2] ? Number(m[2]) : 0;
+  if (minute > 59) return undefined;
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
+export function parseProactiveCommand(input: string): ProactiveCommand | undefined {
+  const text = input.trim().replace(/^bitte\s+/iu, "");
+  if (/^(?:meine briefings|briefing[- ]?status|proaktive hinweise)[?!.]?$/iu.test(text)) {
+    return { kind: "status" };
+  }
+  const morningOff = /^(?:morgenbriefing|tagesbriefing|tägliches briefing)\s+(?:aus|deaktivieren|stopp(?:en)?)[.!]?$/iu.exec(text);
+  if (morningOff) return { kind: "morning", enabled: false };
+
+  const morningOn = /^(?:morgenbriefing|tagesbriefing|tägliches briefing)\s+(?:(?:an|aktivieren|täglich)(?:\s+(.{2,20}))?|(um\s+.{1,16}))[.!]?$/iu.exec(text);
+  if (morningOn) {
+    const rawTime = morningOn[1] ?? morningOn[2];
+    const time = parseTime(rawTime);
+    if (rawTime && !time) return undefined;
+    return { kind: "morning", enabled: true, ...(time ? { time } : {}) };
+  }
+
+  const weeklyOff = /^(?:wochenbriefing|wochenüberblick|wöchentliches briefing)\s+(?:aus|deaktivieren|stopp(?:en)?)[.!]?$/iu.exec(text);
+  if (weeklyOff) return { kind: "weekly", enabled: false };
+
+  const weeklyOn = /^(?:wochenbriefing|wochenüberblick|wöchentliches briefing)\s+(?:(?:an|aktivieren)(?:\s+(sonntags?|montags?|dienstags?|mittwochs?|donnerstags?|freitags?|samstags?))?(?:\s+(.{2,20}))?|(sonntags?|montags?|dienstags?|mittwochs?|donnerstags?|freitags?|samstags?)(?:\s+(.{2,20}))?)[.!]?$/iu.exec(text);
+  if (weeklyOn) {
+    const rawDay = weeklyOn[1] ?? weeklyOn[3];
+    const rawTime = weeklyOn[2] ?? weeklyOn[4];
+    const day = rawDay ? WEEKDAY_PARSE[rawDay.toLowerCase()] : undefined;
+    const time = parseTime(rawTime);
+    if (rawTime && !time) return undefined;
+    return { kind: "weekly", enabled: true, ...(day !== undefined ? { day } : {}), ...(time ? { time } : {}) };
+  }
+
+  const nudges = /^(?:hinweise|tageshinweise|familienhinweise)\s+(an|aus|aktivieren|deaktivieren)[.!]?$/iu.exec(text);
+  if (nudges) {
+    const enabled = /^(?:an|aktivieren)$/iu.test(nudges[1]);
+    return { kind: "nudges", enabled };
+  }
+  return undefined;
+}
+
+const recipientPayload = z.strictObject({ to: z.string().regex(/^[1-9]\d{6,14}$/) });
+
+export function sealRecipient(config: Pick<Config, "key">, binding: string, to: string) {
+  return seal(config, "proactive_recipient:" + binding, recipientPayload.parse({ to }));
+}
+
+export function openRecipient(config: Config, binding: string, sealed: string, expectedDigest: string): string | null {
+  try {
+    const { to } = recipientPayload.parse(open(config, "proactive_recipient:" + binding, sealed));
+    return digest(config, "sender", to) === expectedDigest ? to : null;
+  } catch {
+    return null;
+  }
+}
+
+export function localClock(now: Date, timezone: string): {
+  day: string;
+  weekday: number;
+  hour: number;
+  minute: number;
+  hhmm: string;
+} {
+  let parts: Intl.DateTimeFormatPart[];
+  try {
+    parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: timezone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      weekday: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).formatToParts(now);
+  } catch {
+    return localClock(now, "Europe/Berlin");
+  }
+  const get = (type: string) => parts.find(p => p.type === type)?.value ?? "";
+  const weekdayMap: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+  const hour = Number(get("hour")) % 24;
+  const minute = Number(get("minute"));
+  return {
+    day: `${get("year")}-${get("month")}-${get("day")}`,
+    weekday: weekdayMap[get("weekday")] ?? now.getUTCDay(),
+    hour,
+    minute,
+    hhmm: `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`,
+  };
+}
+
+function toMinutes(hhmm: string): number {
+  const [h, m] = hhmm.split(":").map(Number);
+  return h * 60 + m;
+}
+
+export function isWithinQuietHours(now: Date, timezone: string, quietStart: string, quietEnd: string): boolean {
+  const { hhmm } = localClock(now, timezone);
+  const current = toMinutes(hhmm);
+  const start = toMinutes(quietStart);
+  const end = toMinutes(quietEnd);
+  if (start === end) return false;
+  if (start < end) return current >= start && current < end;
+  // Overnight quiet window, e.g. 20:00 -> 08:00
+  return current >= start || current < end;
+}
+
+export function isSessionWindowOpen(lastInboundAt: string | null | undefined, now: Date): boolean {
+  if (!lastInboundAt) return false;
+  const ts = Date.parse(lastInboundAt);
+  if (!Number.isFinite(ts)) return false;
+  const age = now.getTime() - ts;
+  return age >= 0 && age < 23.5 * 3_600_000;
+}
+
+export function isTimeDue(localHHMM: string, targetHHMM: string, windowMinutes = 29): boolean {
+  const current = toMinutes(localHHMM);
+  const target = toMinutes(targetHHMM);
+  return current >= target && current < target + windowMinutes;
+}
+
+function addDays(isoDay: string, offset: number): string {
+  const d = new Date(isoDay + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + offset);
+  return d.toISOString().slice(0, 10);
+}
+
+export async function touchProactiveInbound(
+  client: Client,
+  config: Config,
+  binding: string,
+  to: string,
+  receivedAt: string,
+) {
+  try {
+    await client.from("wa_proactive_schedules")
+      .update({
+        sealed_recipient: sealRecipient(config, binding, to),
+        last_inbound_at: receivedAt,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("binding", binding);
+  } catch {
+    // Non-critical freshness update; never fail an inbound turn.
+  }
+}
+
+export async function handleProactiveCommand(
+  client: Client,
+  config: Config,
+  binding: string,
+  to: string,
+  receivedAt: string,
+  command: ProactiveCommand,
+): Promise<Reply> {
+  if (!proactiveFeatureEnabled(binding)) {
+    return { private: true, text: "Automatische Briefings und Hinweise sind hier gerade nicht freigegeben." };
+  }
+  const { data: existing } = await client.from("wa_proactive_schedules")
+    .select("*")
+    .eq("binding", binding)
+    .maybeSingle();
+
+  if (command.kind === "status") {
+    const morning = existing?.morning_enabled ? `an (${existing.morning_time} Uhr)` : "aus";
+    const weekly = existing?.weekly_enabled
+      ? `an (${WEEKDAY_NAMES[existing.weekly_day] ?? "Sonntag"} ${existing.weekly_time} Uhr)`
+      : "aus";
+    const nudges = existing?.nudges_enabled ? "an" : "aus";
+    return {
+      private: true,
+      text: [
+        "Deine automatischen Briefings",
+        `• Morgenbriefing: ${morning}`,
+        `• Wochenbriefing: ${weekly}`,
+        `• Familienhinweise: ${nudges}`,
+        "Ändern kannst du das jederzeit mit „Morgenbriefing an um 7:30“, „Wochenbriefing an“, „Hinweise an“ oder „… aus“.",
+      ].join("\n"),
+    };
+  }
+
+  const base = {
+    binding,
+    sealed_recipient: sealRecipient(config, binding, to),
+    last_inbound_at: receivedAt,
+    morning_enabled: existing?.morning_enabled ?? false,
+    morning_time: existing?.morning_time ?? "07:30",
+    weekly_enabled: existing?.weekly_enabled ?? false,
+    weekly_day: existing?.weekly_day ?? 0,
+    weekly_time: existing?.weekly_time ?? "18:00",
+    nudges_enabled: existing?.nudges_enabled ?? false,
+    updated_at: new Date().toISOString(),
+  };
+
+  let confirmation: string;
+  if (command.kind === "morning") {
+    base.morning_enabled = command.enabled;
+    if (command.time) base.morning_time = command.time;
+    confirmation = command.enabled
+      ? `Alles klar! Ich schicke dir dein Morgenbriefing täglich gegen ${base.morning_time} Uhr. Mit „Morgenbriefing aus“ stoppst du es jederzeit.`
+      : "Alles klar, das tägliche Morgenbriefing ist aus.";
+  } else if (command.kind === "weekly") {
+    base.weekly_enabled = command.enabled;
+    if (command.day !== undefined) base.weekly_day = command.day;
+    if (command.time) base.weekly_time = command.time;
+    confirmation = command.enabled
+      ? `Alles klar! Dein Wochenbriefing kommt immer ${WEEKDAY_NAMES[base.weekly_day]} gegen ${base.weekly_time} Uhr. Mit „Wochenbriefing aus“ schaltest du es wieder ab.`
+      : "Alles klar, das Wochenbriefing ist aus.";
+  } else {
+    base.nudges_enabled = command.enabled;
+    confirmation = command.enabled
+      ? "Alles klar! Ich melde mich höchstens einmal am Tag (außerhalb der Ruhezeiten), wenn wichtige Fristen oder volle Tage anstehen. Mit „Hinweise aus“ stoppst du das jederzeit."
+      : "Alles klar, proaktive Familienhinweise sind aus.";
+  }
+
+  const { error } = await client.from("wa_proactive_schedules").upsert(base, { onConflict: "binding" });
+  if (error) throw Error("Proactive schedule save failed");
+  return { private: true, text: confirmation };
+}
+
+type EligibleSchedule = {
+  binding: string;
+  actor_id: string;
+  family_id: string;
+  subject_digest: string;
+  grants: string[];
+  sealed_recipient: string | null;
+  morning_enabled: boolean;
+  morning_time: string;
+  weekly_enabled: boolean;
+  weekly_day: number;
+  weekly_time: string;
+  nudges_enabled: boolean;
+  quiet_start: string;
+  quiet_end: string;
+  timezone: string;
+  last_inbound_at: string | null;
+  last_morning_day: string | null;
+  last_weekly_day: string | null;
+  last_nudge_day: string | null;
+  personal_sealed: string | null;
+  family_sealed: string | null;
+};
+
+async function queuePushFallback(
+  client: Client,
+  userId: string,
+  familyId: string,
+  kind: "morning" | "weekly" | "nudge",
+  day: string,
+  now: Date,
+): Promise<boolean> {
+  const { data: pref } = await client.from("notification_preferences")
+    .select("enabled")
+    .eq("user_id", userId)
+    .eq("family_id", familyId)
+    .eq("category", "deadlines")
+    .maybeSingle();
+  if (pref?.enabled === false) return false;
+
+  const { data: devices } = await client.from("push_devices")
+    .select("id,timezone")
+    .eq("user_id", userId)
+    .limit(5);
+  if (!devices?.length) return false;
+
+  let queued = false;
+  for (const device of devices) {
+    if (kind === "nudge" && isPushQuietTime(now, device.timezone)) continue;
+    const { error } = await client.from("push_deliveries").upsert(
+      {
+        device_id: device.id,
+        user_id: userId,
+        family_id: familyId,
+        kind: "daily",
+        event_key: `proactive:${kind}:${familyId}:${day}`,
+        state: "pending",
+        retry_at: now.toISOString(),
+      },
+      { onConflict: "device_id,event_key", ignoreDuplicates: true },
+    );
+    if (!error) queued = true;
+  }
+  return queued;
+}
+
+function templateSummary(text: string): string {
+  const singleLine = text.replace(/\s+/gu, " ").trim();
+  return singleLine.length > 360 ? singleLine.slice(0, 357).trimEnd() + "…" : singleLine;
+}
+
+async function sendProactiveItem(
+  client: Client,
+  config: Config,
+  row: EligibleSchedule,
+  to: string | null,
+  kind: "morning" | "weekly" | "nudge",
+  day: string,
+  text: string,
+  now: Date,
+  sender: typeof deliverWhatsAppMessage,
+): Promise<"whatsapp_text" | "whatsapp_template" | "push" | "skipped"> {
+  const templates = proactiveTemplates();
+  const templateName = kind === "morning" ? templates.briefing : kind === "weekly" ? templates.weekly : templates.nudge;
+
+  if (to && isSessionWindowOpen(row.last_inbound_at, now)) {
+    const res = await sender(config, to, { private: true, text });
+    if (res.ok) return "whatsapp_text";
+    if (!res.outsideWindow) {
+      // Transient failure; try push fallback if template not applicable
+      return (await queuePushFallback(client, row.actor_id, row.family_id, kind, day, now)) ? "push" : "skipped";
+    }
+  }
+
+  if (to && templateName) {
+    const res = await sender(config, to, {
+      private: true,
+      text,
+      template: { name: templateName, language: templates.language, params: [templateSummary(text)] },
+    });
+    if (res.ok) return "whatsapp_template";
+  }
+
+  const pushed = await queuePushFallback(client, row.actor_id, row.family_id, kind, day, now);
+  return pushed ? "push" : "skipped";
+}
+
+function mergeRoutinesForDay(
+  memory: ReturnType<typeof decodeMergedMemory>,
+  day: string,
+  familyGraph: Awaited<ReturnType<typeof loadFamily>> | undefined,
+  now: Date,
+) {
+  const manual = routinesForDay(memory.notes, day);
+  if (!familyGraph || !memory.details?.some(d => d.kind === "routine")) return manual;
+  const weekday = new Date(day + "T00:00:00Z").getUTCDay() || 7;
+  const seen = new Set(manual.map(n => normalize(n)));
+  const merged = [...manual];
+  for (const member of familyGraph.graph.members) {
+    for (const detail of currentDetails(memory.details, familyGraph.graph, member.name, now)) {
+      if (detail.kind !== "routine") continue;
+      const d = days(detail.value);
+      if (!d.size || !d.has(weekday)) continue;
+      const label = normalize(detail.value).includes(normalize(member.name))
+        ? detail.value
+        : `${member.name}: ${detail.value}`;
+      if (!seen.has(normalize(label)) && !seen.has(normalize(detail.value))) {
+        seen.add(normalize(label));
+        merged.push(label);
+      }
+    }
+  }
+  return merged;
+}
+
+export async function runProactiveWhatsApp(
+  client: Client,
+  now = new Date(),
+  overrideConfig?: Config | null,
+  sender: typeof deliverWhatsAppMessage = deliverWhatsAppMessage,
+) {
+  const config = overrideConfig !== undefined ? overrideConfig : whatsappConfig();
+  const summary = { morning: 0, weekly: 0, nudges: 0, templates: 0, pushFallback: 0, skipped: 0 };
+  if (!config) return summary;
+
+  const { data, error } = await client.rpc("wa_proactive_eligible", { p_limit: 25 });
+  if (error || !Array.isArray(data)) return summary;
+
+  for (const raw of data as EligibleSchedule[]) {
+    if (!proactiveFeatureEnabled(raw.binding)) {
+      summary.skipped++;
+      continue;
+    }
+    const local = localClock(now, raw.timezone || "Europe/Berlin");
+    const morningDue = raw.morning_enabled && raw.last_morning_day !== local.day && isTimeDue(local.hhmm, raw.morning_time);
+    const weeklyDue = raw.weekly_enabled && raw.last_weekly_day !== local.day &&
+      local.weekday === raw.weekly_day && isTimeDue(local.hhmm, raw.weekly_time);
+    const nudgeDue = raw.nudges_enabled && raw.last_nudge_day !== local.day &&
+      !isWithinQuietHours(now, raw.timezone || "Europe/Berlin", raw.quiet_start, raw.quiet_end) &&
+      local.hour >= 9 && local.hour < 19;
+
+    if (!morningDue && !weeklyDue && !nudgeDue) {
+      summary.skipped++;
+      continue;
+    }
+
+    const to = raw.sealed_recipient
+      ? openRecipient(config, raw.binding, raw.sealed_recipient, raw.subject_digest)
+      : null;
+
+    const auth = { actor: raw.actor_id, family: raw.family_id, scopes: raw.grants };
+    let memory = { version: 1 as const, notes: [] as string[] } as ReturnType<typeof decodeMergedMemory>;
+    try {
+      memory = decodeMergedMemory(config, memoryKey(raw.binding, auth), raw.family_id, {
+        sealed: raw.personal_sealed,
+        family_sealed: raw.family_sealed,
+      });
+    } catch {
+      // Proceed with empty memory if unreadable
+    }
+
+    try {
+    const prefs = { short: memory.short, emojis: memory.emojis, tone: memory.tone };
+    const reads = channelTaskReads(client, { provider: "whatsapp", binding: raw.binding, digest: raw.subject_digest });
+    const family = to ? await loadFamily(client, config, raw.binding, to, auth).catch(() => undefined) : undefined;
+    const calEnabled = calendarReadEnabled(raw.binding);
+
+    const activePlans: BriefingPlan[] = family && learningFeatureEnabled(raw.binding)
+      ? plansAt(memory, family.graph, now).slice(0, 3).map(p => ({
+          person: family.graph.members.find(m => m.id === p.member)?.name,
+          statement: p.statement,
+        }))
+      : [];
+
+    if (morningDue) {
+      const items = mergeRoutinesForDay(memory, local.day, family, now);
+      const birthdays: BriefingBirthday[] = family ? birthdaysOnDay(family.graph.members, local.day) : [];
+      const result = await dailyBriefing(
+        local.day,
+        reads,
+        items,
+        calEnabled ? () => briefingCalendar(client, raw.family_id, local.day) : undefined,
+        false,
+        now,
+        prefs,
+        { birthdays, plans: activePlans },
+      );
+      const outcome = await sendProactiveItem(client, config, raw, to, "morning", local.day, result.text, now, sender);
+      if (outcome !== "skipped") {
+        await client.from("wa_proactive_schedules")
+          .update({ last_morning_day: local.day, updated_at: now.toISOString() })
+          .eq("binding", raw.binding);
+        summary.morning++;
+        if (outcome === "whatsapp_template") summary.templates++;
+        if (outcome === "push") summary.pushFallback++;
+      } else {
+        summary.skipped++;
+      }
+    }
+
+    if (weeklyDue) {
+      const startDay = local.weekday === 0 ? addDays(local.day, 1) : local.day;
+      const endDay = addDays(startDay, 6);
+      const routinesByDay: Record<string, string[]> = {};
+      const birthdaysByDay: Record<string, BriefingBirthday[]> = {};
+      for (let i = 0; i < 7; i++) {
+        const d = addDays(startDay, i);
+        routinesByDay[d] = mergeRoutinesForDay(memory, d, family, now);
+        if (family) birthdaysByDay[d] = birthdaysOnDay(family.graph.members, d);
+      }
+      const result = await weeklyBriefing(
+        startDay,
+        endDay,
+        reads,
+        routinesByDay,
+        calEnabled ? () => weeklyCalendarEntries(client, raw.family_id, startDay, endDay) : undefined,
+        { birthdaysByDay, plans: activePlans },
+        prefs,
+      );
+      const outcome = await sendProactiveItem(client, config, raw, to, "weekly", local.day, result.text, now, sender);
+      if (outcome !== "skipped") {
+        await client.from("wa_proactive_schedules")
+          .update({ last_weekly_day: local.day, updated_at: now.toISOString() })
+          .eq("binding", raw.binding);
+        summary.weekly++;
+        if (outcome === "whatsapp_template") summary.templates++;
+        if (outcome === "push") summary.pushFallback++;
+      } else {
+        summary.skipped++;
+      }
+    }
+
+    if (nudgeDue) {
+      const items = mergeRoutinesForDay(memory, local.day, family, now);
+      const hint = await watchHint(
+        local.day,
+        reads,
+        items,
+        now,
+        calEnabled ? () => briefingCalendar(client, raw.family_id, local.day) : undefined,
+      );
+      if (hint) {
+        const outcome = await sendProactiveItem(client, config, raw, to, "nudge", local.day, hint, now, sender);
+        if (outcome !== "skipped") {
+          await client.from("wa_proactive_schedules")
+            .update({ last_nudge_day: local.day, updated_at: now.toISOString() })
+            .eq("binding", raw.binding);
+          summary.nudges++;
+          if (outcome === "whatsapp_template") summary.templates++;
+          if (outcome === "push") summary.pushFallback++;
+        } else {
+          summary.skipped++;
+        }
+      } else {
+        summary.skipped++;
+      }
+    }
+    } catch (err) {
+      console.warn("whatsapp.proactive_failed", { binding: raw.binding, reason: err instanceof Error ? err.message : "unknown" });
+      summary.skipped++;
+    }
+  }
+
+  return summary;
+}
