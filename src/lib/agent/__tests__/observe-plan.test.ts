@@ -34,3 +34,12 @@ it("never sends another subject, mixed subjects or ungranted input to extraction
   expect(await observePlan({...input,memory:{...memory,plans:[]}},now)).toBeUndefined();
   expect(create).not.toHaveBeenCalled();
 });
+
+it("resolves current first-person plans independently of a previous school subject", async () => {
+  const {planSubject} = await import("../observe-plan");
+  const child = {id:crypto.randomUUID(), name:"Lu", linked_user_id:null, birthdate:null};
+  const family = {...graph, members:[...graph.members, child]};
+  expect(planSubject(family,memory,input.text,now)?.id).toBe(member);
+  expect(planSubject(family,memory,input.text,new Date(+now-1))).toBeUndefined();
+  expect(planSubject(family,memory,"Lu takes the train.",now)).toBeUndefined();
+});

@@ -132,3 +132,20 @@ it.each([true,false])("only signals a repeatable field for an allowed continuati
   await converse({ actor:"actor", received, profile, reads, text:"¿Y ella?",
     allowFamily:true, allowFamilyFollowUp:allowed, canRepeatField:true });
 });
+
+it("offers public research despite a matching private topic, without inserting its contents", async () => {
+  const {hasLocalHit} = await import("../plan-search");
+  const text = "Welche Reisewarnungen gelten für meinen Urlaub in Japan?";
+  const memory = {version:1 as const, notes:[],topics:[{name:"Urlaub",status:"Private Unterkunft",day:"2026-01-01"}]};
+  vi.stubEnv("ORDILO_AGENT_WEB", "1");
+  try {
+    vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+      expect(input.allowRecall).toBe(true);
+      expect(input.reads.searchWeb).toBeDefined();
+      expect(input.message).not.toContain("Private Unterkunft");
+      return {kind:"answer", text:"Ok"};
+    });
+    await converse({actor:"actor", received, profile:{...profile,revision:crypto.randomUUID()}, reads,
+      text, allowRecall:hasLocalHit(memory,text), privateNames:async()=>["Mia"]});
+  } finally { vi.unstubAllEnvs(); }
+});
