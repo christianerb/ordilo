@@ -24,3 +24,12 @@ it("keeps local conversation warm without claiming actions or absorbing mixed re
   expect(socialTurn("Danke, aber verschieb das auf morgen")).toBeUndefined();
   expect(socialTurn("Moin, was steht heute an?")).toBeUndefined();
 });
+
+it("uses the same constraints on familiarity and humor in plan and chat replies", async () => {
+  const {character} = await import("../voice");
+  const {instructions} = await import("../plan-reply");
+  for (const prefs of [{tone:"direct" as const},{tone:"warm" as const},{short:true}]) {
+    expect(voice("2026-03-01T10:00:00Z",prefs)).toContain(character(prefs));
+    expect(instructions(prefs)).toContain(character(prefs));
+  }
+});

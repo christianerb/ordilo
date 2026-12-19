@@ -11,6 +11,7 @@ import type {Memory} from "./memory";
 
 export const detailRead=z.strictObject({
   field:detailSchema.shape.kind,
+  language:z.enum(["de","en","es","it","other"]).optional(),
   person:familyIntent.shape.person,
   relative:z.enum([...familyIntent.shape.relative.unwrap().options, "self"]).nullable(),
   activity:z.string().min(1).max(64).nullable().describe("For routines only, exact activity from this question, or null"),
@@ -109,6 +110,24 @@ export function readDetail(query:DetailRead,current:string,family:Snapshot,memor
   if (field==="routine" && items.length>1 && !topic.day && !topic.activity) return;
   if (!items.length) return;
   const member=graph.members.find(m=>m.id===items[0].member)!;
+  if (field === "hobby" || field === "preference") {
+    const own = member.linked_user_id === graph.actor;
+    const language = query.language ?? "de";
+    const list = new Intl.ListFormat(language === "other" ? "de" : language).format(items.map(d=>d.value));
+    const subject = member.name;
+    const sentence = {
+      de: own ? "Du hast mir von "+list+" erzählt." : "Bei "+subject+" war es "+list+".",
+      en: own ? "You mentioned "+list+"." : "You mentioned "+list+" for "+subject+".",
+      es: own ? "Me hablaste de "+list+"." : "Para "+subject+" mencionaste "+list+".",
+      it: own ? "Mi hai parlato di "+list+"." : "Per "+subject+" mi hai detto "+list+".",
+      other: items.map(d=>d.value).join(", "),
+    };
+    const continuation = !relative && !person && focus?.evidence?.member === member.id &&
+      focus.evidence.kind === field && validContinuation(focus,current,family,revision,memory.notes);
+    const text = memory.short || memory.tone === "direct" || continuation
+      ? items.map(d=>d.value).join(", ") : sentence[language];
+    return {text, person:name, evidence:{member:member.id,kind:field}};
+  }
   const values=items.map(d=>"„"+d.value+"“");
   const text=values.length===1 ? values[0] :
     "Das hast du mir zu "+member.name+" gesagt\n"+values.map(v=>"• "+v).join("\n");

@@ -90,3 +90,19 @@ it("uses the authenticated speaker before a previous child focus, without relabe
   expect(readDetail(own,"What does Jo do for fun?",family,saved,revision,now,focus)).toBeUndefined();
   expect(readDetail(own,"Was macht mein Sohn?",family,saved,revision,now,focus)).toBeUndefined();
 });
+
+it("answers from local private values in the requested language and respects concise mode", () => {
+  const memory = write("Merk dir Hobby für Ari: Origami");
+  const own = {field:"hobby",person:null,relative:"self",weekday:null,activity:null} as const;
+  const result = readDetail({...own,language:"en"},"What is my hobby?",family,memory,revision,now);
+  expect(result?.text).toBe("You mentioned Origami.");
+  expect(readDetail(own,"Mein Hobby?",family,{...memory,short:true},revision,now)?.text).toBe("Origami");
+  expect(readDetail(own,"Mein Hobby?",family,memory,revision,now)?.text).not.toContain("„");
+});
+
+it("does not collapse a different question about the same person to a bare label", () => {
+  const saved = write("Merk dir Vorliebe für Ari: Tee");
+  const prior = {person:"ari", memory:revision, graph:family.revision, evidence:{member:me,kind:"hobby" as const}};
+  const request = {field:"preference",person:null,relative:"self",weekday:null,activity:null} as const;
+  expect(readDetail(request,"Was mag ich?",family,saved,revision,now,prior)?.text).toBe("Du hast mir von Tee erzählt.");
+});
