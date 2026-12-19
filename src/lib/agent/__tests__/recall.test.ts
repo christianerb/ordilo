@@ -95,23 +95,30 @@ it("answers from local private values in the requested language and respects con
   const memory = write("Merk dir Hobby für Ari: Origami");
   const own = {field:"hobby",person:null,relative:"self",weekday:null,activity:null} as const;
   const result = readDetail({...own,language:"en"},"What is my hobby?",family,memory,revision,now);
-  expect(result?.text).toBe("You enjoy Origami.");
+  expect(result?.text).toBe("Origami.");
   expect(readDetail(own,"Mein Hobby?",family,{...memory,short:true},revision,now)?.text).toBe("Origami");
   expect(readDetail(own,"Mein Hobby?",family,memory,revision,now)?.text).not.toContain("„");
 });
 
-it("does not collapse a different question about the same person to a bare label", () => {
+it("does not apply compact continuation formatting to a new topic", () => {
   const saved = write("Merk dir Vorliebe für Ari: Tee");
   const prior = {person:"ari", memory:revision, graph:family.revision, evidence:{member:me,kind:"hobby" as const}};
   const request = {field:"preference",person:null,relative:"self",weekday:null,activity:null} as const;
-  expect(readDetail(request,"Was mag ich?",family,saved,revision,now,prior)?.text).toBe("Du magst Tee.");
+  expect(readDetail(request,"Was mag ich?",family,saved,revision,now,prior)?.text).toBe("Tee.");
 });
 
-it("answers with current interests for one person in the present tense",()=>{
+it("lists multiple current interests without a guessed predicate",()=>{
   const saved=write("Merk dir Hobby für Jo: Klettern",write("Merk dir Hobby für Jo: Segeln"));
   const request={field:"hobby",person:"Jo",relative:null,weekday:null,activity:null} as const;
   const text=readDetail(request,"Was macht Jo gerne?",family,saved,revision,now)?.text;
-  expect(text).toMatch(/^Jo mag (Segeln und Klettern|Klettern und Segeln)\.$/);
+  expect(text).toMatch(/^(Segeln und Klettern|Klettern und Segeln)\.$/);
+});
+
+it("preserves complete private statements without doubling the subject",()=>{
+  const statement="Jo trinkt Tee lieber als Kaffee";
+  const saved=write("Merk dir Vorliebe für Jo: "+statement);
+  const request={field:"preference",person:"Jo",relative:null,activity:null,weekday:null} as const;
+  expect(readDetail(request,"Was mag Jo?",family,saved,revision,now)?.text).toBe(statement);
 });
 
 it("only fills an invitation from the speaker's own current hobby",()=>{
