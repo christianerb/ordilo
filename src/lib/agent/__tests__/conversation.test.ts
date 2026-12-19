@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { previousExchange, publicProfile, remember } from "../conversation";
+import { conversationWindow, recentTurns, previousExchange, publicProfile, remember } from "../conversation";
 import { references } from "../contracts";
 import { hint } from "../context";
 
@@ -15,4 +15,22 @@ it("keeps a bounded masked exchange separate from task hints and invalidates aft
   expect(context.exchange?.answer).toHaveLength(900);
   expect(hint(context)).not.toHaveProperty("exchange");
   expect(previousExchange(context.exchange, null)).toBeUndefined();
+});
+
+it("expires each turn individually, caps history and invalidates on edits",()=>{
+  const received="2026-12-16T12:00:00Z";
+  const revision=crypto.randomUUID();
+  const previous={question:"this",answer:"never",revision,received,
+    earlier:["a","b","c"].map(text=>({text,at:"2026-12-16T11:50:00Z"}))};
+  expect(recentTurns(previous,revision,received).map(t=>t.text)).toEqual(["b","c","this"]);
+  expect(recentTurns(previous,revision,"2026-12-16T12:21:00Z")).toEqual([{text:"this",at:received}]);
+  expect(recentTurns(previous,null,received)).toEqual([]);
+  expect(recentTurns(previous,revision,"2026-12-16T12:30:00Z")).toEqual([]);
+});
+
+it("excludes a future answer without dropping the latest valid turn", () => {
+  const earlier = [{ text: "island", at: "2026-12-16T11:50:00Z" }];
+  const history = { question: "future", answer: "later", received: "2026-12-16T12:05:00Z", revision: null, earlier };
+  expect(conversationWindow(history, null, "2026-12-16T12:00:00Z"))
+    .toEqual({ earlier, recent: earlier, previous: undefined });
 });

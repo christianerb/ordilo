@@ -16,7 +16,7 @@ export function masked(text: string) {
     .replace(/(?:\+?\d[ ()-]?){9,}/g, "[Nummer]");
 }
 
-// Keep just one exchange. A follow-up cannot carry the whole transcript forward.
+// Store one answer and a bounded window of masked user messages.
 export function remember(question: string, answer: string, revision: string | null) {
   return { visible: [], more: false, filter: { match: null, from: null, through: null },
     exchange: exchange.parse({ question: masked(question).slice(0, 600), answer: masked(answer).slice(0, 900), revision }) };
@@ -25,4 +25,23 @@ export function remember(question: string, answer: string, revision: string | nu
 export function previousExchange(previous: Exchange | undefined, revision: string | null) {
   if (!previous || previous.revision !== revision) return;
   return { question: previous.question, answer: previous.answer };
+}
+
+// Keep earlier user turns only. Never promote old assistant answers into evidence.
+export function recentTurns(previous: Exchange | undefined, revision: string | null, received: string) {
+  if (!previous?.received || previous.revision !== revision) return [];
+  const now = Date.parse(received);
+  return [...(previous.earlier ?? []), { text: previous.question, at: previous.received }]
+    .filter(turn => {
+      const age = now - Date.parse(turn.at);
+      return age >= 0 && age < 30 * 60_000;
+    }).slice(-3);
+}
+
+export function conversationWindow(history: Exchange | undefined, revision: string | null, received: string) {
+  const recent = recentTurns(history, revision, received);
+  const latest = !history?.received || recent.at(-1)?.at === history.received;
+  const previous = latest ? previousExchange(history, revision) : undefined;
+  const earlier = previous ? recent.slice(0, -1) : recent;
+  return { recent, previous, earlier: earlier.length ? earlier : undefined };
 }

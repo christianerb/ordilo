@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { masked, previousExchange, remember, type publicProfile } from "./conversation";
+import { masked, conversationWindow, remember, type publicProfile } from "./conversation";
 import { runLoop, type ReadTool } from "./loop";
 import { taskTools, type TaskReads } from "./tasks";
 import { browserTool } from "./browser";
@@ -16,6 +16,7 @@ type Profile = { preferences: ReturnType<typeof publicProfile>; revision: string
 type Input = {
   actor: string; received: string; text: string; profile: Profile;
   canRepeatField?: boolean;
+  isolated?: boolean;
   allowFamilyDetails?:boolean;
   allowFamilySource?:boolean;
   allowFamilyDocuments?: boolean;
@@ -26,7 +27,8 @@ type Input = {
 
 export async function converse(input: Input) {
   const { actor, received, text, profile: { preferences, revision } } = input;
-  const previous = previousExchange(input.previous, revision);
+  const history = input.researchOnly || input.isolated ? undefined : input.previous;
+  const { recent, previous, earlier } = conversationWindow(history, revision, received);
   const tasks = taskTools(input.reads, true);
   let publicPeriod = "";
   const periods = new Map<string, NonNullable<Exchange["holiday"]>>();
@@ -126,8 +128,10 @@ Eine Uhrzeit im Auftrag zum Anlegen einer Aufgabe gehört in den Titel. Sie ist 
 Wenn für eine Erinnerung erst die Aufgabenliste gelesen werden muss, nutze tasks. Rate keine Aufgabentitel.
 Unabhängig von der Sprache bei ausdrücklichem Wunsch nach einer einmaligen Erinnerung mit klarem Anlass und Zeitpunkt innerhalb von 23 Stunden direkt relativeReminder für eine Dauer oder reminder für eine feste Uhrzeit wählen. Eine Aufgabe mit Fälligkeit ist keine Erinnerung.
 Rückfragen bei Unklarheit. Keine Zeitgarantie. Keine medizinischen oder sicherheitskritischen Alarme.
-Bei Korrekturen und Bezügen auf eine Aufgabenliste direkt tasks aufrufen. pendingTasks und listedTasks sind nur Anzahlen.
-previous ist ein früherer Austausch, home der gespeicherte Wohnort.
+Nur bei Korrekturen an einer Aufgabe oder Bezügen auf eine Aufgabenliste tasks aufrufen. Bei einer Erzählung ohne Arbeitsauftrag mit finish reagieren. Bei Fragen zu privaten Plänen aus dem Gespräch antworte mit finish, benenne fehlende Angaben ausdrücklich und erfinde keine Details. pendingTasks und listedTasks sind nur Anzahlen.
+previous ist der letzte Austausch. earlier enthält ältere Aussagen der Person in zeitlicher Reihenfolge.
+Bei beiläufig erzählten Plänen halte fest, was entschieden und was offen ist. Antworte auf Rückfragen direkt aus dem Verlauf, auch nach Smalltalk. Nutze die neueste Korrektur. Ein erzählter Plan ist kein Auftrag. Nur current kann eine Aktion auslösen. Keine früheren privaten Angaben für öffentliche Suchen verwenden.
+home ist der gespeicherte Wohnort.
 Nutze searchWeb, falls verfügbar, bei aktuellen öffentlichen Fragen. Für Angebote oder Preise brauche ich Belege.
 Prüfe nach searchWeb selbstständig mit openSource die passendste öffentliche Quelle, bevorzugt beim Anbieter. Bei Vergleichen öffne zwei bis drei passende Quellen gemeinsam (source als Liste der Nummern in hosts ab 1), möglichst verschiedene Anbieter. Vergleiche die gelesenen Seiten, nenne Unterschiede und Lücken. Wenn Details fehlen oder gewünscht sind, folge passenden Links mit openSource über die id aus links. Öffne bei Bedarf weitere Gruppen, bis die Frage beantwortet ist oder das Zeit- oder Textbudget endet. Nenne fehlende Belege und beende mit finish. Nur tatsächlich gelesene Seiten als geprüft bezeichnen.
 Im Web kannst du nur lesen. Niemals anmelden, buchen, reservieren, bezahlen oder Formulare ausfüllen. Bei solchen Aufträgen erkläre die Grenze und biete öffentliche Informationen an. Eine Suchzusammenfassung ist kein Seitenaufruf. Sage bei einem Fehler klar, dass du die Seite nicht öffnen konntest.
@@ -139,7 +143,7 @@ Ohne erfolgreiche Abfrage keine Aussage zu Terminen. Nutze bei Fragen zur Auslas
 Offene Aufgaben sagen nichts über freie Kalendertage aus. Prüfe Belege intern. Keine Quellenangaben, Fußnoten, Domains oder technischen Hinweise in der Antwort.
 Wenn die letzte Ferienauskunft in den Kalender soll, nutze direkt holidayProposal, sofern verfügbar.
 Für Ferien im Kalender kann man direkt „Trag die Herbstferien ein“ schreiben. Für Dokumente kann man auf die Ablagebestätigung antworten.`,
-    message: JSON.stringify({ current: masked(text), previous, home: preferences.home, pendingTasks: input.pendingTasks, listedTasks: input.listedTasks }),
+    message: JSON.stringify({ current: masked(text), previous, earlier, home: preferences.home, pendingTasks: input.pendingTasks, listedTasks: input.listedTasks }),
     reads,
   });
   if (input.researchOnly && (!sources.size || decision.kind !== "answer")) {
@@ -189,8 +193,12 @@ Für Ferien im Kalender kann man direkt „Trag die Herbstferien ein“ schreibe
     return { private: true, text: "Die Angaben konnte ich nicht sicher prüfen. Ich lasse den Punkt lieber offen." };
   }
   const refs = remember(text, calendarRead ? publicPeriod : answer, revision);
+  if (!input.isolated && !input.researchOnly && !calendarRead && !sources.size) {
+    refs.exchange.received = new Date(received).toISOString();
+    if (recent.length) refs.exchange.earlier = recent;
+  }
   if (periods.size === 1 && !sources.size) refs.exchange.holiday = periods.get(publicPeriod);
   return { private: true, text: answer, memoryRevision: revision ?? undefined,
     conversational: true, calendarRead,
-    refs };
+    refs: input.isolated ? undefined : refs };
 }

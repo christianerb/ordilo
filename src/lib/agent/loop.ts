@@ -120,7 +120,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
         inputSchema: relativeReminder,
       }) } : {}),
       finish: tool({ description: "Antwort oder Rückfrage an den Nutzer senden.", inputSchema: finish }),
-      ...(!input.researchOnly && { tasks: tool({ description: "Aktuelle Nachricht an Ordilos Aufgabenplanung übergeben. Keine Ausführung.", inputSchema: handoff }) }),
+      ...(!input.researchOnly && { tasks: tool({ description: "Nur für konkrete Aufgaben in Ordilo, Listen oder Änderungen an einem Aufgabenvorschlag. Kein allgemeiner Fallback. Mitteilungen über Pläne, fehlende Dinge und Rückfragen zum Gespräch mit finish beantworten, auch bei unbekannten Details.", inputSchema: handoff }) }),
     },
   });
   const result = await agent.generate({ prompt: input.message, abortSignal: signal });
