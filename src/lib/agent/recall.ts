@@ -111,24 +111,17 @@ export function readDetail(query:DetailRead,current:string,family:Snapshot,memor
   if (!items.length) return;
   const member=graph.members.find(m=>m.id===items[0].member)!;
   if (field === "hobby" || field === "preference") {
-    const own = member.linked_user_id === graph.actor;
     const language = query.language ?? "de";
     const values=items.map(d=>d.value);
     const compact=values.join(", ");
     const list = new Intl.ListFormat(language === "other" ? "de" : language).format(values);
-    const subject = member.name;
-    const many=values.length>1;
-    const sentence = {
-      de: (own ? "Du magst " : subject+" mag ")+list+".",
-      en: (own ? "You enjoy " : subject+" enjoys ")+list+".",
-      es: (own ? "Te " : "A "+subject+" le ")+(many?"gustan ":"gusta ")+list+".",
-      it: (own ? "Ti " : "A "+subject+" ")+(many?"piacciono ":"piace ")+list+".",
-      other: compact,
-    };
+    // A private value may already be a sentence. Never prepend a predicate to free text.
+    const answer=values.some(value=>/\s/u.test(value)) ? values.join("\n") :
+      language==="other" || /[.!?…]$/u.test(list) ? list : list+".";
     const continuation = !relative && !person && focus?.evidence?.member === member.id &&
       focus.evidence.kind === field && validContinuation(focus,current,family,revision,memory.notes);
     const text = memory.short || memory.tone === "direct" || continuation
-      ? compact : sentence[language];
+      ? compact : answer;
     return {text, person:name, evidence:{member:member.id,kind:field}};
   }
   const values=items.map(d=>"„"+d.value+"“");
