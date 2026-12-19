@@ -9,7 +9,11 @@ import { displayDate, displayTitle, taskTools, type TaskReads } from "./tasks";
 
 export type BriefingBirthday = { name: string; age?: number };
 export type BriefingPlan = { person?: string; statement: string };
-export type BriefingExtras = { birthdays?: BriefingBirthday[]; plans?: BriefingPlan[] };
+export type BriefingExtras = {
+  birthdays?: BriefingBirthday[];
+  plans?: BriefingPlan[];
+  resolveTaskAssignees?: (taskIds: readonly string[]) => Promise<ReadonlyMap<string, string>>;
+};
 
 function offsetBerlinDay(received: string, offset: number) {
   let time = Date.parse(received);
@@ -144,10 +148,16 @@ export async function dailyBriefing(
   if (extras?.birthdays?.length) {
     lines.push("", "Geburtstage", ...extras.birthdays.slice(0, 6).map(b => "• " + formatBirthday(b)));
   }
+  const taskAssignees = tasks?.visible.length && extras?.resolveTaskAssignees
+    ? await extras.resolveTaskAssignees(tasks.visible.map(t => t.id)).catch(() => new Map<string, string>())
+    : undefined;
   if (!tasks) lines.push("Deine Aufgaben konnte ich gerade nicht prüfen.");
   else if (!tasks.visible.length) lines.push("Für diesen Tag ist keine Aufgabe offen.");
   else {
-    lines.push("", "Offene Aufgaben", ...tasks.visible.map((task, i) => (i + 1) + ". " + displayTitle(task.title)));
+    lines.push("", "Offene Aufgaben", ...tasks.visible.map((task, i) => {
+      const owner = taskAssignees?.get(task.id);
+      return (i + 1) + ". " + displayTitle(task.title) + (owner ? " · " + displayTitle(owner) : "");
+    }));
     if (tasks.more) lines.push("Es gibt noch weitere Aufgaben.");
   }
   if (routines.length) lines.push("", "Deine gemerkten Routinen", ...routines.slice(0,6).map(note => "• " + displayTitle(note)));
@@ -198,7 +208,11 @@ export async function weeklyBriefing(
   reads: TaskReads,
   routinesByDay: Record<string, string[]>,
   calendarBusy?: () => Promise<string[] | Record<string, CalendarDayEntry[]>>,
-  extras?: { birthdaysByDay?: Record<string, BriefingBirthday[]>; plans?: BriefingPlan[] },
+  extras?: {
+    birthdaysByDay?: Record<string, BriefingBirthday[]>;
+    plans?: BriefingPlan[];
+    resolveTaskAssignees?: (taskIds: readonly string[]) => Promise<ReadonlyMap<string, string>>;
+  },
   preferences: Preferences = {},
 ) {
   const filter = { from: startDay, through: endDay, match: null };
@@ -220,6 +234,9 @@ export async function weeklyBriefing(
   const startMs = Date.parse(startDay + "T00:00:00Z");
   const endMs = Date.parse(endDay + "T00:00:00Z");
   const visible = tasks?.visible ?? [];
+  const taskAssignees = visible.length && extras?.resolveTaskAssignees
+    ? await extras.resolveTaskAssignees(visible.map(t => t.id)).catch(() => new Map<string, string>())
+    : undefined;
   const taskIndex = new Map<string, number>();
   visible.forEach((task, i) => taskIndex.set(task.id, i + 1));
 
@@ -236,7 +253,10 @@ export async function weeklyBriefing(
     const label = `${shortWeekdays[new Date(ms).getUTCDay()]}, ${shortDate(day)}`;
     lines.push("", label);
     for (const birthday of dayBirthdays.slice(0, 4)) lines.push("• Geburtstag: " + formatBirthday(birthday));
-    for (const task of dayTasks) lines.push(`${taskIndex.get(task.id)}. ${displayTitle(task.title)}`);
+    for (const task of dayTasks) {
+      const owner = taskAssignees?.get(task.id);
+      lines.push(`${taskIndex.get(task.id)}. ${displayTitle(task.title)}${owner ? " · " + displayTitle(owner) : ""}`);
+    }
     for (const routine of dayRoutines.slice(0, 4)) lines.push("• " + displayTitle(routine));
     if (dayCalEntries.length) {
       for (const entry of dayCalEntries.slice(0, 4)) lines.push("• " + formatCalendarEntry(entry));

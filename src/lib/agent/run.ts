@@ -19,6 +19,7 @@ export type TurnInput = {
 export type AgentServices = TaskReads & {
   plan: (input: Pick<TurnInput, "text" | "received"> & { previous?: ReturnType<typeof hint>; pendingCount: number }) => Promise<unknown>;
   resolveAssignee?: (name: string) => Promise<{ id: string; name: string } | "ambiguous" | null>;
+  resolveTaskAssignees?: (taskIds: readonly string[]) => Promise<ReadonlyMap<string, string>>;
 };
 
 function taskPatch({ title, due, clearDue }: Intent) {
@@ -37,6 +38,7 @@ export async function runAgentTurn(input: TurnInput, services: AgentServices): P
     return await Promise.race([processTurn(input, {
       plan: services.plan,
       resolveAssignee: services.resolveAssignee,
+      resolveTaskAssignees: services.resolveTaskAssignees,
       get: args => { check(); return services.get(args); },
       list: args => { check(); return services.list(args); },
     }), new Promise<never>((_, reject) => {
@@ -105,7 +107,10 @@ async function resolve(intent: Intent, capabilities: ReturnType<typeof taskCapab
     if (!current) return clarify("Die Aufgabe hat sich geändert oder ist nicht mehr offen. Soll ich die Liste neu laden?");
     if (action === "list") {
       const refs = { visible: [current], more: false, filter: { match: null, from: null, through: null } };
-      return { ...reply(renderList(refs, received, intent.tone)), refs };
+      const assignees = services.resolveTaskAssignees
+        ? await services.resolveTaskAssignees([current.id]).catch(() => new Map<string, string>())
+        : undefined;
+      return { ...reply(renderList(refs, received, intent.tone, assignees)), refs };
     }
     id = current.id;
   } else if (action !== "create") {
@@ -115,7 +120,10 @@ async function resolve(intent: Intent, capabilities: ReturnType<typeof taskCapab
     const result = await tools.search(filter, action !== "list");
     if (!result) return reply("Ich konnte die Aufgaben nicht lesen. Bitte prüfe die Verbindung und das Datum.");
     const refs = { ...result, filter };
-    const list = renderList(refs, received, intent.tone);
+    const assignees = result.visible.length && services.resolveTaskAssignees
+      ? await services.resolveTaskAssignees(result.visible.map(t => t.id)).catch(() => new Map<string, string>())
+      : undefined;
+    const list = renderList(refs, received, intent.tone, assignees);
     if (action === "list") return { ...reply(list), refs };
     if (result.visible.length !== 1 || result.more) {
       return { ...clarify(["Welche Aufgabe meinst du? Nenne bitte den genauen Titel oder das bisherige Datum.", list].join("\n")),

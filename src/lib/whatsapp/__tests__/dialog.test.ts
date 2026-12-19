@@ -153,6 +153,39 @@ it("handles simple greetings locally without charging a planning turn", async ()
   expect(understand).not.toHaveBeenCalled();
 });
 
+it("passes short Ja/Ok replies to conversation when no button proposal is pending", async () => {
+  enableConversationPilot();
+  const loop = await import("@/lib/agent/loop");
+  const run = vi.spyOn(loop, "runLoop").mockResolvedValue({ kind: "answer", text: "Alles klar, dann fangen wir mit heute an." });
+  const sealed = storeContext(config, job.binding, job.event_key, auth, {
+    visible: [], more: false, filter: { match: null, from: null, through: null },
+    exchange: { question: "Ich hab den Überblick verloren", answer: "Sollen wir mit heute anfangen?", revision: null, received },
+  });
+  try {
+    // No pending proposal + conversational exchange -> routes to converse()
+    rpc.mockImplementation(async (name) => {
+      if (name === "wa_reserve") return { data: {} };
+      if (name === "wa_memory_read") return { data: { revision: null, sealed: null } };
+      if (name === "wa_agent_context") return { data: { source: job.event_key, sealed } };
+      if (name === "wa_revision_sources") return { data: [] };
+      throw new Error("Unexpected RPC " + name);
+    });
+    expect((await text("Ja"))?.text).toBe("Alles klar, dann fangen wir mit heute an.");
+    expect(run).toHaveBeenCalledOnce();
+
+    // Pending proposal -> still requires button click
+    rpc.mockImplementation(async (name) => {
+      if (name === "wa_reserve") return { data: {} };
+      if (name === "wa_memory_read") return { data: { revision: null, sealed: null } };
+      if (name === "wa_agent_context") return { data: { source: job.event_key, sealed } };
+      if (name === "wa_revision_sources") return { data: ["pending-proposal"] };
+      throw new Error("Unexpected RPC " + name);
+    });
+    expect((await text("Ja"))?.text).toContain("Button");
+    expect(run).toHaveBeenCalledOnce();
+  } finally { run.mockRestore(); }
+});
+
 it("only runs a conversation for the bound recipient after the normal reservation", async () => {
   enableConversationPilot();
   const loop = await import("@/lib/agent/loop");

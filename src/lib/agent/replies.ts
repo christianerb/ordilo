@@ -41,7 +41,12 @@ export function directReply(text: string) {
     /\b(uhr|mittags|abends|morgens)\b|\d+:\d\d|\bum\s+(?:\d|halb|viertel|eins|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf)/i.test(text)) return smallTalk.clock;
 }
 
-export function renderList(refs: z.infer<typeof references>, received: string, tone: Intent["tone"]) {
+export function renderList(
+  refs: z.infer<typeof references>,
+  received: string,
+  tone: Intent["tone"],
+  assignees?: ReadonlyMap<string, string>,
+) {
   const { visible, filter, more } = refs;
   const today = berlinDay(new Date(received));
   const next = new Date(today);
@@ -50,10 +55,16 @@ export function renderList(refs: z.infer<typeof references>, received: string, t
   const when = day === today ? "Heute" : day === next.toISOString().slice(0, 10) ? "Morgen" :
     day ? "Am " + displayDate(day) : "";
   if (visible.length === 1 && !more && when) {
-    return when + " steht „" + displayTitle(visible[0].title) + "“ auf deiner Liste.";
+    const owner = assignees?.get(visible[0].id);
+    return when + " steht „" + displayTitle(visible[0].title) + "“" +
+      (owner ? " (" + displayTitle(owner) + ")" : "") + " auf deiner Liste.";
   }
-  const lines = visible.map((task, index) => (index + 1) + ". " + displayTitle(task.title) +
-    (task.due_date && task.due_date !== day ? " · " + displayDate(task.due_date) : ""));
+  const lines = visible.map((task, index) => {
+    const owner = assignees?.get(task.id);
+    return (index + 1) + ". " + displayTitle(task.title) +
+      (task.due_date && task.due_date !== day ? " · " + displayDate(task.due_date) : "") +
+      (owner ? " · " + displayTitle(owner) : "");
+  });
   if (more) lines.push("Es gibt weitere Aufgaben. Für welchen Zeitraum soll ich nachsehen?");
   if (!lines.length) return when && !filter.match ? when + " ist nichts offen." : "Dazu finde ich keine offenen Aufgaben.";
   if (when) lines.unshift(when + " " + (more || filter.match ? "habe ich das für dich gefunden" :

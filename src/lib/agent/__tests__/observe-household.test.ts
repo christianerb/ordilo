@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Memory } from "../memory";
-import { applyHouseholdNote, isEligibleHouseholdText } from "../observe-household";
+import { applyHouseholdNote, isEligibleHouseholdText, isHouseholdContactPhoneText } from "../observe-household";
 
 const emptyMemory: Memory = { version: 1, notes: [] };
 
@@ -86,9 +86,27 @@ describe("implicit household memory extraction", () => {
       replaceIndex: null,
     })).toBeUndefined();
 
-    expect(applyHouseholdNote(mem, "Nummer 040123456", {
+    // Grounded contact phone numbers ARE allowed so parents can tap to call
+    const withPhone = applyHouseholdNote(mem, "Unser Kinderarzt heißt Dr. Weber, Tel 040 123456.", {
       intent: "add",
-      note: "Telefon: 040123456",
+      note: "Kinderarzt: Dr. Weber, Tel. 040 123456",
+      replaceIndex: null,
+    });
+    expect(withPhone?.notes).toEqual(["Müllabfuhr: mittwochs", "Kinderarzt: Dr. Weber, Tel. 040 123456"]);
+    expect(isHouseholdContactPhoneText("Unser Kinderarzt heißt Dr. Weber, Tel 040 123456")).toBe(true);
+    expect(isHouseholdContactPhoneText("Kita Sonnenschein +49 40 987654")).toBe(true);
+    expect(isHouseholdContactPhoneText("Ari 123456")).toBe(false);
+
+    // Altered phone digits or non-phone numeric codes must still be rejected
+    expect(applyHouseholdNote(mem, "Unser Kinderarzt heißt Dr. Weber, Tel 040 123456.", {
+      intent: "add",
+      note: "Kinderarzt: Dr. Weber, Tel. 040 999999",
+      replaceIndex: null,
+    })).toBeUndefined();
+
+    expect(applyHouseholdNote(mem, "Kundennummer 123456 für den Vertrag", {
+      intent: "add",
+      note: "Kundennummer: 123456",
       replaceIndex: null,
     })).toBeUndefined();
 

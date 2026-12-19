@@ -138,7 +138,7 @@ export function compactMemory(memory: Memory, now: Date, dropEnded = false): Mem
 
 export function memoryCommand(input: string) {
   const text = input.trim().replace(/^bitte +/i, "");
-  if (/^(was hast du dir gemerkt|was weißt du über mich|zeige? (?:mir )?meine notizen)[?!.]*$/i.test(text))
+  if (/^(was hast du dir(?: über (?:mich|uns))? gemerkt|was weißt du über (?:mich|uns)|zeige? (?:mir )?(?:meine|unsere) notizen)[?!.]*$/i.test(text))
     return { kind: "show" } as const;
   if (/^vergiss alles(?:,? was du dir gemerkt hast)?[.!]*$/i.test(text)) return { kind: "clear" } as const;
   const detail=detailCommand(text);

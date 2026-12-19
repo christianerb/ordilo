@@ -23,3 +23,38 @@ export async function loadFamily(client: ReturnType<typeof createClient>, config
   const graph: FamilyGraph = { members: members.data, edges: edges.data, actor: auth.actor };
   return { graph, revision: digest(config, "family-read", JSON.stringify([binding,auth.family,graph])) };
 }
+
+export async function loadTaskAssignees(
+  client: ReturnType<typeof createClient>,
+  familyId: string,
+  taskIds: readonly string[],
+  members?: readonly { id: string; name: string }[],
+): Promise<ReadonlyMap<string, string>> {
+  if (!taskIds.length || typeof client?.from !== "function") return new Map();
+  try {
+    const { data, error } = await client
+      .from("tasks")
+      .select("id,assigned_to")
+      .eq("family_id", familyId)
+      .in("id", [...taskIds])
+      .not("assigned_to", "is", null);
+    if (error || !data?.length) return new Map();
+    const memberNames = new Map<string, string>();
+    if (members?.length) {
+      for (const m of members) memberNames.set(m.id, m.name);
+    } else {
+      const ids = Array.from(new Set(data.map(r => r.assigned_to).filter((v): v is string => !!v)));
+      const res = await client.from("family_members").select("id,name").eq("family_id", familyId).in("id", ids);
+      if (res.error || !res.data) return new Map();
+      for (const m of res.data) memberNames.set(m.id, m.name);
+    }
+    const result = new Map<string, string>();
+    for (const row of data) {
+      const name = row.assigned_to ? memberNames.get(row.assigned_to)?.trim() : undefined;
+      if (name) result.set(row.id, name);
+    }
+    return result;
+  } catch {
+    return new Map();
+  }
+}

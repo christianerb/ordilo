@@ -19,7 +19,7 @@ import { channelTaskReads } from "@/lib/channels/tasks";
 import { isPushQuietTime } from "@/lib/push";
 import type { createClient } from "@/lib/supabase/admin";
 import { digest, open, proactiveTemplates, seal, whatsappConfig, type Config } from "./config";
-import { loadFamily } from "./family";
+import { loadFamily, loadTaskAssignees } from "./family";
 import { decodeMergedMemory, memoryKey } from "./memory";
 import type { Reply } from "./messages";
 import { deliverWhatsAppMessage } from "./worker";
@@ -466,6 +466,8 @@ export async function runProactiveWhatsApp(
     if (morningDue) {
       const items = mergeRoutinesForDay(memory, local.day, family, now);
       const birthdays: BriefingBirthday[] = family ? birthdaysOnDay(family.graph.members, local.day) : [];
+      const resolveTaskAssignees = (taskIds: readonly string[]) =>
+        loadTaskAssignees(client, raw.family_id, taskIds, family?.graph.members);
       const result = await dailyBriefing(
         local.day,
         reads,
@@ -474,7 +476,7 @@ export async function runProactiveWhatsApp(
         false,
         now,
         prefs,
-        { birthdays, plans: activePlans },
+        { birthdays, plans: activePlans, resolveTaskAssignees },
       );
       const outcome = await sendProactiveItem(client, config, raw, to, "morning", local.day, result.text, now, sender);
       if (outcome !== "skipped") {
@@ -499,13 +501,15 @@ export async function runProactiveWhatsApp(
         routinesByDay[d] = mergeRoutinesForDay(memory, d, family, now);
         if (family) birthdaysByDay[d] = birthdaysOnDay(family.graph.members, d);
       }
+      const resolveTaskAssignees = (taskIds: readonly string[]) =>
+        loadTaskAssignees(client, raw.family_id, taskIds, family?.graph.members);
       const result = await weeklyBriefing(
         startDay,
         endDay,
         reads,
         routinesByDay,
         calEnabled ? () => weeklyCalendarEntries(client, raw.family_id, startDay, endDay) : undefined,
-        { birthdaysByDay, plans: activePlans },
+        { birthdaysByDay, plans: activePlans, resolveTaskAssignees },
         prefs,
       );
       const outcome = await sendProactiveItem(client, config, raw, to, "weekly", local.day, result.text, now, sender);

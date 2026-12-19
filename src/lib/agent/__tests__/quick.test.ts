@@ -54,4 +54,6 @@ it("understands natural German half-hour/quarter-hour reminders and übermorgen 
     .toEqual({ kind: "reminder", at: "2026-12-17T17:15:00.000Z", subject: "den Ofen" });
   expect(quickRequest("Offene Aufgaben für übermorgen", received))
     .toMatchObject({ kind: "direct", intent: { action: "list", from: "2026-12-19", through: "2026-12-19" } });
+  expect(quickRequest("Zeig mir meine offenen Aufgaben", received))
+    .toMatchObject({ kind: "direct", intent: { action: "list", from: null, through: null } });
 });
