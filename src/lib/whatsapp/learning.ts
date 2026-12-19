@@ -76,10 +76,13 @@ async function prepareLearning(client:Client, config:Config, job:Job, auth:Auth,
     const focus=!history.error && history.data && readContext(config,job.binding,auth,history.data)?.familyFocus;
     if (focus && focus.field==="school" && focus.gap && focus.institution!=="kita" &&
         focus.graph===family.revision && focus.memory===data.revision) {
-      prior=history.data?.source;
-      if (!prior) return;
-      target=family.graph.members.find(m=>key(m.name)===focus.person);
-      if (!target) return;
+      const matches = family.graph.members.filter(m => key(m.name) === focus.person);
+      const grant = matches.length === 1 && memory.learning.find(g => g.memberId === matches[0].id);
+      if (grant && authorizedMember(family.graph, grant) && history.data?.source &&
+          (!grant.fact || Date.parse(grant.fact.validUntil) <= Date.now())) {
+        target = matches[0];
+        prior = history.data.source;
+      }
     }
   }
   const self = !target && speakerProfile(family.graph, msg.text);
@@ -88,8 +91,6 @@ async function prepareLearning(client:Client, config:Config, job:Job, auth:Auth,
   const planOnly=!target && !!plan;
   if (planOnly) target=plan;
   if (!target || (plan?.id!==target.id && ![...memory.learning??[],...prior?[]:memory.everyday??[]].some(g=>g.memberId===target.id && authorizedMember(family.graph,g)))) return;
-  const known=memory.learning?.find(g=>g.memberId===target.id)?.fact;
-  if (prior && known && Date.parse(known.validUntil)>Date.now()) return;
   const cipher=seal(config,"learning:"+job.event_key,{
     voice,to:msg.to,text:msg.text,target:target.id,gap:!!prior,planOnly,selfOnly,graph:family.revision
   });
@@ -115,7 +116,7 @@ async function proposal(client:Client,config:Config,job:z.infer<typeof queueEntr
 
   const family=await loadFamily(client,config,job.binding,turn.to,job);
   if (!family || family.revision!==turn.graph) return null;
-  const plan=!turn.gap && memory.plans?.some(g=>g.memberId===turn.target && observed.getTime()>=Date.parse(g.since) && authorizedMember(family.graph,g));
+  const plan = planSubject(family.graph, memory, turn.text, observed);
   const school=!turn.selfOnly && !turn.planOnly && grant && observed.getTime()>=Date.parse(grant.since) && authorizedMember(family.graph,grant);
   const subject = everydaySubject(family.graph, turn.text, turn);
   const everyday=subject && memory.everyday?.some(g=>g.memberId===subject &&
@@ -146,7 +147,7 @@ async function proposal(client:Client,config:Config,job:z.infer<typeof queueEntr
   if (plan && !next && !observation) {
     const check=await client.rpc("wa_check_learning",{job:job.id,claim:job.claim,expected_revision:job.revision});
     if (check.error || !check.data || !enabled(job.binding,turn.to)) return null;
-    next=await observePlan({actor:job.actor,graph:family.graph,memory,member:turn.target,
+    next=await observePlan({actor:job.actor,graph:family.graph,memory,member:plan.id,
       text:turn.text,source,observed,event:job.event},new Date());
   }
   if (!next || (await loadFamily(client,config,job.binding,turn.to,job))?.revision!==turn.graph) return null;

@@ -15,12 +15,12 @@ const observation = z.strictObject({
   previous:z.number().int().nullable(),
 });
 
-export function planSubject(graph:FamilyGraph, memory:Memory, text:string) {
+export function planSubject(graph:FamilyGraph, memory:Memory, text:string, at?:Date) {
   const named=graph.members.filter(m=>mentionsName(text,m.name));
   const person=named.length ? named[0] : graph.members.find(m=>m.linked_user_id===graph.actor);
   if (!person || named.length>1 || namesOtherPerson(text,graph.members.map(m=>m.name),key(person.name))) return;
   const grant=memory.plans?.find(g=>g.memberId===person.id);
-  if (grant && authorizedMember(graph,grant)) return person;
+  if (grant && (!at || at.getTime() >= Date.parse(grant.since)) && authorizedMember(graph,grant)) return person;
 }
 
 type Input = {actor:string; graph:FamilyGraph; memory:Memory; member:string; text:string;

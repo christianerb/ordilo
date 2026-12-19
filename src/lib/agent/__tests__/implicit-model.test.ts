@@ -97,7 +97,7 @@ it.runIf(process.env.ORDILO_CONTEXT_PROBE === "1")("retrieves a paraphrased plan
     topics:[{name:"Probeausflug",status:"Wir nehmen die Fähre.",day:"2026-04-04"}]};
   for(const text of ["Was hatten wir für den Probeausflug nochmal vor?","Wo hab ich die Mappe Sonnenkiesel hingelegt?"]) {
     const localHit=hasLocalHit(memory,text);
-    const result=await converse({actor,received:new Date().toISOString(),text,localHit,allowRecall:localHit,
+    const result=await converse({actor,received:new Date().toISOString(),text,allowRecall:localHit,
       reads:{list:vi.fn(),get:vi.fn()},profile:{preferences:{home:undefined,short:undefined,emojis:undefined},revision:crypto.randomUUID()}});
     expect(result?.privateQuery).toBeDefined();
     const graph = {actor, members:[{id:crypto.randomUUID(),name:"Nia",birthdate:null,linked_user_id:actor}],edges:[]};
