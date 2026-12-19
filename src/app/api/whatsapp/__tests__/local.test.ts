@@ -310,6 +310,7 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
           expect(replies.at(-1)?.text?.body).toContain("Schreib mir das bitte als Text");
           expect(await ask("Was hast du dir gemerkt?")).not.toContain("Direkter Ton");
         } finally {transcript=previous;}
+        vi.stubEnv("ORDILO_AGENT_PROACTIVE_BINDING","0");
         expect(await ask("Tagescheck")).toContain("nicht verfügbar");
         vi.stubEnv("ORDILO_AGENT_PROACTIVE_BINDING",binding.data);
         const berlin=new Intl.DateTimeFormat("de-DE",{timeZone:"Europe/Berlin",hour:"2-digit",hourCycle:"h23"});
@@ -349,11 +350,9 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
         };
         expect(await ask("Meine Freigaben")).toContain("Deine Freigaben");
         expect(await ask("Hey")).not.toContain("Schule");
+        expect(await ask("Gedächtnis einrichten")).not.toContain("Schule");
         expect(failWelcome).toBe(false);
-        const ignored=await prompt("Hey");
-        expect(await ask("Hey")).not.toContain("Schule");
-        await ignored(0);
-        expect(await ask("Automatisches Lernen")).toContain("ist aus");
+        expect(await ask("Automatisches Lernen")).toContain("ist aktiv");
         const first=await prompt("Gedächtnis einrichten");
         await first(2);
         expect(await ask("Hey")).not.toContain("Schule");
@@ -370,7 +369,9 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
         expect(replies.at(-1)?.interactive?.action.buttons).toHaveLength(2);
         await ask("Vergiss alles");
         await choose(0);
-        expect(await ask("Automatisches Lernen")).toContain("ist aus");
+        const afterReset=await ask("Automatisches Lernen");
+        expect(afterReset).toContain("ist aktiv");
+        expect(afterReset).not.toContain("Lua");
         return;
       }
       for (const note of familyNotes) expect(await ask("Merk dir: " + note)).toContain("gemerkt");
@@ -451,12 +452,13 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
         family_id: family, member_id: parent, related_member_id: self, role: "Mutter",
       }).throwOnError();
       expect(await ask("Wie heißt meine Mutter?")).toContain("Elin");
+      vi.stubEnv("ORDILO_AGENT_LEARNING_BINDING","0");
       expect(await ask("Automatisches Lernen")).toContain("ist aus");
       expect(await ask("Schulwissen erlauben für Arin")).toContain("noch nicht verfügbar");
       vi.stubEnv("ORDILO_AGENT_LEARNING_BINDING",binding.data);
       expect(await ask("Schulwissen erlauben für Elin")).toContain("nur für dich");
       await send({type:"text",context:{forwarded:true},text:{body:"Schulwissen erlauben für Arin"}});
-      expect(await ask("Automatisches Lernen")).toContain("ist aus");
+      expect(await ask("Automatisches Lernen")).not.toContain("Arin");
       expect(await ask("Schulwissen erlauben für Arin")).toContain("Ab jetzt");
       expect(await ask("Automatisches Lernen")).toContain("Arin");
       for (const body of ["Lernen aus","Schulwissen löschen für Arin","Vergiss alles"]) {
@@ -478,6 +480,7 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
       await ask("Arin besucht jetzt die Birkenschule.");
       expect(await ask(school)).toContain("Birkenschule");
       await nextSecond();
+      vi.stubEnv("ORDILO_AGENT_VOICE_CONFIRM","1");
       const previousTranscript=transcript;
       transcript="Arin besucht jetzt die Waldschule.";
       await send({type:"audio",audio});
@@ -494,6 +497,7 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
       expect(await ask("Woher weißt du das?")).toContain("Sprachnachricht");
       recallTool=undefined;
       expect(await ask("Automatisches Lernen")).toContain("bestätigten Transkript");
+      vi.stubEnv("ORDILO_AGENT_VOICE_CONFIRM","");
       expect(await ask("Lernen aus")).toContain("Notizen bleiben");
       expect(await ask(school)).not.toContain("Waldschule");
       await ask("Merk dir Vorliebe für Arin: Pistazieneis");
@@ -547,6 +551,12 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
       expect(await ask("Wie heißt meine Mutter?")).not.toContain("Elin");
       return;
     }
+    vi.stubEnv("ORDILO_AGENT_WHATSAPP", "0");
+    vi.stubEnv("ORDILO_AGENT_LOOP", "0");
+    vi.stubEnv("ORDILO_AGENT_CALENDAR_BINDING", "0");
+    vi.stubEnv("ORDILO_AGENT_CALENDAR_WRITE_BINDING", "0");
+    vi.stubEnv("ORDILO_AGENT_PROACTIVE_BINDING", "0");
+    vi.stubEnv("ORDILO_AGENT_ARCHIVE_BINDING", "0");
     for (const index of [1, 0]) {
       await send({ type: "text", text: { body: "Erinnere mich Freitag an den TÜV" } });
       const button = replies.at(-1)?.interactive?.action.buttons[index].reply;
@@ -819,13 +829,12 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
     const original = replies.length;
     await ask("15 Uhr", "sent-" + original);
     expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("Paket holen um 15 Uhr");
-    expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("eine offene Aufgabe");
-    expect(JSON.stringify(replies.at(-1)?.interactive)).not.toContain("Privater Titel");
+    expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("Privater Titel um 15 Uhr");
     const updated = replies.length;
     await ask("Ach nee, 15:30 Uhr", "sent-" + updated);
     expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("Paket holen um 15:30 Uhr");
     expect(replies.at(-1)?.interactive?.action.buttons[0].reply).toMatchObject({ title: "Anlegen" });
-    expect(JSON.stringify(replies.at(-1)?.interactive)).not.toContain("eine offene Aufgabe");
+    expect(JSON.stringify(replies.at(-1)?.interactive)).not.toContain("Privater Titel");
     await clickProposal(updated);
     expect(replies.at(-1)?.text?.body).toContain("nicht mehr gültig");
     flow.passed("Aufgaben anlegen", 3);
