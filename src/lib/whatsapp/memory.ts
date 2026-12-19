@@ -217,8 +217,12 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     if (continuation && !validContinuation(continuation.focus, continuation.current, family, ctxRev, memory.notes))
       return { private: true, text: "Wen genau meinst du?" };
     const now = new Date();
-    const hidePlans = command.kind === "show" && !learningFeatureEnabled(job.binding);
-    const visible = hidePlans ? { ...memory, plans: [] } : memory;
+    const learningDisabled = !learningFeatureEnabled(job.binding);
+    const visible = command.kind === "show" && learningDisabled
+      ? { ...memory, plans: [] }
+      : command.kind === "learningStatus" && learningDisabled
+        ? { ...memory, learningOff: true, learning: [], everyday: [], plans: [] }
+        : memory;
     const plans = command.kind === "show" && family ? plansAt(visible, family.graph, now) : [];
     const result = editMemory(visible, command, now, family?.graph);
     if (plans.length && family && (revision || row.family_revision)) {
@@ -251,7 +255,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       familyRevision: family.revision, conversational: true, memoryRevision: revision ?? undefined, contextRevision: ctxRev ?? undefined };
     const response = { private: true, text: offer && command.kind==="learningOff"
       ? "Alles klar, dann bleibt das automatische Lernen aus." : result.text };
-    if (result.next === undefined) return { ...response, memoryRevision: revision ?? undefined };
+    if (result.next === undefined) return { ...response, memoryRevision: revision ?? undefined, contextRevision: ctxRev ?? undefined };
     const supportsShared = row.family_revision !== undefined;
     const content = seal(config, "outbox:" + job.event_key, { ...response, to });
     if (supportsShared) {

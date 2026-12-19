@@ -2,11 +2,10 @@ import "server-only";
 import { learningFeatureEnabled } from "@/lib/agent/capabilities";
 import { authorizedMember, eligible } from "@/lib/agent/learning";
 import { key } from "@/lib/agent/family-graph";
-import { memorySchema } from "@/lib/agent/memory";
-import { digest, equals, open } from "./config";
+import { digest, equals } from "./config";
 import { readContext } from "./context";
 import { loadFamily, profilesAllowed } from "./family";
-import { memoryKey, memoryStore } from "./memory";
+import { decodeMergedMemory, memoryKey, memoryStore } from "./memory";
 import type { Inbound, Reply } from "./messages";
 
 type Args=Parameters<typeof memoryStore>;
@@ -25,7 +24,7 @@ export async function welcome(client:Args[0],config:Args[1],job:Job,auth:Args[3]
       !auth.scopes.includes("tasks.read")) return;
   const {data,error}=await client.rpc("wa_memory_read",{job:job.id,claim:job.lease});
   if (error || !data || (response.conversational && (response.memoryRevision??null)!==data.revision)) return;
-  const memory=data.sealed && memorySchema.parse(open(config,memoryKey(job.binding,auth),data.sealed));
+  const memory=(data.sealed || data.family_sealed) ? decodeMergedMemory(config,memoryKey(job.binding,auth),auth.family,data) : null;
   if (memory && (memory.learning || memory.plans) && !setup(msg)) return;
   const family=await loadFamily(client,config,job.binding,msg.to,auth);
   if (!family || (response.familyRevision && response.familyRevision!==family.revision)) return;
@@ -44,6 +43,7 @@ export async function welcome(client:Args[0],config:Args[1],job:Job,auth:Args[3]
   response.conversational=true;
   response.familyRevision=family.revision;
   response.memoryRevision=data.revision??undefined;
+  response.contextRevision=(data.context_revision!==undefined?data.context_revision:data.revision)??undefined;
   response.refs={...(response.refs??{visible:[],more:false,filter:{from:null,through:null,match:null}}),
     welcome:{graph:family.revision,memory:data.revision,members:choices.map(m=>m.id)}};
   response.buttons=[...choices.map((m,i)=>({id:token(config,job.event_key,String(i)),
