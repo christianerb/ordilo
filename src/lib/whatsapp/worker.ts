@@ -366,6 +366,12 @@ async function processJob(client: Backend, config: Config, job: Job) {
       const liveRev = useContextRev ? (consent.data.context_revision ?? null) : (consent.data.revision ?? null);
       const expectedRev = useContextRev ? (output.contextRevision ?? null) : (output.memoryRevision ?? null);
       if (liveRev !== expectedRev) return finish("dead");
+      if (output.familyMemoryRevision && consent.data.family_revision !== undefined) {
+        const liveFamRev = output.learnedPlan || consent.data.family_context_revision === undefined
+          ? (consent.data.family_revision ?? null)
+          : (consent.data.family_context_revision ?? null);
+        if (liveFamRev !== output.familyMemoryRevision) return finish("dead");
+      }
     }
     if ((output.deferred || output.fileSearch) && (!job.binding || !conversationalPilot(job.binding, output.to))) return finish("dead");
     if (output.familyRevision) {

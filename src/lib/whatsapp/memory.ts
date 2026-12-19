@@ -17,7 +17,19 @@ import { birthdaysOnDay, routinesForDay, type BriefingBirthday, type BriefingPla
 import { learningFeatureEnabled } from "@/lib/agent/capabilities";
 import { publicProfile, remember } from "@/lib/agent/conversation";
 import { knownHamburg } from "@/lib/agent/school-holidays";
-import { compactMemory, editMemory, memorySchema, type MemoryCommand, type Memory } from "@/lib/agent/memory";
+import {
+  compactMemory,
+  editMemory,
+  hasSharedMemoryData,
+  memorySchema,
+  mergeMemory,
+  personalMemorySchema,
+  sharedFamilyMemorySchema,
+  splitMemory,
+  type Memory,
+  type MemoryCommand,
+  type PersonalMemory,
+} from "@/lib/agent/memory";
 import type { createClient } from "@/lib/supabase/admin";
 import { open, seal, type Config } from "./config";
 import type { Reply } from "./messages";
@@ -30,11 +42,44 @@ export function memoryKey(binding:string, auth:Auth) {
   return "memory:" + JSON.stringify([binding,auth.actor,auth.family,[...auth.scopes].sort()]);
 }
 
+export function familyMemoryKey(familyId: string) {
+  return "family_memory:" + familyId;
+}
+
+export function decodePersonalBlob(config: Pick<Config, "key">, key: string, sealed: string | null): PersonalMemory | Memory | null {
+  if (sealed === null) return null;
+  const raw = open(config, key, sealed);
+  const personal = personalMemorySchema.safeParse(raw);
+  if (personal.success) return personal.data;
+  return memorySchema.parse(raw);
+}
+
+export function decodeMergedMemory(
+  config: Pick<Config, "key">,
+  personalKey: string,
+  familyId: string,
+  row: { sealed: string | null; family_sealed?: string | null },
+): Memory {
+  const personal = decodePersonalBlob(config, personalKey, row.sealed);
+  const shared = row.family_sealed
+    ? sharedFamilyMemorySchema.parse(open(config, familyMemoryKey(familyId), row.family_sealed))
+    : null;
+  return mergeMemory(personal, shared);
+}
+
 export function memoryStore(client: Client, config: Config, job: Job, auth: Auth) {
   const lease = { job: job.id, claim: job.lease };
   const key = memoryKey(job.binding,auth);
+  const famKey = familyMemoryKey(auth.family);
   function contextRev(row: { revision?: string | null; context_revision?: string | null }): string | null {
     return row.context_revision !== undefined ? (row.context_revision ?? null) : (row.revision ?? null);
+  }
+  function familyMemRev(row: { family_revision?: string | null; family_context_revision?: string | null }, strict = false): string | undefined {
+    if (row.family_revision === undefined) return undefined;
+    const rev = strict || row.family_context_revision === undefined
+      ? row.family_revision
+      : row.family_context_revision;
+    return rev ?? undefined;
   }
   function fitText(value: string) {
     return value.length > 3900 ? value.slice(0, 3850).trimEnd() + "\n… (gekürzt)" : value;
@@ -47,26 +92,40 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     }
     return null;
   }
+  function sealSplitFitting(value: Memory, now: Date): { personalCipher: string; familyCipher: string | null } | null {
+    const candidates = [value, compactMemory(value, now, false), compactMemory(value, now, true)];
+    for (const candidate of candidates) {
+      const { personal, shared } = splitMemory(memorySchema.parse(candidate));
+      const personalCipher = seal(config, key, personalMemorySchema.parse(personal));
+      const familyCipher = hasSharedMemoryData(shared)
+        ? seal(config, famKey, sharedFamilyMemorySchema.parse(shared))
+        : null;
+      if (personalCipher.length <= 8192 && (!familyCipher || familyCipher.length <= 8192)) {
+        return { personalCipher, familyCipher };
+      }
+    }
+    return null;
+  }
   async function load() {
     const { data, error } = await client.rpc("wa_memory_read", lease);
     if (error || !data) throw new Error("Memory unavailable");
     return data;
   }
-  function decode(sealed: string | null): Memory {
-    return sealed === null ? { version: 1, notes: [] } : memorySchema.parse(open(config, key, sealed));
+  function decode(row: { sealed: string | null; family_sealed?: string | null }): Memory {
+    return decodeMergedMemory(config, key, auth.family, row);
   }
   async function preferences() {
     if (!auth.scopes.includes("tasks.read")) return {};
     try {
-      const { short, emojis, tone } = decode((await load()).sealed);
+      const { short, emojis, tone } = decode(await load());
       return { short, emojis, tone };
     } catch { return {}; }
   }
   async function about(name: string, to: string) {
     const row = await load();
-    const { sealed, revision } = row;
+    const { revision } = row;
     const ctxRev = contextRev(row);
-    const memory = decode(sealed);
+    const memory = decode(row);
     const family = await loadFamily(client,config,job.binding,to,auth);
     const command = aboutPerson(name, memory.notes, family?.graph);
     if (!command) return;
@@ -76,9 +135,9 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       familyRevision: family?.revision, conversational: true, memoryRevision: revision ?? undefined, contextRevision: ctxRev ?? undefined };
   }
   async function hasSubject(name: string, to: string) {
-    const { sealed } = await load();
+    const row = await load();
     const family = await loadFamily(client,config,job.binding,to,auth);
-    return !!aboutPerson(normalize(name),decode(sealed).notes,family?.graph);
+    return !!aboutPerson(normalize(name),decode(row).notes,family?.graph);
   }
   async function hasProfile(name: string, to: string) {
     await load();
@@ -87,10 +146,10 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
   }
   async function reference(query: FamilyReference, current: string, to: string, focus?: Focus): Promise<Reply> {
     const row = await load();
-    const { sealed, revision } = row;
+    const { revision } = row;
     const ctxRev = contextRev(row);
     const family = await loadFamily(client,config,job.binding,to,auth);
-    const memory = decode(sealed);
+    const memory = decode(row);
     const command = family && resolveReference(query,current,family,memory.notes,ctxRev,focus);
     if (!command || !family) return { private: true, text: "Wen genau meinst du und welche Angabe brauchst du?" };
     const result = editMemory(memory,command,new Date(),family.graph);
@@ -100,38 +159,38 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
   }
   async function recall(query:DetailRead|undefined,current:string,to:string,focus?:Focus):Promise<Reply> {
     const row=await load();
-    const {sealed,revision}=row;
+    const {revision}=row;
     const ctxRev=contextRev(row);
     const family=await loadFamily(client,config,job.binding,to,auth);
-    if (!family || !revision) return {private:true,text:"Ich kann die Angabe gerade nicht zuordnen."};
-    const memory=decode(sealed);
+    if (!family || (!revision && !row.family_revision)) return {private:true,text:"Ich kann die Angabe gerade nicht zuordnen."};
+    const memory=decode(row);
     const now=new Date();
     const result=query && readDetail(query,current,family,memory,ctxRev??revision,now,focus);
     const origin=!query && focus && explainRecall(focus,current,family,memory,ctxRev??revision,now);
     const refs=result ? {visible:[],more:false,filter:{match:null,from:null,through:null},
       familyFocus:{person:result.person,day:result.day,activity:result.activity,graph:family.revision,memory:ctxRev,evidence:result.evidence}} : undefined;
-    return {private:true,conversational:true,familyRevision:family.revision,memoryRevision:revision,contextRevision:ctxRev??undefined,refs,
+    return {private:true,conversational:true,familyRevision:family.revision,memoryRevision:revision??undefined,contextRevision:ctxRev??undefined,familyMemoryRevision:familyMemRev(row),refs,
       text:result?.text || origin || (query?"Für wen suchst du die Angabe? Ich finde gerade nichts Eindeutiges."
         :"Ich kann die Herkunft gerade nicht mehr sicher zuordnen.")};
   }
   async function summary(query: FamilySummary, current: string, to: string): Promise<Reply> {
     const row = await load();
-    const { sealed, revision } = row;
+    const { revision } = row;
     const ctxRev = contextRev(row);
     const family = await loadFamily(client,config,job.binding,to,auth);
     if (!family) return { private: true, text: "Ich kann hier keine Familienprofile lesen." };
-    const text = summarizeFamily(query,current,family.graph,decode(sealed).notes);
+    const text = summarizeFamily(query,current,family.graph,decode(row).notes);
     return { private: true, conversational: true, text: text.length > 3900 ? "Bitte grenze die Frage ein." : text,
       familyRevision: family.revision, memoryRevision: revision ?? undefined, contextRevision: ctxRev ?? undefined };
   }
   async function path(query: z.infer<typeof familyPath>, current: string, to: string): Promise<Reply> {
     const row = await load();
-    const { sealed, revision } = row;
+    const { revision } = row;
     const ctxRev = contextRev(row);
     const family = await loadFamily(client,config,job.binding,to,auth);
     const member = family && resolveSubject(family.graph,query,current);
     if (!member || !family) return { private: true, text: "Wen meinst du genau? Nenn mir bitte einen Namen." };
-    const memory = decode(sealed);
+    const memory = decode(row);
     const command: MemoryCommand = query.field === "names"
       ? { kind: "family", field: "about", person: member.name }
       : resolveFollowUp(query.field,normalize(member.name));
@@ -144,13 +203,13 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
   }
   async function handle(command: MemoryCommand, to: string, continuation?: { focus: Focus; current: string }, current = "", offer?:{graph:string;memory:string|null}): Promise<Reply | null> {
     const row = await load();
-    const { sealed, revision } = row;
+    const { revision } = row;
     const ctxRev = contextRev(row);
     // An explicit reset also works after a key rotation.
     const control = !!offer || command.kind==="planPermission" || command.kind==="everydayPermission" || command.kind==="detail" || command.kind==="show" || command.kind === "learningStatus" || command.kind === "educationPermission";
     const family = control || command.kind === "profiles" || command.kind === "family" || command.kind === "lookup"
       ? await loadFamily(client,config,job.binding,to,auth) : undefined;
-    const memory = decode(command.kind === "clear" ? null : sealed);
+    const memory = command.kind === "clear" ? { version: 1 as const, notes: [] } : decode(row);
     if (offer && (family?.revision!==offer.graph || revision!==offer.memory))
       return {private:true,text:"Deine Angaben haben sich geändert. Mit „Gedächtnis einrichten“ kannst du neu wählen."};
     if (offer && command.kind==="learningOff" && (memory.learning?.length || memory.everyday?.length || memory.plans?.length))
@@ -166,9 +225,10 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
         : memory;
     const plans = command.kind === "show" && family ? plansAt(visible, family.graph, now) : [];
     const result = editMemory(visible, command, now, family?.graph);
-    if (plans.length && family && revision) {
+    if (plans.length && family && (revision || row.family_revision)) {
       return { private: true, conversational: true, learnedPlan: true,
-        familyRevision: family.revision, memoryRevision: revision,
+        familyRevision: family.revision, memoryRevision: revision ?? undefined,
+        familyMemoryRevision: familyMemRev(row, true),
         expires: new Date(Math.min(...plans.map(p => Date.parse(p.expires)))).toISOString(),
         text: fitText(result.text) };
     }
@@ -196,32 +256,52 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     const response = { private: true, text: offer && command.kind==="learningOff"
       ? "Alles klar, dann bleibt das automatische Lernen aus." : result.text };
     if (result.next === undefined) return { ...response, memoryRevision: revision ?? undefined, contextRevision: ctxRev ?? undefined };
+    const supportsShared = row.family_revision !== undefined;
+    const content = seal(config, "outbox:" + job.event_key, { ...response, to });
+    if (supportsShared) {
+      const split = result.next ? sealSplitFitting(result.next, now) : { personalCipher: null, familyCipher: null };
+      // The database limit applies to base64 ciphertext, not character count.
+      if (result.next && !split) {
+        return { private: true, text: "Der Platz für deine Notizen ist voll. Kürze eine Notiz oder lösche eine mit „Vergiss“." };
+      }
+      const { data, error } = await client.rpc("wa_memory_save", {
+        ...lease,
+        expected: revision,
+        sealed_value: split!.personalCipher,
+        content,
+        expected_family: row.family_revision ?? null,
+        family_sealed: split!.familyCipher,
+        update_family: true,
+      });
+      if (error || !data) throw new Error("Memory checkpoint failed");
+      return null;
+    }
     const encrypted = result.next ? sealFitting(result.next, now) : null;
     // The database limit applies to base64 ciphertext, not character count.
     if (result.next && !encrypted) {
       return { private: true, text: "Der Platz für deine Notizen ist voll. Kürze eine Notiz oder lösche eine mit „Vergiss“." };
     }
     const { data, error } = await client.rpc("wa_memory_save", {
-      ...lease, expected: revision, sealed_value: encrypted,
-      content: seal(config, "outbox:" + job.event_key, { ...response, to }),
+      ...lease, expected: revision, sealed_value: encrypted, content,
     });
     if (error || !data) throw new Error("Memory checkpoint failed");
     return null;
   }
   async function hamburg() {
-    try { return knownHamburg(decode((await load()).sealed).notes); }
+    try { return knownHamburg(decode(await load()).notes); }
     catch { return false; }
   }
   async function retrieve(query:PrivateQuery,text:string,to:string,expected:string|null,source?:string|boolean):Promise<Reply> {
     const row=await load();
-    const {sealed,revision}=row;
+    const {revision}=row;
     const ctxRev=contextRev(row);
-    if (!expected || revision!==expected) return {private:true,text:"Da hat sich gerade etwas geändert. Frag mich bitte noch mal."};
-    const memory=decode(sealed);
+    const liveRev = revision ?? row.family_revision ?? null;
+    if (!expected || liveRev!==expected) return {private:true,text:"Da hat sich gerade etwas geändert. Frag mich bitte noch mal."};
+    const memory=decode(row);
     const enabled = learningFeatureEnabled(job.binding);
     const family = await loadFamily(client,config,job.binding,to,auth);
     const local = family ? scopedLocalEvidence(memory, family.graph, text, query) : [];
-    const base={private:true,conversational:true,memoryRevision:expected,contextRevision:ctxRev??undefined};
+    const base={private:true,conversational:true,memoryRevision:revision??undefined,contextRevision:ctxRev??undefined,familyMemoryRevision:familyMemRev(row, true)};
     const makeRefs=(answerText:string)=>{
       const r=remember(text,answerText,ctxRev);
       r.exchange.received=new Date().toISOString();
@@ -243,21 +323,21 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
   async function profile(current?:string) {
     if (!auth.scopes.includes("tasks.read")) throw Error("Profile unavailable");
     const row = await load();
-    const { sealed, revision } = row;
-    const memory = decode(sealed);
+    const { revision } = row;
+    const memory = decode(row);
     return {
       allowRecall:(!!current && hasLocalHit(memory,current)) || (!!current && learningFeatureEnabled(job.binding) && !!memory.plans?.some(g=>g.versions.length)),
       hasDetails:!!memory.details?.length,
       privateNames: familyFacts(memory.notes).map(f => f.person),
       preferences: publicProfile(memory),
-      revision: revision ?? null,
+      revision: revision ?? row.family_revision ?? null,
       contextRevision: contextRev(row),
     };
   }
   async function planningRoutines(day:string,to:string,revision:string) {
     const current=await load();
-    if (current.revision!==revision) return;
-    const memory=decode(current.sealed);
+    if ((current.revision ?? current.family_revision)!==revision) return;
+    const memory=decode(current);
     if (memory.initiative === false || !memory.details?.some(d=>d.kind==="routine")) return;
     const family=await loadFamily(client,config,job.binding,to,auth);
     if (!family) return;
@@ -305,14 +385,14 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
   async function routines(day: string, to?: string) {
     if (!auth.scopes.includes("tasks.read")) throw Error("Profile unavailable");
     const row = await load();
-    const { sealed, revision } = row;
-    const memory = decode(sealed);
+    const { revision } = row;
+    const memory = decode(row);
     const { short, emojis, tone, initiative } = memory;
     const now = new Date();
     const family = to ? await loadFamily(client, config, job.binding, to, auth).catch(() => undefined) : undefined;
     const items = mergeDayRoutines(memory, day, family, now);
     const birthdays: BriefingBirthday[] = family ? birthdaysOnDay(family.graph.members, day) : [];
-    const { plans, plansExpires } = activeBriefingPlans(memory, family, revision, now);
+    const { plans, plansExpires } = activeBriefingPlans(memory, family, revision ?? row.family_revision, now);
     return {
       items,
       birthdays,
@@ -328,8 +408,8 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
   async function weekContext(startDay: string, endDay: string, to: string) {
     if (!auth.scopes.includes("tasks.read")) throw Error("Profile unavailable");
     const row = await load();
-    const { sealed, revision } = row;
-    const memory = decode(sealed);
+    const { revision } = row;
+    const memory = decode(row);
     const { short, emojis, tone } = memory;
     const now = new Date();
     const family = await loadFamily(client, config, job.binding, to, auth).catch(() => undefined);
@@ -342,7 +422,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       routinesByDay[d] = mergeDayRoutines(memory, d, family, now);
       if (family) birthdaysByDay[d] = birthdaysOnDay(family.graph.members, d);
     }
-    const { plans, plansExpires } = activeBriefingPlans(memory, family, revision, now);
+    const { plans, plansExpires } = activeBriefingPlans(memory, family, revision ?? row.family_revision, now);
     return {
       routinesByDay,
       birthdaysByDay,

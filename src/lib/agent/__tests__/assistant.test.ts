@@ -196,7 +196,7 @@ it("returns a calendarOffer when allowCalendarProposal is enabled and exposes pr
 });
 
 it("exposes searchDocuments on private turns, marks fileSearch when used, and omits it in researchOnly", async () => {
-  const searchDocuments = vi.fn(async (_query: string) => ({
+  const searchDocuments = vi.fn(async () => ({
     documents: [{ title: "Mietvertrag", documentType: "contract", summary: "Kündigungsfrist 3 Monate", facts: [], passages: ["Die Kündigungsfrist beträgt 3 Monate."] }],
     totalMatches: 1,
   }));
