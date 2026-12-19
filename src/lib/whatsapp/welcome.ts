@@ -44,6 +44,7 @@ export async function welcome(client:Args[0],config:Args[1],job:Job,auth:Args[3]
   response.conversational=true;
   response.familyRevision=family.revision;
   response.memoryRevision=data.revision??undefined;
+  response.contextRevision=(data.context_revision!==undefined?data.context_revision:data.revision)??undefined;
   response.refs={...(response.refs??{visible:[],more:false,filter:{from:null,through:null,match:null}}),
     welcome:{graph:family.revision,memory:data.revision,members:choices.map(m=>m.id)}};
   response.buttons=[...choices.map((m,i)=>({id:token(config,job.event_key,String(i)),
