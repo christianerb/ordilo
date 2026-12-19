@@ -1,6 +1,7 @@
+import { planGrant, planCommand, controlPlans, plansAt } from "./plan-history";
 import { everydayGrant, everydayCommand, everydayStatus, controlEveryday } from "./everyday";
 import {noteKey,detailSchema,detailCommand,editDetail,showDetails} from "./personal-details";
-import { controlLearning, learningCommand, learningSchema, recallEducation } from "./learning";
+import { authorizedMember, controlLearning, learningCommand, learningSchema, recallEducation } from "./learning";
 import { topicCommand, topicSchema, topicTurn } from "./topics";
 import { key, profileAnswer, type FamilyGraph } from "./family-graph";
 import { type KnowledgeGap, familyAnswer, familyQuestion } from "./family-context";
@@ -10,6 +11,7 @@ export const maxNotes = 20;
 export const memorySchema = z.strictObject({
   version: z.literal(1),
   learning: learningSchema.optional(),
+  plans:z.array(planGrant).max(8).optional(),
   everyday:z.array(everydayGrant).max(20).optional(),
   details:z.array(detailSchema).max(12).optional(),
   topics: z.array(topicSchema).max(5).optional(),
@@ -29,6 +31,8 @@ export function memoryCommand(input: string) {
   if (/^vergiss alles(?:,? was du dir gemerkt hast)?[.!]*$/i.test(text)) return { kind: "clear" } as const;
   const detail=detailCommand(text);
   if (detail) return detail;
+  const plan=planCommand(text);
+  if (plan) return plan;
   const extra=everydayCommand(text);
   if (extra) return extra;
   const learning = learningCommand(text);
@@ -69,15 +73,17 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
         {text:"Die alte Notiz ist gelöscht. "+result.text,next:{...current,notes:remaining}};
       return {text:result.text,next:{...current,notes:remaining,details:result.updated}};
     }
+    case "planPermission": return controlPlans(current,command,now,graph);
     case "everydayPermission": return controlEveryday(current,command,now,graph);
     case "learningOff":
     case "learningStatus":
     case "educationPermission": {
       const result = controlLearning(current.learning ?? [],command,now,graph);
-      if (command.kind==="learningOff") return {text:result.text,next:{...current,learning:[],everyday:[],details:current.details?.filter(d=>!d.source)}};
+      if (command.kind==="learningOff") return {text:result.text,next:{...current,learning:[],everyday:[],plans:[],details:current.details?.filter(d=>!d.source)}};
       if (command.kind==="learningStatus" && graph) {
-        const school=current.everyday?.length && !current.learning?.length ? result.text.split("\n\n").slice(1).join("\n\n") : result.text;
-        return {text:school+"\n\n"+everydayStatus(current,graph)};
+        const school=(current.everyday?.length || current.plans?.length) && !current.learning?.length ? result.text.split("\n\n").slice(1).join("\n\n") : result.text;
+        const permissions=(current.plans??[]).map(g=>authorizedMember(graph,g)?.name).filter(Boolean);
+        return {text:[school,everydayStatus(current,graph),permissions.length?"Pläne für "+permissions.join(", "):""].filter(Boolean).join("\n\n")};
       }
       return result.updated ? {text:result.text, next:{...current,learning:result.updated}} : {text:result.text};
     }
@@ -124,6 +130,7 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
     }
     case "show": {
       const items = [...notes];
+      if (graph) items.push(...plansAt(current,graph,now).map(v=>v.name+" · "+v.statement));
       if (current.details?.length && graph) items.push(...showDetails(current.details,graph,now));
       if (current.learning?.length) items.push("Mit „Automatisches Lernen“ siehst du deine Freigaben und was ich gelernt habe.");
       if (current.topics?.length) items.push("Gespeicherte Themen ("+current.topics.length+"). Frag mich „Meine Themen“.");
