@@ -13,7 +13,7 @@ import { focusFor, validContinuation, type Focus } from "@/lib/agent/family-focu
 import { loadFamily } from "./family";
 import { aboutPerson, familyFacts } from "@/lib/agent/family-context";
 import "server-only";
-import { routinesForDay } from "@/lib/agent/briefing";
+import { birthdaysOnDay, routinesForDay, type BriefingBirthday, type BriefingPlan } from "@/lib/agent/briefing";
 import { learningFeatureEnabled } from "@/lib/agent/capabilities";
 import { publicProfile, remember } from "@/lib/agent/conversation";
 import { knownHamburg } from "@/lib/agent/school-holidays";
@@ -268,12 +268,91 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       .map(d=>d.value);
     return {items,revision:family.revision};
   }
-  async function routines(day: string) {
+  function mergeDayRoutines(memory: Memory, day: string, familyGraph: Awaited<ReturnType<typeof loadFamily>> | undefined, now: Date) {
+    const manual = routinesForDay(memory.notes, day);
+    if (!familyGraph || !memory.details?.some(d => d.kind === "routine")) return manual;
+    const weekday = new Date(day + "T00:00:00Z").getUTCDay() || 7;
+    const seen = new Set(manual.map(n => normalize(n)));
+    const merged = [...manual];
+    for (const member of familyGraph.graph.members) {
+      const details = currentDetails(memory.details, familyGraph.graph, member.name, now);
+      for (const detail of details) {
+        if (detail.kind !== "routine") continue;
+        const routineDays = days(detail.value);
+        if (!routineDays.size || !routineDays.has(weekday)) continue;
+        const label = normalize(detail.value).includes(normalize(member.name))
+          ? detail.value
+          : `${member.name}: ${detail.value}`;
+        const k = normalize(label);
+        if (!seen.has(k) && !seen.has(normalize(detail.value))) {
+          seen.add(k);
+          merged.push(label);
+        }
+      }
+    }
+    return merged;
+  }
+  function activeBriefingPlans(memory: Memory, familyGraph: Awaited<ReturnType<typeof loadFamily>> | undefined, revision: string | null | undefined, now: Date) {
+    if (!familyGraph || !revision || !learningFeatureEnabled(job.binding)) return { plans: [] as BriefingPlan[], plansExpires: undefined as string | undefined };
+    const active = plansAt(memory, familyGraph.graph, now).slice(0, 3);
+    if (!active.length) return { plans: [] as BriefingPlan[], plansExpires: undefined as string | undefined };
+    const names = new Map(familyGraph.graph.members.map(m => [m.id, m.name]));
+    return {
+      plans: active.map(p => ({ person: names.get(p.member), statement: p.statement })),
+      plansExpires: new Date(Math.min(...active.map(p => Date.parse(p.expires)))).toISOString(),
+    };
+  }
+  async function routines(day: string, to?: string) {
     if (!auth.scopes.includes("tasks.read")) throw Error("Profile unavailable");
     const row = await load();
     const { sealed, revision } = row;
-    const {notes,short,emojis,tone,initiative}=decode(sealed);
-    return { items:routinesForDay(notes,day),initiative,preferences:{short,emojis,tone},revision:revision??undefined,contextRevision:contextRev(row)??undefined };
+    const memory = decode(sealed);
+    const { short, emojis, tone, initiative } = memory;
+    const now = new Date();
+    const family = to ? await loadFamily(client, config, job.binding, to, auth).catch(() => undefined) : undefined;
+    const items = mergeDayRoutines(memory, day, family, now);
+    const birthdays: BriefingBirthday[] = family ? birthdaysOnDay(family.graph.members, day) : [];
+    const { plans, plansExpires } = activeBriefingPlans(memory, family, revision, now);
+    return {
+      items,
+      birthdays,
+      plans,
+      plansExpires,
+      familyRevision: family?.revision,
+      initiative,
+      preferences: { short, emojis, tone },
+      revision: revision ?? undefined,
+      contextRevision: contextRev(row) ?? undefined,
+    };
   }
-  return { retrieve, planningRoutines, recall, reference, hasSubject, hasProfile, summary, path, about, preferences, handle, hamburg, profile, routines };
+  async function weekContext(startDay: string, endDay: string, to: string) {
+    if (!auth.scopes.includes("tasks.read")) throw Error("Profile unavailable");
+    const row = await load();
+    const { sealed, revision } = row;
+    const memory = decode(sealed);
+    const { short, emojis, tone } = memory;
+    const now = new Date();
+    const family = await loadFamily(client, config, job.binding, to, auth).catch(() => undefined);
+    const routinesByDay: Record<string, string[]> = {};
+    const birthdaysByDay: Record<string, BriefingBirthday[]> = {};
+    const startMs = Date.parse(startDay + "T00:00:00Z");
+    const endMs = Date.parse(endDay + "T00:00:00Z");
+    for (let ms = startMs; ms <= endMs; ms += 86400000) {
+      const d = new Date(ms).toISOString().slice(0, 10);
+      routinesByDay[d] = mergeDayRoutines(memory, d, family, now);
+      if (family) birthdaysByDay[d] = birthdaysOnDay(family.graph.members, d);
+    }
+    const { plans, plansExpires } = activeBriefingPlans(memory, family, revision, now);
+    return {
+      routinesByDay,
+      birthdaysByDay,
+      plans,
+      plansExpires,
+      familyRevision: family?.revision,
+      preferences: { short, emojis, tone },
+      revision: revision ?? undefined,
+      contextRevision: contextRev(row) ?? undefined,
+    };
+  }
+  return { retrieve, planningRoutines, recall, reference, hasSubject, hasProfile, summary, path, about, preferences, handle, hamburg, profile, routines, weekContext };
 }

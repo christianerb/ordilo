@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { briefingDay, dailyBriefing, routinesForDay } from "../briefing";
+import { birthdaysOnDay, briefingDay, briefingRequest, dailyBriefing, routinesForDay, weeklyBriefing, weeklyBriefingRequest } from "../briefing";
 import { fixtureTask } from "@/lib/ai/evals/agent-dialog";
 
 it("resolves relative days across Berlin midnight", () => {
@@ -68,4 +68,67 @@ it.each([
     expect(hints[0]).toContain(expected);
     if (expected === "16:00") expect(hints[0]).not.toContain("14:00");
   } else expect(hints).toEqual([]);
+});
+it("recognizes natural German day phrasings including übermorgen and rejects compound requests", () => {
+  const now = "2026-12-16T12:00:00Z";
+  expect(briefingDay("Wie sieht mein Tag aus?", now)).toBe("2026-12-16");
+  expect(briefingDay("Wie sieht unser Tag morgen aus?", now)).toBe("2026-12-17");
+  expect(briefingDay("Was ist morgen los?", now)).toBe("2026-12-17");
+  expect(briefingDay("Was steht übermorgen an?", now)).toBe("2026-12-18");
+  expect(briefingDay("Überblick übermorgen", now)).toBe("2026-12-18");
+  expect(briefingRequest("Plan meinen Tag für übermorgen", now)).toEqual({ day: "2026-12-18", planning: true });
+  expect(briefingDay("Überblick", now)).toBeUndefined();
+  expect(briefingDay("Wie sieht mein Tag aus? Trag mir Brot ein.", now)).toBeUndefined();
+});
+
+it("includes family birthdays and active learned plans in daily briefings", async () => {
+  const day = "2026-12-17";
+  const birthdays = birthdaysOnDay([
+    { name: "Mia", birthdate: "2019-12-17" },
+    { name: "Oma Gerda", birthdate: "1890-12-17" },
+    { name: "Leo", birthdate: "2021-05-03" },
+  ], day);
+  expect(birthdays).toEqual([{ name: "Mia", age: 7 }, { name: "Oma Gerda" }]);
+  const list = vi.fn().mockResolvedValue({ tasks: [], nextOffset: null });
+  const result = await dailyBriefing(day, { list, get: vi.fn() }, [], async () => [], false,
+    new Date("2026-12-17T08:00:00Z"), {}, {
+      birthdays,
+      plans: [{ person: "Kai", statement: "Wir nehmen die Fähre um 14 Uhr." }],
+    });
+  expect(result.text).toContain("Geburtstage\n• Mia wird 7!\n• Oma Gerda hat Geburtstag.");
+  expect(result.text).toContain("Eure gemerkten Pläne\n• Kai · Wir nehmen die Fähre um 14 Uhr.");
+});
+
+it("parses and renders a 7-day family weekly overview with numbered task refs", async () => {
+  // 2026-12-16 is a Wednesday; next Monday is 2026-12-21.
+  const now = "2026-12-16T12:00:00Z";
+  expect(weeklyBriefingRequest("Wochenüberblick", now)).toEqual({ startDay: "2026-12-16", endDay: "2026-12-22", nextWeek: false });
+  expect(weeklyBriefingRequest("Was steht diese Woche an?", now)).toEqual({ startDay: "2026-12-16", endDay: "2026-12-22", nextWeek: false });
+  expect(weeklyBriefingRequest("Was steht nächste Woche an?", now)).toEqual({ startDay: "2026-12-21", endDay: "2026-12-27", nextWeek: true });
+  expect(weeklyBriefingRequest("Wie sieht die nächste Woche aus?", now)).toEqual({ startDay: "2026-12-21", endDay: "2026-12-27", nextWeek: true });
+  expect(weeklyBriefingRequest("Zeig mir die Woche", now)).toEqual({ startDay: "2026-12-16", endDay: "2026-12-22", nextWeek: false });
+  expect(weeklyBriefingRequest("nächste Woche", now)).toBeUndefined();
+
+  const tasks = [
+    { ...fixtureTask(1, "Brot kaufen"), due_date: "2026-12-16" },
+    { ...fixtureTask(2, "Geschenk verpacken"), due_date: "2026-12-18" },
+  ];
+  const list = vi.fn().mockResolvedValue({ tasks, nextOffset: null });
+  const week = await weeklyBriefing(
+    "2026-12-16",
+    "2026-12-22",
+    { list, get: vi.fn() },
+    { "2026-12-17": ["Mia: Donnerstags 16 Uhr Schwimmen"] },
+    async () => ["2026-12-18"],
+    {
+      birthdaysByDay: { "2026-12-18": [{ name: "Mia", age: 7 }] },
+      plans: [{ person: "Kai", statement: "Sonntag fahren wir zu Oma." }],
+    },
+  );
+  expect(week.text).toContain("Dein Wochenüberblick (16.12. – 22.12.)");
+  expect(week.text).toContain("Mi, 16.12.\n1. Brot kaufen");
+  expect(week.text).toContain("Do, 17.12.\n• Mia: Donnerstags 16 Uhr Schwimmen");
+  expect(week.text).toContain("Fr, 18.12.\n• Geburtstag: Mia wird 7!\n2. Geschenk verpacken\n• Termin im Familienkalender");
+  expect(week.text).toContain("Eure gemerkten Pläne\n• Kai · Sonntag fahren wir zu Oma.");
+  expect(week.refs?.visible.map(t => t.title)).toEqual(["Brot kaufen", "Geschenk verpacken"]);
 });

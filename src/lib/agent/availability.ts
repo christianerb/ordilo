@@ -76,6 +76,22 @@ export function calendarEventsForDay(rows: unknown, day: string) {
   };
 }
 
+export function calendarSlotsForDay(rows: unknown, day: string) {
+  z.iso.date().parse(day);
+  const items = timedEvent.array().max(maxEvents).parse(rows).filter(row => eventOccursOn(row, day));
+  let hasAllDay = false;
+  const busyIntervals: { start: string; end: string }[] = [];
+  for (const row of items) {
+    if (row.all_day || row.starts_on !== row.ends_on || !row.starts_time || !row.ends_time) {
+      hasAllDay = true;
+    } else {
+      busyIntervals.push({ start: row.starts_time.slice(0, 5), end: row.ends_time.slice(0, 5) });
+    }
+  }
+  busyIntervals.sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
+  return { hasAllDay, busyIntervals };
+}
+
 export async function briefingCalendar(client: ReturnType<typeof createClient>, family: string, day: string) {
   const { data,error } = await client.from("calendar_events")
     .select("id,starts_on,ends_on,recurrence,recurrence_until,recurrence_exceptions,all_day,starts_time,ends_time")
@@ -83,4 +99,13 @@ export async function briefingCalendar(client: ReturnType<typeof createClient>, 
     .limit(maxEvents + 1).abortSignal(AbortSignal.timeout(2500));
   if (error || !data) throw Error("Calendar unavailable");
   return calendarEventsForDay(data, day);
+}
+
+export async function dayCalendarSlots(client: ReturnType<typeof createClient>, family: string, day: string) {
+  const { data, error } = await client.from("calendar_events")
+    .select("id,starts_on,ends_on,recurrence,recurrence_until,recurrence_exceptions,all_day,starts_time,ends_time")
+    .eq("family_id", family).lte("starts_on", day).or(activeFrom(day))
+    .limit(maxEvents + 1).abortSignal(AbortSignal.timeout(2500));
+  if (error || !data) throw Error("Calendar unavailable");
+  return calendarSlotsForDay(data, day);
 }
