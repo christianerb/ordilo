@@ -10,6 +10,7 @@ import { channelTaskReads } from "@/lib/channels/tasks";
 import { digest, equals, open, seal, type Config } from "./config";
 import type { Inbound, Reply } from "./messages";
 import { conversationalPilot, whatsappPilot } from "@/lib/agent/capabilities";
+import { researchReply } from "@/lib/agent/research-plan";
 import { protectedNames } from "@/lib/agent/research";
 import { PlanningError, runAgentTurn } from "@/lib/agent/run";
 import type { Intent, revisionPatch } from "@/lib/agent/contracts";
@@ -290,7 +291,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
             if (results.length < steps.length) {
               return await checkpoint(client, config, job, msg.to, msg.text, results, currentProfile.revision);
             }
-            return { private: true, text: results.map((r, i) => (i + 1) + ". " + r).join("\n\n"),
+            return { private: true, text: researchReply(results),
               conversational: true, memoryRevision: currentProfile.revision ?? undefined };
           }
           return { private: true, text: "Zu deiner Recherche\n" + answer.text, conversational: true,

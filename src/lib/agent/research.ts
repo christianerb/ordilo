@@ -22,6 +22,11 @@ export function publicQuery(message: string, keywords: string[], names: string[]
   const allowed = new Set(terms(cleanMessage.query));
   const selected = [...new Set(keywords.flatMap(terms))];
   if (selected.length > 10 || !selected.some(t => allowed.has(t) && t.length >= 3)) return;
+  // Keep the original-word requirement above. A normalized unit alone is never a search.
+  if (/\bwie hoch (?:ist|sind)\b/iu.test(cleanMessage.query)) {
+    allowed.add("höhe");
+    allowed.add("meter");
+  }
   if (selected.some(t => !/^(?:\p{L}{2,32}|20\d\d)$/u.test(t) || (!allowed.has(t) && !publicWords.has(t)))) return;
   const query = selected.join(" ");
   const safe = sanitizeWebSearchQuery(query, names.map(n => n.toLowerCase()));
