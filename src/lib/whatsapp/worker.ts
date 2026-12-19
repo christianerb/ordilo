@@ -44,7 +44,7 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
   timing: (sample: VoiceTiming) => void, capture:(text:string)=>void): Promise<Reply | null> {
   const info = (text: string) => ({ text, private: false });
   if (/^(hilfe|support)[?!.]?$/i.test(msg.text) && job.binding && auth?.scopes.includes("tasks.read") && conversationalPilot(job.binding, msg.to)) {
-    return { private: true, text: "Sprich mir deine Frage direkt hier ein oder schreib mir. PDFs, JPGs und PNGs bis 4 MB lege ich nach deinem Okay ab. Mit „Suche in meinen Dateien nach Elternabend“ finde ich Stellen aus den letzten 24 Stunden. „Offene Aufgaben“ zeigt deine Liste. Mit „Antwortstil direkt“, „Antwortstil locker“ oder „Antwortstil Standard“ wählst du den Ton. „Automatisches Lernen“ zeigt dir, was ich mir merke (mit „Lernen aus“ schaltest du es ab). " + (watchesEnabled(job.binding,msg.to)?"Bei neuen Aufgaben mit Uhrzeit achte ich auf Überschneidungen und bei Plänen für morgen auf offene Punkte („Mitdenken aus“ oder „Planhinweise aus“ stoppt das). „Tagescheck“ prüft einmalig. ":"") + "„Stopp“ trennt WhatsApp. Hilfe gibt’s bei info@ordilo.de." };
+    return { private: true, text: "Sprich mir deine Frage direkt hier ein oder schreib mir. PDFs, JPGs und PNGs bis 4 MB lege ich nach deinem Okay ab. Mit „Suche in meinen Dateien nach Elternabend“ finde ich Stellen aus den letzten 24 Stunden. „Offene Aufgaben“ zeigt deine Liste, „Wochenüberblick“ deine nächsten sieben Tage. Mit „Antwortstil direkt“, „Antwortstil locker“ oder „Antwortstil Standard“ wählst du den Ton. „Automatisches Lernen“ zeigt dir, was ich mir merke (mit „Lernen aus“ schaltest du es ab). " + (watchesEnabled(job.binding,msg.to)?"Bei neuen Aufgaben mit Uhrzeit achte ich auf Überschneidungen und bei Plänen für morgen auf offene Punkte („Mitdenken aus“ oder „Planhinweise aus“ stoppt das). „Tagescheck“ prüft einmalig. ":"") + "„Stopp“ trennt WhatsApp. Hilfe gibt’s bei info@ordilo.de." };
   }
   if (/^(hilfe|support)[?!.]?$/i.test(msg.text)) return info("Schreib „Offene Aufgaben“ oder „Stopp“ zum Trennen. Hilfe bekommst du bei info@ordilo.de.");
   if (msg.command === "stop") return info("WhatsApp ist getrennt.");
@@ -321,22 +321,31 @@ async function processJob(client: Backend, config: Config, job: Job) {
       if (!job.binding || !current?.scopes.includes("tasks.read") || !output.reminder || !output.deferred ||
           !output.expires || !conversationalPilot(job.binding, output.to)) return finish("dead");
       const { dailyBriefing } = await import("@/lib/agent/briefing");
+      const { briefingCalendar } = await import("@/lib/agent/availability");
       const { memoryStore } = await import("./memory");
-      const routines = await memoryStore(client, config, { ...job, binding: job.binding }, current).routines(output.briefing);
+      const routines = await memoryStore(client, config, { ...job, binding: job.binding }, current).routines(output.briefing, output.to);
+      const calendarRead = calendarReadEnabled(job.binding);
+      const dayCal = calendarRead ? () => briefingCalendar(client, current.family, output.briefing!) : undefined;
       const channel = { provider: "whatsapp" as const, binding: job.binding, digest: job.subject };
       const reads=channelTaskReads(client,channel);
       if (output.watch) {
         const { watchHint }=await import("@/lib/agent/watch");
-        const hint=await watchHint(output.briefing,reads,routines.items,new Date(output.expires));
+        const hint=await watchHint(output.briefing,reads,routines.items,new Date(output.expires),dayCal);
         console.info("whatsapp.watch",{outcome:hint?"conflict":"quiet"});
         if (!hint) return finish("dead");
         output.text=hint;
       } else {
-        const briefing=await dailyBriefing(output.briefing,reads,routines.items,undefined,false,new Date(),routines.preferences);
+        const briefing=await dailyBriefing(
+          output.briefing,reads,routines.items,dayCal,false,new Date(),routines.preferences,
+          { birthdays: routines.birthdays, plans: routines.plans },
+        );
         output.text=briefing.text;
       }
       output.conversational = true;
+      output.calendarRead = calendarRead;
+      output.familyRevision = routines.familyRevision;
       output.memoryRevision = routines.revision;
+      output.contextRevision = routines.contextRevision;
     }
     if (job.research_parent && (!job.binding || !conversationalPilot(job.binding, output.to) ||
         !webSearchEnabled())) return finish("dead");

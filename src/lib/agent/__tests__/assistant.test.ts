@@ -149,3 +149,48 @@ it("offers public research despite a matching private topic, without inserting i
       text, allowRecall:hasLocalHit(memory,text), privateNames:async()=>["Mia"]});
   } finally { vi.unstubAllEnvs(); }
 });
+
+it("returns a calendarOffer when allowCalendarProposal is enabled and exposes privacy-safe dayAvailability", async () => {
+  const proposal = {
+    action: "create" as const,
+    title: "Kinderarzt",
+    day: "2027-10-12",
+    start: "14:00",
+    end: "15:00",
+    newDay: null,
+    repeat: "none" as const,
+  };
+  vi.mocked(runLoop).mockResolvedValueOnce({ kind: "calendarProposal", proposal });
+  const offered = await converse({ actor: "actor", profile, reads, received, text: "Trag Kinderarzt ein", allowCalendarProposal: true });
+  expect(offered?.calendarOffer).toEqual(proposal);
+
+  const timedTasks = {
+    list: vi.fn(async () => ({ tasks: [{ ...day[0], title: "15:00 Geheim" }], nextOffset: null })),
+    get: vi.fn(),
+  };
+  vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+    const avail = await input.reads.dayAvailability.read({ day: "2027-10-12" }, signal);
+    expect(avail).toEqual({
+      day: "2027-10-12",
+      hasAllDay: false,
+      busyIntervals: [{ start: "10:00", end: "11:00" }],
+      routineTimes: ["16:00"],
+      taskTimes: ["15:00"],
+      openTaskCount: 1,
+      incomplete: false,
+    });
+    expect(JSON.stringify(avail)).not.toContain("Geheim");
+    expect(JSON.stringify(avail)).not.toContain(day[0].id);
+    return { kind: "answer", text: "Zwischen 11 und 15 Uhr ist frei." };
+  });
+  const checked = await converse({
+    actor: "actor",
+    profile,
+    reads: timedTasks,
+    received,
+    text: "Wann habe ich am 12.10. Luft?",
+    daySlots: async () => ({ hasAllDay: false, busyIntervals: [{ start: "10:00", end: "11:00" }], routineTimes: ["16:00"] }),
+  });
+  expect(checked?.calendarRead).toBe(true);
+  expect(checked?.refs?.exchange?.answer).toBe("");
+});

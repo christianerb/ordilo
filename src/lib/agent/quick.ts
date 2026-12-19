@@ -7,7 +7,9 @@ type QuickRequest =
   | { kind: "reminder"; at: string; subject: string };
 
 function taskDay(time: number, day: string) {
-  return berlinDay(new Date(day.toLowerCase() === "morgen" ? nextBerlinMidnight(time) : time));
+  const lower = day.toLowerCase();
+  if (lower === "übermorgen") return berlinDay(new Date(nextBerlinMidnight(nextBerlinMidnight(time))));
+  return berlinDay(new Date(lower === "morgen" ? nextBerlinMidnight(time) : time));
 }
 
 const durations = new Map([
@@ -21,6 +23,8 @@ function spokenRequest(raw: string) {
   return raw.trim().replace(/[,!.?…]\s*(?:vielen dank|danke(?:\s*schön| dir)?)[.!?]*$/iu, "")
     .replace(/[.!?]+$/, "").replace(/^(?:(?:hey|hallo|hi|moin)[ ,]+)?ordilo[ ,]+/i, "").replace(/^bitte /i, "")
     .replace(/^(?:lege?|erstelle?) (?:mir )?(?:bitte )?eine (?:neue )?aufgabe für (heute|morgen)(?: an)?[:,] /i, "Aufgabe für $1, ")
+    .replace(/^(erinnere? mich (?:bitte )?in )einer halben stunde(?= )/iu, "$130 minuten")
+    .replace(/^(erinnere? mich (?:bitte )?in )einer viertelstunde(?= )/iu, "$115 minuten")
     .replace(/^(erinnere? mich (?:bitte )?in )(\p{L}+)(?= (?:minuten?|stunden?) )/iu,
       (original, prefix: string, word: string) => {
         const amount = durations.get(word.toLowerCase());
@@ -34,7 +38,7 @@ export function quickRequest(raw: string, received: string): QuickRequest | unde
   if (!Number.isFinite(time) || text.length > 200) return;
   const request = /^kannst du mir (?:bitte )?(.+) (?:zeigen|nennen)$/i.exec(text);
   const subjectText = request?.[1] ?? text.replace(/^(?:zeige?|nenne?) mir (?:bitte )?/i, "");
-  const list = /^(?:(?:die|unsere) )?offenen? aufgaben(?: (?:für )?(heute|morgen))?$/i.exec(subjectText);
+  const list = /^(?:(?:die|unsere) )?offenen? aufgaben(?: (?:für )?(heute|morgen|übermorgen))?$/iu.exec(subjectText);
   if (list) {
     const day = list[1] ? taskDay(time, list[1]) : null;
     return { kind: "direct", intent: { action: "list", match: null, title: null, due: null,

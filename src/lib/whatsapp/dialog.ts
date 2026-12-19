@@ -22,12 +22,13 @@ import { checkpoint, researchSteps, researchCommand, researchJob } from "./backg
 import { socialTurn, socialReply, socialDepth, correction } from "@/lib/agent/voice";
 import { memoryStore } from "./memory";
 import { directReply, missingTaskTime, timedTaskRequest } from "@/lib/agent/replies";
-import { briefingRequest, dailyBriefing } from "@/lib/agent/briefing";
-import { draftFollowUp, resolveDraftClock, retimeTitle } from "@/lib/agent/task-clock";
+import { briefingRequest, dailyBriefing, weeklyBriefing, weeklyBriefingRequest } from "@/lib/agent/briefing";
+import { draftFollowUp, resolveDraftClock, retimeTitle, singleClockTime } from "@/lib/agent/task-clock";
+import { calendarWrites } from "./permissions";
 import { quickRequest } from "@/lib/agent/quick";
 import { ordinaryReminder, planTurn } from "@/lib/agent/plan";
 import { readContext } from "./context";
-import { briefingCalendar, busyDays } from "@/lib/agent/availability";
+import { briefingCalendar, busyDays, dayCalendarSlots } from "@/lib/agent/availability";
 import { holidays } from "./holidays";
 import { pointTime } from "@/lib/agent/initiative";
 import { watchesEnabled, offerReminder, offerSeries, scheduledBriefing } from "./reminders";
@@ -197,12 +198,14 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     }
     const { day, planning } = conversational && !msg.part && !msg.context
       ? briefingRequest(msg.text, job.received_at) : { day: undefined, planning: false };
+    const week = !day && conversational && !msg.part && !msg.context && !job.research_parent
+      ? weeklyBriefingRequest(msg.text, job.received_at) : undefined;
     const standalone = quick?.kind === "direct";
     const clock = conversational && !msg.part && !job.research_parent ? draftFollowUp(msg.text, job.received_at) : undefined;
-    const chat = !!job.research_parent || conversational && !day && !quick && !msg.part && (msg.context || !timedTaskRequest(msg.text));
+    const chat = !!job.research_parent || conversational && !day && !week && !quick && !msg.part && (msg.context || !timedTaskRequest(msg.text));
     const [history, pending, profile] = await Promise.all([
-      !job.research_parent && !day && !standalone && auth.scopes.includes("tasks.read") ? client.rpc("wa_agent_context", source) : null,
-      !job.research_parent && !day && !standalone && propose && !msg.part ? client.rpc("wa_revision_sources", source) : null,
+      !job.research_parent && !day && !week && !standalone && auth.scopes.includes("tasks.read") ? client.rpc("wa_agent_context", source) : null,
+      !job.research_parent && !day && !week && !standalone && propose && !msg.part ? client.rpc("wa_revision_sources", source) : null,
       chat && !msg.context ? memoryStore(client, config, job, auth).profile(!job.research_parent && !msg.forwarded && !msg.afterFile && !msg.run ? msg.text : undefined)
         .catch(() => { throw new PlanningError("Profile unavailable"); }) : null,
     ]);
@@ -249,11 +252,32 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       return revise(clock.due ? { title, due_date: clock.due } : { title }, true);
     }
     if (day) {
-      const routines = await memoryStore(client, config, job, auth).routines(day);
+      const routines = await memoryStore(client, config, job, auth).routines(day, msg.to);
       const calendarRead = calendarReadEnabled(job.binding);
       const result = await dailyBriefing(day, reads, routines.items,
-        calendarRead ? () => briefingCalendar(client, auth.family, day) : undefined, planning,new Date(),routines.preferences);
-      return { ...result, private: true, conversational: true, calendarRead, memoryRevision: routines.revision, contextRevision: routines.contextRevision };
+        calendarRead ? () => briefingCalendar(client, auth.family, day) : undefined, planning, new Date(), routines.preferences,
+        { birthdays: routines.birthdays, plans: routines.plans });
+      const hasPlans = routines.plans.length > 0 && !!routines.plansExpires && !!routines.familyRevision && !!routines.revision;
+      return { ...result, private: true, conversational: true, calendarRead,
+        familyRevision: routines.familyRevision, memoryRevision: routines.revision, contextRevision: routines.contextRevision,
+        ...(hasPlans ? { learnedPlan: true, expires: routines.plansExpires } : {}) };
+    }
+    if (week) {
+      const weekCtx = await memoryStore(client, config, job, auth).weekContext(week.startDay, week.endDay, msg.to);
+      const calendarRead = calendarReadEnabled(job.binding);
+      const result = await weeklyBriefing(
+        week.startDay,
+        week.endDay,
+        reads,
+        weekCtx.routinesByDay,
+        calendarRead ? () => busyDays(client, auth.family, week.startDay, week.endDay) : undefined,
+        { birthdaysByDay: weekCtx.birthdaysByDay, plans: weekCtx.plans },
+        weekCtx.preferences,
+      );
+      const hasPlans = weekCtx.plans.length > 0 && !!weekCtx.plansExpires && !!weekCtx.familyRevision && !!weekCtx.revision;
+      return { ...result, private: true, conversational: true, calendarRead,
+        familyRevision: weekCtx.familyRevision, memoryRevision: weekCtx.revision, contextRevision: weekCtx.contextRevision,
+        ...(hasPlans ? { learnedPlan: true, expires: weekCtx.plansExpires } : {}) };
     }
     const focus = profilesAllowed(job.binding, msg.to) && !job.research_parent && !msg.part
       ? context?.familyFocus : undefined;
@@ -269,6 +293,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           allowFamilyDocuments: archiveEnabled(job.binding) && calendarReadEnabled(job.binding),
           allowRecall:currentProfile.allowRecall,
           isolated: !!(msg.forwarded || msg.afterFile || msg.run),
+          allowCalendarProposal: calendarWrites(job.binding, msg.to, auth.scopes) && !job.research_parent && !msg.part && !msg.afterFile,
           allowFamilyDetails:currentProfile.hasDetails,
           allowFamilySource:!!focus?.evidence && focusMatch,
           canRepeatField: !!focus?.field && focusMatch,
@@ -278,6 +303,19 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           researchOnly: !!job.research_parent, originalRequest: job.research_parent ? msg.text : undefined, pendingTasks: sources.length, listedTasks: context?.visible.length,
           calendar: calendarReadEnabled(job.binding)
             ? (from, through) => busyDays(client, auth.family, from, through) : undefined,
+          daySlots: calendarReadEnabled(job.binding)
+            ? async (slotDay: string) => {
+                const [cal, dayRoutines] = await Promise.all([
+                  dayCalendarSlots(client, auth.family, slotDay),
+                  memoryStore(client, config, job, auth).routines(slotDay, msg.to).catch(() => ({ items: [] as string[] })),
+                ]);
+                return {
+                  hasAllDay: cal.hasAllDay,
+                  busyIntervals: cal.busyIntervals,
+                  routineTimes: dayRoutines.items.map(singleClockTime).filter((t): t is string => !!t).sort(),
+                };
+              }
+            : undefined,
           privateNames: async () => {
             const names = await client.from("family_members").select("name,linked_user_id").eq("family_id", auth.family);
             if (names.error || !names.data) throw Error("Privacy filter unavailable");
@@ -326,6 +364,11 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         }
         if (answer?.holidayOffer) {
           return await holidays(client, config, { ...job, binding: job.binding }, auth, msg, answer.holidayOffer) ?? stale;
+        }
+        if (answer?.calendarOffer) {
+          if (!calendarWrites(job.binding, msg.to, auth.scopes)) return stale;
+          const { proposeCalendarAction } = await import("./calendar-actions");
+          return proposeCalendarAction(client, config, job, auth.family, answer.calendarOffer);
         }
         if (answer?.reminderOffer) {
           const safe = await ordinaryReminder(auth.actor, msg.text, answer.reminderOffer, job.received_at);

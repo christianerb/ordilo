@@ -38,3 +38,12 @@ it.each([
 ])("resolves daytime after a Berlin offset change on %s",(start,expected)=>{
   expect(scheduledBriefing("Morgenbriefing morgen um 9 Uhr",start,true)?.at).toBe(expected);
 });
+it("detects a task colliding with a calendar interval without exposing titles", async () => {
+  const reads = { list: vi.fn().mockResolvedValue({ tasks: [{ ...fixtureTask(1, "Privat 15:00 Abholung"), due_date: day }], nextOffset: null }), get: vi.fn() };
+  const hint = await watchHint(day, reads, [], due, async () => ({
+    dates: [day],
+    events: [{ kind: "calendar", day, start: "14:30", end: "16:00" }],
+  }));
+  expect(hint).toContain("15:00");
+  expect(hint).not.toContain("Privat");
+});

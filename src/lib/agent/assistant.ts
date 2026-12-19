@@ -3,6 +3,7 @@ import { z } from "zod";
 import { webSearchEnabled } from "./capabilities";
 import { masked, conversationWindow, remember, type publicProfile } from "./conversation";
 import { runLoop, type ReadTool } from "./loop";
+import { singleClockTime } from "./task-clock";
 import { taskTools, type TaskReads } from "./tasks";
 import { browserTool } from "./browser";
 import { webTool } from "./research";
@@ -12,18 +13,26 @@ import { voice } from "./voice";
 import type { Exchange } from "./contracts";
 
 const dates = z.strictObject({ from: z.iso.date(), through: z.iso.date() });
+const singleDay = z.strictObject({ day: z.iso.date() });
 const holiday = holidayRequest.omit({ write: true });
 type Profile = { preferences: ReturnType<typeof publicProfile>; revision: string | null; contextRevision?: string | null };
+export type DaySlots = {
+  hasAllDay: boolean;
+  busyIntervals: { start: string; end: string }[];
+  routineTimes: string[];
+};
 type Input = {
   actor: string; received: string; text: string; profile: Profile;
   canRepeatField?: boolean;
   allowRecall?:boolean;
   isolated?: boolean;
+  allowCalendarProposal?: boolean;
   allowFamilyDetails?:boolean;
   allowFamilySource?:boolean;
   allowFamilyDocuments?: boolean;
   allowFamilyFollowUp?: boolean; allowFamily?: boolean; researchOnly?: boolean; originalRequest?: string; pendingTasks?: number; listedTasks?: number;
   calendar?: (from: string, through: string) => Promise<string[]>;
+  daySlots?: (day: string) => Promise<DaySlots>;
   privateNames?: () => Promise<string[]>; previous?: Exchange; reads: TaskReads;
 };
 
@@ -81,6 +90,31 @@ export async function converse(input: Input) {
       return { from, through, occupied };
     },
   };
+  const daySlots = input.daySlots;
+  if (daySlots) reads.dayAvailability = {
+    description: "Belegte Zeitfenster im Familienkalender sowie Uhrzeiten offener Aufgaben und Routinen an einem einzelnen Tag. Keine Titel oder Details.",
+    input: singleDay,
+    async read(args) {
+      const { day } = singleDay.parse(args);
+      const [slots, dayTasks] = await Promise.all([
+        daySlots(day),
+        tasks.search({ from: day, through: day, match: null }),
+      ]);
+      calendarRead = true;
+      const taskTimes = dayTasks
+        ? dayTasks.visible.map(t => singleClockTime(t.title)).filter((t): t is string => !!t).sort()
+        : [];
+      return {
+        day,
+        hasAllDay: slots.hasAllDay,
+        busyIntervals: slots.busyIntervals,
+        routineTimes: slots.routineTimes,
+        taskTimes,
+        openTaskCount: dayTasks ? dayTasks.visible.length : null,
+        incomplete: dayTasks ? dayTasks.more : true,
+      };
+    },
+  };
   const sources = new Set<string>();
   const evidence: string[] = [];
   let searchFallback = "";
@@ -117,7 +151,7 @@ export async function converse(input: Input) {
     allowFamilyDetails:input.allowFamilyDetails,allowFamilySource:input.allowFamilySource,
     allowFamilyDocuments: input.allowFamilyDocuments,
     allowFamilyFollowUp: hasSubject,
-    allowFamily: !!input.allowFamily && !input.researchOnly, researchOnly: input.researchOnly, allowReminder, received, allowHolidayProposal: !input.researchOnly && !!known,
+    allowFamily: !!input.allowFamily && !input.researchOnly, researchOnly: input.researchOnly, allowReminder, allowCalendarProposal: !!input.allowCalendarProposal && !input.researchOnly, received, allowHolidayProposal: !input.researchOnly && !!known,
     instructions: voice(received, preferences, previous) + (hasSubject ? `
 ${input.canRepeatField ? "Das vorige Thema kann lokal wiederverwendet werden" +
   ". Wenn nur die Person wechselt, auch bei Sprachwechsel, nutze familyRead mit field previous und dem neuen Namen. Das Thema gilt auch, wenn die vorige Antwort offen blieb." :
@@ -148,6 +182,8 @@ Für eine Ferienplanung prüfe die Ferientermine. Wenn ihr gemeinsam plant und b
 gleiche den Zeitraum von dir aus mit busyDays ab. Erkläre kurz, wo es Überschneidungen gibt.
 Ohne erfolgreiche Abfrage keine Aussage zu Terminen. Nutze bei Fragen zur Auslastung auch deadlines.
 Offene Aufgaben sagen nichts über freie Kalendertage aus. Prüfe Belege intern. Keine Quellenangaben, Fußnoten, Domains oder technischen Hinweise in der Antwort.
+Für Fragen nach freien Uhrzeiten oder ob ein Termin an einem bestimmten Tag passt, nutze dayAvailability, sofern verfügbar. Nenne freie Lücken und belegte Zeitfenster klar, ohne Titel zu erfinden.
+Bei einem ausdrücklichen Wunsch, einen Termin in den Familienkalender einzutragen, zu verschieben oder zu löschen (mit klarem Titel, Datum und bei Eintragen/Verschieben einer Uhrzeit), nutze direkt calendarProposal, sofern verfügbar. Fehlen Datum oder Uhrzeit, frage mit finish nach. Eine normale Aufgabe gehört zu tasks, nicht zu calendarProposal.
 Wenn die letzte Ferienauskunft in den Kalender soll, nutze direkt holidayProposal, sofern verfügbar.
 Für Ferien im Kalender kann man direkt „Trag die Herbstferien ein“ schreiben. Für Dokumente kann man auf die Ablagebestätigung antworten.`,
     message: JSON.stringify({ current: masked(text), previous, earlier, home: preferences.home, pendingTasks: input.pendingTasks, listedTasks: input.listedTasks }),
@@ -190,6 +226,10 @@ Für Ferien im Kalender kann man direkt „Trag die Herbstferien ein“ schreibe
   if (decision.kind === "holidayProposal") {
     if (!known) throw Error("No verified holiday");
     return { holidayOffer: known };
+  }
+  if (decision.kind === "calendarProposal") {
+    if (!input.allowCalendarProposal || input.researchOnly) throw Error("Unexpected calendar proposal");
+    return { calendarOffer: decision.proposal };
   }
   if (decision.kind === "reminder") return { reminderOffer: decision.reminder };
   if (searchFallback && !sources.size) return { private: true, text: searchFallback };

@@ -21,8 +21,8 @@ it("expires each turn individually, caps history and invalidates on edits",()=>{
   const received="2026-12-16T12:00:00Z";
   const revision=crypto.randomUUID();
   const previous={question:"this",answer:"never",revision,received,
-    earlier:["a","b","c"].map(text=>({text,at:"2026-12-16T11:50:00Z"}))};
-  expect(recentTurns(previous,revision,received).map(t=>t.text)).toEqual(["b","c","this"]);
+    earlier:["a","b","c","d","e","f"].map(text=>({text,at:"2026-12-16T11:50:00Z"}))};
+  expect(recentTurns(previous,revision,received).map(t=>t.text)).toEqual(["b","c","d","e","f","this"]);
   expect(recentTurns(previous,revision,"2026-12-16T12:21:00Z")).toEqual([{text:"this",at:received}]);
   expect(recentTurns(previous,null,received)).toEqual([]);
   expect(recentTurns(previous,revision,"2026-12-16T12:30:00Z")).toEqual([]);

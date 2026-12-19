@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { calendarEventsForDay, occupied, overlapNotice } from "../availability";
+import { calendarEventsForDay, calendarSlotsForDay, occupied, overlapNotice } from "../availability";
 
 const event = { title: "Privat", starts_on: "2027-10-04", ends_on: "2027-10-04", recurrence: "weekly",
   recurrence_until: null, recurrence_exceptions: ["2027-10-11"] };
@@ -30,4 +30,16 @@ it("projects only authorized intervals on actual recurrence days", () => {
   expect(calendarEventsForDay([row],day)).toEqual({ dates: [day], events: [{ kind: "calendar", day, start: "15:00", end: "16:00" }] });
   expect(calendarEventsForDay([row],"2027-10-11")).toEqual({ dates: [], events: [] });
   expect(calendarEventsForDay([{ ...row, all_day: true }],day)).toEqual({ dates: [day], events: [] });
+});
+it("reports both all-day presence and sorted busy intervals on mixed days without revealing titles", () => {
+  const day = "2027-10-18";
+  const allDay = { ...event, id: "00000000-0000-4000-8000-000000000002", all_day: true, starts_time: null, ends_time: null };
+  const afternoon = { ...event, id: "00000000-0000-4000-8000-000000000001", all_day: false, starts_time: "15:00:00", ends_time: "16:00:00" };
+  const morning = { ...event, id: "00000000-0000-4000-8000-000000000003", all_day: false, starts_time: "09:30:00", ends_time: "10:15:00" };
+  const slots = calendarSlotsForDay([afternoon, allDay, morning], day);
+  expect(slots).toEqual({
+    hasAllDay: true,
+    busyIntervals: [{ start: "09:30", end: "10:15" }, { start: "15:00", end: "16:00" }],
+  });
+  expect(JSON.stringify(slots)).not.toContain("Privat");
 });

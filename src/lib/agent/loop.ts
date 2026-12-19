@@ -21,6 +21,16 @@ const reminder = z.strictObject({
 const relativeReminder = reminder.omit({ at: true }).extend({
   minutes: z.number().int().positive().max(23 * 60),
 });
+export const calendarProposal = z.strictObject({
+  action: z.enum(["create", "move", "delete"]),
+  title: z.string().trim().min(1).max(160).regex(/^[^\p{Cc}\p{Cf}]+$/u),
+  day: z.iso.date(),
+  start: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/).nullable(),
+  end: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/).nullable(),
+  newDay: z.iso.date().nullable(),
+  repeat: z.enum(["none", "weekly", "biweekly", "monthly", "yearly"]).nullable(),
+});
+export type CalendarProposal = z.infer<typeof calendarProposal>;
 const familyRead = familyIntent.extend({
   field: z.enum([...familyIntent.shape.field.options, "previous"]),
   person: familyReference.shape.person.nullable(),
@@ -44,10 +54,11 @@ export type LoopInput = {
   allowFamilyFollowUp?: boolean;
   received?: string;
   allowReminder?: boolean;
+  allowCalendarProposal?: boolean;
   allowHolidayProposal?: boolean;
   reads: Record<string, ReadTool>;
 };
-export type Decision = {kind:"recallPrivate";query:PrivateQuery} | {kind:"memorySource"} | {kind:"personalDetail";query:DetailRead} | { kind: "familyReference"; query: z.infer<typeof familyReference> } | { kind: "familySummary"; query: z.infer<typeof familySummary> } | { kind: "familyDocument"; query: z.infer<typeof familyDocument> } | { kind: "familyPath"; query: z.infer<typeof familyPath> } | { kind: "familyFollowUp"; field: z.infer<typeof followFamily>["field"] } | { kind: "family"; intent: FamilyIntent } | { kind: "answer"; text: string } | { kind: "tasks" } | { kind: "holidayProposal" } | { kind: "reminder"; reminder: z.infer<typeof reminder> };
+export type Decision = {kind:"recallPrivate";query:PrivateQuery} | {kind:"memorySource"} | {kind:"personalDetail";query:DetailRead} | { kind: "familyReference"; query: z.infer<typeof familyReference> } | { kind: "familySummary"; query: z.infer<typeof familySummary> } | { kind: "familyDocument"; query: z.infer<typeof familyDocument> } | { kind: "familyPath"; query: z.infer<typeof familyPath> } | { kind: "familyFollowUp"; field: z.infer<typeof followFamily>["field"] } | { kind: "family"; intent: FamilyIntent } | { kind: "answer"; text: string } | { kind: "tasks" } | { kind: "holidayProposal" } | { kind: "calendarProposal"; proposal: CalendarProposal } | { kind: "reminder"; reminder: z.infer<typeof reminder> };
 
 // Only trusted server code registers tools. No user or model input selects
 // credentials, an actor, a channel, or a destination for a write.
@@ -57,7 +68,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
   const deadline = Date.now() + 53000;
   const browserTurns = 8;
   const reads = Object.fromEntries(Object.entries(input.reads).map(([name, spec]) => {
-    if (!/^[a-z][A-Za-z0-9_]{0,40}$/.test(name) || ["recallPrivate", "finish", "tasks", "reminder", "relativeReminder", "holidayProposal", "familyPath", "familyDocument", "familySummary", "familyReference", "familyRead", "familyFollowUp","personalDetail","memorySource"].includes(name)) throw Error("Invalid tool");
+    if (!/^[a-z][A-Za-z0-9_]{0,40}$/.test(name) || ["recallPrivate", "finish", "tasks", "reminder", "relativeReminder", "holidayProposal", "calendarProposal", "familyPath", "familyDocument", "familySummary", "familyReference", "familyRead", "familyFollowUp","personalDetail","memorySource"].includes(name)) throw Error("Invalid tool");
     return [name, tool({
       description: spec.description, inputSchema: spec.input,
       execute: async args => {
@@ -117,6 +128,10 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
         description: "Den zuletzt recherchierten Hamburger Ferienzeitraum zum Eintragen vorschlagen. Nur auf ausdrücklichen Wunsch.",
         inputSchema: handoff,
       }) } : {}),
+      ...(input.allowCalendarProposal && !input.researchOnly ? { calendarProposal: tool({
+        description: "First step only, any language. Propose adding, moving, or deleting a family calendar appointment for explicit 1-tap confirmation. Requires explicit calendar intent and a clear title and date; for create/move also require start time (HH:MM). Never invent missing dates or times; use finish to ask instead. Only set newDay on move, only set repeat on create.",
+        inputSchema: calendarProposal,
+      }) } : {}),
       ...(input.allowReminder ? { reminder: tool({
         description: "Einmalige Erinnerung mit absoluter Uhrzeit zur Bestätigung vorschlagen. at ist ISO-Zeit mit korrektem UTC-Offset. text ist der Inhalt.",
         inputSchema: reminder,
@@ -163,6 +178,9 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
   if (call.toolName === "holidayProposal" && input.allowHolidayProposal && result.steps.length === 1) {
     handoff.parse(call.input);
     return { kind: "holidayProposal" };
+  }
+  if (call.toolName === "calendarProposal" && input.allowCalendarProposal && !input.researchOnly && result.steps.length === 1) {
+    return { kind: "calendarProposal", proposal: calendarProposal.parse(call.input) };
   }
   if (call.toolName === "relativeReminder" && input.allowReminder && input.received && result.steps.length === 1) {
     const { minutes, text } = relativeReminder.parse(call.input);
