@@ -250,6 +250,19 @@ async function recordVoiceTiming(client: Backend, job: Job, sample: VoiceTiming)
   console.warn("whatsapp.metrics_unavailable");
 }
 
+export function shouldStageLearning(
+  job: Pick<Job, "binding" | "research_parent">,
+  msg: Pick<Inbound, "command" | "voice">,
+  response: Pick<Reply, "buttons" | "fileSearch" | "deferred" | "archiveDoc">,
+  transcript?: string,
+) {
+  if (!job.binding || job.research_parent) return false;
+  if (response.fileSearch || response.deferred || response.archiveDoc) return false;
+  if (msg.command !== "text" && !(msg.voice && transcript)) return false;
+  if (response.buttons && msg.voice && process.env.ORDILO_AGENT_VOICE_CONFIRM === "1") return false;
+  return true;
+}
+
 async function processJob(client: Backend, config: Config, job: Job) {
   async function finish(outcome: string, content?: string) {
     const { data, error } = await client.rpc("wa_finish", { job: job.id, claim: job.lease, outcome, content });
@@ -280,12 +293,11 @@ async function processJob(client: Backend, config: Config, job: Job) {
       let [response] = await Promise.all([reply(config, client, job, msg, auth, timing, text=>{transcript=text;}), receipt]);
       await measurement;
       if (!response) return; // A split or memory edit already checkpointed the job.
-      if (auth && job.binding && !job.research_parent && !response.buttons && !response.fileSearch &&
-          response.conversational && response.memoryRevision && !response.deferred && !response.calendarWrite && !response.calendarRead && !response.archiveDoc && !response.reminder) {
+      if (auth && job.binding && shouldStageLearning(job, msg, response, transcript)) {
         try {
-          if (!msg.voice || (transcript && response.text.length+transcript.length<900)) {
+          if (!msg.voice || (transcript && (process.env.ORDILO_AGENT_VOICE_CONFIRM !== "1" || response.text.length+transcript.length<900))) {
             const button=await stageLearning(client,config,{...job,binding:job.binding},auth,msg,transcript);
-            if (button) {
+            if (button && !response.buttons) {
               response.private=true;
               response.text+="\n\nHabe ich dich richtig verstanden? „"+transcript+"“ Zum Lernen bitte innerhalb von zehn Minuten bestätigen.";
               response.buttons=[button];

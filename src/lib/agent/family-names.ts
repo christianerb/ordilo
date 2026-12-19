@@ -13,6 +13,24 @@ export function mentionsName(current: string, person: string) {
   return spans(words(current),person,false).length > 0;
 }
 
+export function resolveFamilyAssignee<T extends { id: string; name: string }>(
+  rawName: string | null | undefined,
+  members: readonly T[],
+): { status: "matched"; member: T } | { status: "ambiguous"; names: string[] } | { status: "none" } {
+  const target = key(rawName ?? "");
+  if (!target) return { status: "none" };
+  const exact = members.filter(m => key(m.name) === target);
+  if (exact.length === 1) return { status: "matched", member: exact[0] };
+  if (exact.length > 1) return { status: "ambiguous", names: exact.map(m => m.name) };
+  const firstMatches = members.filter(m => {
+    const first = words(m.name)[0];
+    return first ? first === target : false;
+  });
+  if (firstMatches.length === 1) return { status: "matched", member: firstMatches[0] };
+  if (firstMatches.length > 1) return { status: "ambiguous", names: firstMatches.map(m => m.name) };
+  return { status: "none" };
+}
+
 export function namesOtherPerson(current: string, names: Iterable<string>, selected?: string) {
   const tokens = words(current);
   const own = selected ? spans(tokens,selected,true) : [];

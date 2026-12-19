@@ -43,10 +43,13 @@ export const taskWriteSchema = z.discriminatedUnion("action", [
 export type TaskWrite = z.infer<typeof taskWriteSchema>;
 
 export const externalTaskWriteSchema = z.discriminatedUnion("action", [
-  z.strictObject({ action: z.literal("tasks.create"), values: z.strictObject({ title, due_date: due_date.optional() }) }),
+  z.strictObject({
+    action: z.literal("tasks.create"),
+    values: z.strictObject({ title, due_date: due_date.optional(), assigned_to: z.uuid().nullable().optional() }),
+  }),
   z.strictObject({
     action: z.literal("tasks.update"), ...target,
-    values: z.strictObject({ title, due_date }).partial().refine(nonempty),
+    values: z.strictObject({ title, due_date, assigned_to: z.uuid().nullable() }).partial().refine(nonempty),
   }),
   z.strictObject({ action: z.literal("tasks.complete"), ...target }),
 ]);

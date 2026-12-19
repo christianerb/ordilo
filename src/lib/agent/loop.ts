@@ -29,6 +29,7 @@ export const calendarProposal = z.strictObject({
   end: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/).nullable(),
   newDay: z.iso.date().nullable(),
   repeat: z.enum(["none", "weekly", "biweekly", "monthly", "yearly"]).nullable(),
+  assignee: z.string().trim().min(1).max(80).nullable().optional(),
 });
 export type CalendarProposal = z.infer<typeof calendarProposal>;
 const familyRead = familyIntent.extend({
@@ -132,7 +133,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
         inputSchema: handoff,
       }) } : {}),
       ...(input.allowCalendarProposal && !input.researchOnly ? { calendarProposal: tool({
-        description: "First step only, any language. Propose adding, moving, or deleting a family calendar appointment for explicit 1-tap confirmation. Requires explicit calendar intent and a clear title and date; for create/move also require start time (HH:MM). Never invent missing dates or times; use finish to ask instead. Only set newDay on move, only set repeat on create.",
+        description: "First step only, any language. Propose adding, moving, or deleting a family calendar appointment for explicit 1-tap confirmation. Requires explicit calendar intent and a clear title and date; for create/move also require start time (HH:MM). Never invent missing dates or times; use finish to ask instead. Only set newDay on move, only set repeat on create. If a specific family member is explicitly named as responsible (e.g. 'Christian bringt Leo hin'), put their name in assignee; otherwise null.",
         inputSchema: calendarProposal,
       }) } : {}),
       ...(input.allowReminder ? { reminder: tool({

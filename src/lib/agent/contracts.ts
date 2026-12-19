@@ -12,6 +12,7 @@ export const plannedIntent = taskIntent.extend({
   inherit: z.boolean().optional(),
   tone: z.enum(["compact", "agenda"]).optional(),
   purpose: z.enum(["task", "revision", "thanks", "hello", "priority", "why", "clock", "unsupported"]).optional(),
+  assignee: z.string().nullable().optional(),
 });
 export type Intent = z.infer<typeof plannedIntent>;
 
