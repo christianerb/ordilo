@@ -95,7 +95,7 @@ it("answers from local private values in the requested language and respects con
   const memory = write("Merk dir Hobby für Ari: Origami");
   const own = {field:"hobby",person:null,relative:"self",weekday:null,activity:null} as const;
   const result = readDetail({...own,language:"en"},"What is my hobby?",family,memory,revision,now);
-  expect(result?.text).toBe("You mentioned Origami.");
+  expect(result?.text).toBe("You enjoy Origami.");
   expect(readDetail(own,"Mein Hobby?",family,{...memory,short:true},revision,now)?.text).toBe("Origami");
   expect(readDetail(own,"Mein Hobby?",family,memory,revision,now)?.text).not.toContain("„");
 });
@@ -104,5 +104,12 @@ it("does not collapse a different question about the same person to a bare label
   const saved = write("Merk dir Vorliebe für Ari: Tee");
   const prior = {person:"ari", memory:revision, graph:family.revision, evidence:{member:me,kind:"hobby" as const}};
   const request = {field:"preference",person:null,relative:"self",weekday:null,activity:null} as const;
-  expect(readDetail(request,"Was mag ich?",family,saved,revision,now,prior)?.text).toBe("Du hast mir von Tee erzählt.");
+  expect(readDetail(request,"Was mag ich?",family,saved,revision,now,prior)?.text).toBe("Du magst Tee.");
+});
+
+it("answers with current interests for one person in the present tense",()=>{
+  const saved=write("Merk dir Hobby für Jo: Klettern",write("Merk dir Hobby für Jo: Segeln"));
+  const request={field:"hobby",person:"Jo",relative:null,weekday:null,activity:null} as const;
+  const text=readDetail(request,"Was macht Jo gerne?",family,saved,revision,now)?.text;
+  expect(text).toMatch(/^Jo mag (Segeln und Klettern|Klettern und Segeln)\.$/);
 });

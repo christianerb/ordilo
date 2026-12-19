@@ -113,19 +113,22 @@ export function readDetail(query:DetailRead,current:string,family:Snapshot,memor
   if (field === "hobby" || field === "preference") {
     const own = member.linked_user_id === graph.actor;
     const language = query.language ?? "de";
-    const list = new Intl.ListFormat(language === "other" ? "de" : language).format(items.map(d=>d.value));
+    const values=items.map(d=>d.value);
+    const compact=values.join(", ");
+    const list = new Intl.ListFormat(language === "other" ? "de" : language).format(values);
     const subject = member.name;
+    const many=values.length>1;
     const sentence = {
-      de: own ? "Du hast mir von "+list+" erzählt." : "Bei "+subject+" war es "+list+".",
-      en: own ? "You mentioned "+list+"." : "You mentioned "+list+" for "+subject+".",
-      es: own ? "Me hablaste de "+list+"." : "Para "+subject+" mencionaste "+list+".",
-      it: own ? "Mi hai parlato di "+list+"." : "Per "+subject+" mi hai detto "+list+".",
-      other: items.map(d=>d.value).join(", "),
+      de: (own ? "Du magst " : subject+" mag ")+list+".",
+      en: (own ? "You enjoy " : subject+" enjoys ")+list+".",
+      es: (own ? "Te " : "A "+subject+" le ")+(many?"gustan ":"gusta ")+list+".",
+      it: (own ? "Ti " : "A "+subject+" ")+(many?"piacciono ":"piace ")+list+".",
+      other: compact,
     };
     const continuation = !relative && !person && focus?.evidence?.member === member.id &&
       focus.evidence.kind === field && validContinuation(focus,current,family,revision,memory.notes);
     const text = memory.short || memory.tone === "direct" || continuation
-      ? items.map(d=>d.value).join(", ") : sentence[language];
+      ? compact : sentence[language];
     return {text, person:name, evidence:{member:member.id,kind:field}};
   }
   const values=items.map(d=>"„"+d.value+"“");
