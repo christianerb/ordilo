@@ -22,6 +22,7 @@ import { CHAT_MODEL } from "@/lib/ai/models";
 
 const realFamily = process.env.ORDILO_FAMILY_MODEL === "1";
 const modelFetch = globalThis.fetch;
+let realRecall = false;
 let measuring = false;
 let decisions: string[] = [];
 let benchmarking = false;
@@ -42,6 +43,12 @@ vi.mock("@/lib/analytics/api-usage", () => ({
       return Response.json({ text: transcript });
     }
     const request = JSON.parse(String(init.body));
+    if (realRecall) {
+      if (!realFamily || !["https://api.openai.com/v1/responses","https://api.openai.com/v1/embeddings"].includes(String(_url)))
+        throw Error("Unexpected recall test destination");
+      if (String(_url).endsWith("/responses")) expect(request.store).toBe(false);
+      return modelFetch(_url,{...init,redirect:"error"});
+    }
     expect(request.store).toBe(false);
     if (measuring) {
       if (String(_url) !== "https://api.openai.com/v1/responses" || request.model !== CHAT_MODEL)
@@ -160,7 +167,10 @@ localTest("benchmarks family questions with signed WhatsApp turns", async () => 
 
 localTest("asks once, binds a direct memory decision and rejects replay",()=>runSigned(true,[],true),30000);
 
-async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding=false) {
+it.runIf(realFamily && process.env.ORDILO_WA_LOCAL==="1" && process.env.ORDILO_CONTEXT_PROBE==="1")(
+  "learns and recalls a plan over signed messages",()=>runSigned(true,[],false,true),120000);
+
+async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding=false, recall=false) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
   expect(url).toMatch(/^http:\/\/(localhost|127\.0\.0\.1):\d+$/);
   const number = "49123456789";
@@ -253,6 +263,25 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
         return replies.at(-1)?.text?.body ?? "";
       };
       benchmarking = true;
+      if (recall) {
+        await admin.from("family_members").insert({id:randomUUID(),family_id:family,name:"Arin",linked_user_id:actor}).throwOnError();
+        vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING",binding.data);
+        vi.stubEnv("ORDILO_AGENT_LEARNING_BINDING",binding.data);
+        realRecall=true;
+        expect(await ask("Pläne erlauben für Arin")).toContain("30 Tage");
+        await new Promise(resolve=>setTimeout(resolve,1050));
+        await ask("Wir fahren zum Konzert mit dem Bus.");
+        expect(await ask("Was hast du dir gemerkt?")).toContain("Bus");
+        await ask("Planänderung, wir nehmen zum Konzert jetzt den Zug.");
+        expect(await ask("Was hast du dir gemerkt?")).toContain("Zug");
+        await ask("Danke!");
+        const answer=await ask("Wie kommen wir nochmal zum Konzert?");
+        expect(answer).toContain("Zug");
+        expect(answer).not.toContain("Bus");
+        expect(await ask("Pläne löschen für Arin")).toContain("gelöscht");
+        expect(await ask("Was hast du dir gemerkt?")).not.toMatch(/Zug|Bus/);
+        return;
+      }
       if (onboarding) {
         const previous=transcript;
         try {
@@ -897,6 +926,7 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
     pathRead = false;
     plannedRead = false;
     followUp = false;
+    realRecall = false;
     measuring = false;
     benchmarking = false;
     vi.unstubAllGlobals();

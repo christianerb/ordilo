@@ -192,9 +192,9 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     if (local.length && family) return {...base,familyRevision:family.revision,text:local.length===1?"„"+local[0]+"“":"Welche der Absprachen meinst du genau?"};
     if (enabled && family) {
       const plans=scopedPlans(memory,family.graph,text,query,new Date());
-      const hit=await searchPlans(auth.actor,text,plans);
+      const hit=await searchPlans(auth.actor,text,plans,publicProfile(memory));
       if (hit && Date.parse(hit.expires)>Date.now()) return {...base,familyRevision:family.revision,expires:hit.expires,learnedPlan:true,
-        text:(query.history?"Damals war der Plan „":"„")+hit.statement+"“"};
+        text:hit.text};
     }
     return {...base,text:"Mir fehlt der Zusammenhang. Um welchen Plan oder Gegenstand geht’s?"};
   }

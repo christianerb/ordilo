@@ -110,3 +110,17 @@ it.runIf(process.env.ORDILO_CONTEXT_PROBE === "1")("retrieves a paraphrased plan
   expect((await searchPlans(actor,"How do we reach the island?",items))?.statement).toContain("Fähre");
   expect(await searchPlans(actor,"What cake did we decide on?",items)).toBeUndefined();
 },60000);
+
+it.runIf(process.env.ORDILO_CONTEXT_PROBE === "1")("answers with a relevant decision and no fabricated time",async()=>{
+  const {searchPlans}=await import("../plan-search");
+  const now=new Date();
+  const item={member:crypto.randomUUID(),name:"Nia",event:"a".repeat(64),topic:"Insel",source:"text" as const,
+    statement:"Wir fahren mit der Fähre zur Insel, die Abfahrtszeit ist noch offen.",
+    observed:now.toISOString(),expires:new Date(now.getTime()+86400000).toISOString()};
+  const reply=await searchPlans(crypto.randomUUID(),"Wie wollten wir zur Insel kommen?",[item],{
+    tone:"warm"});
+  expect(reply?.text).toMatch(/Fähre/iu);
+  const updated = {...item, topic:"Konzert", statement:"Wir nehmen doch den Zug."};
+  expect((await searchPlans(crypto.randomUUID(),"Wie fahren wir zum Konzert?",[updated]))?.text).toContain("Zug");
+  expect(reply?.text).not.toMatch(/\d|gespeichert|Notiz|„/iu);
+},30000);
