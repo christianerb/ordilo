@@ -26,13 +26,6 @@ export function hasLocalHit(memory:Memory,text:string) {
     words(n).some(t=>tokens.has(t) && t.length>=5));
 }
 
-// A single common word can offer recall without suppressing a public search.
-export function privateOverlap(memory: Memory, text: string) {
-  const tokens = new Set(words(text));
-  return !!memory.topics?.some(t => contains(text, t.name)) ||
-    memory.notes.some(n => new Set(words(n).filter(w => w.length >= 5 && tokens.has(w))).size >= 2);
-}
-
 // Explicitly saved private text stays local, including when a model chooses the read.
 export function localEvidence(memory: Memory, text: string, anchor?:string|null) {
   const topics=(memory.topics??[]).filter(t=>contains(text,t.name));

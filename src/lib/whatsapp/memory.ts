@@ -1,4 +1,4 @@
-import {hasLocalHit,privateOverlap,scopedLocalEvidence,scopedPlans,searchPlans,type PrivateQuery} from "@/lib/agent/plan-search";
+import {hasLocalHit,scopedLocalEvidence,scopedPlans,searchPlans,type PrivateQuery} from "@/lib/agent/plan-search";
 import { plansAt } from "@/lib/agent/plan-history";
 import { currentDetails } from "@/lib/agent/personal-details";
 import {days,readDetail,explainRecall,type DetailRead} from "@/lib/agent/recall";
@@ -202,8 +202,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     if (!auth.scopes.includes("tasks.read")) throw Error("Profile unavailable");
     const { sealed, revision } = await load();
     const memory = decode(sealed);
-    const localHit=!!current && privateOverlap(memory,current);
-    return {localHit,allowRecall:(!!current && hasLocalHit(memory,current)) || (!!current && process.env.ORDILO_AGENT_LEARNING_BINDING===job.binding && !!memory.plans?.some(g=>g.versions.length)),hasDetails:!!memory.details?.length, privateNames: familyFacts(memory.notes).map(f => f.person), preferences: publicProfile(memory), revision: revision ?? null };
+    return {allowRecall:(!!current && hasLocalHit(memory,current)) || (!!current && process.env.ORDILO_AGENT_LEARNING_BINDING===job.binding && !!memory.plans?.some(g=>g.versions.length)),hasDetails:!!memory.details?.length, privateNames: familyFacts(memory.notes).map(f => f.person), preferences: publicProfile(memory), revision: revision ?? null };
   }
   async function planningRoutines(day:string,to:string,revision:string) {
     const current=await load();
