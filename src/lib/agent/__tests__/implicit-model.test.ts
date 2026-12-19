@@ -124,3 +124,29 @@ it.runIf(process.env.ORDILO_CONTEXT_PROBE === "1")("answers with a relevant deci
   expect((await searchPlans(crypto.randomUUID(),"Wie fahren wir zum Konzert?",[updated]))?.text).toContain("Zug");
   expect(reply?.text).not.toMatch(/\d|gespeichert|Notiz|„/iu);
 },30000);
+
+it.runIf(process.env.ORDILO_CONTEXT_PROBE === "1")("only adds unresolved details on an eligible next turn",async()=>{
+  const {searchPlans}=await import("../plan-search");
+  const now=new Date();
+  const item={member:crypto.randomUUID(),name:"Nia",event:"b".repeat(64),topic:"Wanderung",source:"text" as const,
+    statement:"Wir fahren morgen mit dem Bus zur Wanderung. Die Abfahrtszeit ist noch offen.",
+    observed:now.toISOString(),expires:new Date(now.getTime()+86400000).toISOString()};
+  const actor=crypto.randomUUID();
+  const question="Wie fahren wir zur Wanderung?";
+  const answer=await searchPlans(actor,question,[item],{},item.event);
+  expect(answer?.text).toMatch(/Bus/iu);
+  expect(answer?.watch).toBe(true);
+  expect(answer?.text).not.toMatch(/\d/iu);
+  const later=await searchPlans(actor,question,[item],{},"another");
+  expect(later?.text).toMatch(/Bus/iu);
+  expect(later?.watch).toBe(false);
+  for(const reply of [later,await searchPlans(actor,question,[item]),
+    await searchPlans(actor,question,[item],{short:true},item.event)]) {
+    expect(reply?.text).toMatch(/Bus/iu);
+    expect(reply?.text).not.toMatch(/Abfahrt|Uhr|offen|ungeklärt|feststeh|unklar/iu);
+    expect(reply?.watch).toBe(false);
+  }
+  const closed=await searchPlans(actor,question,[{...item,
+    statement:"Wir fahren morgen mit dem Bus zur Wanderung."}],{},item.event);
+  expect(closed?.watch).toBe(false);
+},60000);

@@ -17,6 +17,7 @@ export const memorySchema = z.strictObject({
   topics: z.array(topicSchema).max(5).optional(),
   notes: z.array(z.string().min(1).max(160)).max(maxNotes),
   emojis: z.boolean().optional(),
+  planHints:z.boolean().optional(),
   initiative:z.boolean().optional(),
   tone:z.enum(["direct","warm"]).optional(),
   short: z.boolean().optional(),
@@ -46,6 +47,8 @@ export function memoryCommand(input: string) {
     ...(/\bzum thema\b/iu.test(text) ? { includeTopic:true } : {}) } as const;
   const emojis = /^(?:antworte (?:mir )?(?:bitte )?(?:ab jetzt )?)?(mit|ohne) emojis?[.!]*$/i.exec(text);
   if (emojis) return { kind: "style", emojis: emojis[1].toLowerCase() === "mit" } as const;
+  const hints=/^planhinweise (an|aus)[.!]?$/iu.exec(text);
+  if (hints) return {kind:"planHints",enabled:key(hints[1])==="an"} as const;
   const initiative=/^mitdenken (an|aus)[.!]?$/iu.exec(text);
   if (initiative) return {kind:"initiative",enabled:key(initiative[1])==="an"} as const;
   const tone=/^(?:antworte (?:mir )?(?:bitte )?(?:ab jetzt |wieder )?|antwortstil )(direkt|locker|standard)[.!]*$/iu.exec(text);
@@ -135,6 +138,7 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
       if (current.details?.length && graph) items.push(...showDetails(current.details,graph,now));
       if (current.learning?.length) items.push("Mit „Automatisches Lernen“ siehst du deine Freigaben und was ich gelernt habe.");
       if (current.topics?.length) items.push("Gespeicherte Themen ("+current.topics.length+"). Frag mich „Meine Themen“.");
+      if (current.planHints) items.push("Offene Punkte bei Rückfragen zu morgigen Plänen. Mit „Planhinweise aus“ stoppen.");
       if (current.initiative) items.push("Hinweise bei neuen Aufgaben. Mit „Mitdenken aus“ stoppen.");
       if (current.tone) items.push(current.tone==="direct"?"Direkter Ton":"Lockerer Ton");
       if (short !== undefined) items.push(short ? "Kurze Bestätigungen" : "Normale Bestätigungen");
@@ -143,6 +147,9 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
         "\n\nMit „Vergiss“ und dem genauen Text löschst du eine Notiz. „Vergiss alles“ löscht die ganze Liste." : "Ich habe mir noch nichts gemerkt." };
     }
     case "clear": return { text: "Deine Notizen, Themen und Antwortwünsche sind gelöscht. Automatisches Lernen ist aus und die gelernten Angaben sind gelöscht.", next: null };
+    case "planHints": return {text:command.enabled?
+      "Wenn du direkt zu einem Plan für morgen nachfragst, sage ich dir auch, was noch offen ist. Mit „Planhinweise aus“ stoppst du das.":
+      "Ich lasse die Zusatzhinweise zu Plänen weg.", next:{...current,planHints:command.enabled}};
     case "initiative": return {text:command.enabled?
       "Bei neuen Aufgaben mit Uhrzeit achte ich auf andere Aufgaben, Routinen und freigegebene Termine. Der Hinweis steht direkt beim Vorschlag. Mit „Mitdenken aus“ stoppst du das.":
       "Ich lasse die Hinweise bei neuen Aufgaben weg. Deine Erinnerungen und Tageschecks bleiben bestehen.",
