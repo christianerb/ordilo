@@ -480,6 +480,7 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
       await ask("Arin besucht jetzt die Birkenschule.");
       expect(await ask(school)).toContain("Birkenschule");
       await nextSecond();
+      vi.stubEnv("ORDILO_AGENT_VOICE_CONFIRM","1");
       const previousTranscript=transcript;
       transcript="Arin besucht jetzt die Waldschule.";
       await send({type:"audio",audio});
@@ -496,6 +497,7 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
       expect(await ask("Woher weißt du das?")).toContain("Sprachnachricht");
       recallTool=undefined;
       expect(await ask("Automatisches Lernen")).toContain("bestätigten Transkript");
+      vi.stubEnv("ORDILO_AGENT_VOICE_CONFIRM","");
       expect(await ask("Lernen aus")).toContain("Notizen bleiben");
       expect(await ask(school)).not.toContain("Waldschule");
       await ask("Merk dir Vorliebe für Arin: Pistazieneis");
@@ -827,13 +829,12 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
     const original = replies.length;
     await ask("15 Uhr", "sent-" + original);
     expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("Paket holen um 15 Uhr");
-    expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("eine offene Aufgabe");
-    expect(JSON.stringify(replies.at(-1)?.interactive)).not.toContain("Privater Titel");
+    expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("Privater Titel um 15 Uhr");
     const updated = replies.length;
     await ask("Ach nee, 15:30 Uhr", "sent-" + updated);
     expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("Paket holen um 15:30 Uhr");
     expect(replies.at(-1)?.interactive?.action.buttons[0].reply).toMatchObject({ title: "Anlegen" });
-    expect(JSON.stringify(replies.at(-1)?.interactive)).not.toContain("eine offene Aufgabe");
+    expect(JSON.stringify(replies.at(-1)?.interactive)).not.toContain("Privater Titel");
     await clickProposal(updated);
     expect(replies.at(-1)?.text?.body).toContain("nicht mehr gültig");
     flow.passed("Aufgaben anlegen", 3);

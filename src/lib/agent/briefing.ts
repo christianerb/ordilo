@@ -2,6 +2,7 @@ import "server-only";
 import {replyStyle} from "./voice";
 import type {Preferences} from "./memory";
 import { berlinDay, nextBerlinMidnight } from "@/lib/berlin-date";
+import type { CalendarDayEntry } from "./availability";
 import { familyEvents, conflictingTimes, type FamilyEvent } from "./family-events";
 import { singleClockTime } from "./task-clock";
 import { displayDate, displayTitle, taskTools, type TaskReads } from "./tasks";
@@ -108,11 +109,17 @@ export function routinesForDay(notes: string[], day: string) {
   });
 }
 
+function formatCalendarEntry(entry: CalendarDayEntry) {
+  const title = displayTitle(entry.title);
+  if (entry.allDay || !entry.start || !entry.end) return `Ganztägig · ${title}`;
+  return `${entry.start}–${entry.end} Uhr · ${title}`;
+}
+
 export async function dailyBriefing(
   day: string,
   reads: TaskReads,
   routines: string[],
-  calendar?: () => Promise<string[] | { dates: string[]; events: FamilyEvent[] }>,
+  calendar?: () => Promise<string[] | { dates: string[]; events: FamilyEvent[]; entries?: CalendarDayEntry[] }>,
   planning = false,
   now = new Date(),
   preferences: Preferences = {},
@@ -124,6 +131,7 @@ export async function dailyBriefing(
     calendar?.().catch(() => null),
   ]);
   const dates = Array.isArray(calendarResult) || !calendarResult ? calendarResult : calendarResult.dates;
+  const calendarEntries = calendarResult && !Array.isArray(calendarResult) ? calendarResult.entries : undefined;
   if (planning && tasks) {
     tasks.visible.sort((a,b) => (singleClockTime(a.title) ?? "99").localeCompare(singleClockTime(b.title) ?? "99"));
   }
@@ -144,9 +152,16 @@ export async function dailyBriefing(
   }
   if (routines.length) lines.push("", "Deine gemerkten Routinen", ...routines.slice(0,6).map(note => "• " + displayTitle(note)));
   if (routines.length > 6) lines.push("Weitere Routinen findest du in deinen Notizen.");
-  lines.push("", dates === undefined ? "Den Kalender habe ich nicht geprüft." :
-    dates === null ? "Den Kalender konnte ich gerade nicht lesen." :
-    dates.includes(day) ? "Im Familienkalender steht mindestens ein Termin." : "Im Familienkalender steht kein Termin.");
+  if (dates === undefined) {
+    lines.push("", "Den Kalender habe ich nicht geprüft.");
+  } else if (dates === null) {
+    lines.push("", "Den Kalender konnte ich gerade nicht lesen.");
+  } else if (calendarEntries?.length) {
+    lines.push("", "Im Familienkalender", ...calendarEntries.slice(0, 6).map(entry => "• " + formatCalendarEntry(entry)));
+    if (calendarEntries.length > 6) lines.push("Weitere Termine findest du im Familienkalender.");
+  } else {
+    lines.push("", dates.includes(day) ? "Im Familienkalender steht mindestens ein Termin." : "Im Familienkalender steht kein Termin.");
+  }
   if (extras?.plans?.length) {
     lines.push("", "Eure gemerkten Pläne", ...extras.plans.slice(0, 3).map(p => "• " + formatPlan(p)));
   }
@@ -182,7 +197,7 @@ export async function weeklyBriefing(
   endDay: string,
   reads: TaskReads,
   routinesByDay: Record<string, string[]>,
-  calendarBusy?: () => Promise<string[]>,
+  calendarBusy?: () => Promise<string[] | Record<string, CalendarDayEntry[]>>,
   extras?: { birthdaysByDay?: Record<string, BriefingBirthday[]>; plans?: BriefingPlan[] },
   preferences: Preferences = {},
 ) {
@@ -200,7 +215,8 @@ export async function weeklyBriefing(
   if (!tasks) lines.push("Deine Aufgaben konnte ich gerade nicht prüfen.");
   if (busyDates === null) lines.push("Den Kalender konnte ich gerade nicht lesen.");
 
-  const busySet = new Set(busyDates ?? []);
+  const busySet = new Set(Array.isArray(busyDates) ? busyDates : Object.keys(busyDates ?? {}));
+  const entriesByDay = busyDates && !Array.isArray(busyDates) ? busyDates : undefined;
   const startMs = Date.parse(startDay + "T00:00:00Z");
   const endMs = Date.parse(endDay + "T00:00:00Z");
   const visible = tasks?.visible ?? [];
@@ -213,7 +229,8 @@ export async function weeklyBriefing(
     const dayTasks = visible.filter(task => task.due_date === day);
     const dayRoutines = routinesByDay[day] ?? [];
     const dayBirthdays = extras?.birthdaysByDay?.[day] ?? [];
-    const hasCal = busySet.has(day);
+    const dayCalEntries = entriesByDay?.[day] ?? [];
+    const hasCal = dayCalEntries.length > 0 || busySet.has(day);
     if (!dayTasks.length && !dayRoutines.length && !dayBirthdays.length && !hasCal) continue;
     activeDays++;
     const label = `${shortWeekdays[new Date(ms).getUTCDay()]}, ${shortDate(day)}`;
@@ -221,7 +238,11 @@ export async function weeklyBriefing(
     for (const birthday of dayBirthdays.slice(0, 4)) lines.push("• Geburtstag: " + formatBirthday(birthday));
     for (const task of dayTasks) lines.push(`${taskIndex.get(task.id)}. ${displayTitle(task.title)}`);
     for (const routine of dayRoutines.slice(0, 4)) lines.push("• " + displayTitle(routine));
-    if (hasCal) lines.push("• Termin im Familienkalender");
+    if (dayCalEntries.length) {
+      for (const entry of dayCalEntries.slice(0, 4)) lines.push("• " + formatCalendarEntry(entry));
+    } else if (hasCal) {
+      lines.push("• Termin im Familienkalender");
+    }
   }
 
   if (tasks && tasks.more) lines.push("", "Es gibt noch weitere Aufgaben in diesem Zeitraum.");

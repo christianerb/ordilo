@@ -28,7 +28,7 @@ import { calendarWrites } from "./permissions";
 import { quickRequest } from "@/lib/agent/quick";
 import { ordinaryReminder, planTurn } from "@/lib/agent/plan";
 import { readContext } from "./context";
-import { briefingCalendar, busyDays, dayCalendarSlots } from "@/lib/agent/availability";
+import { briefingCalendar, busyDays, dayCalendarSlots, weeklyCalendarEntries } from "@/lib/agent/availability";
 import { holidays } from "./holidays";
 import { pointTime } from "@/lib/agent/initiative";
 import { watchesEnabled, offerReminder, offerSeries, scheduledBriefing } from "./reminders";
@@ -270,7 +270,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         week.endDay,
         reads,
         weekCtx.routinesByDay,
-        calendarRead ? () => busyDays(client, auth.family, week.startDay, week.endDay) : undefined,
+        calendarRead ? () => weeklyCalendarEntries(client, auth.family, week.startDay, week.endDay) : undefined,
         { birthdaysByDay: weekCtx.birthdaysByDay, plans: weekCtx.plans },
         weekCtx.preferences,
       );

@@ -132,3 +132,24 @@ it("parses and renders a 7-day family weekly overview with numbered task refs", 
   expect(week.text).toContain("Eure gemerkten Pläne\n• Kai · Sonntag fahren wir zu Oma.");
   expect(week.refs?.visible.map(t => t.title)).toEqual(["Brot kaufen", "Geschenk verpacken"]);
 });
+
+it("renders real calendar event titles in daily and weekly briefings when entries are supplied", async () => {
+  const day = "2026-12-17";
+  const list = vi.fn().mockResolvedValue({ tasks: [], nextOffset: null });
+  const daily = await dailyBriefing(day, { list, get: vi.fn() }, [], async () => ({
+    dates: [day],
+    events: [{ kind: "calendar", day, start: "14:30", end: "15:30", title: "Kinderarzt" }],
+    entries: [
+      { title: "Oma zu Besuch", allDay: true },
+      { title: "Kinderarzt", start: "14:30", end: "15:30", allDay: false },
+    ],
+  }), false, new Date("2026-12-17T08:00:00Z"));
+  expect(daily.text).toContain("Im Familienkalender\n• Ganztägig · Oma zu Besuch\n• 14:30–15:30 Uhr · Kinderarzt");
+
+  const week = await weeklyBriefing("2026-12-16", "2026-12-22", { list, get: vi.fn() }, {}, async () => ({
+    "2026-12-17": [{ title: "Kinderarzt", start: "14:30", end: "15:30", allDay: false }],
+    "2026-12-19": [{ title: "Familienausflug", allDay: true }],
+  }));
+  expect(week.text).toContain("Do, 17.12.\n• 14:30–15:30 Uhr · Kinderarzt");
+  expect(week.text).toContain("Sa, 19.12.\n• Ganztägig · Familienausflug");
+});

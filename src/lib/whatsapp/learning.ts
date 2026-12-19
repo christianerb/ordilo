@@ -115,12 +115,14 @@ async function prepareLearning(client:Client, config:Config, job:Job, auth:Auth,
   const cipher=seal(config,"learning:"+job.event_key,{
     voice,to:msg.to,text:msg.text,target:target.id,gap:!!prior,planOnly,selfOnly,graph:family.revision
   });
+  // Voice transcripts learn automatically by default unless strict confirmation is enabled via env.
+  const requireVoiceConfirm = voice && process.env.ORDILO_AGENT_VOICE_CONFIRM === "1";
   const result=await client.rpc("wa_stage_learning", data.revision
-    ? {...lease,expected_revision:data.revision,cipher,voice,prior}
-    : {...lease,expected_revision:null,cipher,voice,prior,initial_memory:seal(config, memoryKey(job.binding, auth), memory)}
+    ? {...lease,expected_revision:data.revision,cipher,voice:requireVoiceConfirm,prior}
+    : {...lease,expected_revision:null,cipher,voice:requireVoiceConfirm,prior,initial_memory:seal(config, memoryKey(job.binding, auth), memory)}
   ).abortSignal(signal);
   if (result.error) throw Error("Learning unavailable");
-  if (result.data && voice) return {id:"transcript:"+job.event_key,title:"Stimmt so"};
+  if (result.data && requireVoiceConfirm) return {id:"transcript:"+job.event_key,title:"Stimmt so"};
 }
 
 export async function confirmTranscript(client:Client,config:Config,job:Job,msg:Inbound) {
