@@ -15,7 +15,7 @@ begin
     on conflict(user_id) do update set ai_data_sharing='granted';
   assert not has_table_privilege('authenticated','public.wa_learning','select');
   assert not has_function_privilege('anon','public.wa_claim_learning()','execute');
-  assert not has_function_privilege('authenticated','public.wa_complete_learning(bigint,uuid,text)','execute');
+  assert not has_function_privilege('authenticated','public.wa_complete_learning(bigint,uuid,text,text)','execute');
   insert into public.wa_memory(binding,revision,sealed) values(b,v,'sealed');
   -- A failed delivery never blocks the next event. A late confirmation
   -- must not let two workers overwrite each other's entire memory document.
