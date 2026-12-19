@@ -9,7 +9,7 @@ import { DAILY_MESSAGE_LIMIT } from "@/lib/ai/rate-limit";
 import { channelTaskReads } from "@/lib/channels/tasks";
 import { digest, equals, open, seal, type Config } from "./config";
 import type { Inbound, Reply } from "./messages";
-import { calendarReadEnabled, conversationalPilot, learningFeatureEnabled, webSearchEnabled, whatsappPilot } from "@/lib/agent/capabilities";
+import { calendarReadEnabled, conversationalPilot, learningFeatureEnabled, proactiveFeatureEnabled, webSearchEnabled, whatsappPilot } from "@/lib/agent/capabilities";
 import { protectedNames } from "@/lib/agent/research";
 import { PlanningError, runAgentTurn } from "@/lib/agent/run";
 import type { Intent, revisionPatch } from "@/lib/agent/contracts";
@@ -340,6 +340,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           allowRecall:currentProfile.allowRecall,
           isolated: !!(msg.forwarded || msg.afterFile || msg.run),
           allowCalendarProposal: calendarWrites(job.binding, msg.to, auth.scopes) && !job.research_parent && !msg.part && !msg.afterFile,
+          allowProactive: proactiveFeatureEnabled(job.binding) && !job.research_parent && !msg.part && !msg.afterFile && !msg.context,
           allowFamilyDetails:currentProfile.hasDetails,
           allowFamilySource:!!focus?.evidence && focusMatch,
           canRepeatField: !!focus?.field && focusMatch,
@@ -351,6 +352,8 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
             ? (from, through) => busyDays(client, auth.family, from, through) : undefined,
           searchDocuments: archiveEnabled(job.binding) && !job.research_parent
             ? (query: string) => searchFamilyArchive(client, job, auth, query) : undefined,
+          familyContext: !job.research_parent && !msg.forwarded && !msg.afterFile && !msg.run
+            ? () => memoryStore(client, config, job, auth).sharedContext(msg.to) : undefined,
           daySlots: calendarReadEnabled(job.binding)
             ? async (slotDay: string) => {
                 const [cal, dayRoutines] = await Promise.all([
@@ -433,6 +436,10 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
             responsibleMemberId,
             responsibleName,
           });
+        }
+        if (answer?.proactiveCommand) {
+          const { handleProactiveCommand } = await import("./proactive");
+          return handleProactiveCommand(client, config, job.binding, msg.to, job.received_at, answer.proactiveCommand);
         }
         if (answer?.reminderOffer) {
           const safe = await ordinaryReminder(auth.actor, msg.text, answer.reminderOffer, job.received_at);

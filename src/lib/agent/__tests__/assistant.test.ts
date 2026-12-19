@@ -234,3 +234,66 @@ it("exposes searchDocuments on private turns, marks fileSearch when used, and om
     searchDocuments,
   });
 });
+
+it("exposes familyContext on private non-isolated turns, carries revisions when read, and handles natural proactiveSetting", async () => {
+  const familyContext = vi.fn(async () => ({
+    summary: "Familie: Christian, Anna, Mia\n- Kinderarzt: Dr. Müller\n- Mia mag keine Walnüsse",
+    hasMemory: true,
+    familyRevision: "fam-rev-1",
+    familyMemoryRevision: "mem-rev-1",
+  }));
+
+  vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+    expect(input.reads.familyContext).toBeDefined();
+    const res = await input.reads.familyContext.read({}, signal);
+    expect(res).toEqual({ memory: "Familie: Christian, Anna, Mia\n- Kinderarzt: Dr. Müller\n- Mia mag keine Walnüsse" });
+    return { kind: "answer", text: "Euer Kinderarzt ist Dr. Müller." };
+  });
+
+  const answer = await converse({
+    actor: "actor",
+    profile,
+    reads,
+    received,
+    text: "Wie hieß nochmal unser Kinderarzt?",
+    familyContext,
+  });
+  expect(familyContext).toHaveBeenCalledTimes(1);
+  expect(answer?.familyRevision).toBe("fam-rev-1");
+  expect(answer?.familyMemoryRevision).toBe("mem-rev-1");
+
+  // Omitted on isolated or researchOnly turns
+  vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+    expect(input.reads.familyContext).toBeUndefined();
+    return { kind: "answer", text: "OK" };
+  });
+  await converse({
+    actor: "actor",
+    profile,
+    reads,
+    received,
+    text: "Weitergeleitete Nachricht",
+    isolated: true,
+    familyContext,
+  });
+
+  // Natural proactiveSetting mapping
+  vi.mocked(runLoop).mockResolvedValueOnce({
+    kind: "proactiveSetting",
+    setting: { kind: "weekly", enabled: true, day: 0, time: "19:00" },
+  });
+  const proactive = await converse({
+    actor: "actor",
+    profile,
+    reads,
+    received,
+    text: "Schick mir sonntags abends gegen 19 Uhr immer den Wochenüberblick",
+    allowProactive: true,
+  });
+  expect(proactive?.proactiveCommand).toEqual({
+    kind: "weekly",
+    enabled: true,
+    day: 0,
+    time: "19:00",
+  });
+});

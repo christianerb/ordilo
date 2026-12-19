@@ -69,5 +69,18 @@ it("stages the speaker's plan after a school question about an ungranted child",
     expect(voiceButtonStrict).toEqual({id:"transcript:test",title:"Stimmt so"});
     const voiceStageStrict = rpc.mock.calls.filter(([name]) => name==="wa_stage_learning").at(-1);
     expect(voiceStageStrict?.[1]).toMatchObject({voice:true});
+
+    // Household facts involving multiple members (no single target or first-person plan) stage as householdOnly.
+    vi.stubEnv("ORDILO_AGENT_VOICE_CONFIRM","0");
+    await stageLearning({rpc} as unknown as Parameters<typeof stageLearning>[0],config,job,auth,
+      {command:"text",text:"Alex und Sky sind jetzt bei Kinderarzt Dr. Müller.",messageId:"message-hh-1",to:config.number});
+    const hhStage = rpc.mock.calls.filter(([name]) => name==="wa_stage_learning").at(-1);
+    expect(open(config,"learning:test",hhStage![1].cipher!)).toMatchObject({target:null,householdOnly:true});
+
+    // Short non-fact fragments without a target do not stage as household notes.
+    const countBefore = rpc.mock.calls.filter(([name]) => name==="wa_stage_learning").length;
+    await stageLearning({rpc} as unknown as Parameters<typeof stageLearning>[0],config,job,auth,
+      {command:"text",text:"Alex Sky",messageId:"message-hh-2",to:config.number});
+    expect(rpc.mock.calls.filter(([name]) => name==="wa_stage_learning")).toHaveLength(countBefore);
   } finally { vi.unstubAllEnvs(); }
 });
