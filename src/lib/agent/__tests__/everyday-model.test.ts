@@ -24,3 +24,12 @@ it.runIf(process.env.ORDILO_RECALL_MODEL==="1")("checks multilingual everyday fa
     expect.soft(raw.intent==="ignore"?"ignore":raw.field).toBe(kind);
   }
 },120000);
+
+it.runIf(process.env.ORDILO_RECALL_MODEL==="1")("distinguishes the speaker from unnamed third parties",async()=>{
+  for (const text of ["In meiner Freizeit lerne ich Jonglieren.", "I play badminton as a hobby.",
+    "Practico escalada en mi tiempo libre.", "Nel tempo libero faccio origami."]) {
+    expect(await observeEveryday("synthetic",text)).toMatchObject({speaker:true,person:"",field:"hobby",intent:"assertion"});
+  }
+  for (const text of ["She plays chess.", "Mi hija practica escalada.", "Er sagt, er lernt Jonglieren."])
+    expect((await observeEveryday("synthetic",text)).intent).toBe("ignore");
+},90000);

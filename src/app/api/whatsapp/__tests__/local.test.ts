@@ -280,6 +280,14 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
         expect(answer).not.toContain("Bus");
         expect(await ask("Pläne löschen für Arin")).toContain("gelöscht");
         expect(await ask("Was hast du dir gemerkt?")).not.toMatch(/Zug|Bus/);
+        expect(await ask("Hobbys erlauben für Arin")).toContain("Hobbys");
+        await new Promise(resolve=>setTimeout(resolve,1050));
+        await ask("Ich hab übrigens ein neues Hobby, seit kurzem lerne ich Jonglieren.");
+        expect(await ask("Was hast du dir gemerkt?")).toMatch(/jonglier/i);
+        await ask("Welcher Wochentag ist heute?");
+        expect(await ask("Was lerne ich gerade in meiner Freizeit?")).toMatch(/jonglier/i);
+        expect(await ask("Hobbys löschen für Arin")).toContain("gelöscht");
+        expect(await ask("Was hast du dir gemerkt?")).not.toMatch(/jonglier/i);
         return;
       }
       if (onboarding) {

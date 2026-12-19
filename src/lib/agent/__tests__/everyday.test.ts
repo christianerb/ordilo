@@ -1,6 +1,6 @@
 import {it,expect} from "vitest";
 import {randomUUID} from "node:crypto";
-import {applyEveryday} from "../everyday";
+import {applyEveryday,everydaySubject} from "../everyday";
 import {editMemory,memoryCommand,memorySchema,type Memory} from "../memory";
 import {currentDetails} from "../personal-details";
 
@@ -52,4 +52,22 @@ it("restricts friends to a single given name on both paths",()=>{
   expect(edit("Merk dir Freundschaft für Noa: Alex Müller",state)).toBeUndefined();
   expect(apply(state,{field:"friend",value:"Alex Müller"},"Noa kennt Alex Müller")).toBeUndefined();
   expect(apply(state,{field:"friend",value:"Alex"},"Noa kennt Alex")?.details?.[0].value).toBe("Alex");
+});
+
+it("binds first person only to a unique consenting speaker, including implicit subjects", () => {
+  const own = {speaker:true, person:"", value:"Origami"};
+  for (const text of ["Ich mache Origami", "I enjoy Origami", "Practico Origami", "Faccio Origami"]) {
+    expect(apply(allowed,own,text)?.details?.[0]).toMatchObject({member:id,value:"Origami"});
+  }
+  expect(apply(allowed,own,"Meine Tochter macht Origami")).toBeUndefined();
+  expect(apply(base,own,"I enjoy Origami")).toBeUndefined();
+  expect(apply(allowed,{...own,speaker:false},"I enjoy Origami")).toBeUndefined();
+  const ambiguous = {...graph,members:[...graph.members,{...graph.members[0],id:randomUUID()}]};
+  expect(applyEveryday(allowed,ambiguous,id,"I enjoy Origami",{...raw,...own},now,"text",now)).toBeUndefined();
+});
+
+it("never carries an open school question into an unrelated speaker update", () => {
+  const turn = {gap:true, target:randomUUID()};
+  expect(everydaySubject(graph, "I play badminton", turn)).toBe(id);
+  expect(everydaySubject(graph, "My daughter plays badminton", turn)).toBeUndefined();
 });

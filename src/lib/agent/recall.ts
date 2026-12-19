@@ -1,3 +1,4 @@
+import { speakerProfile } from "./everyday";
 import {z} from "zod";
 import type {KnowledgeGap} from './family-context';
 import {currentDetails,detailSchema} from "./personal-details";
@@ -11,7 +12,7 @@ import type {Memory} from "./memory";
 export const detailRead=z.strictObject({
   field:detailSchema.shape.kind,
   person:familyIntent.shape.person,
-  relative:familyIntent.shape.relative,
+  relative:z.enum([...familyIntent.shape.relative.unwrap().options, "self"]).nullable(),
   activity:z.string().min(1).max(64).nullable().describe("For routines only, exact activity from this question, or null"),
   weekday:z.number().int().min(1).max(7).nullable().describe("For routines only, ISO weekday explicitly requested or null"),
 
@@ -74,7 +75,11 @@ export function readDetail(query:DetailRead,current:string,family:Snapshot,memor
   const {person,relative,field}=query;
   const names=graph.members.map(m=>key(m.name));
   let name:string;
-  if (relative) {
+  if (relative === "self") {
+    const speaker = !person && speakerProfile(graph, current);
+    if (!speaker) return;
+    name = key(speaker.name);
+  } else if (relative) {
     if (!agrees(current,relative) || person || omittedHop(current,1) || namesOtherPerson(current,names)) return;
     const matches=relatives(graph,roles[relative]);
     if (matches.length!==1) return;
