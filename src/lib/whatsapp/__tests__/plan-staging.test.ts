@@ -1,0 +1,42 @@
+// @vitest-environment node
+import { randomBytes, randomUUID } from "node:crypto";
+import { expect, it, vi } from "vitest";
+import { open, seal } from "../config";
+import { stageLearning } from "../learning";
+import { memoryKey } from "../memory";
+
+const actor = randomUUID(), id = randomUUID(), revision = randomUUID(), graph = "a".repeat(64);
+vi.mock("../context", () => ({ readContext: () => ({familyFocus:{
+  field:"school", gap:true, graph, memory:revision, person:"sky",
+}}) }));
+vi.mock("../family", () => ({
+  profilesAllowed: () => true,
+  loadFamily: async () => ({revision:graph, graph:{actor, edges:[], members:[
+    { id, name:"Alex", linked_user_id:actor, birthdate:null },
+    { id:randomUUID(), name:"Sky", linked_user_id:null, birthdate:null },
+  ]}}),
+}));
+
+it("stages the speaker's plan after a school question about an ungranted child", async () => {
+  const config = { number:"49123456789", phoneId:"123", access:"", key:randomBytes(32).toString("hex"),
+    secret:"", verify:"", version:"v27.0" };
+  const job = {id:1,lease:randomUUID(),binding:randomUUID(),event_key:"test"};
+  const auth = {actor,family:randomUUID(),scopes:["tasks.read"]};
+  const grant = {memberId:id,relationship:"self",since:new Date().toISOString()};
+  const sealed = seal(config,memoryKey(job.binding,auth),{version:1,notes:[],
+    learning:[grant],plans:[{...grant,versions:[]}]});
+  const rpc = vi.fn((name:string, args:{cipher?:string}) => ({
+    abortSignal: async () => {
+      if (name==="wa_memory_read") return {data:{sealed,revision}};
+      if (name==="wa_agent_context") return {data:{source:"prior"}};
+      return {data:!!args.cipher};
+    },
+  }));
+  try {
+    vi.stubEnv("ORDILO_AGENT_LEARNING_BINDING",job.binding);
+    await stageLearning({rpc} as unknown as Parameters<typeof stageLearning>[0],config,job,auth,
+      {command:"text",text:"We are taking the tram.",messageId:"message",to:config.number});
+    const staged = rpc.mock.calls.find(([name]) => name==="wa_stage_learning");
+    expect(open(config,"learning:test",staged![1].cipher!)).toMatchObject({target:id,gap:false,planOnly:true});
+  } finally { vi.unstubAllEnvs(); }
+});

@@ -17,7 +17,6 @@ type Input = {
   actor: string; received: string; text: string; profile: Profile;
   canRepeatField?: boolean;
   allowRecall?:boolean;
-  localHit?:boolean;
   isolated?: boolean;
   allowFamilyDetails?:boolean;
   allowFamilySource?:boolean;
@@ -83,7 +82,7 @@ export async function converse(input: Input) {
   const sources = new Set<string>();
   const evidence: string[] = [];
   let searchFallback = "";
-  if (!(allowRecall && input.localHit) && input.privateNames && process.env.ORDILO_AGENT_WEB === "1") {
+  if (input.privateNames && process.env.ORDILO_AGENT_WEB === "1") {
     const search = webTool(input.originalRequest ?? text, input.privateNames, sources);
     reads.searchWeb = { ...search, async read(args, signal) {
       searchFallback = "Das konnte ich gerade nicht sicher herausfinden. Da würde ich lieber nicht raten.";
@@ -136,7 +135,7 @@ Nur bei Korrekturen an einer Aufgabe oder Bezügen auf eine Aufgabenliste tasks 
 previous ist der letzte Austausch. earlier enthält ältere Aussagen der Person in zeitlicher Reihenfolge.
 Bei beiläufig erzählten Plänen halte fest, was entschieden und was offen ist. Antworte auf Rückfragen direkt aus dem Verlauf, auch nach Smalltalk. Nutze die neueste Korrektur. Ein erzählter Plan ist kein Auftrag. Nur current kann eine Aktion auslösen. Keine früheren privaten Angaben für öffentliche Suchen verwenden.
 Fehlt ein Detail bei einem früheren Plan, frage nach dem fehlenden Detail. Eine offene Frage zum bisherigen Plan ist keine Aufgabe. Richte dich nach der Sprache der aktuellen Nachricht.
-${allowRecall ? "Für private Absprachen oder Ablageorte, die aus dem Gespräch nicht eindeutig hervorgehen, wähle zuerst recallPrivate. Keine öffentliche Recherche dafür." : ""}
+${allowRecall ? "Für private Absprachen oder Ablageorte, die aus dem Gespräch nicht eindeutig hervorgehen, wähle zuerst recallPrivate. Keine öffentliche Recherche dafür. Für aktuelle öffentliche Informationen auch bei Themenüberschneidungen searchWeb verwenden. Nur öffentliche Begriffe aus der jetzigen Nachricht verwenden." : ""}
 home ist der gespeicherte Wohnort.
 Nutze searchWeb, falls verfügbar, bei aktuellen öffentlichen Fragen. Für Angebote oder Preise brauche ich Belege.
 Prüfe nach searchWeb selbstständig mit openSource die passendste öffentliche Quelle, bevorzugt beim Anbieter. Bei Vergleichen öffne zwei bis drei passende Quellen gemeinsam (source als Liste der Nummern in hosts ab 1), möglichst verschiedene Anbieter. Vergleiche die gelesenen Seiten, nenne Unterschiede und Lücken. Wenn Details fehlen oder gewünscht sind, folge passenden Links mit openSource über die id aus links. Öffne bei Bedarf weitere Gruppen, bis die Frage beantwortet ist oder das Zeit- oder Textbudget endet. Nenne fehlende Belege und beende mit finish. Nur tatsächlich gelesene Seiten als geprüft bezeichnen.
