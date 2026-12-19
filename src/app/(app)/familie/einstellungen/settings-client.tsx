@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAiConsent } from "@/lib/ai/consent-context";
 import { ChannelSettings } from "@/components/ordilo/channel-settings";
+import { FamilyMemoryCard } from "@/components/ordilo/family-memory-card";
 import { CalendarFeedCard } from "@/components/ordilo/calendar-feed-card";
 import { ErrorState } from "@/components/ordilo/error-state";
 import { formatGermanDate } from "@/lib/format";
@@ -251,6 +252,8 @@ export function FamilySettingsClient({
       </div>
 
       {familyId && <ChannelSettings key={familyId} familyId={familyId} />}
+
+      {familyId && <FamilyMemoryCard key={`memory-${familyId}`} familyId={familyId} />}
 
       {/* Calendar subscription (ICS feed) */}
       {familyId && <CalendarFeedCard familyId={familyId} />}

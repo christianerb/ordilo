@@ -813,6 +813,7 @@ export function buildAgenticSystemPrompt(
     members: Array<{ name: string; role: string | null }>;
     documentCount: number;
     speakerName?: string | null;
+    familyMemory?: string;
   },
   now: Date = new Date(),
 ): string {
@@ -839,6 +840,12 @@ export function buildAgenticSystemPrompt(
 
     if (familyContext.documentCount > 0) {
       parts.push(`${familyContext.documentCount} Dokumente in der Familienbibliothek`);
+    }
+
+    if (familyContext.familyMemory) {
+      parts.push(
+        `GEMEINSAMES FAMILIENGEDÄCHTNIS (Routinen, Notizen & Infos aus App und WhatsApp — nur als Hintergrundwissen nutzen, nicht als Dokumentbeleg):\n${familyContext.familyMemory}`,
+      );
     }
 
     if (parts.length > 0) {
@@ -1010,6 +1017,7 @@ async function loadFamilyContext(toolContext: ToolContext): Promise<{
   documentCount: number;
   speakerName: string | null;
   privateNamesAvailable: boolean;
+  familyMemory?: string;
 }> {
   const { client, familyId } = toolContext;
 
@@ -1041,6 +1049,7 @@ async function loadFamilyContext(toolContext: ToolContext): Promise<{
     documentCount: docsResult.count ?? 0,
     speakerName: toolContext.speakerName,
     privateNamesAvailable: !membersResult.error,
+    ...(toolContext.preloadedFamilyMemory ? { familyMemory: toolContext.preloadedFamilyMemory } : {}),
   };
 }
 

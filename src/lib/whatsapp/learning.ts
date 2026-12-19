@@ -15,7 +15,7 @@ import type { createClient } from "@/lib/supabase/admin";
 import { digest, open, seal, type Config } from "./config";
 import { readContext } from "./context";
 import { loadFamily, profilesAllowed } from "./family";
-import { decodeMergedMemory, familyMemoryKey, memoryKey } from "./memory";
+import { decodeMergedMemory, familyMemoryCipherConfig, familyMemoryKey, memoryKey } from "./memory";
 import type { Inbound } from "./messages";
 
 type Client = ReturnType<typeof createClient>;
@@ -130,7 +130,7 @@ async function prepareLearning(client:Client, config:Config, job:Job, auth:Auth,
     ...(!data.revision ? { initial_memory: seal(config, memoryKey(job.binding, auth), split ? split.personal : memory) } : {}),
     ...(supportsShared ? {
       expected_family: data.family_revision ?? null,
-      ...(!data.family_revision ? { initial_family_memory: seal(config, familyMemoryKey(auth.family), split!.shared) } : {}),
+      ...(!data.family_revision ? { initial_family_memory: seal(familyMemoryCipherConfig(config), familyMemoryKey(auth.family), split!.shared) } : {}),
     } : {}),
   };
   const result=await client.rpc("wa_stage_learning", stageArgs).abortSignal(signal);
@@ -226,7 +226,7 @@ async function proposal(client:Client,config:Config,job:z.infer<typeof queueEntr
     if (supportsShared) {
       const { personal, shared } = splitMemory(memorySchema.parse(candidate));
       const personalCipher = seal(config, memoryKey(job.binding, job), personalMemorySchema.parse(personal));
-      const familyCipher = seal(config, familyMemoryKey(job.family), sharedFamilyMemorySchema.parse(shared));
+      const familyCipher = seal(familyMemoryCipherConfig(config), familyMemoryKey(job.family), sharedFamilyMemorySchema.parse(shared));
       if (personalCipher.length <= 8192 && familyCipher.length <= 8192) {
         return { cipher: personalCipher, familyCipher };
       }
