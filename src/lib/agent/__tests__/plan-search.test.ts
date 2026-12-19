@@ -1,5 +1,5 @@
 import { expect,it } from "vitest";
-import { scopedPlans,localEvidence,rankPlans, type PrivateQuery } from "../plan-search";
+import { scopedLocalEvidence,privateOverlap,hasLocalHit,scopedPlans,localEvidence,rankPlans, type PrivateQuery } from "../plan-search";
 import type { Memory } from "../memory";
 
 const actor=crypto.randomUUID(), self=crypto.randomUUID(), child=crypto.randomUUID();
@@ -33,4 +33,23 @@ it("combines lexical clues and semantic neighbors",()=>{
   const items=[v,{...v,statement:"Bus"}];
   expect(rankPlans("transport",items,[[1,0],[0,1],[1,0]])[0].statement).toBe("Bus");
   expect(rankPlans("Fahrrad",items,[[1,0],[0,1],[1,0]])[0].statement).toBe("Fahrrad");
+});
+
+it("never substitutes another person's local evidence", () => {
+  const data = {...memory, notes:["Isa mag Kletterkurse"]};
+  const query = {...q, subject:"named" as const, anchor:"Kletterkurse", name:"Kai"};
+  expect(scopedLocalEvidence(data, graph, "Kai und Kletterkurse?", query)).toEqual([]);
+  expect(scopedLocalEvidence(data, graph, "Isa und Kletterkurse?", {...query,name:"Isa"})).toEqual(data.notes);
+  const home = {version:1 as const, notes:["Wir leben in Bremen"]};
+  expect(hasLocalHit(home, "Wetter in Bremen?")).toBe(true);
+  expect(privateOverlap(home, "Wetter in Bremen?")).toBe(false);
+  expect(privateOverlap(memory, "Und der Wandertag?")).toBe(true);
+});
+it("compares competing lexical and semantic rankings for the same query", () => {
+  const [v]=scopedPlans(memory,graph,"Wie fahren wir?",{...q,subject:"self"},now);
+  const candidates = [v, {...v,statement:"Bus"}];
+  const vectors = [[1,0],[0,1],[1,0]];
+  const winners = (["lexical","semantic","hybrid"] as const).map(mode =>
+    rankPlans("Fahrrad", candidates, vectors, mode)[0].statement);
+  expect(winners).toEqual(["Fahrrad","Bus","Fahrrad"]);
 });

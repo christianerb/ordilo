@@ -37,3 +37,11 @@ export function recentTurns(previous: Exchange | undefined, revision: string | n
       return age >= 0 && age < 30 * 60_000;
     }).slice(-3);
 }
+
+export function conversationWindow(history: Exchange | undefined, revision: string | null, received: string) {
+  const recent = recentTurns(history, revision, received);
+  const latest = !history?.received || recent.at(-1)?.at === history.received;
+  const previous = latest ? previousExchange(history, revision) : undefined;
+  const earlier = previous ? recent.slice(0, -1) : recent;
+  return { recent, previous, earlier: earlier.length ? earlier : undefined };
+}

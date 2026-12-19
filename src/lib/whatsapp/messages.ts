@@ -49,6 +49,7 @@ export const replySchema = z.object({
   permissionStatus: z.boolean().optional(),
   proposedSlot:z.strictObject({day:z.iso.date(),at:z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/)}).optional(),
   watch: z.boolean().optional(),
+  learnedPlan: z.boolean().optional(),
   briefing: z.iso.date().optional(),
   reminder: z.boolean().optional(),
   conversational: z.boolean().optional(), calendarRead: z.boolean().optional(), calendarWrite: z.boolean().optional(),

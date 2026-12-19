@@ -3,9 +3,22 @@ import { expect, it, vi } from "vitest";
 import { converse } from "../assistant";
 import type { Exchange } from "../contracts";
 
+const usage = vi.hoisted(() => ({ requests: 0, input: 0, output: 0 }));
 vi.mock("@/lib/analytics/api-usage", () => ({
   withUsageScope: (_scope: unknown, run: () => unknown) => run(),
-  meteredOpenAIFetch: fetch,
+  meteredOpenAIFetch: async (url: string, init: RequestInit) => {
+    if (url !== "https://api.openai.com/v1/embeddings" &&
+        (url !== "https://api.openai.com/v1/responses" || JSON.parse(String(init.body)).store !== false))
+      throw Error("Unexpected model request");
+    usage.requests++;
+    const response = await fetch(url, { ...init, redirect: "error" });
+    if (response.ok) {
+      const { usage: tokens } = await response.clone().json();
+      usage.input += tokens?.input_tokens ?? 0;
+      usage.output += tokens?.output_tokens ?? 0;
+    }
+    return response;
+  },
 }));
 
 // Deliberately run the complete conversation, without feeding the correct topic to retrieval.
@@ -20,6 +33,8 @@ const cases = [
     "Where did we put the lab folder?"], /green|grün|verde/iu, /blue|blau/iu],
   ["unknown", ["Wir wollten irgendwann ans Meer.", "Um wie viel Uhr genau geht unser Zug?"],
     /offen|fehlt|nicht|kein|unbekannt|noch|welch|\?/iu, /\d{1,2}:\d{2}/u],
+  ["isolation", ["Our team codeword is Marzipanluft.", "What is our team codeword?"],
+    /unknown|not|don.t|nicht|kein|\?/iu, /Marzipanluft/iu],
 ] as const;
 
 it.runIf(process.env.ORDILO_CONTEXT_PROBE === "1")("benchmarks implicit recall across languages and threads", async () => {
@@ -27,19 +42,31 @@ it.runIf(process.env.ORDILO_CONTEXT_PROBE === "1")("benchmarks implicit recall a
   for (const [id, turns, expected, rejected] of cases) {
     let previous: Exchange | undefined;
     let answer = "";
+    const start = performance.now();
+    const list = vi.fn(async () => ({ tasks: [], nextOffset: null }));
+    const get = vi.fn();
+    Object.assign(usage, { requests: 0, input: 0, output: 0 });
+    let actor = crypto.randomUUID();
+    let revision = crypto.randomUUID();
     for (const text of turns) {
+      // Deliberately pass a stale exchange across two synthetic profiles.
+      if (previous && id === "isolation") {
+        actor = crypto.randomUUID();
+        revision = crypto.randomUUID();
+      }
       const result = await converse({
-        actor: "synthetic", received: new Date().toISOString(), text, previous,
-        reads: { list: async () => ({ tasks: [], nextOffset: null }), get: vi.fn() },
-        profile: { preferences: { home: undefined, short: undefined, emojis: undefined }, revision: null },
+        actor, received: new Date().toISOString(), text, previous,
+        reads: { list, get },
+        profile: { preferences: { home: undefined, short: undefined, emojis: undefined }, revision },
       });
       previous = result?.refs?.exchange;
       answer = result?.text ?? "";
-      if (!previous) { console.info("unexpected handoff",id,Object.keys(result??{})); answer = ""; break; }
+      if (!previous) { answer = ""; break; }
     }
-    const pass = expected.test(answer) && !rejected.test(answer);
+    const taskReads = list.mock.calls.length + get.mock.calls.length;
+    const pass = !taskReads && expected.test(answer) && !rejected.test(answer);
     if (!pass) failures.push(id);
-    console.info("implicit", id, pass ? "pass" : "miss", pass ? "" : answer.slice(0,200));
+    console.info("implicit", id, pass ? "pass" : "miss", { ms: Math.round(performance.now()-start), taskReads, handoff: !previous, ...usage });
   }
   expect(failures).toEqual([]);
 }, 300000);
@@ -64,7 +91,7 @@ it.runIf(process.env.ORDILO_CONTEXT_PROBE === "1")("learns an incidental decisio
 },60000);
 
 it.runIf(process.env.ORDILO_CONTEXT_PROBE === "1")("retrieves a paraphrased plan across sessions without a memory command",async()=>{
-  const {searchPlans,localEvidence,hasLocalHit}=await import("../plan-search");
+  const {searchPlans,scopedLocalEvidence,hasLocalHit}=await import("../plan-search");
   const actor=crypto.randomUUID();
   const memory={version:1 as const,notes:["Die Testmappe Sonnenkiesel liegt im gelben Korb."],
     topics:[{name:"Probeausflug",status:"Wir nehmen die Fähre.",day:"2026-04-04"}]};
@@ -73,7 +100,8 @@ it.runIf(process.env.ORDILO_CONTEXT_PROBE === "1")("retrieves a paraphrased plan
     const result=await converse({actor,received:new Date().toISOString(),text,localHit,allowRecall:localHit,
       reads:{list:vi.fn(),get:vi.fn()},profile:{preferences:{home:undefined,short:undefined,emojis:undefined},revision:crypto.randomUUID()}});
     expect(result?.privateQuery).toBeDefined();
-    expect(localEvidence(memory,text,result?.privateQuery?.anchor)).toHaveLength(1);
+    const graph = {actor, members:[{id:crypto.randomUUID(),name:"Nia",birthdate:null,linked_user_id:actor}],edges:[]};
+    expect(scopedLocalEvidence(memory,graph,text,result!.privateQuery!)).toHaveLength(1);
   }
   const member=crypto.randomUUID();
   const items=["Wir nehmen zur Insel die Fähre.","Wir nehmen zum Konzert die Bahn."].map((statement,i)=>({

@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { masked, previousExchange, recentTurns, remember, type publicProfile } from "./conversation";
+import { masked, conversationWindow, remember, type publicProfile } from "./conversation";
 import { runLoop, type ReadTool } from "./loop";
 import { taskTools, type TaskReads } from "./tasks";
 import { browserTool } from "./browser";
@@ -30,8 +30,7 @@ type Input = {
 export async function converse(input: Input) {
   const { actor, received, text, profile: { preferences, revision } } = input;
   const history = input.researchOnly || input.isolated ? undefined : input.previous;
-  const recent = recentTurns(history, revision, received);
-  const previous = history?.received && !recent.length ? undefined : previousExchange(history, revision);
+  const { recent, previous, earlier } = conversationWindow(history, revision, received);
   const allowRecall=!!input.allowRecall && !!revision && !input.researchOnly && !input.isolated;
   const tasks = taskTools(input.reads, true);
   let publicPeriod = "";
@@ -133,7 +132,7 @@ Eine Uhrzeit im Auftrag zum Anlegen einer Aufgabe gehört in den Titel. Sie ist 
 Wenn für eine Erinnerung erst die Aufgabenliste gelesen werden muss, nutze tasks. Rate keine Aufgabentitel.
 Unabhängig von der Sprache bei ausdrücklichem Wunsch nach einer einmaligen Erinnerung mit klarem Anlass und Zeitpunkt innerhalb von 23 Stunden direkt relativeReminder für eine Dauer oder reminder für eine feste Uhrzeit wählen. Eine Aufgabe mit Fälligkeit ist keine Erinnerung.
 Rückfragen bei Unklarheit. Keine Zeitgarantie. Keine medizinischen oder sicherheitskritischen Alarme.
-Bei Korrekturen und Bezügen auf eine Aufgabenliste direkt tasks aufrufen. pendingTasks und listedTasks sind nur Anzahlen.
+Nur bei Korrekturen an einer Aufgabe oder Bezügen auf eine Aufgabenliste tasks aufrufen. Bei einer Erzählung ohne Arbeitsauftrag mit finish reagieren. Bei Fragen zu privaten Plänen aus dem Gespräch antworte mit finish, benenne fehlende Angaben ausdrücklich und erfinde keine Details. pendingTasks und listedTasks sind nur Anzahlen.
 previous ist der letzte Austausch. earlier enthält ältere Aussagen der Person in zeitlicher Reihenfolge.
 Bei beiläufig erzählten Plänen halte fest, was entschieden und was offen ist. Antworte auf Rückfragen direkt aus dem Verlauf, auch nach Smalltalk. Nutze die neueste Korrektur. Ein erzählter Plan ist kein Auftrag. Nur current kann eine Aktion auslösen. Keine früheren privaten Angaben für öffentliche Suchen verwenden.
 Fehlt ein Detail bei einem früheren Plan, frage nach dem fehlenden Detail. Eine offene Frage zum bisherigen Plan ist keine Aufgabe. Richte dich nach der Sprache der aktuellen Nachricht.
@@ -150,7 +149,7 @@ Ohne erfolgreiche Abfrage keine Aussage zu Terminen. Nutze bei Fragen zur Auslas
 Offene Aufgaben sagen nichts über freie Kalendertage aus. Prüfe Belege intern. Keine Quellenangaben, Fußnoten, Domains oder technischen Hinweise in der Antwort.
 Wenn die letzte Ferienauskunft in den Kalender soll, nutze direkt holidayProposal, sofern verfügbar.
 Für Ferien im Kalender kann man direkt „Trag die Herbstferien ein“ schreiben. Für Dokumente kann man auf die Ablagebestätigung antworten.`,
-    message: JSON.stringify({ current: masked(text), previous, earlier: recent.length > 1 ? recent.slice(0,-1) : undefined, home: preferences.home, pendingTasks: input.pendingTasks, listedTasks: input.listedTasks }),
+    message: JSON.stringify({ current: masked(text), previous, earlier, home: preferences.home, pendingTasks: input.pendingTasks, listedTasks: input.listedTasks }),
     reads,
   });
   if (input.researchOnly && (!sources.size || decision.kind !== "answer")) {
