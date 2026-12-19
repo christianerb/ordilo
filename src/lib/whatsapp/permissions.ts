@@ -1,7 +1,7 @@
 import "server-only";
 import { calendarReadEnabled, calendarWriteFeatureEnabled, conversationalPilot, taskCapabilities, webSearchEnabled } from "@/lib/agent/capabilities";
 import { profilesAllowed } from "./family";
-import { archiveEnabled } from "./selected-archive";
+import { archiveEnabled, archiveRestricted } from "./selected-archive";
 
 export const calendarPrefix = /^(?:(verschiebe|lösche)\s+(?:den\s+)?)?termin\s+/iu;
 
@@ -24,7 +24,11 @@ export function permissions(binding: string, recipient: string, scopes: readonly
     if (calendarReadEnabled(binding)) lines.push("Ich darf eure Termine im Familienkalender lesen.");
     if (calendarWrites(binding,recipient,scopes)) lines.push("Kalenderänderungen brauchen deine Bestätigung. Verschieben und Löschen geht nur für eigene Einzeltermine aus diesem Chat.");
   }
-  lines.push(chat && archiveEnabled(binding) ? "Ich darf in einzeln freigegebenen eigenen Archivdokumenten suchen." : "Dein Archiv ist gesperrt.");
+  lines.push(chat && archiveEnabled(binding)
+    ? (archiveRestricted()
+      ? "Ich darf in einzeln freigegebenen Archivdokumenten suchen."
+      : "Ich darf in euren bestätigten Familiendokumenten suchen (ohne Zugangsdaten).")
+    : "Dein Archiv ist gesperrt.");
   lines.push("Logins und Buchungen sind gesperrt. Mit „Stopp“ trennst du WhatsApp.");
   return lines.join("\n");
 }

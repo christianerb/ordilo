@@ -174,3 +174,41 @@ it("allows calendarProposal only on the first step when explicitly enabled and n
   await expect(direct(true, true)).rejects.toThrow();
   await expect(direct(true, false, true)).rejects.toThrow();
 });
+
+it("blocks public web tools after searchDocuments and blocks searchDocuments after searchWeb", async () => {
+  const webRead = vi.fn(async () => ({ results: [] }));
+  const docRead = vi.fn(async () => ({ documents: [{ title: "Vertrag" }], totalMatches: 1 }));
+  const reads = {
+    searchDocuments: { description: "docs", input: z.strictObject({ query: z.string() }), read: docRead },
+    searchWeb: { description: "web", input: z.strictObject({ query: z.string() }), read: webRead },
+  };
+  await decide(
+    new MockLanguageModelV3({
+      doGenerate: [
+        call("searchDocuments", { query: "Vertrag" }),
+        call("searchWeb", { query: "leak" }),
+        call("finish", { text: "Fertig" }),
+      ],
+    }),
+    { ...input, reads },
+    new AbortController().signal,
+  );
+  expect(docRead).toHaveBeenCalledTimes(1);
+  expect(webRead).not.toHaveBeenCalled();
+
+  docRead.mockClear();
+  webRead.mockClear();
+  await decide(
+    new MockLanguageModelV3({
+      doGenerate: [
+        call("searchWeb", { query: "Wetter" }),
+        call("searchDocuments", { query: "Vertrag" }),
+        call("finish", { text: "Fertig" }),
+      ],
+    }),
+    { ...input, reads },
+    new AbortController().signal,
+  );
+  expect(webRead).toHaveBeenCalledTimes(1);
+  expect(docRead).not.toHaveBeenCalled();
+});
