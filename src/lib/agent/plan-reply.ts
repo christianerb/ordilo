@@ -48,12 +48,20 @@ export function hintDeadline(hit:ActiveDecision, source:string|undefined, prefer
   if (until>now.getTime()) return new Date(until).toISOString();
 }
 
+function containsDate(statement:string, when:string) {
+  const word=/[\p{L}\p{M}\p{N}]/u;
+  for(let i=statement.indexOf(when); i>=0; i=statement.indexOf(when,i+1)) {
+    if (!word.test(statement[i-1]??"") && !word.test(statement[i+when.length]??"")) return true;
+  }
+  return false;
+}
+
 export function checkedReply(hit:ActiveDecision, choice:Selection, check:z.infer<typeof verification>, until?:string) {
   const text=planReply(hit,choice,check);
   // The full fallback quote may contain unsolicited details. Ask for clarification instead.
   if (!text || !check.entailed || text!==choice.answer.trim()) return;
   const nextDay=berlinDay(new Date(nextBerlinMidnight(Date.parse(hit.observed))));
-  if (until && choice.day===nextDay && choice.when?.trim() && hit.statement.includes(choice.when) &&
+  if (until && choice.day===nextDay && choice.when?.trim() && containsDate(hit.statement,choice.when.trim()) &&
       choice.hint?.trim() && check.dateSupported && check.open && !check.repeatsAnswer && !text.toLowerCase().includes(choice.hint.trim().toLowerCase())) {
     const combined=text+" "+choice.hint.trim();
     if (combined.length<=240 && planReply(hit,{...choice,answer:combined},check)===combined)

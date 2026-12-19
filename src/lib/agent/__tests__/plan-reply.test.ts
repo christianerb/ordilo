@@ -42,6 +42,8 @@ it("drops an unsupported hint independently of the answer",()=>{
     text:choice.answer+" "+selected.hint,watch:true,expires:deadline});
   for(const change of [{day:"2026-03-31"},{when:"Monday"},{day:null},{when:null}])
     expect(checkedReply(active,{...selected,...change},verified,deadline)?.text).toBe(choice.answer);
+  const later={...active,statement:active.statement.replace("morgen","übermorgen")};
+  expect(checkedReply(later,{...selected,evidence:later.statement},verified,deadline)?.watch).toBe(false);
   expect(checkedReply(active,selected,{...verified,entailed:false})).toBeUndefined();
   expect(checkedReply(active,{...selected,evidence:"invalid"},verified)).toBeUndefined();
   expect(checkedReply(active,selected,verified)?.text).toBe(choice.answer);
