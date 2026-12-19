@@ -272,7 +272,7 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
         await new Promise(resolve=>setTimeout(resolve,1050));
         await ask("Wir fahren zum Konzert mit dem Bus.");
         expect(await ask("Was hast du dir gemerkt?")).toContain("Bus");
-        await ask("Wir fahren zum Konzert doch mit dem Zug statt mit dem Bus.");
+        await ask("Planänderung, wir nehmen zum Konzert jetzt den Zug.");
         expect(await ask("Was hast du dir gemerkt?")).toContain("Zug");
         await ask("Danke!");
         const answer=await ask("Wie kommen wir nochmal zum Konzert?");

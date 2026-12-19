@@ -1,5 +1,5 @@
-import { watchesEnabled } from "./reminders";
-import {hasLocalHit,localEvidence,scopedPlans,searchPlans,type PrivateQuery} from "@/lib/agent/plan-search";
+import {hasLocalHit,privateOverlap,scopedLocalEvidence,scopedPlans,searchPlans,type PrivateQuery} from "@/lib/agent/plan-search";
+import { plansAt } from "@/lib/agent/plan-history";
 import { currentDetails } from "@/lib/agent/personal-details";
 import {days,readDetail,explainRecall,type DetailRead} from "@/lib/agent/recall";
 import { additionalEvidence } from "./family-evidence";
@@ -130,7 +130,18 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       return {private:true,text:"Alles klar, deine bisherigen Freigaben bleiben unverändert."};
     if (continuation && !validContinuation(continuation.focus, continuation.current, family, revision ?? null, memory.notes))
       return { private: true, text: "Wen genau meinst du?" };
-    const result = editMemory(memory, command, new Date(), family?.graph);
+    const now = new Date();
+    const hidePlans = command.kind === "show" && process.env.ORDILO_AGENT_LEARNING_BINDING !== job.binding;
+    const visible = hidePlans ? { ...memory, plans: [] } : memory;
+    const plans = command.kind === "show" && family ? plansAt(visible, family.graph, now) : [];
+    const result = editMemory(visible, command, now, family?.graph);
+    if (plans.length && family && revision) {
+      return { private: true, conversational: true, learnedPlan: true,
+        familyRevision: family.revision, memoryRevision: revision,
+        expires: new Date(Math.min(...plans.map(p => Date.parse(p.expires)))).toISOString(),
+        text: result.text.length > 3900 ? "Nach welchem Plan suchst du?" : result.text };
+    }
+    if (plans.length) throw Error("Missing memory revision");
     if (family && result.gap && current) {
       const evidence = await additionalEvidence(client,config,job,auth,to,current,result.gap,command.kind==="family" && !command.relation ? {memory,graph:family.graph} : undefined).catch(() => undefined);
       if (evidence?.routine) {
@@ -170,22 +181,20 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     try { return knownHamburg(decode((await load()).sealed).notes); }
     catch { return false; }
   }
-  async function retrieve(query:PrivateQuery,text:string,to:string,expected:string|null,lastHint?:string):Promise<Reply> {
+  async function retrieve(query:PrivateQuery,text:string,to:string,expected:string|null):Promise<Reply> {
     const {sealed,revision}=await load();
     if (!expected || revision!==expected) return {private:true,text:"Da hat sich gerade etwas geändert. Frag mich bitte noch mal."};
     const memory=decode(sealed);
-    const local=query.history?[]:localEvidence(memory,text,query.anchor);
+    const enabled = process.env.ORDILO_AGENT_LEARNING_BINDING === job.binding;
+    const family = await loadFamily(client,config,job.binding,to,auth);
+    const local = family ? scopedLocalEvidence(memory, family.graph, text, query) : [];
     const base={private:true,conversational:true,memoryRevision:expected};
-    if (local.length) return {...base,text:local.length===1?"„"+local[0]+"“":"Welche der Absprachen meinst du genau?"};
-    const family=process.env.ORDILO_AGENT_LEARNING_BINDING===job.binding && memory.plans?.length
-      ? await loadFamily(client,config,job.binding,to,auth):undefined;
-    if (family) {
+    if (local.length && family) return {...base,familyRevision:family.revision,text:local.length===1?"„"+local[0]+"“":"Welche der Absprachen meinst du genau?"};
+    if (enabled && family) {
       const plans=scopedPlans(memory,family.graph,text,query,new Date());
-      const initiative=!!memory.initiative && watchesEnabled(job.binding,to);
-      const hit=await searchPlans(auth.actor,text,plans,{preferences:publicProfile(memory),initiative,lastHint,now:new Date()});
-      if (hit && Date.parse(hit.expires)>Date.now()) return {...base,familyRevision:family.revision,
-        text:hit.text,expires:hit.expires,learnedPlan:true,watch:hit.hintEvent?true:undefined,
-        refs:{planHint:hit.hintEvent??lastHint,visible:[],more:false,filter:{match:null,from:null,through:null}}};
+      const hit=await searchPlans(auth.actor,text,plans,publicProfile(memory));
+      if (hit && Date.parse(hit.expires)>Date.now()) return {...base,familyRevision:family.revision,expires:hit.expires,learnedPlan:true,
+        text:hit.text};
     }
     return {...base,text:"Mir fehlt der Zusammenhang. Um welchen Plan oder Gegenstand geht’s?"};
   }
@@ -193,8 +202,8 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     if (!auth.scopes.includes("tasks.read")) throw Error("Profile unavailable");
     const { sealed, revision } = await load();
     const memory = decode(sealed);
-    const localHit=!!current && hasLocalHit(memory,current);
-    return {localHit,allowRecall:localHit || (!!current && process.env.ORDILO_AGENT_LEARNING_BINDING===job.binding && !!memory.plans?.some(g=>g.versions.length)),hasDetails:!!memory.details?.length, privateNames: familyFacts(memory.notes).map(f => f.person), preferences: publicProfile(memory), revision: revision ?? null };
+    const localHit=!!current && privateOverlap(memory,current);
+    return {localHit,allowRecall:(!!current && hasLocalHit(memory,current)) || (!!current && process.env.ORDILO_AGENT_LEARNING_BINDING===job.binding && !!memory.plans?.some(g=>g.versions.length)),hasDetails:!!memory.details?.length, privateNames: familyFacts(memory.notes).map(f => f.person), preferences: publicProfile(memory), revision: revision ?? null };
   }
   async function planningRoutines(day:string,to:string,revision:string) {
     const current=await load();

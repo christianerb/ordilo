@@ -314,7 +314,7 @@ async function processJob(client: Backend, config: Config, job: Job) {
       const consent = (await getAiDataSharingStatus(current.actor, client)) === "granted";
       output.text = permissions(job.binding, output.to, current.scopes, consent);
     }
-    if (output.learnedPlan && (!job.binding || process.env.ORDILO_AGENT_LEARNING_BINDING!==job.binding || !output.familyRevision || !output.memoryRevision || !output.expires)) return finish("dead");
+    if (output.learnedPlan && (!job.binding || process.env.ORDILO_AGENT_LEARNING_BINDING!==job.binding || !output.familyRevision || !output.memoryRevision || !output.expires || !Number.isFinite(Date.parse(output.expires)))) return finish("dead");
     if (output.watch && (!job.binding || !watchesEnabled(job.binding,output.to))) return finish("dead");
     if (output.briefing) {
       const current = await authority(client, job);
@@ -395,6 +395,7 @@ async function processJob(client: Backend, config: Config, job: Job) {
         console.info("whatsapp.proposal_hint",{outcome:"included"});
       }
     }
+    if (output.expires && Date.parse(output.expires) <= Date.now()) return finish("dead");
     const sent = await deliver(config, output.to, output, job.attempts);
     if (!sent) return finish("retry");
     // A delayed confirmation can land inside the dispatch window. Wake only

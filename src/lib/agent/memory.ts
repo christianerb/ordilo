@@ -144,7 +144,7 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
     }
     case "clear": return { text: "Deine Notizen, Themen und Antwortwünsche sind gelöscht. Automatisches Lernen ist aus und die gelernten Angaben sind gelöscht.", next: null };
     case "initiative": return {text:command.enabled?
-      "Bei neuen Aufgaben mit Uhrzeit achte ich auf andere Aufgaben, Routinen und freigegebene Termine. Der Hinweis steht direkt beim Vorschlag. Bei freigegebenen Plänen weise ich auch auf offene Punkte hin. Mit „Mitdenken aus“ stoppst du das.":
+      "Bei neuen Aufgaben mit Uhrzeit achte ich auf andere Aufgaben, Routinen und freigegebene Termine. Der Hinweis steht direkt beim Vorschlag. Mit „Mitdenken aus“ stoppst du das.":
       "Ich lasse die Hinweise bei neuen Aufgaben weg. Deine Erinnerungen und Tageschecks bleiben bestehen.",
       next:{...current,initiative:command.enabled}};
     case "tone": return {text:command.tone==="direct"?"Ich komme direkt zum Punkt.":command.tone==="warm"?"Klar, machen wir’s ein bisschen lockerer.":"Ich antworte wieder wie gewohnt.",

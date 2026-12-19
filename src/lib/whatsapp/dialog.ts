@@ -298,7 +298,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           return { private: true, text: "Zu deiner Recherche\n" + answer.text, conversational: true,
             memoryRevision: profile?.revision ?? undefined };
         }
-        if (answer?.privateQuery) return memoryStore(client,config,job,auth).retrieve(answer.privateQuery,msg.text,msg.to,currentProfile.revision,context?.planHint);
+        if (answer?.privateQuery) return memoryStore(client,config,job,auth).retrieve(answer.privateQuery,msg.text,msg.to,currentProfile.revision);
         if (answer?.memorySource || answer?.personalDetail)
           return memoryStore(client,config,job,auth).recall(answer.personalDetail,msg.text,msg.to,focus);
         if (answer?.familyFollowUp) {
@@ -424,7 +424,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       const age = exchange?.received ? Date.parse(job.received_at) - Date.parse(exchange.received) : Infinity;
       const depth=socialDepth(social,prior?.social);
       return {...reply(socialReply(social,prefs,depth)),
-        refs:{planHint:prior?.planHint,...(age >= 0 && age < 30*60_000 && exchange && !exchange.holiday ? {exchange} : {}),social:{turn:social,depth},visible:[],more:false,filter:{from:null,through:null,match:null}}};
+        refs:{...(age >= 0 && age < 30*60_000 && exchange && !exchange.holiday ? {exchange} : {}),social:{turn:social,depth},visible:[],more:false,filter:{from:null,through:null,match:null}}};
     }
     const local = enabled && !conversational && directReply(msg.text);
     if (local) return reply(local);

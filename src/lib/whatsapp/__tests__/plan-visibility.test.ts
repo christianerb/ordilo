@@ -1,0 +1,40 @@
+// @vitest-environment node
+import { replySchema } from "../messages";
+import { randomBytes, randomUUID } from "node:crypto";
+import { expect, it, vi } from "vitest";
+import { seal } from "../config";
+import { memoryStore } from "../memory";
+
+const actor = randomUUID(), id = randomUUID(), graphRevision = "a".repeat(64);
+vi.mock("../family", () => ({
+  loadFamily: async () => ({ revision: graphRevision, graph: {
+    actor, members: [{ id, name: "Sam", linked_user_id: actor, birthdate: null }], edges: [],
+  } }),
+}));
+
+it("restricts the plan overview to the pilot and binds delivery to the earliest expiry", async () => {
+  const config = { number: "49123456789", phoneId: "123", access: "", key: randomBytes(32).toString("hex"),
+    secret: "", verify: "", version: "v27.0" };
+  const job = { id: 1, lease: randomUUID(), binding: randomUUID(), event_key: "test" };
+  const auth = { actor, family: randomUUID(), scopes: ["tasks.read"] };
+  const key = "memory:" + JSON.stringify([job.binding, actor, auth.family, auth.scopes]);
+  const revision = randomUUID(), observed = new Date().toISOString();
+  const versions = [2, 1].map(n => ({ observed, event: String(n).repeat(64), topic: "trip"+n,
+    source: "text", statement: "kayak"+n, expires: new Date(Date.now()+n*60000).toISOString() }));
+  const sealed = seal(config,key,{ version: 1, notes: ["keep"], plans: [
+    { memberId: id, relationship: "self", since: observed, versions },
+  ] });
+  const rpc = vi.fn().mockResolvedValue({ data: { sealed, revision } });
+  const store = memoryStore({rpc} as unknown as Parameters<typeof memoryStore>[0],config,job,auth);
+  try {
+    vi.stubEnv("ORDILO_AGENT_LEARNING_BINDING", randomUUID());
+    const hidden = await store.handle({kind:"show"}, config.number);
+    expect(hidden?.text).toContain("keep");
+    expect(hidden?.text).not.toContain("kayak");
+    vi.stubEnv("ORDILO_AGENT_LEARNING_BINDING", job.binding);
+    expect(replySchema.parse(await store.handle({kind:"show"}, config.number))).toMatchObject({
+      learnedPlan:true, expires:versions[1].expires, memoryRevision:revision,
+      familyRevision:graphRevision, text:expect.stringContaining("kayak"),
+    });
+  } finally { vi.unstubAllEnvs(); }
+});
