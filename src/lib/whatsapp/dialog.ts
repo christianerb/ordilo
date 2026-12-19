@@ -14,7 +14,8 @@ import { protectedNames } from "@/lib/agent/research";
 import { PlanningError, runAgentTurn } from "@/lib/agent/run";
 import type { Intent, revisionPatch } from "@/lib/agent/contracts";
 import { proposalText, savedText } from "@/lib/agent/task-copy";
-import { profilesAllowed } from "./family";
+import { loadFamily, profilesAllowed } from "./family";
+import { resolveFamilyAssignee } from "@/lib/agent/family-names";
 import { resolveFamilyIntent, resolveFollowUp } from "@/lib/agent/family-intent";
 import { aboutName } from "@/lib/agent/family-context";
 import { memoryCommand } from "@/lib/agent/memory";
@@ -40,7 +41,11 @@ type Job = {
 };
 const preview = z.object({
   action: z.enum(["tasks.create", "tasks.update", "tasks.complete"]),
-  values: z.object({ title: z.string().optional(), due_date: z.iso.date().nullish() }),
+  values: z.object({
+    title: z.string().optional(),
+    due_date: z.iso.date().nullish(),
+    assigned_to: z.uuid().nullish(),
+  }),
   title: z.string().nullable(), due: z.iso.date().nullable(), expires: z.string(),
 });
 const labels = { "tasks.create": "Anlegen", "tasks.update": "Ändern", "tasks.complete": "Erledigen" };
@@ -84,22 +89,44 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     if (data?.state === "rejected") return reply("Abgebrochen.");
     return stale;
   }
+  let familyPromise: ReturnType<typeof loadFamily> | undefined;
+  function getFamily() {
+    if (!familyPromise) {
+      familyPromise = loadFamily(client, config, job.binding, msg.to, auth).catch(() => undefined);
+    }
+    return familyPromise;
+  }
+  async function resolveAssignee(name: string): Promise<{ id: string; name: string } | "ambiguous" | null> {
+    const family = await getFamily();
+    if (!family) return null;
+    const match = resolveFamilyAssignee(name, family.graph.members);
+    if (match.status === "matched") return { id: match.member.id, name: match.member.name };
+    if (match.status === "ambiguous") return "ambiguous";
+    return null;
+  }
   async function prepare(command: Record<string, unknown>) {
     const { data, error } = await client.rpc("wa_prepare", { ...lease, command });
     if (error) throw new Error("Proposal failed");
     if (!data) return stale;
-    return renderProposal(data);
-  }
-  function renderProposal(data: unknown, corrected = false): Reply {
     const p = preview.parse(data);
-    const move = enabled && p.action === "tasks.update" && p.values.due_date && !p.values.title && p.title;
+    let assigneeName: string | undefined;
+    if (p.values.assigned_to) {
+      const family = await getFamily();
+      assigneeName = family?.graph.members.find(m => m.id === p.values.assigned_to)?.name;
+    }
+    return renderProposal(data, false, assigneeName);
+  }
+  function renderProposal(data: unknown, corrected = false, assigneeName?: string): Reply {
+    const p = preview.parse(data);
+    const move = enabled && p.action === "tasks.update" && p.values.due_date && !p.values.title && !p.values.assigned_to && p.title;
     const label = move ? "Verschieben" : labels[p.action];
     const lines = [label + "?"];
     if (p.title) lines.push("„" + clean(p.title) + "“" + date(p.due));
     if (p.values.title) lines.push("Titel „" + clean(p.values.title) + "“");
     if (p.values.due_date === null) lines.push("Frist entfernen");
     if (p.values.due_date) lines.push("Fällig am " + p.values.due_date.split("-").reverse().join("."));
-    const text = enabled ? proposalText(p, job.received_at) : lines.join("\n");
+    if (assigneeName) lines.push("Zuständig: " + clean(assigneeName));
+    const text = enabled ? proposalText(p, job.received_at, assigneeName) : lines.join("\n");
     const refs: Reply["refs"] = conversational && p.action === "tasks.create" && p.values.title && !msg.part
       ? { draftTitle: p.values.title, visible: [], more: false, filter: { match: null, from: null, through: null } }
       : conversational && p.action === "tasks.update" && p.title && p.title.length <= 200
@@ -388,8 +415,24 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         }
         if (answer?.calendarOffer) {
           if (!calendarWrites(job.binding, msg.to, auth.scopes)) return stale;
+          let responsibleMemberId: string | null = null;
+          let responsibleName: string | null = null;
+          if (answer.calendarOffer.assignee?.trim()) {
+            const resolved = await resolveAssignee(answer.calendarOffer.assignee.trim());
+            if (resolved === "ambiguous") {
+              return reply("Wen genau meinst du? Bitte nenne den vollen Namen aus eurer Familie.");
+            }
+            if (resolved) {
+              responsibleMemberId = resolved.id;
+              responsibleName = resolved.name;
+            }
+          }
           const { proposeCalendarAction } = await import("./calendar-actions");
-          return proposeCalendarAction(client, config, job, auth.family, answer.calendarOffer);
+          return proposeCalendarAction(client, config, job, auth.family, {
+            ...answer.calendarOffer,
+            responsibleMemberId,
+            responsibleName,
+          });
         }
         if (answer?.reminderOffer) {
           const safe = await ordinaryReminder(auth.actor, msg.text, answer.reminderOffer, job.received_at);
@@ -405,7 +448,9 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       pendingCount: sources.length, text: msg.text, received: job.received_at,
       context: context?.familyFocus || context?.exchange || context?.draftTitle ? undefined : context, quoted: !!msg.context, part: msg.part, scopes: auth.scopes,
     }, {
-      plan: async input => standalone ? [quick.intent] : planTurn(auth.actor, input, quick?.kind === "planCreate"), ...reads,
+      plan: async input => standalone ? [quick.intent] : planTurn(auth.actor, input, quick?.kind === "planCreate"),
+      resolveAssignee,
+      ...reads,
     });
     switch (result.kind) {
       case "revise": return revise(result.patch);

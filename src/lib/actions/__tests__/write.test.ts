@@ -14,12 +14,17 @@ it("requires a read grant for existing targets and always proposes external writ
     .toMatchObject({ confirmation: true, command: { values: { title: "TÜV" } } });
 });
 
-it.each([{ description: "x" }, { assigned_to: id }, { confirmed: true }, { due_date: "2026-02-29" }])(
+it.each([{ description: "x" }, { assigned_to: "not-a-uuid" }, { confirmed: true }, { due_date: "2026-02-29" }])(
   "rejects invalid external fields", extra => {
     expect(prepareTaskWrite(external, { action: "tasks.create", values: { title: "TÜV", ...extra } }))
       .toEqual({ error: "INVALID_INPUT" });
   },
 );
+
+it("accepts a valid assigned_to member UUID on external task writes for partner handoffs", () => {
+  expect(prepareTaskWrite(external, { action: "tasks.create", values: { title: "TÜV", assigned_to: id } }))
+    .toMatchObject({ confirmation: true, command: { values: { title: "TÜV", assigned_to: id } } });
+});
 
 it("distinguishes explicit form submissions from chat proposals", () => {
   const input = { action: "tasks.create", values: { title: "TÜV", recurrence: "yearly" } };

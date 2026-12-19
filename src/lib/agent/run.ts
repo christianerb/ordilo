@@ -18,6 +18,7 @@ export type TurnInput = {
 };
 export type AgentServices = TaskReads & {
   plan: (input: Pick<TurnInput, "text" | "received"> & { previous?: ReturnType<typeof hint>; pendingCount: number }) => Promise<unknown>;
+  resolveAssignee?: (name: string) => Promise<{ id: string; name: string } | "ambiguous" | null>;
 };
 
 function taskPatch({ title, due, clearDue }: Intent) {
@@ -35,6 +36,7 @@ export async function runAgentTurn(input: TurnInput, services: AgentServices): P
   try {
     return await Promise.race([processTurn(input, {
       plan: services.plan,
+      resolveAssignee: services.resolveAssignee,
       get: args => { check(); return services.get(args); },
       list: args => { check(); return services.list(args); },
     }), new Promise<never>((_, reject) => {
@@ -123,7 +125,18 @@ async function resolve(intent: Intent, capabilities: ReturnType<typeof taskCapab
     if (!selected) return clarify("Bitte prüfe die Aufgabe noch einmal. Sie könnte sich geändert haben.");
     id = selected.id;
   }
-  const values = taskPatch(intent);
+  const values: { title?: string; due_date?: string | null; assigned_to?: string | null } = taskPatch(intent);
+  if (action !== "complete" && intent.assignee?.trim() && services.resolveAssignee) {
+    const resolved = await services.resolveAssignee(intent.assignee.trim());
+    if (resolved === "ambiguous") {
+      return clarify("Wen genau meinst du? Bitte nenne den vollen Namen aus eurer Familie.");
+    }
+    if (resolved) {
+      values.assigned_to = resolved.id;
+    } else if (action === "update" && !Object.keys(values).length) {
+      return clarify("Ich finde niemanden mit diesem Namen in eurer Familie. Wer soll die Aufgabe übernehmen?");
+    }
+  }
   const command = externalTaskWriteSchema.safeParse({
     action: "tasks." + action, ...(id && { id }), ...(action !== "complete" && { values }),
   });

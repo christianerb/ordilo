@@ -13,10 +13,11 @@ const event = z.object({
   title: z.string().trim().min(1).max(160), day: z.iso.date(),
   start: z.iso.time({ precision: -1 }), end: z.iso.time({ precision: -1 }),
 });
-const existing = event.extend({ id: z.uuid() });
+const existing = event.extend({ id: z.uuid(), responsibleMemberId: z.uuid().nullable().optional() });
 const draft = event.extend({
   action: z.enum(["create", "move", "delete"]), repeat: z.enum(repeats),
   id: z.uuid().optional(), oldDay: z.iso.date().optional(), oldStart: z.string().optional(), oldEnd: z.string().optional(),
+  responsibleMemberId: z.uuid().optional(),
 });
 type Job = { id: number; lease: string; event_key: string; received_at: string };
 
@@ -28,6 +29,8 @@ export type CalendarProposalInput = {
   end?: string | null;
   newDay?: string | null;
   repeat?: (typeof repeats)[number] | null;
+  responsibleMemberId?: string | null;
+  responsibleName?: string | null;
 };
 
 export function parseGermanCalendarDate(value: string, now: string): string {
@@ -111,6 +114,9 @@ export async function proposeCalendarAction(
   }
   const start = from ? clock(from) : previous!.start;
   const end = to ? clock(to) : shiftedEnd(start, previous);
+  const responsibleMemberId = action === "create"
+    ? (input.responsibleMemberId ?? undefined)
+    : (previous?.responsibleMemberId ?? undefined);
   const parsed = draft.safeParse({
     action,
     title: previous?.title ?? title,
@@ -118,14 +124,16 @@ export async function proposeCalendarAction(
     start,
     end,
     repeat,
+    ...(responsibleMemberId ? { responsibleMemberId } : {}),
     ...(previous && { id: previous.id, oldDay: day, oldStart: previous.start, oldEnd: previous.end }),
   });
   if (!parsed.success || end <= start) return calendarReply(helpText);
   const command = parsed.data;
   const when = label(command.day) + " von " + start + " bis " + end + " Uhr";
+  const ownerNote = action === "create" && input.responsibleName ? " (zuständig: " + input.responsibleName.trim() + ")" : "";
   const change = action === "move"
     ? "vom " + label(day) + " (" + previous!.start + "–" + previous!.end + " Uhr) auf den " + when + " verschieben"
-    : "am " + when + (command.repeat !== "none" ? ", " + rhythms[command.repeat] : "") + (action === "delete" ? " löschen" : " eintragen");
+    : "am " + when + (command.repeat !== "none" ? ", " + rhythms[command.repeat] : "") + ownerNote + (action === "delete" ? " löschen" : " eintragen");
   const cipher = seal(config, "calendar:" + job.event_key, command);
   if (await calendarRpc(client, job, "prepare", { cipher }) !== "prepared") return calendarReply(stale);
   const warning = action === "delete" ? "" : await checkSlot(client, family, command);
