@@ -83,8 +83,17 @@ export function applyEveryday(memory:Memory,graph:FamilyGraph,target:string,text
   const items=activeDetails(memory.details??[],now);
   const same=items.filter(d=>d.member===target && d.kind===field);
   if (same.some(d=>d.source && Date.parse(d.observed)>=observed.getTime())) return;
-  const previous=parsed.data.previous;
-  if (intent==="correction" && (!previous || !literal(previous))) return;
+  let previous = parsed.data.previous;
+  if (intent === "correction") {
+    if (previous !== null) {
+      if (!previous.trim() || !literal(previous)) return;
+    } else {
+      // Only a single learned candidate can be replaced without naming the previous value.
+      if (same.length !== 1 || !same[0].source) return;
+      previous = same[0].value;
+    }
+    if (!same.some(item => item.source && noteKey(item.value) === noteKey(previous!))) return;
+  }
   const rest=items.filter(d=>!same.includes(d)||!previous||noteKey(d.value)!==noteKey(previous));
   if (intent==="withdraw") {
     const details=items.filter(d=>!d.source || !same.includes(d)||noteKey(d.value)!==noteKey(value));

@@ -86,7 +86,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
         inputSchema: privateQuery,
       }) } : {}),
       ...(input.allowFamily && input.allowFamilyDetails && !input.researchOnly ? {personalDetail:tool({
-        description:"First step only, any language. Read a saved hobby (hobby), friendship (friend), personal preference (preference), non-kinship role, regular activity or recent personal event. No calendars or school attendance. For first-person questions about the speaker use relative self with person null, including indirect questions about their own pastimes. Otherwise copy the exact name or choose one direct relative. Both null only for an unambiguous continuation. Never guess.",
+        description:"First step only, any language. Only use for an explicit request to retrieve a fact. For new information, corrections and withdrawals choose finish and acknowledge the new information without claiming persistence. Read a saved hobby (hobby), friendship (friend), personal preference (preference), non-kinship role, regular activity or recent personal event. No calendars or school attendance. For first-person questions about the speaker use relative self with person null, including indirect questions about their own pastimes. Otherwise copy the exact name or choose one direct relative. Both null only for an unambiguous continuation. Never guess.",
         inputSchema:detailRead,
       })}:{}),
       ...(input.allowFamily && input.allowFamilySource && input.allowFamilyFollowUp && !input.researchOnly ? {memorySource:tool({
