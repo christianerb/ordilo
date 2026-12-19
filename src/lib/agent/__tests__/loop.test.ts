@@ -145,3 +145,13 @@ it("requires a live subject before reusing a field and rejects mixed references"
   await expect(request(true,"son")).rejects.toThrow();
   await expect(request(true,null)).resolves.toMatchObject({kind:"familyReference",query:{person:"Niko",field:"previous"}});
 });
+
+it("allows only direct authorized private recall, never a public research chain",async()=>{
+  const read=call("recallPrivate",{subject:"self",name:null,history:false,anchor:null});
+  const direct=(steps:typeof read[],researchOnly=false)=>decide(new MockLanguageModelV3({doGenerate:steps}),
+    {...input,allowRecall:true,researchOnly},new AbortController().signal);
+  await expect(direct([read])).resolves.toMatchObject({kind:"recallPrivate"});
+  await expect(run(read)).rejects.toThrow();
+  await expect(direct([read],true)).rejects.toThrow();
+  await expect(direct([call("count"),read])).rejects.toThrow();
+});

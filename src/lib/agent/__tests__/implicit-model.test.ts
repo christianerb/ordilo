@@ -7,7 +7,8 @@ const usage = vi.hoisted(() => ({ requests: 0, input: 0, output: 0 }));
 vi.mock("@/lib/analytics/api-usage", () => ({
   withUsageScope: (_scope: unknown, run: () => unknown) => run(),
   meteredOpenAIFetch: async (url: string, init: RequestInit) => {
-    if (url !== "https://api.openai.com/v1/responses" || JSON.parse(String(init.body)).store !== false)
+    if (url !== "https://api.openai.com/v1/embeddings" &&
+        (url !== "https://api.openai.com/v1/responses" || JSON.parse(String(init.body)).store !== false))
       throw Error("Unexpected model request");
     usage.requests++;
     const response = await fetch(url, { ...init, redirect: "error" });
@@ -87,4 +88,25 @@ it.runIf(process.env.ORDILO_CONTEXT_PROBE === "1")("learns an incidental decisio
   expect(plansAt(second!,graph,new Date()).map(v=>v.statement)).toEqual([expect.stringMatching(/Zug/u)]);
   expect(await observePlan({...input,memory:second!,event:"c".repeat(64),observed:new Date(),
     text:"Maybe we could fly to the concert instead."},new Date())).toBeUndefined();
+},60000);
+
+it.runIf(process.env.ORDILO_CONTEXT_PROBE === "1")("retrieves a paraphrased plan across sessions without a memory command",async()=>{
+  const {searchPlans,scopedLocalEvidence,hasLocalHit}=await import("../plan-search");
+  const actor=crypto.randomUUID();
+  const memory={version:1 as const,notes:["Die Testmappe Sonnenkiesel liegt im gelben Korb."],
+    topics:[{name:"Probeausflug",status:"Wir nehmen die Fähre.",day:"2026-04-04"}]};
+  for(const text of ["Was hatten wir für den Probeausflug nochmal vor?","Wo hab ich die Mappe Sonnenkiesel hingelegt?"]) {
+    const localHit=hasLocalHit(memory,text);
+    const result=await converse({actor,received:new Date().toISOString(),text,allowRecall:localHit,
+      reads:{list:vi.fn(),get:vi.fn()},profile:{preferences:{home:undefined,short:undefined,emojis:undefined},revision:crypto.randomUUID()}});
+    expect(result?.privateQuery).toBeDefined();
+    const graph = {actor, members:[{id:crypto.randomUUID(),name:"Nia",birthdate:null,linked_user_id:actor}],edges:[]};
+    expect(scopedLocalEvidence(memory,graph,text,result!.privateQuery!)).toHaveLength(1);
+  }
+  const member=crypto.randomUUID();
+  const items=["Wir nehmen zur Insel die Fähre.","Wir nehmen zum Konzert die Bahn."].map((statement,i)=>({
+    member,name:"Mio",event:String(i).repeat(64),topic:statement.split(" ")[3],statement,source:"text" as const,
+    observed:new Date().toISOString(),expires:new Date(Date.now()+86400000).toISOString()}));
+  expect((await searchPlans(actor,"How do we reach the island?",items))?.statement).toContain("Fähre");
+  expect(await searchPlans(actor,"What cake did we decide on?",items)).toBeUndefined();
 },60000);

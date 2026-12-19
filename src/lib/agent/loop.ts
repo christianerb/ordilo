@@ -1,3 +1,4 @@
+import {privateQuery,type PrivateQuery} from "./plan-search";
 import {detailRead,type DetailRead} from "./recall";
 import { familyReference } from "./family-reference";
 import { familySummary } from "./family-summary";
@@ -36,6 +37,7 @@ export type LoopInput = {
   message: string;
   researchOnly?: boolean;
   allowFamily?: boolean;
+  allowRecall?:boolean;
   allowFamilyDetails?:boolean;
   allowFamilySource?:boolean;
   allowFamilyDocuments?: boolean;
@@ -45,7 +47,7 @@ export type LoopInput = {
   allowHolidayProposal?: boolean;
   reads: Record<string, ReadTool>;
 };
-export type Decision = {kind:"memorySource"} | {kind:"personalDetail";query:DetailRead} | { kind: "familyReference"; query: z.infer<typeof familyReference> } | { kind: "familySummary"; query: z.infer<typeof familySummary> } | { kind: "familyDocument"; query: z.infer<typeof familyDocument> } | { kind: "familyPath"; query: z.infer<typeof familyPath> } | { kind: "familyFollowUp"; field: z.infer<typeof followFamily>["field"] } | { kind: "family"; intent: FamilyIntent } | { kind: "answer"; text: string } | { kind: "tasks" } | { kind: "holidayProposal" } | { kind: "reminder"; reminder: z.infer<typeof reminder> };
+export type Decision = {kind:"recallPrivate";query:PrivateQuery} | {kind:"memorySource"} | {kind:"personalDetail";query:DetailRead} | { kind: "familyReference"; query: z.infer<typeof familyReference> } | { kind: "familySummary"; query: z.infer<typeof familySummary> } | { kind: "familyDocument"; query: z.infer<typeof familyDocument> } | { kind: "familyPath"; query: z.infer<typeof familyPath> } | { kind: "familyFollowUp"; field: z.infer<typeof followFamily>["field"] } | { kind: "family"; intent: FamilyIntent } | { kind: "answer"; text: string } | { kind: "tasks" } | { kind: "holidayProposal" } | { kind: "reminder"; reminder: z.infer<typeof reminder> };
 
 // Only trusted server code registers tools. No user or model input selects
 // credentials, an actor, a channel, or a destination for a write.
@@ -55,7 +57,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
   const deadline = Date.now() + 53000;
   const browserTurns = 8;
   const reads = Object.fromEntries(Object.entries(input.reads).map(([name, spec]) => {
-    if (!/^[a-z][A-Za-z0-9_]{0,40}$/.test(name) || ["finish", "tasks", "reminder", "relativeReminder", "holidayProposal", "familyPath", "familyDocument", "familySummary", "familyReference", "familyRead", "familyFollowUp","personalDetail","memorySource"].includes(name)) throw Error("Invalid tool");
+    if (!/^[a-z][A-Za-z0-9_]{0,40}$/.test(name) || ["recallPrivate", "finish", "tasks", "reminder", "relativeReminder", "holidayProposal", "familyPath", "familyDocument", "familySummary", "familyReference", "familyRead", "familyFollowUp","personalDetail","memorySource"].includes(name)) throw Error("Invalid tool");
     return [name, tool({
       description: spec.description, inputSchema: spec.input,
       execute: async args => {
@@ -79,6 +81,10 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
     stopWhen: [isStepCount(input.reads.openSource ? browserTurns + 1 : 4), ({ steps }) => steps.some(s => s.toolCalls.length !== 1)],
     tools: {
       ...reads,
+      ...(input.allowRecall && !input.researchOnly ? { recallPrivate: tool({
+        description: "First step only, any language. Retrieve an earlier private decision, object location or plan. Excludes profile, school, birthday, hobby, routines, tasks and public questions. Use self for own or shared plans. For named, copy the exact name from current. For a direct child use the indicated relationship. Otherwise name is null. Use history only for an explicitly superseded plan.",
+        inputSchema: privateQuery,
+      }) } : {}),
       ...(input.allowFamily && input.allowFamilyDetails && !input.researchOnly ? {personalDetail:tool({
         description:"First step only, any language. Read a saved hobby (hobby), friendship (friend), personal preference (preference), non-kinship role, regular activity or recent personal event. No calendars or school attendance. Copy the exact name or choose one direct relative. Both null only for an unambiguous continuation. Never guess.",
         inputSchema:detailRead,
@@ -120,13 +126,15 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
         inputSchema: relativeReminder,
       }) } : {}),
       finish: tool({ description: "Antwort oder Rückfrage an den Nutzer senden.", inputSchema: finish }),
-      ...(!input.researchOnly && { tasks: tool({ description: "Nur für konkrete Aufgaben in Ordilo, Listen oder Änderungen an einem Aufgabenvorschlag. Kein allgemeiner Fallback. Mitteilungen über Pläne, fehlende Dinge und Rückfragen zum Gespräch mit finish beantworten, auch bei unbekannten Details.", inputSchema: handoff }) }),
+      ...(!input.researchOnly && { tasks: tool({ description: "Only for task list operations explicitly requested in the current message (list, create, edit, complete). Questions about a plan, past decision, missing detail or event are not task operations. Use finish to clarify missing information. No execution.", inputSchema: handoff }) }),
     },
   });
   const result = await agent.generate({ prompt: input.message, abortSignal: signal });
   signal.throwIfAborted();
   const call = result.steps.at(-1)?.toolCalls[0];
   if (result.steps.some(s => s.toolCalls.length !== 1) || !call || call.invalid) throw Error("Ambiguous agent decision");
+  if (call.toolName==="recallPrivate" && input.allowRecall && !input.researchOnly && result.steps.length===1)
+    return {kind:"recallPrivate",query:privateQuery.parse(call.input)};
   if (call.toolName==="memorySource" && input.allowFamily && input.allowFamilySource &&
       input.allowFamilyFollowUp && !input.researchOnly && result.steps.length===1)
     return {kind:"memorySource"};

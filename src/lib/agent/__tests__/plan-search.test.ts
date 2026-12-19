@@ -1,0 +1,53 @@
+import { expect,it } from "vitest";
+import { scopedLocalEvidence,hasLocalHit,scopedPlans,localEvidence,rankPlans, type PrivateQuery } from "../plan-search";
+import type { Memory } from "../memory";
+
+const actor=crypto.randomUUID(), self=crypto.randomUUID(), child=crypto.randomUUID();
+const graph={actor,members:[{id:self,name:"Kai",linked_user_id:actor,birthdate:null},
+  {id:child,name:"Isa",linked_user_id:null,birthdate:null}],
+  edges:[{member_id:child,related_member_id:self,role:"Tochter"}]};
+const now=new Date("2026-03-05T00:00:00Z");
+const since="2026-03-01T00:00:00Z";
+const item={source:"text" as const,topic:"Tour",event:"a".repeat(64),observed:since,expires:"2026-03-15T00:00:00Z",statement:"Fahrrad"};
+const memory:Memory={version:1,notes:["Die Mappe Morgenstern liegt auf dem Tisch."],
+  topics:[{name:"Wandertag",status:"August",day:"2026-03-01"}],
+  plans:[{memberId:self,relationship:"self",since,versions:[item]},
+    {memberId:child,relationship:"child",since,versions:[{...item,statement:"Bus"}]}]};
+const q:PrivateQuery={subject:"daughter",name:null,anchor:null,history:false};
+it("scopes by relationship before ranking and drops unlinked or ambiguous identities",()=>{
+  expect(scopedPlans(memory,graph,"Was macht meine Tochter?",q,now).map(v=>v.statement)).toEqual(["Bus"]);
+  expect(scopedPlans(memory,{...graph,edges:[]},"Was macht meine Tochter?",q,now)).toEqual([]);
+  expect(scopedPlans(memory,graph,"Was macht Isa?",{...q,subject:"self"},now)).toEqual([]);
+  expect(scopedPlans(memory,graph,"Und Kai?",{...q,subject:"named",name:"Isa"},now)).toEqual([]);
+  expect(scopedPlans(memory,graph,"Und Isa?",{...q,subject:"named",name:"Isa"},now)).toHaveLength(1);
+  expect(scopedPlans(memory,graph,"Früher?",{...q,history:true},now)).toEqual([]);
+});
+it("requires local anchors and keeps explicit notes out of the embedding corpus",()=>{
+  expect(localEvidence(memory,"Wandertag?")).toEqual(["August"]);
+  expect(localEvidence(memory,"Wo ist Morgenstern?","Morgenstern")).toEqual(memory.notes);
+  expect(localEvidence(memory,"Wo ist die Tasche?","Morgenstern")).toEqual([]);
+  expect(localEvidence(memory,"Wandertage?")).toEqual([]);
+});
+it("combines lexical clues and semantic neighbors",()=>{
+  const [v]=scopedPlans(memory,graph,"Wie fahren wir?",{...q,subject:"self"},now);
+  const items=[v,{...v,statement:"Bus"}];
+  expect(rankPlans("transport",items,[[1,0],[0,1],[1,0]])[0].statement).toBe("Bus");
+  expect(rankPlans("Fahrrad",items,[[1,0],[0,1],[1,0]])[0].statement).toBe("Fahrrad");
+});
+
+it("never substitutes another person's local evidence", () => {
+  const data = {...memory, notes:["Isa mag Kletterkurse"]};
+  const query = {...q, subject:"named" as const, anchor:"Kletterkurse", name:"Kai"};
+  expect(scopedLocalEvidence(data, graph, "Kai und Kletterkurse?", query)).toEqual([]);
+  expect(scopedLocalEvidence(data, graph, "Isa und Kletterkurse?", {...query,name:"Isa"})).toEqual(data.notes);
+  const home = {version:1 as const, notes:["Wir leben in Bremen"]};
+  expect(hasLocalHit(home, "Wetter in Bremen?")).toBe(true);
+});
+it("compares competing lexical and semantic rankings for the same query", () => {
+  const [v]=scopedPlans(memory,graph,"Wie fahren wir?",{...q,subject:"self"},now);
+  const candidates = [v, {...v,statement:"Bus"}];
+  const vectors = [[1,0],[0,1],[1,0]];
+  const winners = (["lexical","semantic","hybrid"] as const).map(mode =>
+    rankPlans("Fahrrad", candidates, vectors, mode)[0].statement);
+  expect(winners).toEqual(["Fahrrad","Bus","Fahrrad"]);
+});

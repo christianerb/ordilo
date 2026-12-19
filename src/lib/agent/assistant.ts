@@ -16,6 +16,7 @@ type Profile = { preferences: ReturnType<typeof publicProfile>; revision: string
 type Input = {
   actor: string; received: string; text: string; profile: Profile;
   canRepeatField?: boolean;
+  allowRecall?:boolean;
   isolated?: boolean;
   allowFamilyDetails?:boolean;
   allowFamilySource?:boolean;
@@ -29,6 +30,7 @@ export async function converse(input: Input) {
   const { actor, received, text, profile: { preferences, revision } } = input;
   const history = input.researchOnly || input.isolated ? undefined : input.previous;
   const { recent, previous, earlier } = conversationWindow(history, revision, received);
+  const allowRecall=!!input.allowRecall && !!revision && !input.researchOnly && !input.isolated;
   const tasks = taskTools(input.reads, true);
   let publicPeriod = "";
   const periods = new Map<string, NonNullable<Exchange["holiday"]>>();
@@ -109,6 +111,7 @@ export async function converse(input: Input) {
   if (!localBreak) delete reads.hamburgSchoolBreak;
   const hasSubject = !!(input.allowFamily && input.allowFamilyFollowUp && !input.researchOnly);
   const decision = await runLoop(actor, {
+    allowRecall,
     allowFamilyDetails:input.allowFamilyDetails,allowFamilySource:input.allowFamilySource,
     allowFamilyDocuments: input.allowFamilyDocuments,
     allowFamilyFollowUp: hasSubject,
@@ -131,6 +134,8 @@ Rückfragen bei Unklarheit. Keine Zeitgarantie. Keine medizinischen oder sicherh
 Nur bei Korrekturen an einer Aufgabe oder Bezügen auf eine Aufgabenliste tasks aufrufen. Bei einer Erzählung ohne Arbeitsauftrag mit finish reagieren. Bei Fragen zu privaten Plänen aus dem Gespräch antworte mit finish, benenne fehlende Angaben ausdrücklich und erfinde keine Details. pendingTasks und listedTasks sind nur Anzahlen.
 previous ist der letzte Austausch. earlier enthält ältere Aussagen der Person in zeitlicher Reihenfolge.
 Bei beiläufig erzählten Plänen halte fest, was entschieden und was offen ist. Antworte auf Rückfragen direkt aus dem Verlauf, auch nach Smalltalk. Nutze die neueste Korrektur. Ein erzählter Plan ist kein Auftrag. Nur current kann eine Aktion auslösen. Keine früheren privaten Angaben für öffentliche Suchen verwenden.
+Fehlt ein Detail bei einem früheren Plan, frage nach dem fehlenden Detail. Eine offene Frage zum bisherigen Plan ist keine Aufgabe. Richte dich nach der Sprache der aktuellen Nachricht.
+${allowRecall ? "Für private Absprachen oder Ablageorte, die aus dem Gespräch nicht eindeutig hervorgehen, wähle zuerst recallPrivate. Keine öffentliche Recherche dafür. Für aktuelle öffentliche Informationen auch bei Themenüberschneidungen searchWeb verwenden. Nur öffentliche Begriffe aus der jetzigen Nachricht verwenden." : ""}
 home ist der gespeicherte Wohnort.
 Nutze searchWeb, falls verfügbar, bei aktuellen öffentlichen Fragen. Für Angebote oder Preise brauche ich Belege.
 Prüfe nach searchWeb selbstständig mit openSource die passendste öffentliche Quelle, bevorzugt beim Anbieter. Bei Vergleichen öffne zwei bis drei passende Quellen gemeinsam (source als Liste der Nummern in hosts ab 1), möglichst verschiedene Anbieter. Vergleiche die gelesenen Seiten, nenne Unterschiede und Lücken. Wenn Details fehlen oder gewünscht sind, folge passenden Links mit openSource über die id aus links. Öffne bei Bedarf weitere Gruppen, bis die Frage beantwortet ist oder das Zeit- oder Textbudget endet. Nenne fehlende Belege und beende mit finish. Nur tatsächlich gelesene Seiten als geprüft bezeichnen.
@@ -148,6 +153,10 @@ Für Ferien im Kalender kann man direkt „Trag die Herbstferien ein“ schreibe
   });
   if (input.researchOnly && (!sources.size || decision.kind !== "answer")) {
     return { private: true, text: searchFallback || "Ich konnte dafür keine verlässlichen öffentlichen Informationen finden." };
+  }
+  if (decision.kind==="recallPrivate") {
+    if (!allowRecall) throw Error("Unexpected recall");
+    return {privateQuery:decision.query};
   }
   if (decision.kind==="memorySource") return {memorySource:true as const};
   if (decision.kind==="personalDetail") return {personalDetail:decision.query};
