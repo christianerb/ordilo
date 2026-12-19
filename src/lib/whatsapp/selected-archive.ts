@@ -101,5 +101,6 @@ export async function memberSearch(client: Client, config: Config, job: Job, own
   if (lines.length !== 1 || lines[0].text !== hit.text) return missing;
   return { private: true, conversational: true, fileSearch: true, calendarRead: true,
     archiveMember: member.id, archiveDoc: hit.id, text: quote(hit.text),
-    familyRevision: family.revision, memoryRevision: consent.data.revision ?? undefined };
+    familyRevision: family.revision, memoryRevision: consent.data.revision ?? undefined,
+    contextRevision: (consent.data.context_revision !== undefined ? consent.data.context_revision : consent.data.revision) ?? undefined };
 }

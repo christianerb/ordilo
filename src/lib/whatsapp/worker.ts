@@ -353,12 +353,9 @@ async function processJob(client: Backend, config: Config, job: Job) {
       const consent = await client.rpc("wa_memory_read", { job: job.id, claim: job.lease });
       if (consent.error) throw Error("Consent unavailable");
       if (!consent.data) return finish("dead");
-      const liveRev = output.learnedPlan || consent.data.context_revision === undefined
-        ? (consent.data.revision ?? null)
-        : (consent.data.context_revision ?? null);
-      const expectedRev = output.learnedPlan || consent.data.context_revision === undefined
-        ? (output.memoryRevision ?? null)
-        : (output.contextRevision ?? output.memoryRevision ?? null);
+      const useContextRev = !output.learnedPlan && output.contextRevision !== undefined && consent.data.context_revision !== undefined;
+      const liveRev = useContextRev ? (consent.data.context_revision ?? null) : (consent.data.revision ?? null);
+      const expectedRev = useContextRev ? (output.contextRevision ?? null) : (output.memoryRevision ?? null);
       if (liveRev !== expectedRev) return finish("dead");
     }
     if ((output.deferred || output.fileSearch) && (!job.binding || !conversationalPilot(job.binding, output.to))) return finish("dead");
