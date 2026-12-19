@@ -271,6 +271,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
             ? context.planFocus.memory===currentProfile.revision
             : !!history?.data?.source && !!currentProfile.activePlanEvents?.includes(history.data.source)),
           isolated: !!(msg.forwarded || msg.afterFile || msg.run),
+          previousPastimeIdea:!!context?.suggestedPastime && !!focus && !msg.context && focus.memory===currentProfile.revision,
           allowPastime:currentProfile.hasPastime && !msg.context && !msg.voice && !msg.part &&
             process.env.ORDILO_AGENT_LEARNING_BINDING===job.binding,
           allowFamilyDetails:currentProfile.hasDetails,

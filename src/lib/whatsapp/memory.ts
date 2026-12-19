@@ -91,7 +91,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       return {private:true,conversational:true,text:fallback[query.language??"de"]};
     }
     const origin=!query && focus && explainRecall(focus,current,family,memory,revision,now);
-    const refs=result ? {visible:[],more:false,filter:{match:null,from:null,through:null},
+    const refs=result ? {suggestedPastime:query?.suggest ? true as const : undefined,visible:[],more:false,filter:{match:null,from:null,through:null},
       familyFocus:{person:result.person,day:result.day,activity:result.activity,graph:family.revision,memory:revision,evidence:result.evidence}} : undefined;
     return {private:true,conversational:true,familyRevision:family.revision,memoryRevision:revision,refs,
       text:result?.text || origin || (query?"Für wen suchst du die Angabe? Ich finde gerade nichts Eindeutiges."

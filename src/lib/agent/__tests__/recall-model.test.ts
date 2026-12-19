@@ -50,3 +50,14 @@ it.runIf(process.env.ORDILO_RECALL_MODEL==="1")("uses an authorized local intere
     expect.soft(result?.personalDetail?.suggest?.split("[activity]").length===2,text).toBe(allowed);
   }
 },120000);
+
+it.runIf(process.env.ORDILO_RECALL_MODEL==="1")("switches direction after a declined personal suggestion",async()=>{
+  const result=await converse({actor:"synthetic",received:new Date().toISOString(),
+    text:"Mal was anderes bitte. Keine Musik.",
+    profile:{revision:crypto.randomUUID(),preferences:{short:undefined,emojis:undefined,home:undefined}},
+    reads:{list:async()=>({tasks:[]}),get:async()=>({})},allowFamily:true,
+    allowFamilyDetails:true,allowPastime:true,previousPastimeIdea:true});
+  expect(result?.personalDetail).toBeUndefined();
+  expect(result?.text).toBeTruthy();
+  expect(result?.text).not.toMatch(/Ukulele|Gitarre|Piano|[Ww]orum geht/);
+},30000);

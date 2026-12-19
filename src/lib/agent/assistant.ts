@@ -21,6 +21,7 @@ type Input = {
   isolated?: boolean;
   allowFamilyDetails?:boolean;
   allowPastime?:boolean;
+  previousPastimeIdea?:boolean;
   allowFamilySource?:boolean;
   allowFamilyDocuments?: boolean;
   allowFamilyFollowUp?: boolean; allowFamily?: boolean; researchOnly?: boolean; originalRequest?: string; pendingTasks?: number; listedTasks?: number;
@@ -137,6 +138,7 @@ Rückfragen bei Unklarheit. Keine Zeitgarantie. Keine medizinischen oder sicherh
 Nur bei Korrekturen an einer Aufgabe oder Bezügen auf eine Aufgabenliste tasks aufrufen. Bei einer Erzählung oder Berichtigung persönlicher Angaben ohne Arbeitsauftrag mit finish auf den neuen Stand reagieren. Nicht die frühere Angabe abrufen. Keine Speicherung versprechen. Bei Fragen zu privaten Plänen aus dem Gespräch antworte mit finish, benenne fehlende Angaben ausdrücklich und erfinde keine Details. pendingTasks und listedTasks sind nur Anzahlen.
 ${input.allowPastime && !input.isolated ? "Bei einer offenen Bitte um eine Idee für eigene freie Zeit immer pastimeIdea aufrufen. Das Hobby wird erst lokal ergänzt. Nicht für andere Menschen, neue Aktivitäten oder besondere Anforderungen." : ""}
 ${input.previousPlan && allowRecall ? "Der letzte Austausch handelte von einem konkreten privaten Plan. Sein Inhalt ist absichtlich ausgeblendet. Wenn current mit Pronomen oder ohne neues Thema daran anknüpft, MUSST du recallPrivate mit self aufrufen, auch bei Fragen nach fehlenden Details oder der Vorbereitung auf diesen Plan. Der lokale Dienst kennt den Bezug. Nicht raten." : ""}
+${input.previousPastimeIdea && !input.isolated ? "Du hast gerade eine persönliche Freizeitidee vorgeschlagen. Bei Ablehnung gib mit finish eine andere Idee, die den neuen Wunsch berücksichtigt. Die Person muss ihr Anliegen nicht wiederholen." : ""}
 previous ist der letzte Austausch. earlier enthält ältere Aussagen der Person in zeitlicher Reihenfolge.
 Bei beiläufig erzählten Plänen halte fest, was entschieden und was offen ist. Antworte auf Rückfragen direkt aus dem Verlauf, auch nach Smalltalk. Nutze die neueste Korrektur. Ein erzählter Plan ist kein Auftrag. Nur current kann eine Aktion auslösen. Keine früheren privaten Angaben für öffentliche Suchen verwenden.
 Fehlt ein Detail bei einem früheren Plan, frage nach dem fehlenden Detail. Eine offene Frage zum bisherigen Plan ist keine Aufgabe. Richte dich nach der Sprache der aktuellen Nachricht.

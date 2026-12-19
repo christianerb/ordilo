@@ -49,6 +49,7 @@ export const references = z.strictObject({
   }).optional(),
   undo: z.strictObject({ title: z.string().min(1).max(200).optional(), due_date: z.iso.date().nullable().optional() }).optional(),
   draftTitle: z.string().min(1).max(200).optional(),
+  suggestedPastime:z.literal(true).optional(),
   planFocus: z.strictObject({
     event:z.string().regex(/^[a-f0-9]{64}$/),graph:z.string().regex(/^[a-f0-9]{64}$/),memory:z.uuid(),
   }).optional(),

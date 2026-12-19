@@ -5,7 +5,10 @@ import {chatClient} from "@/lib/ai/chat-client";
 import {GENERAL_MODEL} from "@/lib/ai/models";
 import {candidate} from "./everyday";
 
-const observation = candidate.extend({speaker:z.boolean()});
+const observation = candidate.extend({
+  speaker:z.boolean(),
+  value:z.string().describe("Exact contiguous quote. For a pastime copy the activity or instrument name alone. Never add, translate, reorder or conjugate words. Empty for ignore."),
+});
 
 export async function observeEveryday(actor:string,text:string) {
   const result=await withUsageScope({userId:actor,operation:"chat"},()=>chatClient(12000).responses.create({
@@ -21,7 +24,7 @@ is in the past, humorous or split into sentences. The story is context for one f
 An explicit statement of ongoing practice of a leisure activity counts as a hobby even when recently started,
 without the word hobby. A milestone in that same activity is context, not a second fact.
 Do not infer a hobby from a single occurrence alone, a tentative idea or professional work.
-Classify as hobby for a regular pastime, routine for a recurring schedule, preference for a stable like,
+Explicit favorites of a named person are stable preferences. Classify as hobby for a regular pastime, routine for a recurring schedule, preference for a stable like,
 friend for an explicit friendship with a single first name. Copy the subject name and the shortest self-contained
 value exactly from the text, including weekday and time for routines. For friends copy only the friend's first name.
 For explicit withdrawal copy the withdrawn value. Only an explicit replacement or correction is a correction. Copy the new value literally and copy the

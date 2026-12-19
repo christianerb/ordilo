@@ -87,7 +87,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
     tools: {
       ...reads,
       ...(input.allowFamily && input.allowPastime && !input.researchOnly ? {pastimeIdea:tool({
-        description:"First step only. Use for an open invitation to suggest how the speaker could spend their own free time. Prefer a personal idea over a generic list. Never for another person, specific constraints, a request to try something new, bookings or work. Use finish for unsupported languages.",
+        description:"First step only. Use for an open invitation to suggest how the speaker could spend their own free time. Always choose this tool before finish for an open invitation, including short questions without a verb. A time window alone is not a constraint. Never for another person, specific constraints, a request to try something new, bookings or work. Use finish for unsupported languages.",
         inputSchema:pastime,
       })}:{}),
       ...(input.allowRecall && !input.researchOnly ? { recallPrivate: tool({

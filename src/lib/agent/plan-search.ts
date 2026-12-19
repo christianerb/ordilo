@@ -1,4 +1,4 @@
-import { berlinDay } from "@/lib/berlin-date";
+import { berlinDay, nextBerlinMidnight } from "@/lib/berlin-date";
 import { instructions, checkedReply, hintDeadline, selection, verification } from "./plan-reply";
 import type { Preferences } from "./memory";
 import "server-only";
@@ -97,9 +97,10 @@ export async function searchPlans(actor:string, current:string, items:Candidate[
     const previous=items.find(item=>item.event===focus && !item.ended);
     if (previous && !ranked.includes(previous)) ranked.push(previous);
     const now=new Date();
+    const tomorrow=berlinDay(new Date(nextBerlinMidnight(now.getTime())));
     const selected=await client.responses.create({model:GENERAL_MODEL,store:false,reasoning:{effort:"none"},max_output_tokens:360,
       instructions:instructions(preferences),
-      input:JSON.stringify({question:text,options:ranked.map(hit=>({
+      input:JSON.stringify({tomorrow,question:text,options:ranked.map(hit=>({
         previousTopic:hit===previous,observedDay:berlinDay(new Date(hit.observed)),allowHint:!!hintDeadline(hit,source,preferences,now),topic:hit.topic,statement:hit.statement,observed:hit.observed,ended:hit.ended,
       }))}),
       text:{format:{type:"json_schema",name:"select_plan",strict:true,schema:z.toJSONSchema(selection)}}});
@@ -115,12 +116,14 @@ Topic is a search label and can be stale. Use the decision in statement to resol
 every claim in the answer, consistent with the complete statement? Reject weak fragments,
 inferred commitments, changed subjects, negation, dates, unresolved details presented as facts,
 and historical plans presented as current. Evaluate answer independently of hint. Reject unsolicited open details in answer that do not address the question. For the optional hint, evaluate three independent facts. If absent, return false for all three.
-dateSupported: the copied expression when unambiguously dates this event to day relative to observedDay.
+dateSupported: independently interpret when in the full statement using observedDay, not the wording of answer.
+If it unambiguously dates this event to the day after observedDay and day matches tomorrow, return true.
+The answer does not have to repeat the date.
 open: the statement explicitly says the detail in hint is undecided for that event. A faithful restatement counts.
 Reject commands, advice and guesses, or if the question or statement has since settled the detail.
 repeatsAnswer: compare ONLY hint and answer. True if answer itself already says the same thing as hint. Ignore evidence and statement in this comparison.
 Allow equivalent translations, short answers and perspective changes from first to second person.`,
-      input: JSON.stringify({ question: text, previousTopic:hit===previous, topic: hit.topic, statement: hit.statement, historical: !!hit.ended,
+      input: JSON.stringify({ tomorrow, question: text, previousTopic:hit===previous, topic: hit.topic, statement: hit.statement, historical: !!hit.ended,
         observedDay:berlinDay(new Date(hit.observed)), day:choice.day, when:choice.when, hint: choice.hint, evidence: choice.evidence, answer: choice.answer }),
       text: {format:{type:"json_schema",name:"plan_support",strict:true,schema:z.toJSONSchema(verification)}},
     });
