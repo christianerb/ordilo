@@ -11,6 +11,7 @@ import type {Memory} from "./memory";
 
 export const detailRead=z.strictObject({
   field:detailSchema.shape.kind,
+  language:z.enum(["de","en","es","it","other"]).optional(),
   person:familyIntent.shape.person,
   relative:z.enum([...familyIntent.shape.relative.unwrap().options, "self"]).nullable(),
   activity:z.string().min(1).max(64).nullable().describe("For routines only, exact activity from this question, or null"),
@@ -109,6 +110,20 @@ export function readDetail(query:DetailRead,current:string,family:Snapshot,memor
   if (field==="routine" && items.length>1 && !topic.day && !topic.activity) return;
   if (!items.length) return;
   const member=graph.members.find(m=>m.id===items[0].member)!;
+  if (field === "hobby" || field === "preference") {
+    const language = query.language ?? "de";
+    const values=items.map(d=>d.value);
+    const compact=values.join(", ");
+    const list = new Intl.ListFormat(language === "other" ? "de" : language).format(values);
+    // A private value may already be a sentence. Never prepend a predicate to free text.
+    const answer=values.some(value=>/\s/u.test(value)) ? values.join("\n") :
+      language==="other" || /[.!?…]$/u.test(list) ? list : list+".";
+    const continuation = !relative && !person && focus?.evidence?.member === member.id &&
+      focus.evidence.kind === field && validContinuation(focus,current,family,revision,memory.notes);
+    const text = memory.short || memory.tone === "direct" || continuation
+      ? compact : answer;
+    return {text, person:name, evidence:{member:member.id,kind:field}};
+  }
   const values=items.map(d=>"„"+d.value+"“");
   const text=values.length===1 ? values[0] :
     "Das hast du mir zu "+member.name+" gesagt\n"+values.map(v=>"• "+v).join("\n");

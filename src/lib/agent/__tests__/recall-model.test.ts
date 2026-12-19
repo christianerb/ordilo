@@ -22,14 +22,14 @@ const probes=[
 it.runIf(process.env.ORDILO_RECALL_MODEL==="1")("routes private recall in four languages",async()=>{
   vi.stubEnv("ORDILO_AGENT_WEB","0");
   try {
-    for(const [text,expected] of probes){
+    for(const [index,[text,expected]] of probes.entries()){
       const source=expected==="source";
       const result=await converse({actor:"synthetic",received:new Date().toISOString(),text,
         profile:{revision:null,preferences:{short:undefined,emojis:undefined,home:undefined}},
         reads:{list:async()=>({tasks:[]}),get:async()=>({})},allowFamily:true,
         allowFamilyDetails:true,allowFamilyFollowUp:source,allowFamilySource:source,canRepeatField:source});
       if (source) expect.soft(result?.memorySource,text).toBe(true);
-      else expect.soft(result?.personalDetail,text).toEqual({field:expected,activity:null,weekday:null,person:"Lou",relative:null});
+      else expect.soft(result?.personalDetail,text).toEqual({field:expected,activity:null,weekday:null,person:"Lou",relative:null,language:["de","en","es","it"][index%4]});
     }
   } finally {vi.unstubAllEnvs();}
 },180000);
