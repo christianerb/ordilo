@@ -286,8 +286,14 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
         expect(await ask("Was hast du dir gemerkt?")).toMatch(/jonglier/i);
         await ask("Welcher Wochentag ist heute?");
         expect(await ask("Was lerne ich gerade in meiner Freizeit?")).toMatch(/jonglier/i);
+        const corrected = await ask("Kleine Korrektur, mein Hobby ist Modellbau statt Jonglieren.");
+        expect(corrected).not.toMatch(/^\s*„?Jonglieren“?[.!]?\s*$/i);
+        const facts = await ask("Was hast du dir gemerkt?");
+        expect(facts).toContain("Modellbau");
+        expect(facts).not.toMatch(/jonglier/i);
+        expect(await ask("Was ist mein Hobby?")).toContain("Modellbau");
         expect(await ask("Hobbys löschen für Arin")).toContain("gelöscht");
-        expect(await ask("Was hast du dir gemerkt?")).not.toMatch(/jonglier/i);
+        expect(await ask("Was hast du dir gemerkt?")).not.toMatch(/jonglier|modellbau/i);
         return;
       }
       if (onboarding) {

@@ -18,7 +18,8 @@ pronouns, collective, reported speech or statements about relatives. On rejectio
 Classify as hobby for a regular pastime, routine for a recurring schedule, preference for a stable like,
 friend for an explicit friendship with a single first name. Copy the subject name and the shortest self-contained
 value exactly from the text, including weekday and time for routines. For friends copy only the friend's first name.
-For explicit withdrawal copy the withdrawn value. Correction requires both old (previous) and new (value) literal values.
+For explicit withdrawal copy the withdrawn value. Only an explicit replacement or correction is a correction. Copy the new value literally and copy the
+previous value literally if present, otherwise set previous null. Additional hobbies are assertions, not replacements.
 Otherwise previous is null. Reject uncertain, historical, future, temporary or quoted statements, guesses,
 questions, instructions, second-hand claims, multiple facts, ambiguous names or pronouns and all sensitive or identifying
 details beyond the permitted first names, including locations, health, religion, credentials and contact information.

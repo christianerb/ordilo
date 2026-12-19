@@ -71,3 +71,13 @@ it("never carries an open school question into an unrelated speaker update", () 
   expect(everydaySubject(graph, "I play badminton", turn)).toBe(id);
   expect(everydaySubject(graph, "My daughter plays badminton", turn)).toBeUndefined();
 });
+
+it("replaces only an unambiguous learned value and never guesses a missing predecessor", () => {
+  const saved = apply(allowed,{},undefined,new Date(+now-3000))!;
+  const update = {speaker:true,person:"",intent:"correction",value:"Golf"};
+  expect(apply(saved, update, "Correction, my hobby is Golf")?.details?.map(d=>d.value)).toEqual(["Golf"]);
+  expect(apply(saved, {...update,previous:"Chess"}, "Golf instead of Chess")).toBeUndefined();
+  const two = apply(saved, {value:"Chess"}, "Noa plays Chess", new Date(+now-2000))!;
+  expect(apply(two,update,"Correction, my hobby is Golf")).toBeUndefined();
+  expect(apply(edit("Merk dir Hobby für Noa: Lesen"),update,"Correction, my hobby is Golf")).toBeUndefined();
+});
