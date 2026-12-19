@@ -374,7 +374,6 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           return reply("Schick mir deine Entscheidung bitte direkt als Text.");
         if (memory.enabled && !watchesEnabled(job.binding,msg.to)) return reply("Die Hinweise sind hier noch nicht verfügbar.");
       }
-      if (memory.kind==="planPermission" && memory.allow) return reply("Pläne kann ich mir hier noch nicht automatisch merken.");
       if ((memory.kind==="everydayPermission" || memory.kind==="planPermission") && (!msg.messageId || msg.context || msg.run || msg.part || msg.afterFile || job.research_parent))
         return reply("Schick mir deine Entscheidung bitte direkt als Text.");
       if (msg.forwarded) return reply("Bitte schreib mir das selbst. Weitergeleitete Nachrichten ändern deine Notizen nicht.");
