@@ -29,6 +29,12 @@ it("counts only visible facts for a complete day", async () => {
   });
   expect(await runAgentTurn(input, { ...services, list: async () => ({ tasks: [], nextOffset: null }) }))
     .toMatchObject({ text: "Morgen ist nichts offen." });
+  expect(await runAgentTurn(input, {
+    ...services,
+    resolveTaskAssignees: async () => new Map([[day[0].id, "Anna"]]),
+  })).toMatchObject({
+    text: "Morgen stehen 2 Aufgaben an:\n1. Schulformular ausfüllen · Anna\n2. TÜV buchen",
+  });
 });
 
 it("abandons a late plan without starting any reads", async () => {

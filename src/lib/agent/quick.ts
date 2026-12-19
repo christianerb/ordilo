@@ -38,7 +38,7 @@ export function quickRequest(raw: string, received: string): QuickRequest | unde
   if (!Number.isFinite(time) || text.length > 200) return;
   const request = /^kannst du mir (?:bitte )?(.+) (?:zeigen|nennen)$/i.exec(text);
   const subjectText = request?.[1] ?? text.replace(/^(?:zeige?|nenne?) mir (?:bitte )?/i, "");
-  const list = /^(?:(?:die|unsere) )?offenen? aufgaben(?: (?:für )?(heute|morgen|übermorgen))?$/iu.exec(subjectText);
+  const list = /^(?:(?:die|meine|unsere) )?offenen? aufgaben(?: (?:für )?(heute|morgen|übermorgen))?$/iu.exec(subjectText);
   if (list) {
     const day = list[1] ? taskDay(time, list[1]) : null;
     return { kind: "direct", intent: { action: "list", match: null, title: null, due: null,

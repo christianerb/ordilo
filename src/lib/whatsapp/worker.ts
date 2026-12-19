@@ -5,7 +5,7 @@ import { taskSummarySchema, scopesSchema } from "@ordilo/action-contract";
 import type { createClient } from "@/lib/supabase/admin";
 import { calendarReadEnabled, calendarWriteFeatureEnabled, conversationalPilot, extendedPilot, learningFeatureEnabled, webSearchEnabled, whatsappPilot } from "@/lib/agent/capabilities";
 import { transcribeNote, type VoiceTiming } from "./voice";
-import { loadFamily } from "./family";
+import { loadFamily, loadTaskAssignees } from "./family";
 import { permissions, calendarWrites, calendarPrefix } from "./permissions";
 import { archiveAllowed, archiveSearch } from "./selected-archive";
 import { researchCommand } from "./background";
@@ -44,7 +44,7 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
   timing: (sample: VoiceTiming) => void, capture:(text:string)=>void): Promise<Reply | null> {
   const info = (text: string) => ({ text, private: false });
   if (/^(hilfe|support)[?!.]?$/i.test(msg.text) && job.binding && auth?.scopes.includes("tasks.read") && conversationalPilot(job.binding, msg.to)) {
-    return { private: true, text: "Sprich mir deine Frage direkt hier ein oder schreib mir. PDFs, JPGs und PNGs bis 4 MB lege ich nach deinem Okay ab. Mit „Suche in meinen Dateien nach Elternabend“ finde ich Stellen aus den letzten 24 Stunden. „Offene Aufgaben“ zeigt deine Liste, „Wochenüberblick“ deine nächsten sieben Tage. Mit „Antwortstil direkt“, „Antwortstil locker“ oder „Antwortstil Standard“ wählst du den Ton. „Automatisches Lernen“ zeigt dir, was ich mir merke (mit „Lernen aus“ schaltest du es ab). " + (watchesEnabled(job.binding,msg.to)?"Bei neuen Aufgaben mit Uhrzeit achte ich auf Überschneidungen und bei Plänen für morgen auf offene Punkte („Mitdenken aus“ oder „Planhinweise aus“ stoppt das). „Tagescheck“ prüft einmalig. ":"") + "„Stopp“ trennt WhatsApp. Hilfe gibt’s bei info@ordilo.de." };
+    return { private: true, text: "Schreib oder sprich einfach ganz normal mit mir, ohne feste Befehle.\n\nIch helfe euch bei offenen Aufgaben, Familienkalender, Erinnerungen, Dokumenten (PDF oder Foto bis 4 MB) sowie Tages- und Wochenüberblicken. Wichtige Familieninfos wie Kinderarzt, Ablageorte oder Routinen merke ich mir automatisch mit; Änderungen an Aufgaben oder Terminen speichere ich immer erst nach deinem Tipp auf den Button.\n\nMit „Stopp“ trennst du WhatsApp jederzeit. Bei Fragen erreichst du uns unter info@ordilo.de." };
   }
   if (/^(hilfe|support)[?!.]?$/i.test(msg.text)) return info("Schreib „Offene Aufgaben“ oder „Stopp“ zum Trennen. Hilfe bekommst du bei info@ordilo.de.");
   if (msg.command === "stop") return info("WhatsApp ist getrennt.");
@@ -142,7 +142,10 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
   const tasks = taskSummarySchema.array().parse(result.tasks);
   if (whatsappPilot(job.binding)) {
     const refs = { visible: tasks, more: !!result.nextOffset, filter: { match: null, from: null, through: null } };
-    return { text: renderList(refs, job.received_at, "compact"), private: true, refs };
+    const assignees = tasks.length
+      ? await loadTaskAssignees(client, auth.family, tasks.map(t => t.id))
+      : undefined;
+    return { text: renderList(refs, job.received_at, "compact", assignees), private: true, refs };
   }
   const lines = tasks.map(t => "• " + t.title.replace(/\s+/g, " ").slice(0, 200) +
     (t.due_date ? " · " + t.due_date.split("-").reverse().join(".") : ""));
@@ -389,7 +392,7 @@ async function processJob(client: Backend, config: Config, job: Job) {
       } else {
         const briefing=await dailyBriefing(
           output.briefing,reads,routines.items,dayCal,false,new Date(),routines.preferences,
-          { birthdays: routines.birthdays, plans: routines.plans },
+          { birthdays: routines.birthdays, plans: routines.plans, resolveTaskAssignees: taskIds => loadTaskAssignees(client, current.family, taskIds) },
         );
         output.text=briefing.text;
       }

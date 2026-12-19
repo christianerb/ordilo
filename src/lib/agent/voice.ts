@@ -87,7 +87,7 @@ export function socialDepth(turn:Social,prior?:{turn:Social;depth:number}) {
 export function socialReply(turn: NonNullable<ReturnType<typeof socialTurn>>, prefs: Preferences = {}, depth=1) {
   const style=replyStyle(prefs);
   if (depth>=5) {
-    if (turn==="overwhelmed") return "Schreib „Plan meinen Tag für heute“. Dann sortiere ich deine Aufgaben nach Uhrzeit.";
+    if (turn==="overwhelmed") return "Wenn du magst, sag einfach Plan meinen Tag für heute, dann sortiere ich dir alles nach Uhrzeit.";
     return turn==="hello"?"Schreib mir einfach, was du brauchst.":"Gerne wieder.";
   }
   if (depth>=3) {

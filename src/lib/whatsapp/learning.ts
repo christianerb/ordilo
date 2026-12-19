@@ -10,7 +10,7 @@ import { authorizedMember, eligible, learn, validUntil } from "@/lib/agent/learn
 import { compactMemory, memoryCommand, memorySchema, personalMemorySchema, sharedFamilyMemorySchema, splitMemory } from "@/lib/agent/memory";
 import { applyEveryday, everydayKind, everydaySubject, isEverydayAllowed, speakerProfile } from "@/lib/agent/everyday";
 import { observeEveryday } from "@/lib/agent/observe-everyday";
-import { applyHouseholdNote, isEligibleHouseholdText, observeHouseholdNote } from "@/lib/agent/observe-household";
+import { applyHouseholdNote, isEligibleHouseholdText, isHouseholdContactPhoneText, observeHouseholdNote } from "@/lib/agent/observe-household";
 import { observeTurn } from "@/lib/agent/observe-turn";
 import type { createClient } from "@/lib/supabase/admin";
 import { digest, open, seal, type Config } from "./config";
@@ -18,6 +18,7 @@ import { readContext } from "./context";
 import { loadFamily, profilesAllowed } from "./family";
 import { decodeMergedMemory, familyMemoryCipherConfig, familyMemoryKey, memoryKey } from "./memory";
 import type { Inbound } from "./messages";
+import { parseProactiveCommand } from "./proactive";
 
 type Client = ReturnType<typeof createClient>;
 type Job = {id:number;lease:string;binding:string;event_key:string};
@@ -52,12 +53,21 @@ function everydayAllowedAny(memory:z.infer<typeof memorySchema>, graph:Awaited<R
   });
 }
 
-export function eligibleMessage(msg:Inbound) {
+function eligibleEnvelope(msg: Inbound) {
   const isPureQuestion = msg.text.includes("?") && !/[.!]\s+\S/u.test(msg.text);
   return msg.command==="text" && !!msg.messageId && !msg.context && !msg.forwarded &&
     !msg.part && !msg.media && !msg.afterFile && !msg.voice && !msg.run && !!msg.text &&
-    msg.text.length<=600 && !memoryCommand(msg.text) && !socialTurn(msg.text) && masked(msg.text)===msg.text &&
-    !isPureQuestion && !/[\p{Cc}“”„«»"<>]|https?:\/\/|(?!(?:19|20)\d{2}\b)\p{N}{4}/iu.test(msg.text);
+    msg.text.length<=600 && !memoryCommand(msg.text) && !socialTurn(msg.text) &&
+    !parseProactiveCommand(msg.text) && !isPureQuestion;
+}
+
+export function eligibleMessage(msg:Inbound) {
+  return eligibleEnvelope(msg) && masked(msg.text)===msg.text &&
+    !/[\p{Cc}“”„«»"<>]|https?:\/\/|(?!(?:19|20)\d{2}\b)\p{N}{4}/iu.test(msg.text);
+}
+
+export function eligibleHouseholdMessage(msg: Inbound) {
+  return eligibleMessage(msg) || (eligibleEnvelope(msg) && isHouseholdContactPhoneText(msg.text));
 }
 
 // Stage only an encrypted copy of the user's own eligible turn. No model in the delivery path.
@@ -78,7 +88,9 @@ async function prepareLearning(client:Client, config:Config, job:Job, auth:Auth,
   const voice=!!message.voice;
   if (voice && !transcript) return;
   const msg:Inbound=voice ? {...message,voice:undefined,text:transcript!,command:"text"} : message;
-  if (!enabled(job.binding,msg.to) || !eligibleMessage(msg)) return;
+  const standardEligible = eligibleMessage(msg);
+  const householdPhoneOnly = !standardEligible && eligibleHouseholdMessage(msg);
+  if (!enabled(job.binding,msg.to) || (!standardEligible && !householdPhoneOnly)) return;
   const lease = {job:job.id,claim:job.lease};
   const {data,error} = await client.rpc("wa_memory_read",lease).abortSignal(signal);
   if (error || !data) return;
@@ -87,11 +99,11 @@ async function prepareLearning(client:Client, config:Config, job:Job, auth:Auth,
   const ctxRev = data.context_revision !== undefined ? (data.context_revision ?? null) : (data.revision ?? null);
   const family = await loadFamily(client,config,job.binding,msg.to,auth,signal);
   if (!family) return;
-  const named = family.graph.members.filter(m=>mentionsName(msg.text,m.name));
-  const plan=planSubject(family.graph,memory,msg.text);
+  const named = householdPhoneOnly ? [] : family.graph.members.filter(m=>mentionsName(msg.text,m.name));
+  const plan = householdPhoneOnly ? undefined : planSubject(family.graph,memory,msg.text);
   let target = named.length===1 ? named[0] : undefined;
   let prior:string|undefined;
-  if (!target && named.length===0 && !voice) {
+  if (!householdPhoneOnly && !target && named.length===0 && !voice) {
     const history=await client.rpc("wa_agent_context",lease).abortSignal(signal);
     const focus=!history.error && history.data && readContext(config,job.binding,auth,history.data)?.familyFocus;
     if (focus && focus.field==="school" && focus.gap && focus.institution!=="kita" &&
@@ -106,7 +118,7 @@ async function prepareLearning(client:Client, config:Config, job:Job, auth:Auth,
       }
     }
   }
-  const self = !target && named.length===0 && speakerProfile(family.graph, msg.text);
+  const self = !householdPhoneOnly && !target && named.length===0 && speakerProfile(family.graph, msg.text);
   const selfOnly = !!self && everydayAllowedAny(memory, family.graph, self.id);
   if (self && selfOnly) target = self;
   const canSchoolOrEveryday = (memberId:string) =>
@@ -114,7 +126,7 @@ async function prepareLearning(client:Client, config:Config, job:Job, auth:Auth,
   if (target && !canSchoolOrEveryday(target.id) && plan?.id !== target.id) target = undefined;
   const planOnly=!target && !!plan;
   if (planOnly) target=plan;
-  const householdOnly = !target && isEligibleHouseholdText(msg.text);
+  const householdOnly = householdPhoneOnly || (!target && isEligibleHouseholdText(msg.text));
   if (!target && !householdOnly) return;
   const cipher=seal(config,"learning:"+job.event_key,{
     voice,to:msg.to,text:msg.text,target:target ? target.id : null,gap:!!prior,planOnly,selfOnly,...(householdOnly ? { householdOnly: true } : {}),graph:family.revision

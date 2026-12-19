@@ -39,6 +39,8 @@ it("recalls only matching explicit notes and never changes them on lookup", () =
   expect(memoryCommand("Was weißt du über Paris?")).toBeUndefined();
   expect(edit("Was steht in meinen Notizen über die Schule?", current).text).toContain("nichts");
   expect(edit("Was weißt du über mich?", current).text).toContain("Hannah hat frei.");
+  expect(edit("Was weißt du über uns?", current).text).toContain("Hannah hat frei.");
+  expect(edit("Was hast du dir über uns gemerkt?", current).text).toContain("Hannah hat frei.");
 });
 
 it("retains old notes and preferences and replaces only a complete match", () => {

@@ -14,7 +14,7 @@ import { protectedNames } from "@/lib/agent/research";
 import { PlanningError, runAgentTurn } from "@/lib/agent/run";
 import type { Intent, revisionPatch } from "@/lib/agent/contracts";
 import { proposalText, savedText } from "@/lib/agent/task-copy";
-import { loadFamily, profilesAllowed } from "./family";
+import { loadFamily, loadTaskAssignees, profilesAllowed } from "./family";
 import { resolveFamilyAssignee } from "@/lib/agent/family-names";
 import { resolveFamilyIntent, resolveFollowUp } from "@/lib/agent/family-intent";
 import { aboutName } from "@/lib/agent/family-context";
@@ -104,6 +104,10 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     if (match.status === "ambiguous") return "ambiguous";
     return null;
   }
+  async function resolveTaskAssignees(taskIds: readonly string[]) {
+    const family = await getFamily();
+    return loadTaskAssignees(client, auth.family, taskIds, family?.graph.members);
+  }
   async function prepare(command: Record<string, unknown>) {
     const { data, error } = await client.rpc("wa_prepare", { ...lease, command });
     if (error) throw new Error("Proposal failed");
@@ -144,9 +148,12 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
   }
   if (job.proposal_id) return prepare({});
   if (msg.command !== "text") return reply("Bitte schreib eine kurze Nachricht zu einer Aufgabe.");
-  if (/^(ja|ok|nein|abbrechen|bestätigen)[.!]?$/i.test(msg.text)) return reply(enabled
+  const shortAck = /^(ja|ok|nein)[.!]?$/i.test(msg.text);
+  const buttonOnlyWord = /^(abbrechen|bestätigen)[.!]?$/i.test(msg.text);
+  const buttonHint = enabled
     ? "Tippe bitte direkt unter meinem Vorschlag auf den passenden Button. So weiß ich, welchen du meinst."
-    : "Bitte tippe auf den Button unter dem Vorschlag.");
+    : "Bitte tippe auf den Button unter dem Vorschlag.";
+  if (buttonOnlyWord || (shortAck && (!enabled || !conversational || !!msg.context))) return reply(buttonHint);
   async function clarify(text: string) {
     await client.rpc("wa_clarify", { ...lease, sealed: seal(config, "question:" + job.event_key, msg.part ? JSON.stringify(msg.part) : msg.text) });
     return reply(text);
@@ -258,6 +265,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     const sources = pending?.data ?? [];
     if (history?.error || pending?.error) throw new PlanningError("Context unavailable");
     const context = history?.data ? readContext(config, job.binding, auth, history.data) : undefined;
+    if (shortAck && (sources.length > 0 || !context?.exchange)) return reply(buttonHint);
     if (conversational && !msg.part && !job.research_parent && /^(?:bitte )?(?:rückgängig|mach das rückgängig|undo)[.!]?$/iu.test(msg.text)) {
       if (!source.reply_to) return reply("Antworte mit „Rückgängig“ direkt auf meinen ursprünglichen Änderungsvorschlag.");
       if (!propose || !context?.undo || !history?.data) return stale;
@@ -302,7 +310,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       const calendarRead = calendarReadEnabled(job.binding);
       const result = await dailyBriefing(day, reads, routines.items,
         calendarRead ? () => briefingCalendar(client, auth.family, day) : undefined, planning, new Date(), routines.preferences,
-        { birthdays: routines.birthdays, plans: routines.plans });
+        { birthdays: routines.birthdays, plans: routines.plans, resolveTaskAssignees });
       const hasPlans = routines.plans.length > 0 && !!routines.plansExpires && !!routines.familyRevision && !!routines.revision;
       return { ...result, private: true, conversational: true, calendarRead,
         familyRevision: routines.familyRevision, memoryRevision: routines.revision, contextRevision: routines.contextRevision,
@@ -317,7 +325,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         reads,
         weekCtx.routinesByDay,
         calendarRead ? () => weeklyCalendarEntries(client, auth.family, week.startDay, week.endDay) : undefined,
-        { birthdaysByDay: weekCtx.birthdaysByDay, plans: weekCtx.plans },
+        { birthdaysByDay: weekCtx.birthdaysByDay, plans: weekCtx.plans, resolveTaskAssignees },
         weekCtx.preferences,
       );
       const hasPlans = weekCtx.plans.length > 0 && !!weekCtx.plansExpires && !!weekCtx.familyRevision && !!weekCtx.revision;
@@ -457,6 +465,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     }, {
       plan: async input => standalone ? [quick.intent] : planTurn(auth.actor, input, quick?.kind === "planCreate"),
       resolveAssignee,
+      resolveTaskAssignees,
       ...reads,
     });
     switch (result.kind) {
