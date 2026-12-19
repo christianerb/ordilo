@@ -225,7 +225,7 @@ export async function handleProactiveCommand(
         `• Morgenbriefing: ${morning}`,
         `• Wochenbriefing: ${weekly}`,
         `• Familienhinweise: ${nudges}`,
-        "Ändern kannst du das jederzeit mit „Morgenbriefing an um 7:30“, „Wochenbriefing an“, „Hinweise an“ oder „… aus“.",
+        "Sag mir einfach Bescheid, wenn ich eine Zeit ändern oder etwas ein- oder ausschalten soll.",
       ].join("\n"),
     };
   }
@@ -248,19 +248,19 @@ export async function handleProactiveCommand(
     base.morning_enabled = command.enabled;
     if (command.time) base.morning_time = command.time;
     confirmation = command.enabled
-      ? `Alles klar! Ich schicke dir dein Morgenbriefing täglich gegen ${base.morning_time} Uhr. Mit „Morgenbriefing aus“ stoppst du es jederzeit.`
+      ? `Alles klar! Ich schicke dir dein Morgenbriefing täglich gegen ${base.morning_time} Uhr. Sag mir einfach Bescheid, wenn du die Zeit ändern oder es pausieren willst.`
       : "Alles klar, das tägliche Morgenbriefing ist aus.";
   } else if (command.kind === "weekly") {
     base.weekly_enabled = command.enabled;
     if (command.day !== undefined) base.weekly_day = command.day;
     if (command.time) base.weekly_time = command.time;
     confirmation = command.enabled
-      ? `Alles klar! Dein Wochenbriefing kommt immer ${WEEKDAY_NAMES[base.weekly_day]} gegen ${base.weekly_time} Uhr. Mit „Wochenbriefing aus“ schaltest du es wieder ab.`
+      ? `Alles klar! Dein Wochenbriefing kommt immer ${WEEKDAY_NAMES[base.weekly_day]} gegen ${base.weekly_time} Uhr. Sag mir einfach Bescheid, wenn du etwas anpassen willst.`
       : "Alles klar, das Wochenbriefing ist aus.";
   } else {
     base.nudges_enabled = command.enabled;
     confirmation = command.enabled
-      ? "Alles klar! Ich melde mich höchstens einmal am Tag (außerhalb der Ruhezeiten), wenn wichtige Fristen oder volle Tage anstehen. Mit „Hinweise aus“ stoppst du das jederzeit."
+      ? "Alles klar! Ich melde mich höchstens einmal am Tag außerhalb eurer Ruhezeiten, wenn wichtige Fristen oder besonders volle Tage anstehen."
       : "Alles klar, proaktive Familienhinweise sind aus.";
   }
 

@@ -32,6 +32,13 @@ export const calendarProposal = z.strictObject({
   assignee: z.string().trim().min(1).max(80).nullable().optional(),
 });
 export type CalendarProposal = z.infer<typeof calendarProposal>;
+export const proactiveSetting = z.strictObject({
+  kind: z.enum(["morning", "weekly", "nudges", "status"]),
+  enabled: z.boolean().nullable(),
+  time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/).nullable(),
+  day: z.number().int().min(0).max(6).nullable(),
+});
+export type ProactiveSetting = z.infer<typeof proactiveSetting>;
 const familyRead = familyIntent.extend({
   field: z.enum([...familyIntent.shape.field.options, "previous"]),
   person: familyReference.shape.person.nullable(),
@@ -57,9 +64,10 @@ export type LoopInput = {
   allowReminder?: boolean;
   allowCalendarProposal?: boolean;
   allowHolidayProposal?: boolean;
+  allowProactive?: boolean;
   reads: Record<string, ReadTool>;
 };
-export type Decision = {kind:"recallPrivate";query:PrivateQuery} | {kind:"memorySource"} | {kind:"personalDetail";query:DetailRead} | { kind: "familyReference"; query: z.infer<typeof familyReference> } | { kind: "familySummary"; query: z.infer<typeof familySummary> } | { kind: "familyDocument"; query: z.infer<typeof familyDocument> } | { kind: "familyPath"; query: z.infer<typeof familyPath> } | { kind: "familyFollowUp"; field: z.infer<typeof followFamily>["field"] } | { kind: "family"; intent: FamilyIntent } | { kind: "answer"; text: string } | { kind: "tasks" } | { kind: "holidayProposal" } | { kind: "calendarProposal"; proposal: CalendarProposal } | { kind: "reminder"; reminder: z.infer<typeof reminder> };
+export type Decision = {kind:"recallPrivate";query:PrivateQuery} | {kind:"memorySource"} | {kind:"personalDetail";query:DetailRead} | { kind: "familyReference"; query: z.infer<typeof familyReference> } | { kind: "familySummary"; query: z.infer<typeof familySummary> } | { kind: "familyDocument"; query: z.infer<typeof familyDocument> } | { kind: "familyPath"; query: z.infer<typeof familyPath> } | { kind: "familyFollowUp"; field: z.infer<typeof followFamily>["field"] } | { kind: "family"; intent: FamilyIntent } | { kind: "answer"; text: string } | { kind: "tasks" } | { kind: "holidayProposal" } | { kind: "calendarProposal"; proposal: CalendarProposal } | { kind: "proactiveSetting"; setting: ProactiveSetting } | { kind: "reminder"; reminder: z.infer<typeof reminder> };
 
 // Only trusted server code registers tools. No user or model input selects
 // credentials, an actor, a channel, or a destination for a write.
@@ -70,7 +78,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
   const deadline = Date.now() + 53000;
   const browserTurns = 8;
   const reads = Object.fromEntries(Object.entries(input.reads).map(([name, spec]) => {
-    if (!/^[a-z][A-Za-z0-9_]{0,40}$/.test(name) || ["recallPrivate", "finish", "tasks", "reminder", "relativeReminder", "holidayProposal", "calendarProposal", "familyPath", "familyDocument", "familySummary", "familyReference", "familyRead", "familyFollowUp","personalDetail","memorySource"].includes(name)) throw Error("Invalid tool");
+    if (!/^[a-z][A-Za-z0-9_]{0,40}$/.test(name) || ["recallPrivate", "finish", "tasks", "reminder", "relativeReminder", "holidayProposal", "calendarProposal", "proactiveSetting", "familyPath", "familyDocument", "familySummary", "familyReference", "familyRead", "familyFollowUp","personalDetail","memorySource"].includes(name)) throw Error("Invalid tool");
     return [name, tool({
       description: spec.description, inputSchema: spec.input,
       execute: async args => {
@@ -78,7 +86,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
         if ((name !== "openSource" && (++readCount > 3 || publicData)) || Date.now() >= deadline) return { unavailable: true };
         if (privateDocRead && (name === "searchWeb" || name === "openSource")) return { unavailable: true };
         if (name === "searchWeb" || name === "openSource") publicData = true;
-        if (name === "searchDocuments") privateDocRead = true;
+        if (name === "searchDocuments" || name === "familyContext") privateDocRead = true;
         try {
           const budget = publicData
             ? AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, deadline - Date.now()))]) : signal;
@@ -133,8 +141,12 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
         inputSchema: handoff,
       }) } : {}),
       ...(input.allowCalendarProposal && !input.researchOnly ? { calendarProposal: tool({
-        description: "First step only, any language. Propose adding, moving, or deleting a family calendar appointment for explicit 1-tap confirmation. Requires explicit calendar intent and a clear title and date; for create/move also require start time (HH:MM). Never invent missing dates or times; use finish to ask instead. Only set newDay on move, only set repeat on create. If a specific family member is explicitly named as responsible (e.g. 'Christian bringt Leo hin'), put their name in assignee; otherwise null.",
+        description: "First step only, any language. Propose adding, moving, or deleting a family calendar appointment for 1-tap confirmation. Use both on explicit requests and when the user naturally shares a concrete upcoming appointment with clear title, date, and start time (e.g. 'Donnerstag 14 Uhr Zahnarzt mit Mia', 'Freitag 16:30 Elternabend'). Never invent missing dates or times; use finish to ask concisely instead. Only set newDay on move, only set repeat on create. If a family member is named as responsible, put their name in assignee; otherwise null.",
         inputSchema: calendarProposal,
+      }) } : {}),
+      ...(input.allowProactive && !input.researchOnly ? { proactiveSetting: tool({
+        description: "First step only, any language. Configure or inspect automatic recurring WhatsApp briefings or daily hints: kind morning (daily morning briefing, optional HH:MM time), weekly (weekly overview, optional day 0=Sunday..6=Saturday and HH:MM time), nudges (proactive daily family hints), or status (show current settings). Use whenever the user naturally asks to enable, disable, pause, reschedule, or check recurring briefings/nudges. Never use for a one-off request to see today's or this week's briefing right now.",
+        inputSchema: proactiveSetting,
       }) } : {}),
       ...(input.allowReminder ? { reminder: tool({
         description: "Einmalige Erinnerung mit absoluter Uhrzeit zur Bestätigung vorschlagen. at ist ISO-Zeit mit korrektem UTC-Offset. text ist der Inhalt.",
@@ -145,7 +157,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
         inputSchema: relativeReminder,
       }) } : {}),
       finish: tool({ description: "Antwort oder Rückfrage an den Nutzer senden.", inputSchema: finish }),
-      ...(!input.researchOnly && { tasks: tool({ description: "Only for task list operations explicitly requested in the current message (list, create, edit, complete). Questions about a plan, past decision, missing detail or event are not task operations. Use finish to clarify missing information. No execution.", inputSchema: handoff }) }),
+      ...(!input.researchOnly && { tasks: tool({ description: "Use for task list operations (list, create, edit, complete) AND when the user naturally mentions an actionable to-do or obligation they need to get done (e.g. 'Wir müssen bis Donnerstag noch Kuchen backen', 'Ich muss morgen beim Kinderarzt anrufen', 'Nicht vergessen, Milch zu kaufen'), so the planner can offer a 1-tap confirmation button. Pure travel/event narratives, past decisions, household facts, or questions about plans stay with finish. No execution.", inputSchema: handoff }) }),
     },
   });
   const result = await agent.generate({ prompt: input.message, abortSignal: signal });
@@ -185,6 +197,11 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
   }
   if (call.toolName === "calendarProposal" && input.allowCalendarProposal && !input.researchOnly && result.steps.length === 1) {
     return { kind: "calendarProposal", proposal: calendarProposal.parse(call.input) };
+  }
+  if (call.toolName === "proactiveSetting" && input.allowProactive && !input.researchOnly && result.steps.length === 1) {
+    const setting = proactiveSetting.parse(call.input);
+    if (setting.kind !== "status" && setting.enabled === null) throw Error("Incomplete proactive setting");
+    return { kind: "proactiveSetting", setting };
   }
   if (call.toolName === "relativeReminder" && input.allowReminder && input.received && result.steps.length === 1) {
     const { minutes, text } = relativeReminder.parse(call.input);

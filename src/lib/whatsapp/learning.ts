@@ -10,6 +10,7 @@ import { authorizedMember, eligible, learn, validUntil } from "@/lib/agent/learn
 import { compactMemory, memoryCommand, memorySchema, personalMemorySchema, sharedFamilyMemorySchema, splitMemory } from "@/lib/agent/memory";
 import { applyEveryday, everydayKind, everydaySubject, isEverydayAllowed, speakerProfile } from "@/lib/agent/everyday";
 import { observeEveryday } from "@/lib/agent/observe-everyday";
+import { applyHouseholdNote, isEligibleHouseholdText, observeHouseholdNote } from "@/lib/agent/observe-household";
 import { observeTurn } from "@/lib/agent/observe-turn";
 import type { createClient } from "@/lib/supabase/admin";
 import { digest, open, seal, type Config } from "./config";
@@ -29,7 +30,7 @@ const queueEntry = z.object({
   family_memory:z.string().nullable().optional(),
 });
 const snapshot = z.strictObject({
-  to:z.string(),text:z.string().max(600), graph:z.string(), target:z.uuid(), gap:z.boolean(),voice:z.boolean(),planOnly:z.boolean().optional(),selfOnly:z.boolean().optional()
+  to:z.string(),text:z.string().max(600), graph:z.string(), target:z.uuid().nullable(), gap:z.boolean(),voice:z.boolean(),planOnly:z.boolean().optional(),selfOnly:z.boolean().optional(),householdOnly:z.boolean().optional()
 });
 
 function enabled(binding:string, to:string) {
@@ -113,9 +114,10 @@ async function prepareLearning(client:Client, config:Config, job:Job, auth:Auth,
   if (target && !canSchoolOrEveryday(target.id) && plan?.id !== target.id) target = undefined;
   const planOnly=!target && !!plan;
   if (planOnly) target=plan;
-  if (!target) return;
+  const householdOnly = !target && isEligibleHouseholdText(msg.text);
+  if (!target && !householdOnly) return;
   const cipher=seal(config,"learning:"+job.event_key,{
-    voice,to:msg.to,text:msg.text,target:target.id,gap:!!prior,planOnly,selfOnly,graph:family.revision
+    voice,to:msg.to,text:msg.text,target:target ? target.id : null,gap:!!prior,planOnly,selfOnly,...(householdOnly ? { householdOnly: true } : {}),graph:family.revision
   });
   // Voice transcripts learn automatically by default unless strict confirmation is enabled via env.
   const requireVoiceConfirm = voice && process.env.ORDILO_AGENT_VOICE_CONFIRM === "1";
@@ -164,30 +166,35 @@ async function proposal(client:Client,config:Config,job:z.infer<typeof queueEntr
   const checkArgs = supportsShared && job.family_revision
     ? { job: job.id, claim: job.claim, expected_revision: job.revision, expected_family: job.family_revision }
     : { job: job.id, claim: job.claim, expected_revision: job.revision };
-  const plan = planSubject(family.graph, memory, turn.text, observed);
-  const school=!turn.selfOnly && !turn.planOnly && schoolAllowed(memory, family.graph, turn.target, observed);
-  const subject = everydaySubject(family.graph, turn.text, turn);
-  const everyday=subject && everydayAllowedAny(memory, family.graph, subject, observed);
-  if (!school && !everyday && !plan) return { cipher: null };
+  const plan = turn.householdOnly ? undefined : planSubject(family.graph, memory, turn.text, observed);
+  const school = !!turn.target && !turn.selfOnly && !turn.planOnly && !turn.householdOnly && schoolAllowed(memory, family.graph, turn.target, observed);
+  const subject = turn.target && !turn.householdOnly ? everydaySubject(family.graph, turn.text, { gap: turn.gap, target: turn.target, planOnly: turn.planOnly }) : undefined;
+  const everyday = subject && everydayAllowedAny(memory, family.graph, subject, observed);
+  const household = isEligibleHouseholdText(turn.text);
+  if (!school && !everyday && !plan && !household) return { cipher: null };
   const allowed=await client.rpc("wa_check_learning", checkArgs);
   if (allowed.error) throw Error("Learning check failed");
   if (!allowed.data || !enabled(job.binding,turn.to)) return { cipher: null };
-  const observation=school && await observeTurn(job.actor,{
-    text:turn.text,members:family.graph.members,now:Date.now(),revision:family.revision,
-    gap:turn.gap ? {field:"education",memberId:turn.target,revision:turn.graph,
-      expiresAt:observed.getTime()+600000} : undefined,
-  });
+  const observation = school && turn.target ? await observeTurn(job.actor, {
+    text: turn.text, members: family.graph.members, now: Date.now(), revision: family.revision,
+    gap: turn.gap ? { field: "education", memberId: turn.target, revision: turn.graph,
+      expiresAt: observed.getTime() + 600000 } : undefined,
+  }) : undefined;
   const source=turn.voice?"confirmed_transcript":"text";
   let next;
-  if (observation && observation.memberId===turn.target) {
+  let ranModel = Boolean(school);
+  if (observation && turn.target && observation.memberId===turn.target) {
     const learning=learn(memory.learning??[],family.graph,turn.target,{
       value:observation.value,event:job.event,observed:observed.toISOString(),validUntil:validUntil(observed),
       institution:observation.field,source,...(speakerName ? { sharedBy: speakerName } : {}),
     },observation.correction || (turn.gap && !!grant?.conflict),new Date(),true);
     if (learning) next={...memory,learning};
   } else if (subject && everyday && !observation) {
-    const check=await client.rpc("wa_check_learning", checkArgs);
-    if (check.error || !check.data || !enabled(job.binding,turn.to)) return { cipher: null };
+    if (ranModel) {
+      const check=await client.rpc("wa_check_learning", checkArgs);
+      if (check.error || !check.data || !enabled(job.binding,turn.to)) return { cipher: null };
+    }
+    ranModel = true;
     const raw=await observeEveryday(job.actor,turn.text);
     if ((!!turn.selfOnly || turn.gap) === raw.speaker) {
       const updated = applyEveryday(memory,family.graph,subject,turn.text,raw,observed,source,new Date());
@@ -204,8 +211,11 @@ async function proposal(client:Client,config:Config,job:z.infer<typeof queueEntr
     }
   }
   if (plan && !next && !observation) {
-    const check=await client.rpc("wa_check_learning", checkArgs);
-    if (check.error || !check.data || !enabled(job.binding,turn.to)) return { cipher: null };
+    if (ranModel) {
+      const check=await client.rpc("wa_check_learning", checkArgs);
+      if (check.error || !check.data || !enabled(job.binding,turn.to)) return { cipher: null };
+    }
+    ranModel = true;
     const updated=await observePlan({actor:job.actor,graph:family.graph,memory,member:plan.id,
       text:turn.text,source,observed,event:job.event},new Date());
     if (updated && speakerName && updated.plans) {
@@ -219,6 +229,15 @@ async function proposal(client:Client,config:Config,job:z.infer<typeof queueEntr
     } else {
       next = updated;
     }
+  }
+  if (household && !next && !observation) {
+    if (ranModel) {
+      const check = await client.rpc("wa_check_learning", checkArgs);
+      if (check.error || !check.data || !enabled(job.binding, turn.to)) return { cipher: null };
+    }
+    const raw = await observeHouseholdNote(job.actor, turn.text, memory.notes);
+    const updated = applyHouseholdNote(memory, turn.text, raw);
+    if (updated) next = updated;
   }
   if (!next || (await loadFamily(client,config,job.binding,turn.to,job))?.revision!==turn.graph) return { cipher: null };
   const now=new Date();

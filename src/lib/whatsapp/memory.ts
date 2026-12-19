@@ -31,6 +31,7 @@ import {
   type PersonalMemory,
 } from "@/lib/agent/memory";
 import type { createClient } from "@/lib/supabase/admin";
+import { formatFamilyMemoryForPrompt } from "@/lib/family-memory/store";
 import { open, seal, type Config } from "./config";
 import type { Reply } from "./messages";
 
@@ -440,5 +441,29 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       contextRevision: contextRev(row) ?? undefined,
     };
   }
-  return { retrieve, planningRoutines, recall, reference, hasSubject, hasProfile, summary, path, about, preferences, handle, hamburg, profile, routines, weekContext };
+  async function sharedContext(to: string) {
+    if (!auth.scopes.includes("tasks.read")) throw Error("Profile unavailable");
+    const row = await load();
+    const memory = decode(row);
+    const now = new Date();
+    const family = await loadFamily(client, config, job.binding, to, auth).catch(() => undefined);
+    const members = (family?.graph.members ?? []).map(m => ({ id: m.id, name: m.name }));
+    const { shared } = splitMemory(memory);
+    const formatted = formatFamilyMemoryForPrompt(shared, members, now);
+    const parts: string[] = [];
+    if (members.length) {
+      parts.push("Familie: " + members.map(m => m.name).join(", "));
+    }
+    if (formatted) {
+      parts.push(formatted);
+    }
+    const summary = parts.join("\n").slice(0, 1600);
+    return {
+      summary,
+      hasMemory: summary.length > 0,
+      familyRevision: family?.revision,
+      familyMemoryRevision: familyMemRev(row),
+    };
+  }
+  return { retrieve, planningRoutines, recall, reference, hasSubject, hasProfile, summary, path, about, preferences, handle, hamburg, profile, routines, weekContext, sharedContext };
 }
