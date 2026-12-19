@@ -889,6 +889,8 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
     await ask("Erinnere mich 6-mal alle 4 Stunden an Wasser trinken");
     expect(replies.at(-1)?.text?.body).toContain("23 Stunden");
     flow.passed("Erinnerungen", 3);
+    vi.stubEnv("ORDILO_AGENT_ARCHIVE_BINDING", "0");
+    vi.stubEnv("ORDILO_AGENT_CALENDAR_WRITE_BINDING", "0");
     await ask("Was darfst du?");
     expect(replies.at(-1)?.text?.body).toContain("Archiv ist gesperrt");
     expect(replies.at(-1)?.text?.body).not.toContain("Kalenderänderungen");

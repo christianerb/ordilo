@@ -194,3 +194,43 @@ it("returns a calendarOffer when allowCalendarProposal is enabled and exposes pr
   expect(checked?.calendarRead).toBe(true);
   expect(checked?.refs?.exchange?.answer).toBe("");
 });
+
+it("exposes searchDocuments on private turns, marks fileSearch when used, and omits it in researchOnly", async () => {
+  const searchDocuments = vi.fn(async (_query: string) => ({
+    documents: [{ title: "Mietvertrag", documentType: "contract", summary: "Kündigungsfrist 3 Monate", facts: [], passages: ["Die Kündigungsfrist beträgt 3 Monate."] }],
+    totalMatches: 1,
+  }));
+
+  vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+    expect(input.reads.searchDocuments).toBeDefined();
+    const res = await input.reads.searchDocuments.read({ query: "Mietvertrag Kündigungsfrist" }, signal);
+    expect(res).toMatchObject({ totalMatches: 1 });
+    return { kind: "answer", text: "Laut eurem Mietvertrag beträgt die Kündigungsfrist 3 Monate." };
+  });
+
+  const answer = await converse({
+    actor: "actor",
+    profile,
+    reads,
+    received,
+    text: "Welche Kündigungsfrist hat unser Mietvertrag?",
+    searchDocuments,
+  });
+  expect(searchDocuments).toHaveBeenCalledWith("Mietvertrag Kündigungsfrist");
+  expect(answer?.fileSearch).toBe(true);
+  expect(answer?.text).toContain("Mietvertrag");
+
+  vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+    expect(input.reads.searchDocuments).toBeUndefined();
+    return { kind: "answer", text: "Keine Quellen" };
+  });
+  await converse({
+    actor: "actor",
+    profile,
+    reads,
+    received,
+    text: "Öffentliche Recherche",
+    researchOnly: true,
+    searchDocuments,
+  });
+});

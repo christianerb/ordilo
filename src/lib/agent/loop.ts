@@ -64,6 +64,7 @@ export type Decision = {kind:"recallPrivate";query:PrivateQuery} | {kind:"memory
 // credentials, an actor, a channel, or a destination for a write.
 export async function decide(model: LanguageModel, input: LoopInput, signal: AbortSignal): Promise<Decision> {
   let publicData = false;
+  let privateDocRead = false;
   let readCount = 0;
   const deadline = Date.now() + 53000;
   const browserTurns = 8;
@@ -74,7 +75,9 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
       execute: async args => {
         signal.throwIfAborted();
         if ((name !== "openSource" && (++readCount > 3 || publicData)) || Date.now() >= deadline) return { unavailable: true };
+        if (privateDocRead && (name === "searchWeb" || name === "openSource")) return { unavailable: true };
         if (name === "searchWeb" || name === "openSource") publicData = true;
+        if (name === "searchDocuments") privateDocRead = true;
         try {
           const budget = publicData
             ? AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, deadline - Date.now()))]) : signal;
