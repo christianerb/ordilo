@@ -120,3 +120,17 @@ it("preserves complete private statements without doubling the subject",()=>{
   const request={field:"preference",person:"Jo",relative:null,activity:null,weekday:null} as const;
   expect(readDetail(request,"Was mag Jo?",family,saved,revision,now)?.text).toBe(statement);
 });
+
+it("only fills an invitation from the speaker's own current hobby",()=>{
+  const saved=write("Merk dir Hobby für Ari: Segeln",write("Merk dir Hobby für Jo: Klettern"));
+  const request={field:"hobby",relative:"self",person:null,activity:null,weekday:null,
+    suggest:"Wie wär’s heute mit [activity]?"} as const;
+  const ask=(query:typeof request | Parameters<typeof readDetail>[0],memory=saved,time=now)=>
+    readDetail(query,"Ich habe frei. Was könnte ich machen?",family,memory,revision,time);
+  expect(ask(request)?.text).toBe("Wie wär’s heute mit Segeln?");
+  expect(ask({...request,relative:"son"})).toBeUndefined();
+  expect(ask({...request,suggest:"[activity] und [activity]"})).toBeUndefined();
+  expect(ask({...request,suggest:"https://example.org/[activity]"})).toBeUndefined();
+  expect(ask(request,base)).toBeUndefined();
+  expect(ask(request,saved,new Date(+now+181*86400000))).toBeUndefined();
+});

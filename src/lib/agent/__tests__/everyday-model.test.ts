@@ -33,3 +33,16 @@ it.runIf(process.env.ORDILO_RECALL_MODEL==="1")("distinguishes the speaker from 
   for (const text of ["She plays chess.", "Mi hija practica escalada.", "Er sagt, er lernt Jonglieren."])
     expect((await observeEveryday("synthetic",text)).intent).toBe("ignore");
 },90000);
+
+it.runIf(process.env.ORDILO_RECALL_MODEL==="1")("separates ongoing practice from tentative or one-off activities",async()=>{
+  for (const [text,value] of [
+    ["Ich spiel seit Kurzem Ukulele. Gestern zum ersten Mal ein Lied ohne Pause geschafft 🥳","Ukulele"],
+    ["I've taken up pottery. Today I finally finished a bowl!","pottery"],
+    ["Vielleicht probiere ich im Urlaub mal Tischtennis aus.",null],
+    ["I tried a guitar once yesterday.",null],
+  ] as const){
+    const result=await observeEveryday("synthetic",text);
+    if(value) expect.soft(result).toMatchObject({intent:"assertion",field:"hobby",speaker:true,value});
+    else expect.soft(result.intent).toBe("ignore");
+  }
+},90000);
