@@ -37,6 +37,19 @@ it("stages the speaker's plan after a school question about an ungranted child",
     await stageLearning({rpc} as unknown as Parameters<typeof stageLearning>[0],config,job,auth,
       {command:"text",text:"We are taking the tram.",messageId:"message",to:config.number});
     const staged = rpc.mock.calls.find(([name]) => name==="wa_stage_learning");
-    expect(open(config,"learning:test",staged![1].cipher!)).toMatchObject({target:id,gap:false,planOnly:true});
+    expect(open(config,"learning:test",staged![1].cipher!)).toMatchObject({target:id,gap:false,selfOnly:true});
+    // Also lazily initializes wa_memory on the very first learnable message when no memory row exists yet.
+    const lazyRpc = vi.fn((name:string, args:{cipher?:string; initial_memory?:string}) => ({
+      abortSignal: async () => {
+        if (name==="wa_memory_read") return {data:{sealed:null,revision:null,context_revision:null}};
+        if (name==="wa_agent_context") return {data:null};
+        return {data:!!args.cipher && !!args.initial_memory};
+      },
+    }));
+    await stageLearning({rpc:lazyRpc} as unknown as Parameters<typeof stageLearning>[0],config,job,auth,
+      {command:"text",text:"Morgen fahre ich mit Sky an die Ostsee.",messageId:"message-2",to:config.number});
+    const lazy = lazyRpc.mock.calls.find(([name]) => name==="wa_stage_learning");
+    expect(lazy?.[1]).toMatchObject({expected_revision:null,initial_memory:expect.any(String)});
+    expect(open(config,"learning:test",lazy![1].cipher!)).toMatchObject({target:id,planOnly:true});
   } finally { vi.unstubAllEnvs(); }
 });

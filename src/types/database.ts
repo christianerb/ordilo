@@ -1844,12 +1844,12 @@ export type Database = {
       wa_file_status_allowed: { Args: { job: number; claim: string; doc: string }; Returns: boolean };
       wa_file_access: { Args: { job: number; claim: string; doc: string }; Returns: boolean };
       wa_file_edit: { Args: { job: number; claim: string; kind: string; source_key: string | null; reply_to: string | null; sealed: string | null; doc: string | null; path: string | null; mime: string | null }; Returns: boolean };
-      wa_stage_learning: { Args: { job:number; claim:string; expected_revision:string; cipher:string;voice:boolean; prior?:string }; Returns:boolean };
+      wa_stage_learning: { Args: { job:number; claim:string; expected_revision:string | null; cipher:string;voice:boolean; prior?:string; initial_memory?:string | null }; Returns:boolean };
       wa_confirm_learning: { Args: {job:number; claim:string; original:string; reply_to:string}; Returns:boolean };
       wa_claim_learning: { Args: Record<string,never>; Returns: Record<string,unknown> | null };
       wa_check_learning: { Args: {job:number; claim:string; expected_revision:string}; Returns:boolean };
       wa_complete_learning: { Args: {job:number; claim:string; cipher:string|null}; Returns:boolean };
-      wa_memory_read: { Args: { job: number; claim: string }; Returns: { revision: string | null; sealed: string | null } | null };
+      wa_memory_read: { Args: { job: number; claim: string }; Returns: { revision: string | null; context_revision?: string | null; sealed: string | null } | null };
       wa_memory_save: { Args: { job: number; claim: string; expected: string | null; sealed_value: string | null; content: string }; Returns: boolean };
       wa_revise: { Args: { job: number; claim: string; source_key: string; patch: Record<string, unknown>; reply_to?: string }; Returns: Record<string, unknown> | null };
       wa_agent_context: { Args: { job: number; claim: string; reply_to?: string }; Returns: { source: string; sealed: string } | null };

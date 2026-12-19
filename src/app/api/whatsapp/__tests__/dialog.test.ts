@@ -23,6 +23,8 @@ const task = { id, title: "TÜV", due_date: intent.due, status: "open" };
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP", "0");
+  vi.stubEnv("ORDILO_AGENT_LOOP", "0");
   consent.mockResolvedValue(true);
   understand.mockResolvedValue([intent]);
   rpc.mockImplementation((name, args) => {

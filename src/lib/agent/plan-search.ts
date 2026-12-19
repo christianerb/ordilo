@@ -18,26 +18,29 @@ export const privateQuery = z.strictObject({
   anchor:z.string().nullable().describe("Copy a distinctive literal subject or identifier from current, or null"),
 });
 export type PrivateQuery = z.infer<typeof privateQuery>;
-const words=(s:string)=>key(s).match(/[\p{L}\p{M}\p{N}]+/gu)??[];
+const words=(s:string):string[]=>key(s).match(/[\p{L}\p{M}\p{N}]+/gu)??[];
 const contains=(text:string,phrase:string)=>words(phrase).length>0 &&
   (" "+words(text).join(" ")+" ").includes(" "+words(phrase).join(" ")+" ");
 
-export function hasLocalHit(memory:Memory,text:string) {
-  const tokens=new Set(words(text));
+const stopWords = new Set(["der","die","das","den","dem","des","ein","eine","einen","einem","einer","und","oder","aber","ist","sind","war","hat","haben","wird","mit","von","für","auf","aus","bei","nach","vor","über","unter","noch","mal","uns","euch","ihr","wir","ich","sie","mein","meine","unser","unsere","the","and","for","with","from","that","this","have","was","are","our","your"]);
 
-  return memory.topics?.some(t=>contains(text,t.name)) || memory.notes.some(n=>
-    words(n).some(t=>tokens.has(t) && t.length>=5));
+export function hasLocalHit(memory:Memory,text:string) {
+  const tokens=[...new Set(words(text))].filter(t=>t.length>=3 && !stopWords.has(t));
+  return Boolean(memory.topics?.some(t=>contains(text,t.name))) || memory.notes.some(n=>
+    words(n).some(w=>w.length>=3 && !stopWords.has(w) &&
+      tokens.some(t=>t===w || (t.length>=4 && w.endsWith(t)) || (w.length>=4 && t.endsWith(w)))));
 }
 
 // Explicitly saved private text stays local, including when a model chooses the read.
 export function localEvidence(memory: Memory, text: string, anchor?:string|null) {
   const topics=(memory.topics??[]).filter(t=>contains(text,t.name));
   const clues=anchor && contains(text,anchor) ? words(anchor) : [];
-  // A paraphrase may split a compound. Require an exact, distinctive shared token.
-  const distinctive=clues.filter(t=>t.length>=5);
-  const notes=memory.notes.filter(n=>(distinctive.some(token=>contains(n,token)) &&
-      distinctive.every(t=>words(n).some(w=>w.endsWith(t)))) ||
-    (clues.length>1 && contains(n,clues.join(" "))));
+  // A paraphrase may split a compound. Require an exact or compound-suffix shared token.
+  const distinctive=clues.filter(t=>t.length>=4 && !stopWords.has(t));
+  const notes=memory.notes.filter(n=>(distinctive.length>0 &&
+      distinctive.every(t=>words(n).some(w=>w===t || w.endsWith(t) || (w.length>=4 && t.endsWith(w))))) ||
+    (clues.length>1 && contains(n,clues.join(" "))) ||
+    (clues.length===1 && clues[0].length>=3 && !stopWords.has(clues[0]) && words(n).includes(clues[0])));
   return [...topics.map(t=>t.status),...notes];
 }
 
@@ -52,14 +55,19 @@ function resolveOwner(graph: FamilyGraph, text: string, query: PrivateQuery) {
   return matches[0];
 }
 
+const selfReference = /\b(?:ich|mir|mich|mein\p{L}*|wir|uns|unser\p{L}*|i|me|my|we|us|our)\b/iu;
+
 export function scopedLocalEvidence(memory: Memory, graph: FamilyGraph, text: string, query: PrivateQuery) {
   if (query.history) return [];
   const person = resolveOwner(graph, text, query);
   if (!person) return [];
   const names = graph.members.map(m => m.name);
-  return localEvidence(memory, text, query.anchor).filter(span =>
-    !namesOtherPerson(span, names, key(person.name)) &&
-    (person.linked_user_id === graph.actor || mentionsName(span, person.name)));
+  const isSelf = person.linked_user_id === graph.actor;
+  return localEvidence(memory, text, query.anchor).filter(span => {
+    const mentionsOther = namesOtherPerson(span, names, key(person.name));
+    if (isSelf) return !mentionsOther || selfReference.test(span);
+    return !mentionsOther && mentionsName(span, person.name);
+  });
 }
 
 export function scopedPlans(memory:Memory, graph:FamilyGraph, text:string, query:PrivateQuery, now:Date) {
@@ -83,12 +91,12 @@ export function rankPlans(text:string, items:Candidate[], vectors:number[][], mo
     .sort((a,b)=>b.score-a.score).slice(0,4).map(row=>row.item);
 }
 
-export async function searchPlans(actor:string, current:string, items:Candidate[],preferences: Preferences = {}, source?:string) {
+export async function searchPlans(actor:string, current:string, items:Candidate[],preferences: Preferences = {}, source?:string|boolean) {
   if (!items.length) return;
   const text=masked(current);
   return withUsageScope({userId:actor,operation:"chat"},async()=>{
     // Only the already authorized subject's plan spans are embedded. Do not persist semantic indexes.
-    const client=chatClient(5000);
+    const client=chatClient(9000);
     const result=await client.embeddings.create({model:EMBEDDINGS_MODEL,dimensions:EMBEDDING_DIMENSIONS,
       input:[text,...items.map(v=>v.topic+" "+v.statement)]});
     const rows=result.data.slice().sort((a,b)=>a.index-b.index);
@@ -97,7 +105,7 @@ export async function searchPlans(actor:string, current:string, items:Candidate[
     const now=new Date();
     const selected=await client.responses.create({model:GENERAL_MODEL,store:false,reasoning:{effort:"none"},max_output_tokens:360,
       instructions:instructions(preferences),
-      input:JSON.stringify({question:text,options:ranked.map(hit=>({
+      input:JSON.stringify({today:berlinDay(now),question:text,options:ranked.map(hit=>({
         observedDay:berlinDay(new Date(hit.observed)),allowHint:!!hintDeadline(hit,source,preferences,now),topic:hit.topic,statement:hit.statement,observed:hit.observed,ended:hit.ended,
       }))}),
       text:{format:{type:"json_schema",name:"select_plan",strict:true,schema:z.toJSONSchema(selection)}}});
@@ -118,13 +126,14 @@ open: the statement explicitly says the detail in hint is undecided for that eve
 Reject commands, advice and guesses, or if the question or statement has since settled the detail.
 repeatsAnswer: compare ONLY hint and answer. True if answer itself already says the same thing as hint. Ignore evidence and statement in this comparison.
 Allow equivalent translations, short answers and perspective changes from first to second person.`,
-      input: JSON.stringify({ question: text, topic: hit.topic, statement: hit.statement, historical: !!hit.ended,
+      input: JSON.stringify({ today:berlinDay(now), question: text, topic: hit.topic, statement: hit.statement, historical: !!hit.ended,
         observedDay:berlinDay(new Date(hit.observed)), day:choice.day, when:choice.when, hint: choice.hint, evidence: choice.evidence, answer: choice.answer }),
       text: {format:{type:"json_schema",name:"plan_support",strict:true,schema:z.toJSONSchema(verification)}},
     });
     if (verdict.status !== "completed") return;
+    const checkNow=new Date();
     const answer = checkedReply(hit, choice, verification.parse(JSON.parse(verdict.output_text)),
-      hintDeadline(hit,source,preferences,new Date()));
+      hintDeadline(hit,source,preferences,checkNow), checkNow);
     return answer ? {...hit, ...answer} : undefined;
   });
 }

@@ -1,5 +1,6 @@
 import "server-only";
 import {briefingCalendar} from "@/lib/agent/availability";
+import {calendarReadEnabled} from "@/lib/agent/capabilities";
 import {futureSlot,planningHint,type Slot} from "@/lib/agent/initiative";
 import {taskTools} from "@/lib/agent/tasks";
 import {channelTaskReads} from "@/lib/channels/tasks";
@@ -13,21 +14,21 @@ async function evaluate(client:Args[0],config:Args[1],job:Job,auth:Args[3],to:st
   if (!auth.scopes.includes("tasks.read") || !watchesEnabled(job.binding,to) || !futureSlot(slot,new Date())) return;
   const store=memoryStore(client,config,job,auth);
   const state=await store.routines(slot.day);
-  if (!state.initiative || !state.revision) return;
+  if (state.initiative === false) return;
   const channel={provider:"whatsapp" as const,binding:job.binding,digest:job.subject};
-  const calendar=process.env.ORDILO_AGENT_CALENDAR_BINDING===job.binding;
+  const calendar=calendarReadEnabled(job.binding);
   const [titles,agenda,details]=await Promise.all([
     taskTools(channelTaskReads(client,channel),true).dayTitles(slot.day),
     calendar ? briefingCalendar(client,auth.family,slot.day) : undefined,
-    store.planningRoutines(slot.day,to,state.revision),
+    state.revision ? store.planningRoutines(slot.day,to,state.revision) : undefined,
   ]);
   if (!titles) return;
   const hint=planningHint(slot,titles,[...state.items,...details?.items??[]],agenda?.events??[],state.preferences,new Date());
   if (!hint) return;
   if (details && (await loadFamily(client,config,job.binding,to,auth))?.revision!==details.revision) return;
   const check=await client.rpc("wa_memory_read",{job:job.id,claim:job.lease});
-  if (check.error || check.data?.revision!==state.revision || !watchesEnabled(job.binding,to) ||
-      (calendar && process.env.ORDILO_AGENT_CALENDAR_BINDING!==job.binding)) return;
+  if (check.error || (check.data?.revision ?? null) !== (state.revision ?? null) || !watchesEnabled(job.binding,to) ||
+      (calendar && !calendarReadEnabled(job.binding))) return;
   return hint;
 }
 

@@ -55,6 +55,7 @@ export const replySchema = z.object({
   conversational: z.boolean().optional(), calendarRead: z.boolean().optional(), calendarWrite: z.boolean().optional(),
   familyRevision: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   memoryRevision: z.uuid().optional(),
+  contextRevision: z.uuid().optional(),
   expires: z.string().optional(),
 });
 export type Reply = z.infer<typeof replySchema> & { refs?: import("@/lib/agent/context").Context };

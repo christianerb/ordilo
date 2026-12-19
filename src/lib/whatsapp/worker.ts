@@ -3,7 +3,7 @@ import "server-only";
 import { z } from "zod";
 import { taskSummarySchema, scopesSchema } from "@ordilo/action-contract";
 import type { createClient } from "@/lib/supabase/admin";
-import { conversationalPilot, extendedPilot, whatsappPilot } from "@/lib/agent/capabilities";
+import { calendarReadEnabled, calendarWriteFeatureEnabled, conversationalPilot, extendedPilot, learningFeatureEnabled, webSearchEnabled, whatsappPilot } from "@/lib/agent/capabilities";
 import { transcribeNote, type VoiceTiming } from "./voice";
 import { loadFamily } from "./family";
 import { permissions, calendarWrites, calendarPrefix } from "./permissions";
@@ -44,7 +44,7 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
   timing: (sample: VoiceTiming) => void, capture:(text:string)=>void): Promise<Reply | null> {
   const info = (text: string) => ({ text, private: false });
   if (/^(hilfe|support)[?!.]?$/i.test(msg.text) && job.binding && auth?.scopes.includes("tasks.read") && conversationalPilot(job.binding, msg.to)) {
-    return { private: true, text: "Sprich mir deine Frage direkt hier ein oder schreib mir. PDFs, JPGs und PNGs bis 4 MB lege ich nach deinem Okay ab. Mit „Suche in meinen Dateien nach Elternabend“ finde ich Stellen aus den letzten 24 Stunden. „Offene Aufgaben“ zeigt deine Liste. Mit „Antwortstil direkt“, „Antwortstil locker“ oder „Antwortstil Standard“ wählst du den Ton. „Gedächtnis einrichten“ öffnet die Auswahl. „Automatisches Lernen“ zeigt dir, was ich mir merken darf. " + (watchesEnabled(job.binding,msg.to)?"„Mitdenken an“ prüft bei neuen Aufgaben Uhrzeiten gegen Aufgaben, Routinen und freigegebene Termine. „Planhinweise an“ ergänzt bei direkten Rückfragen zu gelernten Plänen für morgen noch offene Punkte. „Tagescheck“ prüft einmalig. ":"") + "„Stopp“ trennt WhatsApp. Hilfe gibt’s bei info@ordilo.de." };
+    return { private: true, text: "Sprich mir deine Frage direkt hier ein oder schreib mir. PDFs, JPGs und PNGs bis 4 MB lege ich nach deinem Okay ab. Mit „Suche in meinen Dateien nach Elternabend“ finde ich Stellen aus den letzten 24 Stunden. „Offene Aufgaben“ zeigt deine Liste. Mit „Antwortstil direkt“, „Antwortstil locker“ oder „Antwortstil Standard“ wählst du den Ton. „Automatisches Lernen“ zeigt dir, was ich mir merke (mit „Lernen aus“ schaltest du es ab). " + (watchesEnabled(job.binding,msg.to)?"Bei neuen Aufgaben mit Uhrzeit achte ich auf Überschneidungen und bei Plänen für morgen auf offene Punkte („Mitdenken aus“ oder „Planhinweise aus“ stoppt das). „Tagescheck“ prüft einmalig. ":"") + "„Stopp“ trennt WhatsApp. Hilfe gibt’s bei info@ordilo.de." };
   }
   if (/^(hilfe|support)[?!.]?$/i.test(msg.text)) return info("Schreib „Offene Aufgaben“ oder „Stopp“ zum Trennen. Hilfe bekommst du bei info@ordilo.de.");
   if (msg.command === "stop") return info("WhatsApp ist getrennt.");
@@ -254,7 +254,7 @@ async function processJob(client: Backend, config: Config, job: Job) {
         } catch { console.warn("whatsapp.learning_stage_failed"); }
       }
       const original=response;
-      if (auth && job.binding && !job.research_parent && process.env.ORDILO_AGENT_LEARNING_BINDING===job.binding) {
+      if (auth && job.binding && !job.research_parent && learningFeatureEnabled(job.binding)) {
         try {
           const proposed = {...response};
           let timer: ReturnType<typeof setTimeout> | undefined;
@@ -314,7 +314,7 @@ async function processJob(client: Backend, config: Config, job: Job) {
       const consent = (await getAiDataSharingStatus(current.actor, client)) === "granted";
       output.text = permissions(job.binding, output.to, current.scopes, consent);
     }
-    if (output.learnedPlan && (!job.binding || process.env.ORDILO_AGENT_LEARNING_BINDING!==job.binding || !output.familyRevision || !output.memoryRevision || !output.expires || !Number.isFinite(Date.parse(output.expires)))) return finish("dead");
+    if (output.learnedPlan && (!job.binding || !learningFeatureEnabled(job.binding) || !output.familyRevision || !output.memoryRevision || !output.expires || !Number.isFinite(Date.parse(output.expires)))) return finish("dead");
     if (output.watch && (!job.binding || !watchesEnabled(job.binding,output.to))) return finish("dead");
     if (output.briefing) {
       const current = await authority(client, job);
@@ -339,10 +339,10 @@ async function processJob(client: Backend, config: Config, job: Job) {
       output.memoryRevision = routines.revision;
     }
     if (job.research_parent && (!job.binding || !conversationalPilot(job.binding, output.to) ||
-        process.env.ORDILO_AGENT_WEB !== "1")) return finish("dead");
-    if (output.calendarRead && (!job.binding || process.env.ORDILO_AGENT_CALENDAR_BINDING !== job.binding)) return finish("dead");
+        !webSearchEnabled())) return finish("dead");
+    if (output.calendarRead && (!job.binding || !calendarReadEnabled(job.binding))) return finish("dead");
     if (output.calendarWrite) {
-      if (!job.binding || process.env.ORDILO_AGENT_CALENDAR_WRITE_BINDING !== job.binding ||
+      if (!job.binding || !calendarWriteFeatureEnabled(job.binding) ||
           !conversationalPilot(job.binding, output.to)) return finish("dead");
       const consent = await client.rpc("wa_memory_read", { job: job.id, claim: job.lease });
       if (consent.error) throw Error("Consent unavailable");
@@ -352,7 +352,11 @@ async function processJob(client: Backend, config: Config, job: Job) {
       if (!job.binding || !(output.conversational ? conversationalPilot(job.binding, output.to) : whatsappPilot(job.binding))) return finish("dead");
       const consent = await client.rpc("wa_memory_read", { job: job.id, claim: job.lease });
       if (consent.error) throw Error("Consent unavailable");
-      if (!consent.data || (consent.data.revision ?? null) !== (output.memoryRevision ?? null)) return finish("dead");
+      if (!consent.data) return finish("dead");
+      const useContextRev = !output.learnedPlan && output.contextRevision !== undefined && consent.data.context_revision !== undefined;
+      const liveRev = useContextRev ? (consent.data.context_revision ?? null) : (consent.data.revision ?? null);
+      const expectedRev = useContextRev ? (output.contextRevision ?? null) : (output.memoryRevision ?? null);
+      if (liveRev !== expectedRev) return finish("dead");
     }
     if ((output.deferred || output.fileSearch) && (!job.binding || !conversationalPilot(job.binding, output.to))) return finish("dead");
     if (output.familyRevision) {
