@@ -12,6 +12,7 @@ export const detailSchema=z.strictObject({
   value:z.string().min(1).max(120),observed:z.iso.datetime(),
   source:z.enum(["text","confirmed_transcript"]).optional(),
   relationship:z.enum(["self","child"]),
+  sharedBy:z.string().min(1).max(40).optional(),
 });
 type Detail=z.infer<typeof detailSchema>;
 const kinds=Object.keys(labels) as DetailKind[];
@@ -26,12 +27,18 @@ export function detailCommand(text:string) {
 }
 
 export function currentDetails(items:Detail[],graph:FamilyGraph,person:string,now:Date) {
-  const member=graph.members.find(m=>key(m.name)===key(person));
-  if (!member || !eligible(graph,member.id)) return [];
+  const matches=graph.members.filter(m=>key(m.name)===key(person));
+  if (matches.length!==1) return [];
+  const member=matches[0];
+  const direct=Boolean(eligible(graph,member.id));
+  const actorLinked=graph.members.filter(m=>m.linked_user_id===graph.actor).length===1;
+  const sharedPartner=!direct && actorLinked && member.linked_user_id!==null;
+  if (!direct && !sharedPartner) return [];
   return items.filter(item=>{
     const age=now.getTime()-Date.parse(item.observed);
-    return item.member===member.id && item.relationship===(member.linked_user_id===graph.actor?"self":"child") &&
-      age>=0 && age<lifetimes[item.kind]*86400000;
+    if (item.member!==member.id || age<0 || age>=lifetimes[item.kind]*86400000) return false;
+    if (direct) return item.relationship===(member.linked_user_id===graph.actor?"self":"child");
+    return Boolean(item.sharedBy) && item.relationship==="self";
   });
 }
 
@@ -54,8 +61,10 @@ export function editDetail(items:Detail[],command:NonNullable<ReturnType<typeof 
     return {text:"Bitte nenne nur einen Vornamen."};
   const active=activeDetails(rest,now).filter(d=>automatic || !d.source || d.member!==member.id || d.kind!==command.field);
   if (active.length>=12) return {text:"Bitte lösche zuerst eine ältere Angabe."};
+  const speakerName=graph.members.find(m=>m.linked_user_id===graph.actor)?.name?.trim().slice(0,40);
   const item=detailSchema.parse({kind:command.field,member:member.id,value,observed:now.toISOString(),
-    relationship:member.linked_user_id===graph.actor?"self":"child"});
+    relationship:member.linked_user_id===graph.actor?"self":"child",
+    ...(speakerName ? {sharedBy:speakerName} : {})});
   return {text:"Für "+member.name+" merke ich mir „"+value+"“ für "+lifetimes[item.kind]+" Tage. Das bleibt in diesem Chat.",updated:[...active,item]};
 }
 

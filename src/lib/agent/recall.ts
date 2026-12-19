@@ -137,10 +137,15 @@ export function explainRecall(focus:Focus,current:string,family:Snapshot,memory:
   const member=family.graph.members.find(m=>m.id===ref.member);
   if (!member || key(member.name)!==focus.person) return;
   const date=(iso:string)=>new Date(iso).toLocaleDateString("de-DE",{timeZone:"Europe/Berlin"});
+  const speakerName=family.graph.members.find(m=>m.linked_user_id===family.graph.actor)?.name;
+  const fromPartner=(sharedBy?:string)=>Boolean(sharedBy && (!speakerName || key(sharedBy)!==key(speakerName)));
   if (ref.kind==="school") {
     const known=recallEducation(memory.learning??[],family.graph,member.name,memory.notes,now);
     if (known?.kind!=="current" || known.memberId!==ref.member) return;
     const when=date(known.fact.observed);
+    if (fromPartner(known.fact.sharedBy)) {
+      return known.fact.sharedBy+" hat mir am "+when+" von "+member.name+" und der Schule erzählt.";
+    }
     return known.fact.source==="text"
       ? "Du hast mir am "+when+" hier im Chat von "+member.name+" und der Schule erzählt."
       : "Das stand in deiner Sprachnachricht vom "+when+". Du hast die Abschrift hier bestätigt.";
@@ -148,6 +153,10 @@ export function explainRecall(focus:Focus,current:string,family:Snapshot,memory:
   const details=currentDetails(memory.details??[],family.graph,member.name,now).filter(d=>d.kind===ref.kind && relevant(d.value,focus));
   if (!details.length) return;
   const dates=[...new Set(details.map(d=>date(d.observed)))];
+  const partnerNames=[...new Set(details.map(d=>d.sharedBy).filter(fromPartner))];
+  if (partnerNames.length===1) {
+    return partnerNames[0]+" hat mir das am "+dates.join(" und am ")+" für "+member.name+" erzählt.";
+  }
   if (details.some(d=>d.source)) return "Das hast du mir hier am "+dates.join(" und am ")+" erzählt.";
   return "Du hast mich hier am "+dates.join(" und am ")+" gebeten, mir das für "+member.name+" zu merken.";
 }

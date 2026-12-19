@@ -26,8 +26,103 @@ export const memorySchema = z.strictObject({
   tone:z.enum(["direct","warm"]).optional(),
   short: z.boolean().optional(),
 });
+export const personalMemorySchema = z.strictObject({
+  version: z.literal(1),
+  learningOff: z.boolean().optional(),
+  disabledPlans: z.array(z.uuid()).max(16).optional(),
+  disabledEducation: z.array(z.uuid()).max(16).optional(),
+  disabledEveryday: z.array(z.strictObject({ memberId: z.uuid(), field: everydayKind })).max(32).optional(),
+  emojis: z.boolean().optional(),
+  planHints: z.boolean().optional(),
+  initiative: z.boolean().optional(),
+  tone: z.enum(["direct", "warm"]).optional(),
+  short: z.boolean().optional(),
+});
+
+export const sharedFamilyMemorySchema = z.strictObject({
+  version: z.literal(1),
+  learning: learningSchema.optional(),
+  plans: z.array(planGrant).max(8).optional(),
+  everyday: z.array(everydayGrant).max(20).optional(),
+  details: z.array(detailSchema).max(12).optional(),
+  topics: z.array(topicSchema).max(5).optional(),
+  notes: z.array(z.string().min(1).max(160)).max(maxNotes),
+});
+
 export type Memory = z.infer<typeof memorySchema>;
+export type PersonalMemory = z.infer<typeof personalMemorySchema>;
+export type SharedFamilyMemory = z.infer<typeof sharedFamilyMemorySchema>;
 export type Preferences = Pick<Memory, "short" | "emojis" | "tone">;
+
+export function splitMemory(memory: Memory): { personal: PersonalMemory; shared: SharedFamilyMemory } {
+  const personal: PersonalMemory = {
+    version: 1,
+    ...(memory.learningOff !== undefined ? { learningOff: memory.learningOff } : {}),
+    ...(memory.disabledPlans?.length ? { disabledPlans: memory.disabledPlans } : {}),
+    ...(memory.disabledEducation?.length ? { disabledEducation: memory.disabledEducation } : {}),
+    ...(memory.disabledEveryday?.length ? { disabledEveryday: memory.disabledEveryday } : {}),
+    ...(memory.emojis !== undefined ? { emojis: memory.emojis } : {}),
+    ...(memory.planHints !== undefined ? { planHints: memory.planHints } : {}),
+    ...(memory.initiative !== undefined ? { initiative: memory.initiative } : {}),
+    ...(memory.tone !== undefined ? { tone: memory.tone } : {}),
+    ...(memory.short !== undefined ? { short: memory.short } : {}),
+  };
+  const shared: SharedFamilyMemory = {
+    version: 1,
+    notes: memory.notes,
+    ...(memory.learning?.length ? { learning: memory.learning } : {}),
+    ...(memory.plans?.length ? { plans: memory.plans } : {}),
+    ...(memory.everyday?.length ? { everyday: memory.everyday } : {}),
+    ...(memory.details?.length ? { details: memory.details } : {}),
+    ...(memory.topics?.length ? { topics: memory.topics } : {}),
+  };
+  return { personal, shared };
+}
+
+export function mergeMemory(
+  personal: PersonalMemory | Memory | null,
+  shared: SharedFamilyMemory | null,
+): Memory {
+  const base: PersonalMemory = personal ?? { version: 1 };
+  const legacy: Memory | null = personal && "notes" in personal ? personal : null;
+  const source: SharedFamilyMemory = shared ?? {
+    version: 1,
+    notes: legacy?.notes ?? [],
+    learning: legacy?.learning,
+    plans: legacy?.plans,
+    everyday: legacy?.everyday,
+    details: legacy?.details,
+    topics: legacy?.topics,
+  };
+
+  return memorySchema.parse({
+    version: 1,
+    ...(base.learningOff !== undefined ? { learningOff: base.learningOff } : {}),
+    ...(base.disabledPlans?.length ? { disabledPlans: base.disabledPlans } : {}),
+    ...(base.disabledEducation?.length ? { disabledEducation: base.disabledEducation } : {}),
+    ...(base.disabledEveryday?.length ? { disabledEveryday: base.disabledEveryday } : {}),
+    ...(base.emojis !== undefined ? { emojis: base.emojis } : {}),
+    ...(base.planHints !== undefined ? { planHints: base.planHints } : {}),
+    ...(base.initiative !== undefined ? { initiative: base.initiative } : {}),
+    ...(base.tone !== undefined ? { tone: base.tone } : {}),
+    ...(base.short !== undefined ? { short: base.short } : {}),
+    notes: source.notes,
+    ...(source.learning?.length ? { learning: source.learning } : {}),
+    ...(source.plans?.length ? { plans: source.plans } : {}),
+    ...(source.everyday?.length ? { everyday: source.everyday } : {}),
+    ...(source.details?.length ? { details: source.details } : {}),
+    ...(source.topics?.length ? { topics: source.topics } : {}),
+  });
+}
+
+export function hasSharedMemoryData(shared: SharedFamilyMemory): boolean {
+  return shared.notes.length > 0 ||
+    Boolean(shared.learning?.length) ||
+    Boolean(shared.plans?.length) ||
+    Boolean(shared.everyday?.length) ||
+    Boolean(shared.details?.length) ||
+    Boolean(shared.topics?.length);
+}
 
 export function compactMemory(memory: Memory, now: Date, dropEnded = false): Memory {
   const details = memory.details ? activeDetails(memory.details, now) : undefined;

@@ -11,6 +11,7 @@ const version = z.strictObject({
   source: z.enum(["text","confirmed_transcript"]),
   observed: z.iso.datetime(), expires: z.iso.datetime(),
   ended: z.iso.datetime().optional(),
+  sharedBy: z.string().min(1).max(40).optional(),
 });
 export const planGrant = z.strictObject({
   memberId: z.uuid(), relationship: z.enum(["self","child"]), since: z.iso.datetime(),

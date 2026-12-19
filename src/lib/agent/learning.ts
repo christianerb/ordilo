@@ -14,6 +14,7 @@ const permission = z.strictObject({
     event: z.string().regex(/^[a-f0-9]{64}$/),
     observed: z.iso.datetime(),
     validUntil: z.iso.datetime(),
+    sharedBy: z.string().min(1).max(40).optional(),
   }).optional(),
 });
 
