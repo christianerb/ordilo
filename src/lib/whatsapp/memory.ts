@@ -46,6 +46,11 @@ export function familyMemoryKey(familyId: string) {
   return "family_memory:" + familyId;
 }
 
+export function familyMemoryCipherConfig(config: Pick<Config, "key">): Pick<Config, "key"> {
+  const override = process.env.FAMILY_MEMORY_KEY?.trim();
+  return override && /^[a-f0-9]{64}$/i.test(override) ? { key: override } : config;
+}
+
 export function decodePersonalBlob(config: Pick<Config, "key">, key: string, sealed: string | null): PersonalMemory | Memory | null {
   if (sealed === null) return null;
   const raw = open(config, key, sealed);
@@ -61,8 +66,9 @@ export function decodeMergedMemory(
   row: { sealed: string | null; family_sealed?: string | null },
 ): Memory {
   const personal = decodePersonalBlob(config, personalKey, row.sealed);
+  const famCfg = familyMemoryCipherConfig(config);
   const shared = row.family_sealed
-    ? sharedFamilyMemorySchema.parse(open(config, familyMemoryKey(familyId), row.family_sealed))
+    ? sharedFamilyMemorySchema.parse(open(famCfg, familyMemoryKey(familyId), row.family_sealed))
     : null;
   return mergeMemory(personal, shared);
 }
@@ -98,7 +104,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       const { personal, shared } = splitMemory(memorySchema.parse(candidate));
       const personalCipher = seal(config, key, personalMemorySchema.parse(personal));
       const familyCipher = hasSharedMemoryData(shared)
-        ? seal(config, famKey, sharedFamilyMemorySchema.parse(shared))
+        ? seal(familyMemoryCipherConfig(config), famKey, sharedFamilyMemorySchema.parse(shared))
         : null;
       if (personalCipher.length <= 8192 && (!familyCipher || familyCipher.length <= 8192)) {
         return { personalCipher, familyCipher };

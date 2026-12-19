@@ -43,6 +43,10 @@ import {
   releaseMonthlyUsage,
   reserveMonthlyUsage,
 } from "@/lib/billing/quota";
+import {
+  formatFamilyMemoryForPrompt,
+  loadFamilyMemory,
+} from "@/lib/family-memory/store";
 
 /**
  * POST /api/chat — Agentic chat with OpenAI function calling (streaming).
@@ -138,7 +142,7 @@ async function handleChat(request: Request): Promise<Response> {
   //      the validated input — so they run concurrently instead of
   //      stacking sequential database round-trips onto every message's
   //      time-to-first-word.
-  const [membershipResult, rateLimit, conversation, familyMembersResult, documentsResult] =
+  const [membershipResult, rateLimit, conversation, familyMembersResult, documentsResult, familyMemoryResult] =
     await Promise.all([
       // Membership: the client-supplied family_id is otherwise unverified:
       // a non-member would pass the rate-limit check (RLS hides the
@@ -203,7 +207,7 @@ async function handleChat(request: Request): Promise<Response> {
       // prompt, avoiding a second query inside the streaming path.
       serverClient
         .from("family_members")
-        .select("name, role, linked_user_id")
+        .select("id, name, role, linked_user_id")
         .eq("family_id", familyId)
         .order("created_at", { ascending: true }),
       // Use the same RLS-scoped count as the prompt, overlapping it with history.
@@ -211,6 +215,8 @@ async function handleChat(request: Request): Promise<Response> {
         .select("id", { count: "exact", head: true })
         .eq("family_id", familyId)
         .eq("status", "confirmed"),
+      // Read-only shared family_memory (synced with WhatsApp), fail-open.
+      loadFamilyMemory(serverClient, familyId).catch(() => null),
     ]);
 
   const { data: membership } = membershipResult;
@@ -234,6 +240,16 @@ async function handleChat(request: Request): Promise<Response> {
     name: member.name,
     role: member.role,
   }));
+  const preloadedFamilyMemory = familyMemoryResult?.configured
+    ? formatFamilyMemoryForPrompt(
+        familyMemoryResult.memory,
+        (familyMembersResult.data ?? []).map((member) => ({
+          id: member.id,
+          name: member.name,
+          role: member.role,
+        })),
+      ) || undefined
+    : undefined;
   const speakerName =
     familyMembersResult.data?.find(
       (member) => member.linked_user_id === user.id,
@@ -423,6 +439,7 @@ async function handleChat(request: Request): Promise<Response> {
     preloadedDocumentCount: documentsResult.count ?? undefined,
     preloadedFamilyMembers: familyMembers,
     preloadedFamilyMembersPrivacyReady: !familyMembersResult.error,
+    ...(preloadedFamilyMemory ? { preloadedFamilyMemory } : {}),
     // Private excerpts from earlier turns join the Web-search guard: the
     // per-turn source list starts empty, so a query copied from a prior
     // answer would otherwise reach the public Web search unchecked.

@@ -105,6 +105,8 @@ export interface ToolContext {
     role: string | null;
   }>;
   preloadedFamilyMembersPrivacyReady?: boolean;
+  /** Read-only summary of shared family_memory (synced with WhatsApp). */
+  preloadedFamilyMemory?: string;
   /**
    * Documents list_documents put in front of the family as an answer of
    * its own. They stay in the source list even when a verified passage
