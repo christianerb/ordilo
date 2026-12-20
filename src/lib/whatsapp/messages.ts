@@ -40,6 +40,11 @@ export type Inbound = z.infer<typeof inbound>;
 export const replySchema = z.object({
   text: z.string(), private: z.boolean(),
   buttons: z.array(z.object({ id: z.string(), title: z.string() })).optional(),
+  template: z.strictObject({
+    name: z.string().min(1).max(128),
+    language: z.string().min(2).max(16),
+    params: z.array(z.string().max(400)).max(4),
+  }).optional(),
   archiveMember: z.uuid().optional(),
   archiveDoc: z.uuid().optional(),
   fileSearch: z.boolean().optional(),
@@ -55,6 +60,8 @@ export const replySchema = z.object({
   conversational: z.boolean().optional(), calendarRead: z.boolean().optional(), calendarWrite: z.boolean().optional(),
   familyRevision: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   memoryRevision: z.uuid().optional(),
+  contextRevision: z.uuid().optional(),
+  familyMemoryRevision: z.uuid().optional(),
   expires: z.string().optional(),
 });
 export type Reply = z.infer<typeof replySchema> & { refs?: import("@/lib/agent/context").Context };

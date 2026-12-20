@@ -155,3 +155,123 @@ it("allows only direct authorized private recall, never a public research chain"
   await expect(direct([read],true)).rejects.toThrow();
   await expect(direct([call("count"),read])).rejects.toThrow();
 });
+it("allows calendarProposal only on the first step when explicitly enabled and never in researchOnly", async () => {
+  const proposal = {
+    action: "create" as const,
+    title: "Zahnarzt",
+    day: "2027-02-10",
+    start: "15:00",
+    end: "16:00",
+    newDay: null,
+    repeat: "none" as const,
+  };
+  const step = call("calendarProposal", proposal);
+  const direct = (allowCalendarProposal: boolean, researchOnly = false, prior = false) =>
+    decide(new MockLanguageModelV3({ doGenerate: [...(prior ? [call("count")] : []), step] }),
+      { ...input, allowCalendarProposal, researchOnly }, new AbortController().signal);
+  await expect(direct(true)).resolves.toEqual({ kind: "calendarProposal", proposal });
+  await expect(direct(false)).rejects.toThrow();
+  await expect(direct(true, true)).rejects.toThrow();
+  await expect(direct(true, false, true)).rejects.toThrow();
+});
+
+it("blocks public web tools after searchDocuments and blocks searchDocuments after searchWeb", async () => {
+  const webRead = vi.fn(async () => ({ results: [] }));
+  const docRead = vi.fn(async () => ({ documents: [{ title: "Vertrag" }], totalMatches: 1 }));
+  const reads = {
+    searchDocuments: { description: "docs", input: z.strictObject({ query: z.string() }), read: docRead },
+    searchWeb: { description: "web", input: z.strictObject({ query: z.string() }), read: webRead },
+  };
+  await decide(
+    new MockLanguageModelV3({
+      doGenerate: [
+        call("searchDocuments", { query: "Vertrag" }),
+        call("searchWeb", { query: "leak" }),
+        call("finish", { text: "Fertig" }),
+      ],
+    }),
+    { ...input, reads },
+    new AbortController().signal,
+  );
+  expect(docRead).toHaveBeenCalledTimes(1);
+  expect(webRead).not.toHaveBeenCalled();
+
+  docRead.mockClear();
+  webRead.mockClear();
+  await decide(
+    new MockLanguageModelV3({
+      doGenerate: [
+        call("searchWeb", { query: "Wetter" }),
+        call("searchDocuments", { query: "Vertrag" }),
+        call("finish", { text: "Fertig" }),
+      ],
+    }),
+    { ...input, reads },
+    new AbortController().signal,
+  );
+  expect(webRead).toHaveBeenCalledTimes(1);
+  expect(docRead).not.toHaveBeenCalled();
+});
+
+it("allows proactiveSetting only on the first step when enabled and requires enabled for non-status kinds", async () => {
+  const setting = { kind: "morning" as const, enabled: true, time: "07:30", day: null };
+  const step = call("proactiveSetting", setting);
+  const direct = (allowProactive: boolean, researchOnly = false, prior = false) =>
+    decide(new MockLanguageModelV3({ doGenerate: [...(prior ? [call("count")] : []), step] }),
+      { ...input, allowProactive, researchOnly }, new AbortController().signal);
+  await expect(direct(true)).resolves.toEqual({ kind: "proactiveSetting", setting });
+  await expect(direct(false)).rejects.toThrow();
+  await expect(direct(true, true)).rejects.toThrow();
+  await expect(direct(true, false, true)).rejects.toThrow();
+  await expect(decide(
+    new MockLanguageModelV3({ doGenerate: [call("proactiveSetting", { kind: "morning", enabled: null, time: "07:30", day: null })] }),
+    { ...input, allowProactive: true },
+    new AbortController().signal,
+  )).rejects.toThrow();
+  await expect(decide(
+    new MockLanguageModelV3({ doGenerate: [call("proactiveSetting", { kind: "status", enabled: null, time: null, day: null })] }),
+    { ...input, allowProactive: true },
+    new AbortController().signal,
+  )).resolves.toEqual({
+    kind: "proactiveSetting",
+    setting: { kind: "status", enabled: null, time: null, day: null },
+  });
+});
+
+it("blocks public web tools after familyContext and blocks familyContext after searchWeb", async () => {
+  const webRead = vi.fn(async () => ({ results: [] }));
+  const ctxRead = vi.fn(async () => ({ memory: "- Kinderarzt: Dr. Müller" }));
+  const reads = {
+    familyContext: { description: "family memory", input: z.strictObject({}), read: ctxRead },
+    searchWeb: { description: "web", input: z.strictObject({ query: z.string() }), read: webRead },
+  };
+  await decide(
+    new MockLanguageModelV3({
+      doGenerate: [
+        call("familyContext", {}),
+        call("searchWeb", { query: "leak" }),
+        call("finish", { text: "Fertig" }),
+      ],
+    }),
+    { ...input, reads },
+    new AbortController().signal,
+  );
+  expect(ctxRead).toHaveBeenCalledTimes(1);
+  expect(webRead).not.toHaveBeenCalled();
+
+  ctxRead.mockClear();
+  webRead.mockClear();
+  await decide(
+    new MockLanguageModelV3({
+      doGenerate: [
+        call("searchWeb", { query: "Wetter" }),
+        call("familyContext", {}),
+        call("finish", { text: "Fertig" }),
+      ],
+    }),
+    { ...input, reads },
+    new AbortController().signal,
+  );
+  expect(webRead).toHaveBeenCalledTimes(1);
+  expect(ctxRead).not.toHaveBeenCalled();
+});

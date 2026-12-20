@@ -1,6 +1,6 @@
 import { planGrant, planCommand, controlPlans, plansAt } from "./plan-history";
-import { everydayGrant, everydayCommand, everydayStatus, controlEveryday } from "./everyday";
-import {noteKey,detailSchema,detailCommand,editDetail,showDetails} from "./personal-details";
+import { everydayGrant, everydayKind, everydayCommand, everydayStatus, controlEveryday } from "./everyday";
+import {activeDetails,noteKey,detailSchema,detailCommand,editDetail,showDetails} from "./personal-details";
 import { authorizedMember, controlLearning, learningCommand, learningSchema, recallEducation } from "./learning";
 import { topicCommand, topicSchema, topicTurn } from "./topics";
 import { key, profileAnswer, type FamilyGraph } from "./family-graph";
@@ -10,6 +10,10 @@ import { z } from "zod";
 export const maxNotes = 20;
 export const memorySchema = z.strictObject({
   version: z.literal(1),
+  learningOff: z.boolean().optional(),
+  disabledPlans: z.array(z.uuid()).max(16).optional(),
+  disabledEducation: z.array(z.uuid()).max(16).optional(),
+  disabledEveryday: z.array(z.strictObject({ memberId: z.uuid(), field: everydayKind })).max(32).optional(),
   learning: learningSchema.optional(),
   plans:z.array(planGrant).max(8).optional(),
   everyday:z.array(everydayGrant).max(20).optional(),
@@ -22,12 +26,119 @@ export const memorySchema = z.strictObject({
   tone:z.enum(["direct","warm"]).optional(),
   short: z.boolean().optional(),
 });
+export const personalMemorySchema = z.strictObject({
+  version: z.literal(1),
+  learningOff: z.boolean().optional(),
+  disabledPlans: z.array(z.uuid()).max(16).optional(),
+  disabledEducation: z.array(z.uuid()).max(16).optional(),
+  disabledEveryday: z.array(z.strictObject({ memberId: z.uuid(), field: everydayKind })).max(32).optional(),
+  emojis: z.boolean().optional(),
+  planHints: z.boolean().optional(),
+  initiative: z.boolean().optional(),
+  tone: z.enum(["direct", "warm"]).optional(),
+  short: z.boolean().optional(),
+});
+
+export const sharedFamilyMemorySchema = z.strictObject({
+  version: z.literal(1),
+  learning: learningSchema.optional(),
+  plans: z.array(planGrant).max(8).optional(),
+  everyday: z.array(everydayGrant).max(20).optional(),
+  details: z.array(detailSchema).max(12).optional(),
+  topics: z.array(topicSchema).max(5).optional(),
+  notes: z.array(z.string().min(1).max(160)).max(maxNotes),
+});
+
 export type Memory = z.infer<typeof memorySchema>;
+export type PersonalMemory = z.infer<typeof personalMemorySchema>;
+export type SharedFamilyMemory = z.infer<typeof sharedFamilyMemorySchema>;
 export type Preferences = Pick<Memory, "short" | "emojis" | "tone">;
+
+export function splitMemory(memory: Memory): { personal: PersonalMemory; shared: SharedFamilyMemory } {
+  const personal: PersonalMemory = {
+    version: 1,
+    ...(memory.learningOff !== undefined ? { learningOff: memory.learningOff } : {}),
+    ...(memory.disabledPlans?.length ? { disabledPlans: memory.disabledPlans } : {}),
+    ...(memory.disabledEducation?.length ? { disabledEducation: memory.disabledEducation } : {}),
+    ...(memory.disabledEveryday?.length ? { disabledEveryday: memory.disabledEveryday } : {}),
+    ...(memory.emojis !== undefined ? { emojis: memory.emojis } : {}),
+    ...(memory.planHints !== undefined ? { planHints: memory.planHints } : {}),
+    ...(memory.initiative !== undefined ? { initiative: memory.initiative } : {}),
+    ...(memory.tone !== undefined ? { tone: memory.tone } : {}),
+    ...(memory.short !== undefined ? { short: memory.short } : {}),
+  };
+  const shared: SharedFamilyMemory = {
+    version: 1,
+    notes: memory.notes,
+    ...(memory.learning?.length ? { learning: memory.learning } : {}),
+    ...(memory.plans?.length ? { plans: memory.plans } : {}),
+    ...(memory.everyday?.length ? { everyday: memory.everyday } : {}),
+    ...(memory.details?.length ? { details: memory.details } : {}),
+    ...(memory.topics?.length ? { topics: memory.topics } : {}),
+  };
+  return { personal, shared };
+}
+
+export function mergeMemory(
+  personal: PersonalMemory | Memory | null,
+  shared: SharedFamilyMemory | null,
+): Memory {
+  const base: PersonalMemory = personal ?? { version: 1 };
+  const legacy: Memory | null = personal && "notes" in personal ? personal : null;
+  const source: SharedFamilyMemory = shared ?? {
+    version: 1,
+    notes: legacy?.notes ?? [],
+    learning: legacy?.learning,
+    plans: legacy?.plans,
+    everyday: legacy?.everyday,
+    details: legacy?.details,
+    topics: legacy?.topics,
+  };
+
+  return memorySchema.parse({
+    version: 1,
+    ...(base.learningOff !== undefined ? { learningOff: base.learningOff } : {}),
+    ...(base.disabledPlans?.length ? { disabledPlans: base.disabledPlans } : {}),
+    ...(base.disabledEducation?.length ? { disabledEducation: base.disabledEducation } : {}),
+    ...(base.disabledEveryday?.length ? { disabledEveryday: base.disabledEveryday } : {}),
+    ...(base.emojis !== undefined ? { emojis: base.emojis } : {}),
+    ...(base.planHints !== undefined ? { planHints: base.planHints } : {}),
+    ...(base.initiative !== undefined ? { initiative: base.initiative } : {}),
+    ...(base.tone !== undefined ? { tone: base.tone } : {}),
+    ...(base.short !== undefined ? { short: base.short } : {}),
+    notes: source.notes,
+    ...(source.learning?.length ? { learning: source.learning } : {}),
+    ...(source.plans?.length ? { plans: source.plans } : {}),
+    ...(source.everyday?.length ? { everyday: source.everyday } : {}),
+    ...(source.details?.length ? { details: source.details } : {}),
+    ...(source.topics?.length ? { topics: source.topics } : {}),
+  });
+}
+
+export function hasSharedMemoryData(shared: SharedFamilyMemory): boolean {
+  return shared.notes.length > 0 ||
+    Boolean(shared.learning?.length) ||
+    Boolean(shared.plans?.length) ||
+    Boolean(shared.everyday?.length) ||
+    Boolean(shared.details?.length) ||
+    Boolean(shared.topics?.length);
+}
+
+export function compactMemory(memory: Memory, now: Date, dropEnded = false): Memory {
+  const details = memory.details ? activeDetails(memory.details, now) : undefined;
+  let plans = memory.plans?.map(g => ({
+    ...g,
+    versions: g.versions.filter(v => Date.parse(v.expires) > now.getTime()),
+  }));
+  if (dropEnded && plans) {
+    plans = plans.map(g => ({ ...g, versions: g.versions.filter(v => !v.ended) }));
+  }
+  return { ...memory, details, plans };
+}
 
 export function memoryCommand(input: string) {
   const text = input.trim().replace(/^bitte +/i, "");
-  if (/^(was hast du dir gemerkt|was weißt du über mich|zeige? (?:mir )?meine notizen)[?!.]*$/i.test(text))
+  if (/^(was hast du dir(?: über (?:mich|uns))? gemerkt|was weißt du über (?:mich|uns)|zeige? (?:mir )?(?:meine|unsere) notizen)[?!.]*$/i.test(text))
     return { kind: "show" } as const;
   if (/^vergiss alles(?:,? was du dir gemerkt hast)?[.!]*$/i.test(text)) return { kind: "clear" } as const;
   const detail=detailCommand(text);
@@ -79,15 +190,25 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
     case "planPermission": return controlPlans(current,command,now,graph);
     case "everydayPermission": return controlEveryday(current,command,now,graph);
     case "learningOff":
+    case "learningOn":
     case "learningStatus":
     case "educationPermission": {
       const result = controlLearning(current.learning ?? [],command,now,graph);
-      if (command.kind==="learningOff") return {text:result.text,next:{...current,learning:[],everyday:[],plans:[],details:current.details?.filter(d=>!d.source)}};
+      if (command.kind==="learningOff") return {text:result.text,next:{...current,learningOff:true,disabledPlans:undefined,disabledEducation:undefined,disabledEveryday:undefined,learning:[],everyday:[],plans:[],details:current.details?.filter(d=>!d.source)}};
+      if (command.kind==="learningOn") return {text:result.text,next:{...current,learningOff:undefined,disabledPlans:undefined,disabledEducation:undefined,disabledEveryday:undefined}};
       if (command.kind==="learningStatus" && graph) {
-        const school=(current.everyday?.length || current.plans?.length) && !current.learning?.length ? result.text.split("\n\n").slice(1).join("\n\n") : result.text;
+        const school=current.learningOff ? "Automatisches Lernen ist aus." :
+          (current.learning?.length ? result.text.split("\n\n")[0] : "Automatisches Lernen ist aktiv. Ich merke mir Schulangaben, Pläne und Alltagsdetails für dich und deine Kinder nur in diesem Chat.");
         const permissions=(current.plans??[]).map(g=>authorizedMember(graph,g)?.name).filter(Boolean);
         return {text:[school,everydayStatus(current,graph),permissions.length?"Pläne für "+permissions.join(", "):"",
-          "Mit „Pläne erlauben für“ und dem Namen darf ich hier direkt erzählte Pläne per KI erkennen und wiederfinden, bis zu 30 Tage lang. „Pläne löschen für“ mit dem Namen entfernt sie."].filter(Boolean).join("\n\n")};
+          "Mit „Lernen aus“ löschst du alles automatisch Gelernte und schaltest das Lernen ab. Mit „Lernen an“ schaltest du es wieder ein."].filter(Boolean).join("\n\n")};
+      }
+      if (command.kind==="educationPermission" && result.memberId) {
+        const disabled = (current.disabledEducation ?? []).filter(id => id !== result.memberId);
+        if (result.allow === false) {
+          return {text:result.text, next:{...current,learning:result.updated ?? current.learning,disabledEducation:[...disabled,result.memberId].slice(-16)}};
+        }
+        return {text:result.text, next:{...current,learningOff:undefined,learning:result.updated ?? current.learning,disabledEducation:disabled.length?disabled:undefined}};
       }
       return result.updated ? {text:result.text, next:{...current,learning:result.updated}} : {text:result.text};
     }
@@ -146,7 +267,7 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
       return { text: items.length ? "Das habe ich mir gemerkt\n• " + items.join("\n• ") +
         "\n\nMit „Vergiss“ und dem genauen Text löschst du eine Notiz. „Vergiss alles“ löscht die ganze Liste." : "Ich habe mir noch nichts gemerkt." };
     }
-    case "clear": return { text: "Deine Notizen, Themen und Antwortwünsche sind gelöscht. Automatisches Lernen ist aus und die gelernten Angaben sind gelöscht.", next: null };
+    case "clear": return { text: "Deine Notizen, Themen, gelernten Angaben und Antwortwünsche sind gelöscht. Wenn ich mir künftig nichts mehr automatisch merken soll, schreib „Lernen aus“.", next: null };
     case "planHints": return {text:command.enabled?
       "Wenn du direkt zu einem Plan für morgen nachfragst, sage ich dir auch, was noch offen ist. Mit „Planhinweise aus“ stoppst du das.":
       "Ich lasse die Zusatzhinweise zu Plänen weg.", next:{...current,planHints:command.enabled}};
@@ -168,7 +289,7 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
     if (keep.length === notes.length) return { text: "Ich finde diese Notiz nicht. Frag mich „Was hast du dir gemerkt?“" };
     return { text: "Die Notiz ist gelöscht.", next: { ...current, notes: keep } };
   }
-  if (!normalize(note) || note.length > 160 || /[\p{Cc}\p{Cf}]|passwort|kennwort|\bpin\b|token|geheim|code|\d{4,}|api[- ]?key/iu.test(note))
+  if (!normalize(note) || note.length > 160 || /[\p{Cc}\p{Cf}]|passwort|kennwort|\bpin\b|token|geheim|code|(?!(?:19|20)\d{2}\b)\d{4,}|api[- ]?key/iu.test(note))
     return { text: "Bitte schick eine kurze Notiz ohne Zugangsdaten oder Codes mit höchstens 160 Zeichen." };
   if (command.kind === "replace") {
     const matches = notes.filter(n => normalize(n) === normalize(command.previous));

@@ -37,8 +37,9 @@ Eine Uhrzeit allein ist kein Erinnerungswunsch. Bei einer ausdrücklich gewünsc
 purpose task, action create, Uhrzeit im Titel erhalten und nur das Datum in due. Beispiel „Was steht heute an?
 Trag mir eine Aufgabe ein, dass ich heute um 15 Uhr das Paket hole“ ergibt list für heute und create
 mit title „Paket um 15 Uhr abholen“ und due heute. Nie einen Alarm aus der Uhrzeit ableiten.
-Keine Prioritäten, Zuständigkeiten, Kalender, Löschungen, Bestätigungen oder Ausführungen.
-Im Zweifel clarify. Nur bei explizitem Änderungswunsch create, update oder complete.
+Wenn ausdrücklich eine Person aus der Familie als zuständig genannt wird (z. B. „für Anna“, „Christian soll das erledigen“, „übergib an Lisa“), setze assignee auf den genannten Namen; sonst null.
+Keine Prioritäten, Kalender, Löschungen, Bestätigungen oder Ausführungen.
+Bei einem klaren Wunsch oder einer beiläufig genannten konkreten Aufgabe bzw. Pflicht (z. B. „Wir müssen bis Donnerstag noch einen Kuchen backen“, „Ich muss morgen beim Kinderarzt anrufen“, „Nicht vergessen, Milch zu kaufen“) plane action create mit kurzem, natürlichem Titel und ggf. due/assignee — der Nutzer bestätigt ohnehin per Button. Für Änderungen oder Erledigungen bestehender Aufgaben nur bei klarem Bezug update oder complete. Im Zweifel clarify.
 match ist ein Teil des bisherigen Titels, title nur der gewünschte neue Titel. due ist das neue Datum.
 clearDue nur bei ausdrücklichem Entfernen der Frist. from und through filtern bestehende Aufgaben inklusiv.
 Daten YYYY-MM-DD. Ungenutzte Felder null. Erfinde keine Angaben.`,

@@ -1,6 +1,6 @@
 import "server-only";
 import { watchWindow, watchTime } from "@/lib/agent/watch";
-import { conversationalPilot } from "@/lib/agent/capabilities";
+import { conversationalPilot, proactiveFeatureEnabled } from "@/lib/agent/capabilities";
 import { reminderTime } from "@/lib/agent/quick";
 import { briefingDay } from "@/lib/agent/briefing";
 import type { createClient } from "@/lib/supabase/admin";
@@ -39,7 +39,7 @@ export function scheduledBriefing(text: string, received: string, watch=false) {
 }
 
 export function watchesEnabled(binding:string,to:string) {
-  return !!binding && process.env.ORDILO_AGENT_PROACTIVE_BINDING===binding && conversationalPilot(binding,to);
+  return !!binding && proactiveFeatureEnabled(binding) && conversationalPilot(binding,to);
 }
 
 const unavailable={private:true,text:"Der Tagescheck ist hier gerade nicht verfügbar."};

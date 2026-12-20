@@ -1,5 +1,4 @@
 import { archiveEnabled } from "./selected-archive";
-import { profilesAllowed } from "./family";
 import "server-only";
 import { conversationalPilot } from "@/lib/agent/capabilities";
 import { filePassages, fileSearchTerm, searchFiles } from "./file-search";
@@ -142,8 +141,7 @@ export async function fileDialog(client: Client, config: Config, job: Job, auth:
     if (action) return expired;
     if (request) return quote;
     if (asksAboutFile && !wants && !msg.context && job.subject && auth.scopes?.includes("tasks.read") &&
-        profilesAllowed(job.binding,msg.to) && archiveEnabled(job.binding) &&
-        process.env.ORDILO_AGENT_CALENDAR_BINDING === job.binding) {
+        archiveEnabled(job.binding)) {
       // Keep consent and quota checks in the normal dialog, without opening web research.
       const { dialog } = await import("./dialog");
       return dialog(client,config,{ ...job, subject: job.subject },{ ...auth, scopes: auth.scopes },msg,undefined,true);

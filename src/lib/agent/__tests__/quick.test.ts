@@ -47,3 +47,13 @@ it.each([
 ])("does not bypass planning for %s", text => {
   expect(quickRequest(text,received)?.kind).not.toBe("direct");
 });
+it("understands natural German half-hour/quarter-hour reminders and übermorgen task lists", () => {
+  expect(quickRequest("Erinnere mich in einer halben Stunde an die Waschmaschine", received))
+    .toEqual({ kind: "reminder", at: "2026-12-17T17:30:00.000Z", subject: "die Waschmaschine" });
+  expect(quickRequest("Erinner mich in einer Viertelstunde an den Ofen!", received))
+    .toEqual({ kind: "reminder", at: "2026-12-17T17:15:00.000Z", subject: "den Ofen" });
+  expect(quickRequest("Offene Aufgaben für übermorgen", received))
+    .toMatchObject({ kind: "direct", intent: { action: "list", from: "2026-12-19", through: "2026-12-19" } });
+  expect(quickRequest("Zeig mir meine offenen Aufgaben", received))
+    .toMatchObject({ kind: "direct", intent: { action: "list", from: null, through: null } });
+});

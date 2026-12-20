@@ -14,6 +14,7 @@ const permission = z.strictObject({
     event: z.string().regex(/^[a-f0-9]{64}$/),
     observed: z.iso.datetime(),
     validUntil: z.iso.datetime(),
+    sharedBy: z.string().min(1).max(40).optional(),
   }).optional(),
 });
 
@@ -27,6 +28,7 @@ export function learningCommand(text: string) {
   const input = key(text);
   if (input === "automatisches lernen") return {kind:"learningStatus"} as const;
   if (input === "lernen aus") return {kind:"learningOff"} as const;
+  if (input === "lernen an") return {kind:"learningOn"} as const;
   const match = /^(schulwissen erlauben|schulwissen löschen) für ([\p{L}\p{M} -]{1,100})$/u.exec(input);
   if (match) return {kind:"educationPermission", name:match[2].trim(), allow:match[1]==="schulwissen erlauben"} as const;
 }
@@ -60,9 +62,11 @@ function active(grant:Grant,now:Date) {
 }
 
 export function controlLearning(current: Learning, command: Control, now: Date, graph?: FamilyGraph):
-  {text:string; updated?:Learning} {
+  {text:string; updated?:Learning; memberId?:string; allow?:boolean} {
   if (command.kind === "learningOff")
     return {text:"Automatisches Lernen ist aus. Die gelernten Angaben habe ich gelöscht. Deine Notizen bleiben.", updated:[]};
+  if (command.kind === "learningOn")
+    return {text:"Automatisches Lernen ist wieder an. Ich merke mir Pläne, Hobbys, Vorlieben, Routinen, Freundschaften und Schulangaben für dich und deine Kinder hier im Chat. Mit „Lernen aus“ stoppst du das wieder.", updated:current};
   if (!graph) return {text:"Ich kann die Familienprofile gerade nicht prüfen. Mit „Lernen aus“ löschst du alles automatisch Gelernte."};
   if (command.kind === "learningStatus") {
     const details = current.map(grant => {
@@ -84,12 +88,12 @@ export function controlLearning(current: Learning, command: Control, now: Date, 
   if (matches.length !== 1) return {text:"Ich kann den Namen nicht eindeutig zuordnen. Mit „Lernen aus“ beendest du alle Freigaben."};
   const member = matches[0];
   const rest = current.filter(g => g.memberId !== member.id);
-  if (!command.allow) return {text:"Die Freigabe und das gelernte Schulwissen sind gelöscht.", updated:rest};
+  if (!command.allow) return {text:"Die Freigabe und das gelernte Schulwissen sind gelöscht.", updated:rest, memberId:member.id, allow:false};
   if (!eligible(graph, member.id)) return {text:"Das geht nur für dich selbst oder ein direkt zugeordnetes Kind ohne eigenes Konto."};
-  if (current.some(g=>g.memberId===member.id && authorizedMember(graph,g))) return {text:"Das hast du schon erlaubt."};
+  if (current.some(g=>g.memberId===member.id && authorizedMember(graph,g))) return {text:"Das hast du schon erlaubt.", memberId:member.id, allow:true};
   if (rest.length >= maxGrants) return {text:"Bitte entferne zuerst eine Freigabe."};
   return {text:"Ab jetzt merke ich mir Schulangaben für diese Person nur in diesem Chat. „Lernen aus“ löscht sie wieder.",
-    updated:[...rest,{memberId:member.id,relationship:member.linked_user_id===graph.actor?"self":"child",since:now.toISOString()}]};
+    updated:[...rest,{memberId:member.id,relationship:member.linked_user_id===graph.actor?"self":"child",since:now.toISOString()}], memberId:member.id, allow:true};
 }
 
 export function validUntil(observed: Date) {
@@ -99,10 +103,22 @@ export function validUntil(observed: Date) {
 }
 
 export function learn(current: Learning, graph: FamilyGraph, memberId: string, fact: LearnedFact,
-  correction: boolean, now: Date): Learning | undefined {
-  const grant = current.find(g => g.memberId === memberId);
+  correction: boolean, now: Date, autoAllow = false): Learning | undefined {
+  let grant = current.find(g => g.memberId === memberId);
+  let list = current;
+  if (!grant && autoAllow && current.length < maxGrants) {
+    const member = eligible(graph, memberId);
+    if (member) {
+      grant = {
+        memberId: member.id,
+        relationship: member.linked_user_id === graph.actor ? "self" : "child",
+        since: new Date(0).toISOString(),
+      };
+      list = [...current, grant];
+    }
+  }
   if (!grant || Date.parse(fact.validUntil)>Date.parse(validUntil(new Date(fact.observed))) || !authorizedMember(graph,grant) || Date.parse(fact.observed) < Date.parse(grant.since) || Date.parse(fact.observed)>now.getTime() ||
-      Date.parse(fact.validUntil)<=now.getTime() || current.some(g => g.fact?.event === fact.event || g.conflict?.event===fact.event)) return;
+      Date.parse(fact.validUntil)<=now.getTime() || list.some(g => g.fact?.event === fact.event || g.conflict?.event===fact.event)) return;
   const last=grant.conflict ?? grant.fact;
   if (last && Date.parse(last.observed)>Date.parse(fact.observed)) return;
   const previous=active(grant,now);
@@ -112,7 +128,7 @@ export function learn(current: Learning, graph: FamilyGraph, memberId: string, f
   const next=previous && !same && (!correction || simultaneous)
     ? {...grant,fact:undefined,conflict:{event:fact.event,observed:fact.observed}}
     : {...grant,conflict:undefined,fact};
-  return learningSchema.parse(current.map(g=>g===grant?next:g));
+  return learningSchema.parse(list.map(g=>g===grant?next:g));
 }
 
 export function recallEducation(current: Learning, graph: FamilyGraph, name: string, notes: string[], now: Date, relation?:string) {

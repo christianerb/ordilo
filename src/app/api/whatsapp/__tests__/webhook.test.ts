@@ -21,6 +21,8 @@ beforeEach(() => {
     APP_SECRET: secret, VERIFY_TOKEN: secret, ACCESS_TOKEN: secret, DATA_KEY: secret,
     NUMBER: number, PHONE_NUMBER_ID: "123", GRAPH_VERSION: "v23.0",
   })) vi.stubEnv("WHATSAPP_" + key, value);
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP", "0");
+  vi.stubEnv("ORDILO_AGENT_LEARNING_BINDING", "0");
   rpc.mockResolvedValue({ data: true });
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });

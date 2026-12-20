@@ -1,5 +1,6 @@
 import {berlinDay} from "@/lib/berlin-date";
 import {singleClockTime} from "./task-clock";
+import {displayTitle} from "./tasks";
 import type {FamilyEvent} from "./family-events";
 import {replyStyle} from "./voice";
 import type {Preferences} from "./memory";
@@ -24,8 +25,16 @@ export function planningHint(slot:Slot,titles:string[],routines:string[],calenda
   prefs:Preferences,now:Date) {
   if (!futureSlot(slot,now)) return;
   const timed=(value:string)=>pointTime(value)===slot.at;
-  const source=calendar.some(e=>e.day===slot.day && e.kind==="calendar" && e.start<=slot.at && slot.at<e.end)
-    ? "ein Termin im Kalender" : routines.some(timed) ? "eine Routine" : titles.some(timed) ? "eine offene Aufgabe" : undefined;
+  const calHit=calendar.find(e=>e.day===slot.day && e.kind==="calendar" && e.start<=slot.at && slot.at<e.end);
+  const routineHit=!calHit ? routines.find(timed) : undefined;
+  const taskHit=!calHit && !routineHit ? titles.find(timed) : undefined;
+  const source=calHit
+    ? (calHit.kind==="calendar" && calHit.title
+      ? `„${displayTitle(calHit.title)}“ (${calHit.start}–${calHit.end} Uhr) im Kalender`
+      : "ein Termin im Kalender")
+    : routineHit ? `die Routine „${displayTitle(routineHit)}“`
+    : taskHit ? `die Aufgabe „${displayTitle(taskHit)}“`
+    : undefined;
   if (!source) return;
   const style=replyStyle(prefs);
   if (style.direct || style.compact) return "Um "+slot.at+" Uhr steht schon "+source+" an.";

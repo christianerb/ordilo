@@ -12,12 +12,13 @@ export const plannedIntent = taskIntent.extend({
   inherit: z.boolean().optional(),
   tone: z.enum(["compact", "agenda"]).optional(),
   purpose: z.enum(["task", "revision", "thanks", "hello", "priority", "why", "clock", "unsupported"]).optional(),
+  assignee: z.string().nullable().optional(),
 });
 export type Intent = z.infer<typeof plannedIntent>;
 
 export const exchange = z.strictObject({
   received: z.iso.datetime({ offset: true }).optional(),
-  earlier: z.array(z.strictObject({text:z.string().max(600), at:z.iso.datetime({offset:true})})).max(3).optional(),
+  earlier: z.array(z.strictObject({text:z.string().max(600), at:z.iso.datetime({offset:true})})).max(6).optional(),
   question: z.string().max(600), answer: z.string().max(900),
   revision: z.uuid().nullable(),
   holiday: z.strictObject({ name: z.string().max(30), year: z.number().int() }).optional(),

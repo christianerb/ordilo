@@ -30,12 +30,16 @@ it("accepts a grounded first-person decision and rejects generated details",asyn
     expect(await observePlan(input,now)).toBeUndefined();
   }
 });
-it("never sends another subject, mixed subjects or ungranted input to extraction",async()=>{
+it("never sends pure third-party or opted-out input to extraction, while allowing first-person family plans",async()=>{
   create.mockClear();
   expect(planSubject(graph,memory,"Mio und Ola fahren zusammen")).toBeUndefined();
   expect(await observePlan({...input,text:"Ola will travel."},now)).toBeUndefined();
-  expect(await observePlan({...input,memory:{...memory,plans:[]}},now)).toBeUndefined();
+  expect(await observePlan({...input,memory:{...memory,learningOff:true}},now)).toBeUndefined();
+  expect(await observePlan({...input,memory:{...memory,disabledPlans:[member]}},now)).toBeUndefined();
   expect(create).not.toHaveBeenCalled();
+  // First-person family plans mentioning a partner or multiple family members belong to the speaker.
+  expect(planSubject(graph,{version:1,notes:[]},"Morgen fahre ich mit Ola an die Ostsee",now)?.id).toBe(member);
+  expect(planSubject(graph,{version:1,notes:[]},"Wir fahren morgen mit Mio und Ola in den Zoo",now)?.id).toBe(member);
 });
 
 it("resolves current first-person plans independently of a previous school subject", async () => {

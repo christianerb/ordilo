@@ -27,6 +27,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.stubEnv("BILLING_ENTITLEMENTS_ENABLED", "0");
   vi.stubEnv("ORDILO_AGENT_WHATSAPP", "0");
+  vi.stubEnv("ORDILO_AGENT_LOOP", "0");
   rpc.mockImplementation(async (name, args) => {
     if (name === "wa_memory_read") return { data: { revision: null, sealed: null } };
     if (name === "wa_memory_save") return { data: true };
@@ -150,6 +151,39 @@ it("handles simple greetings locally without charging a planning turn", async ()
   expect((await text("Hey"))?.text).not.toBe(first?.text);
   expect(calls()).not.toContain("wa_reserve");
   expect(understand).not.toHaveBeenCalled();
+});
+
+it("passes short Ja/Ok replies to conversation when no button proposal is pending", async () => {
+  enableConversationPilot();
+  const loop = await import("@/lib/agent/loop");
+  const run = vi.spyOn(loop, "runLoop").mockResolvedValue({ kind: "answer", text: "Alles klar, dann fangen wir mit heute an." });
+  const sealed = storeContext(config, job.binding, job.event_key, auth, {
+    visible: [], more: false, filter: { match: null, from: null, through: null },
+    exchange: { question: "Ich hab den Überblick verloren", answer: "Sollen wir mit heute anfangen?", revision: null, received },
+  });
+  try {
+    // No pending proposal + conversational exchange -> routes to converse()
+    rpc.mockImplementation(async (name) => {
+      if (name === "wa_reserve") return { data: {} };
+      if (name === "wa_memory_read") return { data: { revision: null, sealed: null } };
+      if (name === "wa_agent_context") return { data: { source: job.event_key, sealed } };
+      if (name === "wa_revision_sources") return { data: [] };
+      throw new Error("Unexpected RPC " + name);
+    });
+    expect((await text("Ja"))?.text).toBe("Alles klar, dann fangen wir mit heute an.");
+    expect(run).toHaveBeenCalledOnce();
+
+    // Pending proposal -> still requires button click
+    rpc.mockImplementation(async (name) => {
+      if (name === "wa_reserve") return { data: {} };
+      if (name === "wa_memory_read") return { data: { revision: null, sealed: null } };
+      if (name === "wa_agent_context") return { data: { source: job.event_key, sealed } };
+      if (name === "wa_revision_sources") return { data: ["pending-proposal"] };
+      throw new Error("Unexpected RPC " + name);
+    });
+    expect((await text("Ja"))?.text).toContain("Button");
+    expect(run).toHaveBeenCalledOnce();
+  } finally { run.mockRestore(); }
 });
 
 it("only runs a conversation for the bound recipient after the normal reservation", async () => {
@@ -313,5 +347,30 @@ it("keeps a casual plan across thanks and an unrelated exchange without an expli
     await text("Was hatten wir nochmal offen?");
     expect(JSON.parse(run.mock.calls.at(-1)![1].message).earlier).toEqual([{text:"Zum Treffen nehmen wir den Zug, die Uhrzeit ist offen.",at:new Date(received).toISOString()}]);
     expect(calls()).not.toContain("wa_memory_save");
+  } finally { run.mockRestore(); }
+});
+
+it("keeps the conversation window alive when background learning rotates revision without changing context_revision", async () => {
+  enableConversationPilot();
+  const loop = await import("@/lib/agent/loop");
+  const run = vi.spyOn(loop,"runLoop").mockResolvedValue({kind:"answer", text:"Klingt gut."});
+  const ctxRev = randomUUID();
+  let memRev = randomUUID();
+  let prior: ReturnType<typeof storeContext> | undefined;
+  const rpcImpl = rpc.getMockImplementation()!;
+  rpc.mockImplementation((name,args) => {
+    if (name==="wa_memory_read") return {data:{revision:memRev,context_revision:ctxRev,sealed:null}};
+    if (name==="wa_agent_context" && prior) return {data:{source:job.event_key,sealed:prior}};
+    return rpcImpl(name,args);
+  });
+  try {
+    const first = await text("Wir fahren morgen ans Meer.");
+    prior = storeContext(config,job.binding,job.event_key,auth,first!.refs!);
+    // Simulate background learning advancing revision while context_revision stays unchanged.
+    memRev = randomUUID();
+    await text("Wie wird das Wetter?");
+    expect(JSON.parse(run.mock.calls.at(-1)![1].message).previous).toEqual({
+      question:"Wir fahren morgen ans Meer.", answer:"Klingt gut.",
+    });
   } finally { run.mockRestore(); }
 });

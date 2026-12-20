@@ -19,6 +19,15 @@ export function whatsappConfig() {
 }
 export type Config = z.infer<typeof schema>;
 
+export function proactiveTemplates() {
+  return {
+    briefing: process.env.WHATSAPP_TEMPLATE_BRIEFING?.trim() || undefined,
+    weekly: process.env.WHATSAPP_TEMPLATE_WEEKLY?.trim() || undefined,
+    nudge: process.env.WHATSAPP_TEMPLATE_NUDGE?.trim() || undefined,
+    language: process.env.WHATSAPP_TEMPLATE_LANGUAGE?.trim() || "de",
+  };
+}
+
 export function equals(a: string, b: string) {
   const left = Buffer.from(a), right = Buffer.from(b);
   return left.length === right.length && timingSafeEqual(left, right);
@@ -29,7 +38,7 @@ export function digest(config: Config, type: string, value: string) {
     .update(JSON.stringify([config.phoneId, type, value])).digest("hex");
 }
 
-export function seal(config: Config, context: string, payload: unknown) {
+export function seal(config: Pick<Config, "key">, context: string, payload: unknown) {
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", Buffer.from(config.key, "hex"), iv);
   cipher.setAAD(Buffer.from(context));
@@ -37,7 +46,7 @@ export function seal(config: Config, context: string, payload: unknown) {
   return Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64");
 }
 
-export function open(config: Config, context: string, value: string): unknown {
+export function open(config: Pick<Config, "key">, context: string, value: string): unknown {
   const raw = Buffer.from(value, "base64");
   const cipher = createDecipheriv("aes-256-gcm", Buffer.from(config.key, "hex"), raw.subarray(0, 12));
   cipher.setAAD(Buffer.from(context));

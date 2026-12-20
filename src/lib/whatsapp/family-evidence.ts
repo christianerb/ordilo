@@ -8,6 +8,7 @@ import { key } from "@/lib/agent/family-graph";
 import { weekdays } from "@/lib/agent/briefing";
 import { berlinDay } from "@/lib/berlin-date";
 import { busyDays } from "@/lib/agent/availability";
+import { calendarReadEnabled } from "@/lib/agent/capabilities";
 import { archiveEnabled, memberSearch } from "./selected-archive";
 
 type Search = Parameters<typeof memberSearch>;
@@ -27,7 +28,7 @@ export async function additionalEvidence(client: Search[0], config: Search[1], j
     const routine=routineEvidence(gap,local.graph,local.memory,new Date());
     if (routine) return {routine};
   }
-  if (!owner.scopes.includes("tasks.read") || process.env.ORDILO_AGENT_CALENDAR_BINDING !== job.binding) return;
+  if (!owner.scopes.includes("tasks.read") || !calendarReadEnabled(job.binding)) return;
   const term = gap.field === "school" ? (gap.institution ?? "schule") : gap.activity;
   const tokens: string[] = key(current).match(/[\p{L}\p{M}]+/gu) ?? [];
   if (term && tokens.includes(key(term)) && archiveEnabled(job.binding)) {

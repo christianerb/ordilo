@@ -10,7 +10,7 @@ type Preview = {
   action: "tasks.create" | "tasks.update" | "tasks.complete";
   title: string | null;
   due: string | null;
-  values: { title?: string; due_date?: string | null };
+  values: { title?: string; due_date?: string | null; assigned_to?: string | null };
 };
 
 function dayLabel(day: string, received: string) {
@@ -25,13 +25,18 @@ function dayLabel(day: string, received: string) {
 
 const quote = (title: string) => "„" + displayTitle(title) + "“";
 
-export function proposalText(p: Preview, received: string) {
+export function proposalText(p: Preview, received: string, assigneeName?: string) {
   const next = p.values.due_date;
   const when = next ? dayLabel(next, received) : null;
+  const owner = assigneeName ? displayTitle(assigneeName) : null;
   if (p.action === "tasks.create") {
     if (!p.values.title) throw new Error("Missing task title");
+    const forOwner = owner ? " (für " + owner + ")" : "";
     if (when && hasClockTime(p.values.title)) {
-      return quote(p.values.title) + " für " + when + ". Passt das so für deine Liste?";
+      return quote(p.values.title) + " für " + when + forOwner + ". Passt das so für " + (owner ? "eure" : "deine") + " Liste?";
+    }
+    if (owner) {
+      return "Soll ich " + quote(p.values.title) + (when ? " für " + when : " ohne Datum") + " für " + owner + " auf eure Liste setzen?";
     }
     return "Soll ich dir " + quote(p.values.title) + (when ? " für " + when : " ohne Datum") + " auf die Liste setzen?";
   }
@@ -46,9 +51,11 @@ export function proposalText(p: Preview, received: string) {
   if (when) changes.push(old ? "von " + old + " auf " + when + " verschieben" : "für " + when + " einplanen");
   if (next === null) {
     const date = old ? "die Frist für " + old : "das Datum";
-    if (!p.values.title) return "Soll ich bei " + task + " " + date + " entfernen?";
+    if (!p.values.title && !owner && p.values.assigned_to === undefined) return "Soll ich bei " + task + " " + date + " entfernen?";
     changes.push(date + " entfernen");
   }
+  if (owner) changes.push("an " + owner + " übergeben");
+  else if (p.values.assigned_to === null) changes.push("die Zuständigkeit entfernen");
   if (!changes.length) throw new Error("Missing task changes");
   return "Soll ich " + task + (old && next === undefined ? " für " + old : "") + " " + changes.join(" und ") + "?";
 }

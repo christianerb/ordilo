@@ -1,5 +1,5 @@
 import { berlinDay, nextBerlinMidnight } from "@/lib/berlin-date";
-import { conflictingTimes, familyEvents } from "./family-events";
+import { conflictingTimes, familyEvents, type FamilyEvent } from "./family-events";
 import { taskTools, type TaskReads } from "./tasks";
 
 const clock = new Intl.DateTimeFormat("de-DE", {
@@ -25,7 +25,7 @@ export function watchTime(received:string,day:string|undefined,hour:string,minut
   if (watchWindow(at)) return at.toISOString();
 }
 
-export function upcomingClash(day:string,titles:string[],routines:string[],due:Date) {
+export function upcomingClash(day:string,titles:string[],routines:string[],due:Date,calendar:FamilyEvent[]=[]) {
   if (day!==berlinDay(due) || !watchWindow(due)) return;
   const seen=new Set<string>();
   const distinct=(title:string)=>{
@@ -34,13 +34,23 @@ export function upcomingClash(day:string,titles:string[],routines:string[],due:D
     seen.add(key);
     return true;
   };
-  const events=familyEvents(day,titles.filter(distinct),routines.filter(distinct),[]);
+  const events=familyEvents(day,titles.filter(distinct),routines.filter(distinct),calendar);
   return conflictingTimes(events).find(time=>time>clock.format(due));
 }
 
-export async function watchHint(day:string,reads:TaskReads,routines:string[],due:Date) {
-  const titles=await taskTools(reads,true).dayTitles(day);
+export async function watchHint(
+  day:string,
+  reads:TaskReads,
+  routines:string[],
+  due:Date,
+  calendar?: () => Promise<FamilyEvent[] | { dates: string[]; events: FamilyEvent[] }>,
+) {
+  const [titles, calResult] = await Promise.all([
+    taskTools(reads,true).dayTitles(day),
+    calendar?.().catch(() => [] as FamilyEvent[]),
+  ]);
   if (!titles) throw Error("Day unavailable");
-  const time=upcomingClash(day,titles,routines,due);
+  const slots = !calResult ? [] : Array.isArray(calResult) ? calResult : calResult.events;
+  const time=upcomingClash(day,titles,routines,due,slots);
   if (time) return "Heute um "+time+" Uhr steht bei euch mehr als eine Sache an. Falls das knapp wird, schreib mir „Plan meinen Tag für heute“. Dann schauen wir zusammen drauf.";
 }

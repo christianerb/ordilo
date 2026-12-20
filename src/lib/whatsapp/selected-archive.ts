@@ -1,5 +1,7 @@
+import { bindingFeatureEnabled, calendarReadEnabled } from "@/lib/agent/capabilities";
 import { containsTerms, uniqueDocumentLine, type FamilyDocument } from "@/lib/agent/family-document";
 import { resolveSubject } from "@/lib/agent/family-path";
+import { redactPII, redactSecretsForStorage } from "@/lib/ai/pii-redact";
 import { loadFamily } from "./family";
 import type { Config } from "./config";
 import "server-only";
@@ -12,67 +14,287 @@ type Client = ReturnType<typeof createClient>;
 type Owner = { actor: string; family: string; scopes: readonly string[] };
 type Job = { id: number; lease: string; binding: string };
 
-function selected(binding: string) {
-  if (process.env.ORDILO_AGENT_ARCHIVE_BINDING !== binding) return [];
-  return z.array(z.uuid()).max(20).safeParse(process.env.ORDILO_AGENT_ARCHIVE_IDS?.split(",")).data ?? [];
+type EligibleDoc = {
+  id: string;
+  title: string | null;
+  document_type: string | null;
+  ocr_text: string | null;
+  corrections_text?: string | null;
+  summary: string | null;
+};
+
+export type ArchiveSearchHit = {
+  title: string;
+  documentType: string | null;
+  summary: string | null;
+  facts: { label: string; value: string }[];
+  passages: string[];
+};
+
+const STOP_WORDS = new Set([
+  "der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "einem", "einer",
+  "ist", "sind", "war", "im", "am", "an", "zu", "zum", "zur", "in", "auf", "aus", "bei",
+  "mit", "von", "für", "über", "und", "oder", "wie", "wo", "wann", "was", "wer", "welche",
+  "welcher", "welches", "steht", "stehen", "meine", "mein", "meinen", "unser", "unsere",
+  "unserem", "unseren", "euer", "eure", "wird", "muss", "soll", "kann", "hat", "haben",
+  "gibt", "es", "wir", "ich", "du", "ihr", "noch", "mal", "bitte", "dokument", "dokumente",
+  "archiv", "datei", "brief",
+]);
+
+const SENSITIVE_FACT = /passwort|kennwort|zugangsdaten|\bpin\b|token|geheimcode|zugangscode/iu;
+
+const mask = (text: string) => redactPII(redactSecretsForStorage(text)).replace(/[\p{Cf}\p{Cc}]+/gu, " ").trim();
+
+// Optional allowlist: undefined/empty means all eligible confirmed family documents.
+// An explicit non-empty value must contain valid UUIDs, otherwise archive access is disabled.
+function configuredArchiveIds(): { restricted: boolean; ids: string[]; valid: boolean } {
+  const raw = process.env.ORDILO_AGENT_ARCHIVE_IDS;
+  if (raw === undefined || raw.trim() === "") return { restricted: false, ids: [], valid: true };
+  const parsed = z.array(z.uuid()).min(1).max(20).safeParse(raw.split(",").map(s => s.trim()));
+  if (!parsed.success) return { restricted: true, ids: [], valid: false };
+  return { restricted: true, ids: parsed.data, valid: true };
+}
+
+export function archiveRestricted() {
+  return configuredArchiveIds().restricted;
 }
 
 export function archiveEnabled(binding: string) {
-  return selected(binding).length > 0;
+  if (!bindingFeatureEnabled(process.env.ORDILO_AGENT_ARCHIVE_BINDING, binding)) return false;
+  return configuredArchiveIds().valid;
+}
+
+function docBody(doc: Pick<EligibleDoc, "ocr_text" | "corrections_text">) {
+  const corrected = doc.corrections_text?.trim();
+  const ocr = doc.ocr_text?.trim();
+  if (corrected && ocr && corrected !== ocr) return `${corrected}\n${ocr}`;
+  return corrected || ocr || "";
+}
+
+function extractTerms(input: string): string[] {
+  const matches = input.toLowerCase().match(/[\p{L}\d]{2,}/gu) ?? [];
+  return [...new Set(matches.filter(word => !STOP_WORDS.has(word)))].slice(0, 12);
 }
 
 // Never promote an archive result to a normal WhatsApp upload or conversation reference.
-async function eligible(client: Client, job: Job, owner: Owner, ids: string[]) {
-  if (!ids.length || !owner.scopes.includes("tasks.read")) return [];
+// Credentials, encrypted secrets, and unconfirmed documents are strictly excluded.
+async function eligible(client: Client, job: Job, owner: Owner, candidateIds?: string[]): Promise<EligibleDoc[]> {
+  if (!archiveEnabled(job.binding) || !owner.scopes.includes("tasks.read")) return [];
+  const allow = configuredArchiveIds();
+  if (!allow.valid) return [];
+
+  let filterIds: string[] | undefined;
+  if (candidateIds !== undefined) {
+    filterIds = allow.restricted ? candidateIds.filter(id => allow.ids.includes(id)) : candidateIds;
+    if (!filterIds.length) return [];
+  } else if (allow.restricted) {
+    filterIds = allow.ids;
+  }
+
   const consent = await client.rpc("wa_memory_read", { job: job.id, claim: job.lease });
   if (consent.error || !consent.data) return [];
-  const { data,error } = await client.from("documents").select("id,ocr_text")
-    .eq("family_id",owner.family).eq("uploaded_by",owner.actor).in("id",ids)
-    .eq("status","confirmed").neq("document_type","credentials").is("secret",null)
-    .is("corrections_text",null).order("created_at",{ ascending: false }).limit(20);
+
+  let query = client.from("documents")
+    .select("id,title,document_type,ocr_text,corrections_text,summary")
+    .eq("family_id", owner.family)
+    .eq("status", "confirmed")
+    .neq("document_type", "credentials")
+    .is("secret", null);
+
+  if (filterIds) query = query.in("id", filterIds);
+
+  const { data, error } = await query.order("created_at", { ascending: false }).limit(50);
   if (error) throw Error("Archive unavailable");
-  return data;
+  return (data ?? []) as EligibleDoc[];
 }
 
-const quote = (text: string) => "„"+text+"“";
+const quote = (text: string) => "„" + text + "“";
 
 export async function archiveAllowed(client: Client, job: Job, owner: Owner, id: string, text: string, member?: string) {
-  if (!selected(job.binding).includes(id)) return false;
-  const [doc] = await eligible(client,job,owner,[id]);
-  if (member && (!doc || process.env.ORDILO_AGENT_CALENDAR_BINDING !== job.binding ||
-      !(await linkedDocuments(client,owner,member,[id])).has(id))) return false;
-  const line = text.slice(1,-1);
-  return !!line && quote(line) === text && !!doc?.ocr_text && doc.ocr_text.includes(line);
+  if (!archiveEnabled(job.binding)) return false;
+  const allow = configuredArchiveIds();
+  if (allow.restricted && !allow.ids.includes(id)) return false;
+  const [doc] = await eligible(client, job, owner, [id]);
+  if (!doc) return false;
+  if (member && (!calendarReadEnabled(job.binding) ||
+      !(await linkedDocuments(client, owner, member, [id])).has(id))) return false;
+  const line = text.slice(1, -1);
+  const body = docBody(doc);
+  if (!line || quote(line) !== text || !body) return false;
+  return body.includes(line) || mask(body).includes(line);
+}
+
+async function lexicalCandidates(client: Client, family: string, query: string): Promise<Map<string, number>> {
+  const scores = new Map<string, number>();
+  try {
+    const { data, error } = await client.rpc("lexical_search", {
+      p_query: query,
+      p_family_id: family,
+      p_limit: 10,
+    });
+    if (error || !Array.isArray(data)) return scores;
+    for (const row of data) {
+      if (!row?.document_id) continue;
+      const prev = scores.get(row.document_id) ?? 0;
+      const score = typeof row.score === "number" ? row.score : 0.1;
+      if (score > prev) scores.set(row.document_id, score);
+    }
+  } catch {
+    // Lexical RPC is a recall accelerator; fall back to direct document scan.
+  }
+  return scores;
+}
+
+async function eligibleFacts(client: Client, family: string, docIds: string[]): Promise<Map<string, { label: string; value: string }[]>> {
+  const byDoc = new Map<string, { label: string; value: string }[]>();
+  if (!docIds.length) return byDoc;
+  try {
+    const { data, error } = await client.from("document_facts")
+      .select("document_id,label,value")
+      .eq("family_id", family)
+      .eq("confirmed", true)
+      .in("document_id", docIds)
+      .limit(40);
+    if (error || !Array.isArray(data)) return byDoc;
+    for (const row of data) {
+      if (!row?.document_id || !row.label || !row.value) continue;
+      if (SENSITIVE_FACT.test(row.label) || SENSITIVE_FACT.test(row.value)) continue;
+      const label = mask(row.label).slice(0, 80);
+      const value = mask(row.value).slice(0, 120);
+      if (!label || !value) continue;
+      const list = byDoc.get(row.document_id) ?? [];
+      if (list.length < 6) list.push({ label, value });
+      byDoc.set(row.document_id, list);
+    }
+  } catch {
+    // Facts are optional enrichment; ignore if unavailable.
+  }
+  return byDoc;
+}
+
+function rankDocument(doc: EligibleDoc, terms: string[], lexScore: number, facts: { label: string; value: string }[]): number {
+  let score = lexScore * 4;
+  const titleLower = (doc.title ?? "").toLowerCase();
+  const summaryLower = (doc.summary ?? "").toLowerCase();
+  const bodyLower = docBody(doc).toLowerCase();
+  const factLower = facts.map(f => `${f.label} ${f.value}`).join(" ").toLowerCase();
+
+  for (const term of terms) {
+    if (titleLower.includes(term)) score += 3;
+    if (factLower.includes(term)) score += 2.5;
+    if (summaryLower.includes(term)) score += 1.5;
+    if (bodyLower.includes(term)) score += 1;
+  }
+  return score;
+}
+
+export async function searchFamilyArchive(
+  client: Client,
+  job: Job,
+  owner: Owner,
+  rawQuery: string,
+): Promise<{ documents: ArchiveSearchHit[]; totalMatches: number }> {
+  const query = rawQuery.trim().slice(0, 200);
+  if (!query || !archiveEnabled(job.binding) || !owner.scopes.includes("tasks.read")) {
+    return { documents: [], totalMatches: 0 };
+  }
+  const terms = extractTerms(query);
+  if (!terms.length) return { documents: [], totalMatches: 0 };
+
+  const lexScores = await lexicalCandidates(client, owner.family, query);
+  const lexIds = [...lexScores.keys()];
+
+  // Always enforce eligible() post-filter; supplement with recent confirmed family docs
+  // so titles, newly confirmed scans, and documents without embeddings are still found.
+  const [lexDocs, recentDocs] = await Promise.all([
+    lexIds.length ? eligible(client, job, owner, lexIds) : Promise.resolve([]),
+    eligible(client, job, owner),
+  ]);
+
+  const merged = new Map<string, EligibleDoc>();
+  for (const doc of [...lexDocs, ...recentDocs]) merged.set(doc.id, doc);
+  const pool = [...merged.values()];
+  if (!pool.length) return { documents: [], totalMatches: 0 };
+
+  const factsByDoc = await eligibleFacts(client, owner.family, pool.map(d => d.id));
+
+  const ranked = pool
+    .map(doc => ({
+      doc,
+      facts: factsByDoc.get(doc.id) ?? [],
+      score: rankDocument(doc, terms, lexScores.get(doc.id) ?? 0, factsByDoc.get(doc.id) ?? []),
+    }))
+    .filter(item => item.score > 0)
+    .sort((a, b) => b.score - a.score);
+
+  const hits: ArchiveSearchHit[] = [];
+  for (const item of ranked.slice(0, 4)) {
+    const body = docBody(item.doc);
+    const extracted = body
+      ? passages([{ page_number: null, ocr_markdown: body.slice(0, 100000) }], query)
+          .slice(0, 4)
+          .map(p => p.text)
+      : [];
+    const safeSummary = item.doc.summary ? mask(item.doc.summary).slice(0, 260) : null;
+    if (!extracted.length && !item.facts.length && !safeSummary) continue;
+    hits.push({
+      title: mask(item.doc.title ?? "Dokument").slice(0, 120) || "Dokument",
+      documentType: item.doc.document_type,
+      summary: safeSummary,
+      facts: item.facts.slice(0, 4),
+      passages: extracted,
+    });
+  }
+
+  return { documents: hits, totalMatches: ranked.length };
 }
 
 export async function archiveSearch(client: Client, job: Job, owner: Owner, input: string): Promise<Reply | undefined> {
-  const match = /^(?:suche? (?:in meinem |im )?archiv nach |archiv[,:] )(.{1,160})$/iu.exec(input);
+  const match = /^(?:suche? (?:in meinem |in unserem |im )?archiv nach |archiv[,:] )(.{1,160})$/iu.exec(input);
   if (!match) return;
   const reply = (text: string) => ({ private: true, fileSearch: true, text });
-  const ids = selected(job.binding);
-  if (!ids.length) return reply("Dein Archiv ist für diesen Chat gesperrt.");
-  const terms = match[1].toLowerCase().match(/[\p{L}\d]+/gu)?.filter(word => !["der","die","das","ist","im","am","zu","in","wie","wo","wann","steht","meine","mein","über","welche","wird","muss","soll"].includes(word));
-  if (!terms?.length) return reply("Nenn mir ein Stichwort aus dem Dokument.");
-  const docs = await eligible(client,job,owner,ids);
-  for (const doc of docs) {
-    if (!doc.ocr_text) continue;
-    const choices = passages([{ page_number: null, ocr_markdown: doc.ocr_text.slice(0,100000) }],match[1]);
-    const hit = choices.find(line => terms.every(word => line.text.toLowerCase().match(/[\p{L}\d]+/gu)?.includes(word)) && doc.ocr_text?.includes(line.text));
+  if (!archiveEnabled(job.binding)) return reply("Dein Archiv ist für diesen Chat gesperrt.");
+  const terms = extractTerms(match[1]);
+  if (!terms.length) return reply("Nenn mir ein Stichwort aus dem Dokument.");
+
+  const lexScores = await lexicalCandidates(client, owner.family, match[1]);
+  const lexIds = [...lexScores.keys()];
+  const [lexDocs, recentDocs] = await Promise.all([
+    lexIds.length ? eligible(client, job, owner, lexIds) : Promise.resolve([]),
+    eligible(client, job, owner),
+  ]);
+  const merged = new Map<string, EligibleDoc>();
+  for (const doc of [...lexDocs, ...recentDocs]) merged.set(doc.id, doc);
+
+  for (const doc of merged.values()) {
+    const body = docBody(doc);
+    if (!body) continue;
+    const choices = passages([{ page_number: null, ocr_markdown: body.slice(0, 100000) }], match[1]);
+    const hit = choices.find(line =>
+      terms.every(word => line.text.toLowerCase().match(/[\p{L}\d]+/gu)?.includes(word)) &&
+      (body.includes(line.text) || mask(body).includes(line.text)),
+    );
     if (hit) return { ...reply(quote(hit.text)), archiveDoc: doc.id };
   }
-  return reply("In den freigegebenen Texten finde ich dazu keine eindeutige Stelle. Hast du ein anderes Stichwort?");
+  return reply("In den freigegebenen Dokumenten finde ich dazu keine eindeutige Stelle. Hast du ein anderes Stichwort?");
 }
 
 // A calendar link establishes relevance, never a new right to read a document.
-async function linkedDocuments(client: Client, owner: Owner, member: string, ids: string[]) {
+async function linkedDocuments(client: Client, owner: Owner, member: string, ids?: string[]) {
   const linked = new Set<string>();
-  if (!ids.length) return linked;
-  const events = await client.from("calendar_events").select("id,document_id,responsible_member_id")
-    .eq("family_id",owner.family).in("document_id",ids).limit(101);
+  let query = client.from("calendar_events")
+    .select("id,document_id,responsible_member_id")
+    .eq("family_id", owner.family)
+    .not("document_id", "is", null);
+  if (ids) {
+    if (!ids.length) return linked;
+    query = query.in("document_id", ids);
+  }
+  const events = await query.limit(101);
   if (events.error || events.data.length > 100) throw Error("Calendar links unavailable");
   if (!events.data.length) return linked;
   const attendees = await client.from("calendar_event_attendees").select("event_id")
-    .eq("family_member_id",member).in("event_id",events.data.map(e => e.id));
+    .eq("family_member_id", member).in("event_id", events.data.map(e => e.id));
   if (attendees.error) throw Error("Attendance unavailable");
   const attending = new Set(attendees.data.map(a => a.event_id));
   for (const event of events.data) {
@@ -84,21 +306,22 @@ async function linkedDocuments(client: Client, owner: Owner, member: string, ids
 export async function memberSearch(client: Client, config: Config, job: Job, owner: Owner, to: string,
   current: string, query: FamilyDocument): Promise<Reply> {
   const missing = { private: true, text: "Ich finde keine eindeutige Stelle in den freigegebenen Terminunterlagen. Welches Dokument meinst du?" };
-  const ids = selected(job.binding);
-  if (!ids.length || process.env.ORDILO_AGENT_CALENDAR_BINDING !== job.binding ||
-      !owner.scopes.includes("tasks.read") || !containsTerms(current,query.terms)) return missing;
-  const consent = await client.rpc("wa_memory_read",{ job: job.id, claim: job.lease });
+  const allow = configuredArchiveIds();
+  if (!archiveEnabled(job.binding) || !calendarReadEnabled(job.binding) ||
+      !owner.scopes.includes("tasks.read") || !containsTerms(current, query.terms)) return missing;
+  const consent = await client.rpc("wa_memory_read", { job: job.id, claim: job.lease });
   if (consent.error || !consent.data) return missing;
-  const family = await loadFamily(client,config,job.binding,to,owner);
-  const member = family && resolveSubject(family.graph,query,current);
+  const family = await loadFamily(client, config, job.binding, to, owner);
+  const member = family && resolveSubject(family.graph, query, current);
   if (!family || !member) return { private: true, text: "Für wen soll ich in den Unterlagen nachsehen?" };
-  const links = await linkedDocuments(client,owner,member.id,ids);
-  const docs = await eligible(client,job,owner,[...links]);
-  const hit = uniqueDocumentLine(docs,query.terms);
+  const links = await linkedDocuments(client, owner, member.id, allow.restricted ? allow.ids : undefined);
+  const docs = await eligible(client, job, owner, [...links]);
+  const hit = uniqueDocumentLine(docs.map(d => ({ id: d.id, ocr_text: docBody(d) })), query.terms);
   if (!hit || hit.text.length > 550) return missing;
-  const lines = passages([{ page_number:null,ocr_markdown:hit.text }],query.terms.join(" "));
+  const lines = passages([{ page_number: null, ocr_markdown: hit.text }], query.terms.join(" "));
   if (lines.length !== 1 || lines[0].text !== hit.text) return missing;
   return { private: true, conversational: true, fileSearch: true, calendarRead: true,
     archiveMember: member.id, archiveDoc: hit.id, text: quote(hit.text),
-    familyRevision: family.revision, memoryRevision: consent.data.revision ?? undefined };
+    familyRevision: family.revision, memoryRevision: consent.data.revision ?? undefined,
+    contextRevision: (consent.data.context_revision !== undefined ? consent.data.context_revision : consent.data.revision) ?? undefined };
 }

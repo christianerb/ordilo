@@ -5,8 +5,7 @@ import { chatClient } from "@/lib/ai/chat-client";
 import { GENERAL_MODEL } from "@/lib/ai/models";
 import { key, type FamilyGraph } from "./family-graph";
 import { mentionsName, namesOtherPerson } from "./family-names";
-import { authorizedMember } from "./learning";
-import { plansAt, revisePlan } from "./plan-history";
+import { isPlanAllowed, plansAt, revisePlan } from "./plan-history";
 import type { Memory } from "./memory";
 
 const observation = z.strictObject({
@@ -15,19 +14,30 @@ const observation = z.strictObject({
   previous:z.number().int().nullable(),
 });
 
+const firstPersonSubject = /\b(?:ich|wir|i|we|yo|nosotros|io|noi)\b/iu;
+const firstPersonCue = /\b(?:ich|wir|uns|unser\p{L}*|mir|mich|mein\p{L}*|i|we|us|our|my|me|yo|nosotros|nuestr\p{L}*|io|noi|nostr\p{L}*)\b/iu;
+
 export function planSubject(graph:FamilyGraph, memory:Memory, text:string, at?:Date) {
-  const named=graph.members.filter(m=>mentionsName(text,m.name));
-  const person=named.length ? named[0] : graph.members.find(m=>m.linked_user_id===graph.actor);
-  if (!person || named.length>1 || namesOtherPerson(text,graph.members.map(m=>m.name),key(person.name))) return;
-  const grant=memory.plans?.find(g=>g.memberId===person.id);
-  if (grant && (!at || at.getTime() >= Date.parse(grant.since)) && authorizedMember(graph,grant)) return person;
+  const self = graph.members.find(m=>m.linked_user_id===graph.actor);
+  const named = graph.members.filter(m=>mentionsName(text,m.name));
+  const names = graph.members.map(m=>m.name);
+  const singleAllowedChild = named.length === 1 && named[0].id !== self?.id && isPlanAllowed(memory, graph, named[0].id, at);
+  // First-person family plans mentioning a partner or multiple kids ("Ich fahre mit Anna", "Wir mit Mia und Leo") belong to the speaker.
+  if (self && isPlanAllowed(memory, graph, self.id, at)) {
+    if (named.length > 1 && firstPersonCue.test(text)) return self;
+    if (named.length === 1 && !singleAllowedChild && firstPersonCue.test(text)) return self;
+    if (singleAllowedChild && firstPersonSubject.test(text)) return self;
+  }
+  const person = named.length ? named[0] : self;
+  if (!person || named.length > 1 || namesOtherPerson(text, names, key(person.name))) return;
+  if (isPlanAllowed(memory, graph, person.id, at)) return person;
 }
 
 type Input = {actor:string; graph:FamilyGraph; memory:Memory; member:string; text:string;
   observed:Date; event:string; source:"text"|"confirmed_transcript"};
 export async function observePlan(input:Input, now:Date) {
   const {graph,memory,member,text,actor,observed,event,source}=input;
-  const person=planSubject(graph,memory,text);
+  const person=planSubject(graph,memory,text,observed);
   if (!person || person.id!==member || graph.actor!==actor) return;
   const active=plansAt(memory,graph,now).filter(v=>v.member===member);
   // Reference source words by index so a generated label cannot rewrite the plan.

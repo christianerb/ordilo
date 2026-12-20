@@ -35,7 +35,7 @@ export function recentTurns(previous: Exchange | undefined, revision: string | n
     .filter(turn => {
       const age = now - Date.parse(turn.at);
       return age >= 0 && age < 30 * 60_000;
-    }).slice(-3);
+    }).slice(-6);
 }
 
 export function conversationWindow(history: Exchange | undefined, revision: string | null, received: string) {

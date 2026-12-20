@@ -1,18 +1,25 @@
 import { describe, expect, it, vi } from "vitest";
-import { eligibleMessage, runLearning, stageLearning } from "../learning";
+import { eligibleHouseholdMessage, eligibleMessage, runLearning, stageLearning } from "../learning";
 import type { Inbound } from "../messages";
 
 const text:Inbound={command:"text",text:"Ari besucht die Nordschule.",messageId:"message",to:"49123456789"};
 
 describe("learning worker boundary",()=>{
-  it("only accepts direct, unquoted text without sensitive spans",()=>{
+  it("accepts natural statements with years or trailing questions while rejecting pure questions and sensitive spans",()=>{
     expect(eligibleMessage(text)).toBe(true);
+    expect(eligibleMessage({...text,text:"Ari wird 2026 eingeschult."})).toBe(true);
+    expect(eligibleMessage({...text,text:"Wir fahren morgen nach Berlin. Wie wird das Wetter?"})).toBe(true);
     for(const delta of [
       {messageId:undefined},{forwarded:true},{context:"other"},{afterFile:"upload"},
       {text:"¿A qué escuela va Ari?"},{text:"„Ari besucht die Nordschule.“"},
       {text:"Ari https://example.com"},{text:"Lernen aus"},{text:"Vielen Dank!"},{text:"Ari 123456"},
-      {text:"Ari <a>"},{text:"Ari a@example.com"},{text:"a".repeat(601)}
+      {text:"Ari <a>"},{text:"Ari a@example.com"},{text:"Morgenbriefing an 7:30"},{text:"a".repeat(601)}
     ]) expect(eligibleMessage({...text,...delta})).toBe(false);
+
+    // Household contact phone numbers bypass strict numeric filter via eligibleHouseholdMessage only
+    expect(eligibleHouseholdMessage({...text,text:"Unser Kinderarzt heißt Dr. Weber, Tel 040 123456"})).toBe(true);
+    expect(eligibleHouseholdMessage({...text,text:"Ari 123456"})).toBe(false);
+    expect(eligibleHouseholdMessage({...text,text:"Morgenbriefing an 7:30"})).toBe(false);
   });
 
   it("bounds staging even if the storage transport hangs",async()=>{

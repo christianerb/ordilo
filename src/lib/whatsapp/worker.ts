@@ -3,9 +3,9 @@ import "server-only";
 import { z } from "zod";
 import { taskSummarySchema, scopesSchema } from "@ordilo/action-contract";
 import type { createClient } from "@/lib/supabase/admin";
-import { conversationalPilot, extendedPilot, whatsappPilot } from "@/lib/agent/capabilities";
+import { calendarReadEnabled, calendarWriteFeatureEnabled, conversationalPilot, extendedPilot, learningFeatureEnabled, webSearchEnabled, whatsappPilot } from "@/lib/agent/capabilities";
 import { transcribeNote, type VoiceTiming } from "./voice";
-import { loadFamily } from "./family";
+import { loadFamily, loadTaskAssignees } from "./family";
 import { permissions, calendarWrites, calendarPrefix } from "./permissions";
 import { archiveAllowed, archiveSearch } from "./selected-archive";
 import { researchCommand } from "./background";
@@ -44,7 +44,7 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
   timing: (sample: VoiceTiming) => void, capture:(text:string)=>void): Promise<Reply | null> {
   const info = (text: string) => ({ text, private: false });
   if (/^(hilfe|support)[?!.]?$/i.test(msg.text) && job.binding && auth?.scopes.includes("tasks.read") && conversationalPilot(job.binding, msg.to)) {
-    return { private: true, text: "Sprich mir deine Frage direkt hier ein oder schreib mir. PDFs, JPGs und PNGs bis 4 MB lege ich nach deinem Okay ab. Mit „Suche in meinen Dateien nach Elternabend“ finde ich Stellen aus den letzten 24 Stunden. „Offene Aufgaben“ zeigt deine Liste. Mit „Antwortstil direkt“, „Antwortstil locker“ oder „Antwortstil Standard“ wählst du den Ton. „Gedächtnis einrichten“ öffnet die Auswahl. „Automatisches Lernen“ zeigt dir, was ich mir merken darf. " + (watchesEnabled(job.binding,msg.to)?"„Mitdenken an“ prüft bei neuen Aufgaben Uhrzeiten gegen Aufgaben, Routinen und freigegebene Termine. „Planhinweise an“ ergänzt bei direkten Rückfragen zu gelernten Plänen für morgen noch offene Punkte. „Tagescheck“ prüft einmalig. ":"") + "„Stopp“ trennt WhatsApp. Hilfe gibt’s bei info@ordilo.de." };
+    return { private: true, text: "Schreib oder sprich einfach ganz normal mit mir, ohne feste Befehle.\n\nIch helfe euch bei offenen Aufgaben, Familienkalender, Erinnerungen, Dokumenten (PDF oder Foto bis 4 MB) sowie Tages- und Wochenüberblicken. Wichtige Familieninfos wie Kinderarzt, Ablageorte oder Routinen merke ich mir automatisch mit; Änderungen an Aufgaben oder Terminen speichere ich immer erst nach deinem Tipp auf den Button.\n\nMit „Stopp“ trennst du WhatsApp jederzeit. Bei Fragen erreichst du uns unter info@ordilo.de." };
   }
   if (/^(hilfe|support)[?!.]?$/i.test(msg.text)) return info("Schreib „Offene Aufgaben“ oder „Stopp“ zum Trennen. Hilfe bekommst du bei info@ordilo.de.");
   if (msg.command === "stop") return info("WhatsApp ist getrennt.");
@@ -92,6 +92,15 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
     const result = await archiveSearch(client, { ...job, binding: job.binding }, auth, msg.text);
     if (result) return result;
   }
+  if (job.binding && msg.to) {
+    const { touchProactiveInbound } = await import("./proactive");
+    await touchProactiveInbound(client, config, job.binding, msg.to, job.received_at);
+  }
+  if (msg.command === "text" && !msg.part && !msg.afterFile && !msg.context && conversationalPilot(job.binding, msg.to)) {
+    const { parseProactiveCommand, handleProactiveCommand } = await import("./proactive");
+    const cmd = parseProactiveCommand(msg.text);
+    if (cmd) return handleProactiveCommand(client, config, job.binding, msg.to, job.received_at, cmd);
+  }
   if (msg.command === "text" && !msg.part && !msg.afterFile &&
       /^(?:meine freigaben|was darfst du|berechtigungen)[?!.]?$/iu.test(msg.text)) {
     return { private: true, permissionStatus: true, text: "" };
@@ -133,7 +142,10 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
   const tasks = taskSummarySchema.array().parse(result.tasks);
   if (whatsappPilot(job.binding)) {
     const refs = { visible: tasks, more: !!result.nextOffset, filter: { match: null, from: null, through: null } };
-    return { text: renderList(refs, job.received_at, "compact"), private: true, refs };
+    const assignees = tasks.length
+      ? await loadTaskAssignees(client, auth.family, tasks.map(t => t.id))
+      : undefined;
+    return { text: renderList(refs, job.received_at, "compact", assignees), private: true, refs };
   }
   const lines = tasks.map(t => "• " + t.title.replace(/\s+/g, " ").slice(0, 200) +
     (t.due_date ? " · " + t.due_date.split("-").reverse().join(".") : ""));
@@ -161,19 +173,45 @@ async function acknowledge(config: Config, messageId: string) {
   }
 }
 
-async function deliver(config: Config, to: string, response: Reply, attempt?: number) {
+export async function deliverWhatsAppMessage(
+  config: Config,
+  to: string,
+  response: Reply,
+  attempt?: number,
+): Promise<{ ok: true; sentDigest: string } | { ok: false; outsideWindow: boolean }> {
   let status: number | null = null;
   try {
+    const messagePayload = response.template
+      ? {
+          type: "template",
+          template: {
+            name: response.template.name,
+            language: { code: response.template.language },
+            ...(response.template.params.length
+              ? {
+                  components: [{
+                    type: "body",
+                    parameters: response.template.params.map(text => ({ type: "text", text })),
+                  }],
+                }
+              : {}),
+          },
+        }
+      : response.buttons
+        ? {
+            type: "interactive",
+            interactive: {
+              type: "button",
+              body: { text: response.text },
+              action: { buttons: response.buttons.map(reply => ({ type: "reply", reply })) },
+            },
+          }
+        : { type: "text", text: { body: response.text, preview_url: false } };
+
     const result = await fetch(`https://graph.facebook.com/${config.version}/${config.phoneId}/messages`, {
       method: "POST", redirect: "error", signal: AbortSignal.timeout(8000),
       headers: { Authorization: "Bearer " + config.access, "Content-Type": "application/json" },
-      body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to,
-        ...(response.buttons ? {
-          type: "interactive", interactive: {
-            type: "button", body: { text: response.text },
-            action: { buttons: response.buttons.map(reply => ({ type: "reply", reply })) },
-          },
-        } : { type: "text", text: { body: response.text, preview_url: false } }) }),
+      body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to, ...messagePayload }),
     });
     status = result.status;
     const body: unknown = await result.json().catch((err: unknown) => {
@@ -185,19 +223,24 @@ async function deliver(config: Config, to: string, response: Reply, attempt?: nu
       console.warn("whatsapp.delivery_failed", {
         reason: "rejected", status, attempt, code: error?.code, subcode: error?.error_subcode,
       });
-      return null;
+      return { ok: false, outsideWindow: error?.code === 131047 };
     }
     const data = graphSuccess.safeParse(body);
     if (!data.success) {
       console.warn("whatsapp.delivery_failed", { reason: "invalid_response", status, attempt });
-      return null;
+      return { ok: false, outsideWindow: false };
     }
-    return digest(config, "sent", data.data.messages[0].id);
+    return { ok: true, sentDigest: digest(config, "sent", data.data.messages[0].id) };
   } catch (err) {
     const reason = err instanceof Error && err.name === "TimeoutError" ? "timeout" : "network";
     console.warn("whatsapp.delivery_failed", { reason, status, attempt });
-    return null;
+    return { ok: false, outsideWindow: false };
   }
+}
+
+async function deliver(config: Config, to: string, response: Reply, attempt?: number) {
+  const result = await deliverWhatsAppMessage(config, to, response, attempt);
+  return result.ok ? result.sentDigest : null;
 }
 
 async function recordVoiceTiming(client: Backend, job: Job, sample: VoiceTiming) {
@@ -208,6 +251,19 @@ async function recordVoiceTiming(client: Backend, job: Job, sample: VoiceTiming)
     if (!result.error) return;
   } catch { /* Optional, including during a rolling migration. */ }
   console.warn("whatsapp.metrics_unavailable");
+}
+
+export function shouldStageLearning(
+  job: Pick<Job, "binding" | "research_parent">,
+  msg: Pick<Inbound, "command" | "voice">,
+  response: Pick<Reply, "buttons" | "fileSearch" | "deferred" | "archiveDoc">,
+  transcript?: string,
+) {
+  if (!job.binding || job.research_parent) return false;
+  if (response.fileSearch || response.deferred || response.archiveDoc) return false;
+  if (msg.command !== "text" && !(msg.voice && transcript)) return false;
+  if (response.buttons && msg.voice && process.env.ORDILO_AGENT_VOICE_CONFIRM === "1") return false;
+  return true;
 }
 
 async function processJob(client: Backend, config: Config, job: Job) {
@@ -240,12 +296,11 @@ async function processJob(client: Backend, config: Config, job: Job) {
       let [response] = await Promise.all([reply(config, client, job, msg, auth, timing, text=>{transcript=text;}), receipt]);
       await measurement;
       if (!response) return; // A split or memory edit already checkpointed the job.
-      if (auth && job.binding && !job.research_parent && !response.buttons && !response.fileSearch &&
-          response.conversational && response.memoryRevision && !response.deferred && !response.calendarWrite && !response.calendarRead && !response.archiveDoc && !response.reminder) {
+      if (auth && job.binding && shouldStageLearning(job, msg, response, transcript)) {
         try {
-          if (!msg.voice || (transcript && response.text.length+transcript.length<900)) {
+          if (!msg.voice || (transcript && (process.env.ORDILO_AGENT_VOICE_CONFIRM !== "1" || response.text.length+transcript.length<900))) {
             const button=await stageLearning(client,config,{...job,binding:job.binding},auth,msg,transcript);
-            if (button) {
+            if (button && !response.buttons) {
               response.private=true;
               response.text+="\n\nHabe ich dich richtig verstanden? „"+transcript+"“ Zum Lernen bitte innerhalb von zehn Minuten bestätigen.";
               response.buttons=[button];
@@ -254,7 +309,7 @@ async function processJob(client: Backend, config: Config, job: Job) {
         } catch { console.warn("whatsapp.learning_stage_failed"); }
       }
       const original=response;
-      if (auth && job.binding && !job.research_parent && process.env.ORDILO_AGENT_LEARNING_BINDING===job.binding) {
+      if (auth && job.binding && !job.research_parent && learningFeatureEnabled(job.binding)) {
         try {
           const proposed = {...response};
           let timer: ReturnType<typeof setTimeout> | undefined;
@@ -314,35 +369,44 @@ async function processJob(client: Backend, config: Config, job: Job) {
       const consent = (await getAiDataSharingStatus(current.actor, client)) === "granted";
       output.text = permissions(job.binding, output.to, current.scopes, consent);
     }
-    if (output.learnedPlan && (!job.binding || process.env.ORDILO_AGENT_LEARNING_BINDING!==job.binding || !output.familyRevision || !output.memoryRevision || !output.expires || !Number.isFinite(Date.parse(output.expires)))) return finish("dead");
+    if (output.learnedPlan && (!job.binding || !learningFeatureEnabled(job.binding) || !output.familyRevision || !output.memoryRevision || !output.expires || !Number.isFinite(Date.parse(output.expires)))) return finish("dead");
     if (output.watch && (!job.binding || !watchesEnabled(job.binding,output.to))) return finish("dead");
     if (output.briefing) {
       const current = await authority(client, job);
       if (!job.binding || !current?.scopes.includes("tasks.read") || !output.reminder || !output.deferred ||
           !output.expires || !conversationalPilot(job.binding, output.to)) return finish("dead");
       const { dailyBriefing } = await import("@/lib/agent/briefing");
+      const { briefingCalendar } = await import("@/lib/agent/availability");
       const { memoryStore } = await import("./memory");
-      const routines = await memoryStore(client, config, { ...job, binding: job.binding }, current).routines(output.briefing);
+      const routines = await memoryStore(client, config, { ...job, binding: job.binding }, current).routines(output.briefing, output.to);
+      const calendarRead = calendarReadEnabled(job.binding);
+      const dayCal = calendarRead ? () => briefingCalendar(client, current.family, output.briefing!) : undefined;
       const channel = { provider: "whatsapp" as const, binding: job.binding, digest: job.subject };
       const reads=channelTaskReads(client,channel);
       if (output.watch) {
         const { watchHint }=await import("@/lib/agent/watch");
-        const hint=await watchHint(output.briefing,reads,routines.items,new Date(output.expires));
+        const hint=await watchHint(output.briefing,reads,routines.items,new Date(output.expires),dayCal);
         console.info("whatsapp.watch",{outcome:hint?"conflict":"quiet"});
         if (!hint) return finish("dead");
         output.text=hint;
       } else {
-        const briefing=await dailyBriefing(output.briefing,reads,routines.items,undefined,false,new Date(),routines.preferences);
+        const briefing=await dailyBriefing(
+          output.briefing,reads,routines.items,dayCal,false,new Date(),routines.preferences,
+          { birthdays: routines.birthdays, plans: routines.plans, resolveTaskAssignees: taskIds => loadTaskAssignees(client, current.family, taskIds) },
+        );
         output.text=briefing.text;
       }
       output.conversational = true;
+      output.calendarRead = calendarRead;
+      output.familyRevision = routines.familyRevision;
       output.memoryRevision = routines.revision;
+      output.contextRevision = routines.contextRevision;
     }
     if (job.research_parent && (!job.binding || !conversationalPilot(job.binding, output.to) ||
-        process.env.ORDILO_AGENT_WEB !== "1")) return finish("dead");
-    if (output.calendarRead && (!job.binding || process.env.ORDILO_AGENT_CALENDAR_BINDING !== job.binding)) return finish("dead");
+        !webSearchEnabled())) return finish("dead");
+    if (output.calendarRead && (!job.binding || !calendarReadEnabled(job.binding))) return finish("dead");
     if (output.calendarWrite) {
-      if (!job.binding || process.env.ORDILO_AGENT_CALENDAR_WRITE_BINDING !== job.binding ||
+      if (!job.binding || !calendarWriteFeatureEnabled(job.binding) ||
           !conversationalPilot(job.binding, output.to)) return finish("dead");
       const consent = await client.rpc("wa_memory_read", { job: job.id, claim: job.lease });
       if (consent.error) throw Error("Consent unavailable");
@@ -352,7 +416,17 @@ async function processJob(client: Backend, config: Config, job: Job) {
       if (!job.binding || !(output.conversational ? conversationalPilot(job.binding, output.to) : whatsappPilot(job.binding))) return finish("dead");
       const consent = await client.rpc("wa_memory_read", { job: job.id, claim: job.lease });
       if (consent.error) throw Error("Consent unavailable");
-      if (!consent.data || (consent.data.revision ?? null) !== (output.memoryRevision ?? null)) return finish("dead");
+      if (!consent.data) return finish("dead");
+      const useContextRev = !output.learnedPlan && output.contextRevision !== undefined && consent.data.context_revision !== undefined;
+      const liveRev = useContextRev ? (consent.data.context_revision ?? null) : (consent.data.revision ?? null);
+      const expectedRev = useContextRev ? (output.contextRevision ?? null) : (output.memoryRevision ?? null);
+      if (liveRev !== expectedRev) return finish("dead");
+      if (output.familyMemoryRevision && consent.data.family_revision !== undefined) {
+        const liveFamRev = output.learnedPlan || consent.data.family_context_revision === undefined
+          ? (consent.data.family_revision ?? null)
+          : (consent.data.family_context_revision ?? null);
+        if (liveFamRev !== output.familyMemoryRevision) return finish("dead");
+      }
     }
     if ((output.deferred || output.fileSearch) && (!job.binding || !conversationalPilot(job.binding, output.to))) return finish("dead");
     if (output.familyRevision) {
