@@ -297,3 +297,16 @@ it("exposes familyContext on private non-isolated turns, carries revisions when 
     time: "19:00",
   });
 });
+
+it.each([true, false])("only forces a hidden plan lookup when a visible correction is absent (visible=%s)", async visible => {
+  const revision = crypto.randomUUID();
+  const question = "Wir nehmen doch den Zug statt der Fähre.";
+  vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+    expect(JSON.parse(input.message).previous?.question).toBe(visible ? question : undefined);
+    expect(input.instructions.includes("MUSST du recallPrivate")).toBe(!visible);
+    return { kind: "answer", text: "Die Abfahrt ist noch offen." };
+  });
+  await converse({ actor: "actor", profile: { ...profile, revision }, reads, received,
+    text: "Wann genau fährt der?", allowRecall: true, previousPlan: true,
+    previous: visible ? { question, answer: "Also der Zug.", revision, received } : undefined });
+});

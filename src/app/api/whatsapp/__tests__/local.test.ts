@@ -281,6 +281,13 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
           expect(await ask("Hobbys erlauben für Arin")).toContain("Hobbys");
           await new Promise(resolve=>setTimeout(resolve,1050));
           const samples:Array<[string,RegExp?,RegExp?]>=[
+            ["Für unseren Testausflug zur Wolkeninsel nehmen wir am Samstag die Fähre. Die Abfahrtszeit ist noch offen."],
+            ["Änderung für die Wolkeninsel: Wir nehmen doch den Zug statt der Fähre. Die Uhrzeit ist weiter offen."],
+            ["Wann genau fährt der?",/offen|weiß|fehlt|nicht|unklar|unbekannt/iu,/Fähre|\d{1,2}[:.]\d{2}/iu],
+            ["Kurz was anderes: Wie viele Gramm sind ein halbes Kilo?",/500/u],
+            ["Wie kommen wir laut dem neuesten Stand zur Wolkeninsel?",/Zug|Bahn/iu,/Fähre/iu],
+            ["Wir haben den Testausflug zur Wolkeninsel komplett abgesagt. Wir fahren weder mit dem Zug noch mit der Fähre."],
+            ["Findet der Testausflug zur Wolkeninsel noch statt?",/abgesagt|nein|fällt aus|gestrichen|nicht mehr/iu],
             ["So, jetzt steht’s. Wir nehmen morgen die Fähre nach Norderney, nur die Uhrzeit ist noch offen."],
             ["Und wie kommen wir da jetzt hin?",/Fähre/iu],
             ["Ah stimmt, danke dir 😅"],

@@ -52,6 +52,8 @@ Accept an actual decision, including an unresolved detail, or an explicit replac
 Ignore commands, requests, jokes, quotes, hypotheticals, uncertain guesses, hearsay, third parties, multiple plans,
 sensitive details, exact addresses, health, credentials, contact or financial data, and ambiguous references.
 For first person singular or an inclusive we set speaker true and subject empty. Otherwise copy the single explicit subject name.
+For a correction or cancellation without an explicit person, set speaker true and subject empty only when it clearly refers to a unique prior decision of the speaker. Never assume a third party is the speaker.
+A replacement of one travel option with another for the same trip is one correction, not two plans or a cancellation. Include the replacement in evidence.
 For new plans copy a short identifying noun phrase verbatim from current as topic. Do not rephrase or reorder it.
 Set anchor to the index in words of the most distinctive single noun of the event, previous null.
 For other intents set anchor null.
