@@ -12,6 +12,10 @@ import { z } from "zod";
 import { CHAT_MODEL } from "@/lib/ai/models";
 import { withUsageScope, meteredOpenAIFetch } from "@/lib/analytics/api-usage";
 
+const pastime=z.strictObject({
+  language:z.enum(["de","en","es","it"]),
+  invitation:z.string().min(1).max(180).describe("A warm brief invitation in the current language, using [activity] exactly once for a private hobby. Reflect the free time mentioned. Do not guess the activity, make claims, or imply any action was taken."),
+});
 const finish = z.strictObject({
   text: z.string().trim().min(1).max(1500),
 });
@@ -57,6 +61,7 @@ export type LoopInput = {
   allowFamily?: boolean;
   allowRecall?:boolean;
   allowFamilyDetails?:boolean;
+  allowPastime?:boolean;
   allowFamilySource?:boolean;
   allowFamilyDocuments?: boolean;
   allowFamilyFollowUp?: boolean;
@@ -78,7 +83,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
   const deadline = Date.now() + 53000;
   const browserTurns = 8;
   const reads = Object.fromEntries(Object.entries(input.reads).map(([name, spec]) => {
-    if (!/^[a-z][A-Za-z0-9_]{0,40}$/.test(name) || ["recallPrivate", "finish", "tasks", "reminder", "relativeReminder", "holidayProposal", "calendarProposal", "proactiveSetting", "familyPath", "familyDocument", "familySummary", "familyReference", "familyRead", "familyFollowUp","personalDetail","memorySource"].includes(name)) throw Error("Invalid tool");
+    if (!/^[a-z][A-Za-z0-9_]{0,40}$/.test(name) || ["pastimeIdea", "recallPrivate", "finish", "tasks", "reminder", "relativeReminder", "holidayProposal", "calendarProposal", "proactiveSetting", "familyPath", "familyDocument", "familySummary", "familyReference", "familyRead", "familyFollowUp","personalDetail","memorySource"].includes(name)) throw Error("Invalid tool");
     return [name, tool({
       description: spec.description, inputSchema: spec.input,
       execute: async args => {
@@ -104,12 +109,16 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
     stopWhen: [isStepCount(input.reads.openSource ? browserTurns + 1 : 4), ({ steps }) => steps.some(s => s.toolCalls.length !== 1)],
     tools: {
       ...reads,
+      ...(input.allowFamily && input.allowPastime && !input.researchOnly ? {pastimeIdea:tool({
+        description:"First step only. Use for an open invitation to suggest how the speaker could spend their own free time. Always choose this tool before finish for an open invitation, including short questions without a verb. A time window alone is not a constraint. Never for another person, specific constraints, a request to try something new, bookings or work. Use finish for unsupported languages.",
+        inputSchema:pastime,
+      })}:{}),
       ...(input.allowRecall && !input.researchOnly ? { recallPrivate: tool({
-        description: "First step only, any language. Retrieve an earlier private decision, object location or plan. Excludes profile, school, birthday, hobby, routines, tasks and public questions. Use self for own or shared plans. For named, copy the exact name from current. For a direct child use the indicated relationship. Otherwise name is null. Use history only for an explicitly superseded plan.",
+        description: "First step only, any language. Retrieve an earlier private decision, object location or plan. Use finish instead if the user just shared an idea in previous and wants to know whether it was decided. An undecided idea is not a decision. Excludes profile, school, birthday, hobby, routines, tasks and public questions. Use previous for implicit follow-ups to the last plan without a new subject, including a child’s plan. Use self for explicitly own or shared plans. For named, copy the exact name from current. For a direct child use the indicated relationship. Otherwise name is null. Use history only for an explicitly superseded plan.",
         inputSchema: privateQuery,
       }) } : {}),
       ...(input.allowFamily && input.allowFamilyDetails && !input.researchOnly ? {personalDetail:tool({
-        description:"First step only, any language. Only use for an explicit request to retrieve a fact. For new information, corrections and withdrawals choose finish and acknowledge the new information without claiming persistence. Read a saved hobby (hobby), friendship (friend), personal preference (preference), non-kinship role, regular activity or recent personal event. No calendars or school attendance. For first-person questions about the speaker use relative self with person null, including indirect questions about their own pastimes. Otherwise copy the exact name or choose one direct relative. Both null only for an unambiguous continuation. Never guess.",
+        description:"First step only, any language. Only use for an explicit request to retrieve a fact. For new information, corrections and withdrawals choose finish and acknowledge the new information without claiming persistence. Read a saved hobby (hobby), friendship (friend), personal preference (preference), non-kinship role, regular activity or recent personal event. No calendars or school attendance. For first-person questions about the speaker use relative self with person null, including indirect questions about their own pastimes, what they play or have taken up recently. Otherwise copy the exact name or choose one direct relative. Both null only for an unambiguous continuation. Never guess.",
         inputSchema:detailRead.required({language:true}),
       })}:{}),
       ...(input.allowFamily && input.allowFamilySource && input.allowFamilyFollowUp && !input.researchOnly ? {memorySource:tool({
@@ -164,6 +173,11 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
   signal.throwIfAborted();
   const call = result.steps.at(-1)?.toolCalls[0];
   if (result.steps.some(s => s.toolCalls.length !== 1) || !call || call.invalid) throw Error("Ambiguous agent decision");
+  if (call.toolName==="pastimeIdea" && input.allowFamily && input.allowPastime && !input.researchOnly && result.steps.length===1) {
+    const {language,invitation}=pastime.parse(call.input);
+    return {kind:"personalDetail",query:{field:"hobby",relative:"self",person:null,
+      activity:null,weekday:null,language,suggest:invitation}};
+  }
   if (call.toolName==="recallPrivate" && input.allowRecall && !input.researchOnly && result.steps.length===1)
     return {kind:"recallPrivate",query:privateQuery.parse(call.input)};
   if (call.toolName==="memorySource" && input.allowFamily && input.allowFamilySource &&

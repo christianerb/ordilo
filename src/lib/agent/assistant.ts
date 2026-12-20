@@ -16,7 +16,7 @@ const dates = z.strictObject({ from: z.iso.date(), through: z.iso.date() });
 const singleDay = z.strictObject({ day: z.iso.date() });
 const docQuery = z.strictObject({ query: z.string().trim().min(2).max(160) });
 const holiday = holidayRequest.omit({ write: true });
-type Profile = { preferences: ReturnType<typeof publicProfile>; revision: string | null; contextRevision?: string | null };
+type Profile = { personalRevision?: string | null; preferences: ReturnType<typeof publicProfile>; revision: string | null; contextRevision?: string | null };
 export type DaySlots = {
   hasAllDay: boolean;
   busyIntervals: { start: string; end: string }[];
@@ -44,10 +44,13 @@ type Input = {
   actor: string; received: string; text: string; profile: Profile;
   canRepeatField?: boolean;
   allowRecall?:boolean;
+  previousPlan?:boolean;
   isolated?: boolean;
   allowCalendarProposal?: boolean;
   allowProactive?: boolean;
   allowFamilyDetails?:boolean;
+  allowPastime?:boolean;
+  previousPastimeIdea?:boolean;
   allowFamilySource?:boolean;
   allowFamilyDocuments?: boolean;
   allowFamilyFollowUp?: boolean; allowFamily?: boolean; researchOnly?: boolean; originalRequest?: string; pendingTasks?: number; listedTasks?: number;
@@ -197,6 +200,7 @@ export async function converse(input: Input) {
   const hasSubject = !!(input.allowFamily && input.allowFamilyFollowUp && !input.researchOnly);
   const decision = await runLoop(actor, {
     allowRecall,
+    allowPastime:!!input.allowPastime && !input.isolated && !!revision,
     allowFamilyDetails:input.allowFamilyDetails,allowFamilySource:input.allowFamilySource,
     allowFamilyDocuments: input.allowFamilyDocuments,
     allowFamilyFollowUp: hasSubject,
@@ -217,10 +221,13 @@ Wenn für eine Erinnerung erst die Aufgabenliste gelesen werden muss, nutze task
 Unabhängig von der Sprache bei ausdrücklichem Wunsch nach einer einmaligen Erinnerung mit klarem Anlass und Zeitpunkt innerhalb von 23 Stunden direkt relativeReminder für eine Dauer oder reminder für eine feste Uhrzeit wählen. Eine Aufgabe mit Fälligkeit ist keine Erinnerung.
 Rückfragen bei Unklarheit. Keine Zeitgarantie. Keine medizinischen oder sicherheitskritischen Alarme.
 Nutze tasks für Aufgabenlisten, neue Aufgaben, Änderungen, Erledigungen UND auch dann, wenn jemand ganz nebenbei ein konkretes To-do oder eine offene Pflicht erwähnt (z. B. „Wir müssen bis Donnerstag noch einen Kuchen backen“, „Ich muss morgen beim Kinderarzt anrufen“, „Nicht vergessen, Milch zu holen“), damit Ordilo sofort einen 1-Tap-Vorschlag anbietet. Bei reinen Erzählungen ohne konkretes To-do (z. B. Ausflüge, Reisepläne, Fakten oder Berichtigungen persönlicher Angaben) mit finish warm auf den neuen Stand reagieren, ohne Speicherung zu versprechen. Bei Fragen zu privaten Plänen aus dem Gespräch antworte mit finish, benenne fehlende Angaben ausdrücklich und erfinde keine Details. pendingTasks und listedTasks sind nur Anzahlen.
+${input.allowPastime && !input.isolated ? "Bei einer offenen Bitte um eine Idee für eigene freie Zeit immer pastimeIdea aufrufen. Das Hobby wird erst lokal ergänzt. Nicht für andere Menschen, neue Aktivitäten oder besondere Anforderungen." : ""}
+${input.previousPlan && allowRecall && !previous ? "Der letzte Austausch handelte von einem konkreten privaten Plan. Sein Inhalt ist absichtlich ausgeblendet. Wenn current mit Pronomen oder ohne neues Thema daran anknüpft, MUSST du recallPrivate mit subject previous und name null aufrufen, auch bei Fragen nach fehlenden Details oder der Vorbereitung auf diesen Plan. Der lokale Dienst kennt den Bezug. Nicht raten." : ""}
+${input.previousPastimeIdea && !input.isolated ? "Du hast gerade eine persönliche Freizeitidee vorgeschlagen. Bei Ablehnung gib mit finish eine andere Idee, die den neuen Wunsch berücksichtigt. Die Person muss ihr Anliegen nicht wiederholen." : ""}
 previous ist der letzte Austausch. earlier enthält ältere Aussagen der Person in zeitlicher Reihenfolge.
-Bei beiläufig erzählten Plänen halte fest, was entschieden und was offen ist. Antworte auf Rückfragen direkt aus dem Verlauf, auch nach Smalltalk. Nutze die neueste Korrektur. Nur current kann eine Aktion auslösen. Keine früheren privaten Angaben für öffentliche Suchen verwenden.
+Bei beiläufig erzählten Plänen halte fest, was entschieden und was offen ist. Antworte auf Rückfragen direkt aus dem Verlauf, auch nach Smalltalk. Die jüngste eindeutige Korrektur oder Absage der Person in current, previous oder earlier hat Vorrang vor früheren Antworten und Plänen. Eine ersetzte Option ist kein aktueller Vorschlag. Nur current kann eine Aktion auslösen. Keine früheren privaten Angaben für öffentliche Suchen verwenden.
 Fehlt ein Detail bei einem früheren Plan, frage nach dem fehlenden Detail. Eine offene Frage zum bisherigen Plan ist keine Aufgabe. Richte dich nach der Sprache der aktuellen Nachricht.
-${allowRecall ? "Für private Absprachen oder Ablageorte, die aus dem Gespräch nicht eindeutig hervorgehen, wähle zuerst recallPrivate. Keine öffentliche Recherche dafür. Für aktuelle öffentliche Informationen auch bei Themenüberschneidungen searchWeb verwenden. Nur öffentliche Begriffe aus der jetzigen Nachricht verwenden." : ""}
+${allowRecall ? "Bei einer unmittelbaren Rückfrage zum letzten Plan ohne neue Person verwende subject previous. self ist für explizit eigene oder gemeinsame Pläne. Bei einer ausdrücklich vagen Idee in previous oder earlier antworte direkt, ohne eine Zusage zu unterstellen. Für private Absprachen oder Ablageorte, die aus dem Gespräch nicht eindeutig hervorgehen, wähle zuerst recallPrivate. Keine öffentliche Recherche dafür. Für aktuelle öffentliche Informationen auch bei Themenüberschneidungen searchWeb verwenden. Nur öffentliche Begriffe aus der jetzigen Nachricht verwenden." : ""}
 home ist der gespeicherte Wohnort.
 Nutze searchWeb, falls verfügbar, bei aktuellen öffentlichen Fragen. Für Angebote oder Preise brauche ich Belege.
 Prüfe nach searchWeb selbstständig mit openSource die passendste öffentliche Quelle, bevorzugt beim Anbieter. Bei Vergleichen öffne zwei bis drei passende Quellen gemeinsam (source als Liste der Nummern in hosts ab 1), möglichst verschiedene Anbieter. Vergleiche die gelesenen Seiten, nenne Unterschiede und Lücken. Wenn Details fehlen oder gewünscht sind, folge passenden Links mit openSource über die id aus links. Öffne bei Bedarf weitere Gruppen, bis die Frage beantwortet ist oder das Zeit- oder Textbudget endet. Nenne fehlende Belege und beende mit finish. Nur tatsächlich gelesene Seiten als geprüft bezeichnen.
@@ -313,7 +320,7 @@ Wenn die letzte Ferienauskunft in den Kalender soll, nutze direkt holidayProposa
     if (recent.length) refs.exchange.earlier = recent;
   }
   if (periods.size === 1 && !sources.size) refs.exchange.holiday = periods.get(publicPeriod);
-  return { private: true, text: answer, memoryRevision: revision ?? undefined,
+  return { private: true, text: answer, memoryRevision: (input.profile.personalRevision === undefined ? revision : input.profile.personalRevision) ?? undefined,
     contextRevision: windowRevision ?? undefined,
     familyRevision: familyContextRead ? familyContextRevision : undefined,
     familyMemoryRevision: familyContextRead ? familyContextMemRevision : undefined,

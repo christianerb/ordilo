@@ -54,6 +54,17 @@ const date = (day?: string | null) => day ? " · " + day.split("-").reverse().jo
 const reply = (text: string): Reply => ({ private: true, text });
 const stale = reply("Diese Auswahl ist nicht mehr gültig. Bitte frag noch einmal.");
 
+type BriefingSnapshot = Awaited<ReturnType<ReturnType<typeof memoryStore>["routines"]>>;
+function briefingDelivery(snapshot: Pick<BriefingSnapshot,
+  "plans" | "plansExpires" | "familyRevision" | "familyMemoryRevision" | "revision" | "contextRevision">) {
+  const { plans, plansExpires, familyRevision, familyMemoryRevision, revision, contextRevision } = snapshot;
+  const hasPlans = plans.length > 0 && plansExpires && familyRevision && (revision || familyMemoryRevision);
+  return {
+    familyRevision, familyMemoryRevision, memoryRevision: revision, contextRevision,
+    ...(hasPlans ? { learnedPlan: true, expires: plansExpires } : {}),
+  };
+}
+
 export async function dialog(client: ReturnType<typeof createClient>, config: Config, job: Job,
   auth: { actor: string; family: string; scopes: string[] }, msg: Inbound,
   fileTask?: { title: string; due_date: string }, unlinkedFileQuestion = false): Promise<Reply | null> {
@@ -259,7 +270,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     const [history, pending, profile] = await Promise.all([
       !job.research_parent && !day && !week && !standalone && auth.scopes.includes("tasks.read") ? client.rpc("wa_agent_context", source) : null,
       !job.research_parent && !day && !week && !standalone && propose && !msg.part ? client.rpc("wa_revision_sources", source) : null,
-      chat && !msg.context ? memoryStore(client, config, job, auth).profile(!job.research_parent && !msg.forwarded && !msg.afterFile && !msg.run ? msg.text : undefined)
+      chat && !msg.context ? memoryStore(client, config, job, auth).profile(!job.research_parent && !msg.forwarded && !msg.afterFile && !msg.run ? msg.text : undefined, getFamily)
         .catch(() => { throw new PlanningError("Profile unavailable"); }) : null,
     ]);
     const sources = pending?.data ?? [];
@@ -311,10 +322,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       const result = await dailyBriefing(day, reads, routines.items,
         calendarRead ? () => briefingCalendar(client, auth.family, day) : undefined, planning, new Date(), routines.preferences,
         { birthdays: routines.birthdays, plans: routines.plans, resolveTaskAssignees });
-      const hasPlans = routines.plans.length > 0 && !!routines.plansExpires && !!routines.familyRevision && !!routines.revision;
-      return { ...result, private: true, conversational: true, calendarRead,
-        familyRevision: routines.familyRevision, memoryRevision: routines.revision, contextRevision: routines.contextRevision,
-        ...(hasPlans ? { learnedPlan: true, expires: routines.plansExpires } : {}) };
+      return { ...result, private: true, conversational: true, calendarRead, ...briefingDelivery(routines) };
     }
     if (week) {
       const weekCtx = await memoryStore(client, config, job, auth).weekContext(week.startDay, week.endDay, msg.to);
@@ -328,17 +336,19 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         { birthdaysByDay: weekCtx.birthdaysByDay, plans: weekCtx.plans, resolveTaskAssignees },
         weekCtx.preferences,
       );
-      const hasPlans = weekCtx.plans.length > 0 && !!weekCtx.plansExpires && !!weekCtx.familyRevision && !!weekCtx.revision;
-      return { ...result, private: true, conversational: true, calendarRead,
-        familyRevision: weekCtx.familyRevision, memoryRevision: weekCtx.revision, contextRevision: weekCtx.contextRevision,
-        ...(hasPlans ? { learnedPlan: true, expires: weekCtx.plansExpires } : {}) };
+      return { ...result, private: true, conversational: true, calendarRead, ...briefingDelivery(weekCtx) };
     }
     const focus = profilesAllowed(job.binding, msg.to) && !job.research_parent && !msg.part
       ? context?.familyFocus : undefined;
-    if (chat && (!msg.context || context?.exchange || focus)) {
+    const quotedPlan = msg.context && !msg.forwarded && !msg.afterFile && !msg.run && !job.research_parent
+      ? context?.planFocus : undefined;
+    if (chat && (!msg.context || context?.exchange || focus || quotedPlan)) {
       try {
         const { converse } = await import("@/lib/agent/assistant");
-        const currentProfile = profile ?? await memoryStore(client, config, job, auth).profile();
+        const currentProfile = profile ?? await memoryStore(client, config, job, auth).profile(quotedPlan ? msg.text : undefined);
+        if (quotedPlan && (quotedPlan.memory !== currentProfile.contextRevision ||
+            !currentProfile.activePlanEvents?.includes(quotedPlan.event) ||
+            (await getFamily())?.revision !== quotedPlan.graph)) return stale;
         const steps = job.research_parent ? researchSteps(msg.text) : [msg.text];
         const done = job.research_parent && msg.run ? msg.run.results : [];
         if (msg.run && (msg.run.revision !== currentProfile.revision || done.length >= steps.length)) return stale;
@@ -346,7 +356,13 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         const answer = await converse({
           allowFamilyDocuments: archiveEnabled(job.binding) && calendarReadEnabled(job.binding),
           allowRecall:currentProfile.allowRecall,
+          previousPlan:!!quotedPlan || !!context && !msg.context && (context.planFocus
+            ? context.planFocus.memory===currentProfile.contextRevision && !!currentProfile.activePlanEvents?.includes(context.planFocus.event)
+            : !!history?.data?.source && !!currentProfile.activePlanEvents?.includes(history.data.source)),
           isolated: !!(msg.forwarded || msg.afterFile || msg.run),
+          previousPastimeIdea:!!context?.suggestedPastime && !!focus && !msg.context && focusMatch,
+          allowPastime:currentProfile.hasPastime && !msg.context && !msg.voice && !msg.part &&
+            learningFeatureEnabled(job.binding) && !job.research_parent && !msg.afterFile,
           allowCalendarProposal: calendarWrites(job.binding, msg.to, auth.scopes) && !job.research_parent && !msg.part && !msg.afterFile,
           allowProactive: proactiveFeatureEnabled(job.binding) && !job.research_parent && !msg.part && !msg.afterFile && !msg.context,
           allowFamilyDetails:currentProfile.hasDetails,
@@ -380,7 +396,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
             if (names.error || !names.data) throw Error("Privacy filter unavailable");
             return [...protectedNames(auth.actor, names.data), ...currentProfile.privateNames];
           },
-          previous: context?.exchange, profile: { preferences: currentProfile.preferences, revision: currentProfile.revision, contextRevision: currentProfile.contextRevision },
+          previous: context?.exchange, profile: { personalRevision: currentProfile.personalRevision, preferences: currentProfile.preferences, revision: currentProfile.revision, contextRevision: currentProfile.contextRevision },
         });
         if (job.research_parent) {
           if (!answer?.text) throw new PlanningError("Missing research result");
@@ -391,14 +407,16 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
               return await checkpoint(client, config, job, msg.to, msg.text, results, currentProfile.revision);
             }
             return { private: true, text: results.map((r, i) => (i + 1) + ". " + r).join("\n\n"),
-              conversational: true, memoryRevision: currentProfile.revision ?? undefined, contextRevision: currentProfile.contextRevision ?? undefined };
+              conversational: true, memoryRevision: currentProfile.personalRevision ?? undefined, contextRevision: currentProfile.contextRevision ?? undefined };
           }
           return { private: true, text: "Zu deiner Recherche\n" + answer.text, conversational: true,
-            memoryRevision: currentProfile.revision ?? undefined, contextRevision: currentProfile.contextRevision ?? undefined };
+            memoryRevision: currentProfile.personalRevision ?? undefined, contextRevision: currentProfile.contextRevision ?? undefined };
         }
         if (answer?.privateQuery) return memoryStore(client,config,job,auth).retrieve(
           answer.privateQuery,msg.text,msg.to,currentProfile.revision,
-          !msg.context && !msg.forwarded && !msg.afterFile && !msg.run && watchesEnabled(job.binding,msg.to));
+          quotedPlan ? { focus: quotedPlan, hints: false } :
+          !msg.context && !msg.forwarded && !msg.afterFile && !msg.run
+            ? {previous:context ? history?.data?.source : undefined,focus:context?.planFocus, hints:watchesEnabled(job.binding,msg.to)} : undefined);
         if (answer?.memorySource || answer?.personalDetail)
           return memoryStore(client,config,job,auth).recall(answer.personalDetail,msg.text,msg.to,focus);
         if (answer?.familyFollowUp) {
@@ -461,7 +479,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     }
     const result = await runAgentTurn({
       pendingCount: sources.length, text: msg.text, received: job.received_at,
-      context: context?.familyFocus || context?.exchange || context?.draftTitle ? undefined : context, quoted: !!msg.context, part: msg.part, scopes: auth.scopes,
+      context: context?.familyFocus || context?.planFocus || context?.exchange || context?.draftTitle ? undefined : context, quoted: !!msg.context, part: msg.part, scopes: auth.scopes,
     }, {
       plan: async input => standalone ? [quick.intent] : planTurn(auth.actor, input, quick?.kind === "planCreate"),
       resolveAssignee,

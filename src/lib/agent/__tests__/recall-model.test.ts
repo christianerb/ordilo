@@ -33,3 +33,31 @@ it.runIf(process.env.ORDILO_RECALL_MODEL==="1")("routes private recall in four l
     }
   } finally {vi.unstubAllEnvs();}
 },180000);
+
+it.runIf(process.env.ORDILO_RECALL_MODEL==="1")("uses an authorized local interest only for an open invitation",async()=>{
+  for(const [text,allowed] of [
+    ["Ich habe nachher Zeit für mich. Was könnte ich machen?",true],
+    ["Any ideas for a free afternoon to myself?",true],
+    ["Tengo la tarde libre para mí. ¿Qué me recomiendas hacer?",true],
+    ["Oggi ho un po’ di tempo per me, cosa potrei fare?",true],
+    ["Ich möchte mal etwas ganz Neues ausprobieren. Hast du Ideen?",false],
+    ["Was kann mein Bruder am Samstag machen?",false],
+  ] as const) {
+    const result=await converse({actor:"synthetic",received:new Date().toISOString(),text,
+      profile:{revision:crypto.randomUUID(),preferences:{short:undefined,emojis:undefined,home:undefined}},
+      reads:{list:async()=>({tasks:[]}),get:async()=>({})},allowFamily:true,
+      allowFamilyDetails:true,allowPastime:true});
+    expect.soft(result?.personalDetail?.suggest?.split("[activity]").length===2,text).toBe(allowed);
+  }
+},120000);
+
+it.runIf(process.env.ORDILO_RECALL_MODEL==="1")("switches direction after a declined personal suggestion",async()=>{
+  const result=await converse({actor:"synthetic",received:new Date().toISOString(),
+    text:"Mal was anderes bitte. Keine Musik.",
+    profile:{revision:crypto.randomUUID(),preferences:{short:undefined,emojis:undefined,home:undefined}},
+    reads:{list:async()=>({tasks:[]}),get:async()=>({})},allowFamily:true,
+    allowFamilyDetails:true,allowPastime:true,previousPastimeIdea:true});
+  expect(result?.personalDetail).toBeUndefined();
+  expect(result?.text).toBeTruthy();
+  expect(result?.text).not.toMatch(/Ukulele|Gitarre|Piano|[Ww]orum geht/);
+},30000);

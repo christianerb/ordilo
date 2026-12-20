@@ -57,3 +57,35 @@ it("compares competing lexical and semantic rankings for the same query", () => 
     rankPlans("Fahrrad", candidates, vectors, mode)[0].statement);
   expect(winners).toEqual(["Fahrrad","Bus","Fahrrad"]);
 });
+
+it("does not revive a retired decision through a duplicate note", () => {
+  const prior = { ...item, statement: "Wir nehmen die Fähre zur Wolkeninsel.", ended: "2026-03-03T00:00:00Z" };
+  const changed = { ...item, event: "b".repeat(64), statement: "Wir nehmen den Zug zur Wolkeninsel.", observed: prior.ended };
+  const query = { ...q, subject: "self" as const, anchor: "Wolkeninsel" };
+  const question = "Wie kommen wir zur Wolkeninsel?";
+  for (const versions of [[prior, changed], [prior]]) {
+    const state = { ...memory, notes: [prior.statement.slice(0, -1), "Die Karte der Wolkeninsel liegt im Regal."],
+      plans: [{ ...memory.plans![0], versions }] };
+    expect(scopedLocalEvidence(state, graph, question, query)).toEqual([state.notes[1]]);
+    expect(scopedPlans(state, graph, question, query, now).map(plan => plan.statement))
+      .toEqual(versions.length === 2 ? [changed.statement] : []);
+  }
+});
+
+it("keeps implicit follow-ups on the authorized child's trip without switching to the parent's train", () => {
+  const parentTrip = { ...item, statement: "Mein Zug fährt um 8 Uhr." };
+  const childTrip = { ...item, event: "b".repeat(64), statement: "Isas Zug fährt um 12 Uhr." };
+  const data = { ...memory, plans: [
+    { ...memory.plans![0], versions: [parentTrip] },
+    { ...memory.plans![1], versions: [childTrip] },
+  ] };
+  const previous = { ...q, subject: "previous" as const };
+  const ask = "Wann fährt der?";
+  expect(scopedPlans(data, graph, ask, previous, now, childTrip.event).map(p => p.statement)).toEqual([childTrip.statement]);
+  expect(scopedPlans(data, { ...graph, edges: [] }, ask, previous, now, childTrip.event)).toEqual([]);
+  expect(scopedPlans(data, graph, ask, previous, now)).toEqual([]);
+  expect(scopedPlans(data, graph, "Und Kai?", previous, now, childTrip.event)).toEqual([]);
+  expect(scopedPlans(data, graph, ask, previous, new Date(item.expires), childTrip.event)).toEqual([]);
+  expect(scopedPlans(data, graph, ask, { ...previous, subject: "self" }, now, childTrip.event)
+    .map(p => p.statement)).toEqual([parentTrip.statement]);
+});
