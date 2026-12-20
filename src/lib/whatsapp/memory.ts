@@ -1,6 +1,6 @@
 import {hasLocalHit,scopedLocalEvidence,scopedPlans,searchPlans,type PrivateQuery} from "@/lib/agent/plan-search";
 import { plansAt } from "@/lib/agent/plan-history";
-import { activeDetails, currentDetails } from "@/lib/agent/personal-details";
+import { currentDetails } from "@/lib/agent/personal-details";
 import {days,readDetail,explainRecall,type DetailRead} from "@/lib/agent/recall";
 import { additionalEvidence } from "./family-evidence";
 import { resolveReference, type FamilyReference } from "@/lib/agent/family-reference";
@@ -173,7 +173,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     const result=query && readDetail(query,current,family,memory,ctxRev??revision,now,focus);
     if (!result && query?.suggest) {
       const fallback={de:"Wie wär’s mit einem Spaziergang ohne festes Ziel?",en:"How about a walk with no particular destination?",es:"¿Qué tal un paseo sin rumbo?",it:"Che ne dici di una passeggiata senza meta?",other:""};
-      return {private:true,conversational:true,text:fallback[query.language??"de"]};
+      return {private:true,conversational:true,...snapshot(row),text:fallback[query.language??"de"] || fallback.de};
     }
     const origin=!query && focus && explainRecall(focus,current,family,memory,ctxRev??revision,now);
     const refs=result ? {suggestedPastime:query?.suggest ? true as const : undefined,visible:[],more:false,filter:{match:null,from:null,through:null},
@@ -320,10 +320,10 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       return {...base,familyRevision:family.revision,text:answerText,refs:makeRefs(answerText)};
     }
     if (enabled && family) {
-      const plans=scopedPlans(memory,family.graph,text,query,new Date());
       // Only a reference survives the turn. Re-authorize its evidence before resolving pronouns.
       const prior=turn?.focus;
       const focus=prior ? prior.graph===family.revision && prior.memory===ctxRev ? prior.event : undefined : turn?.previous;
+      const plans=scopedPlans(memory,family.graph,text,query,new Date(),focus);
       const hit=await searchPlans(auth.actor,text,plans,publicProfile(memory),
         turn?.hints && memory.planHints !== false && !query.history,
         query.history ? undefined : focus);
@@ -337,15 +337,20 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       ? "Zu „"+query.anchor+"“ finde ich keine eindeutige Absprache."
       : "Ich bin nicht sicher, worauf du dich beziehst. Gib mir kurz ein Stichwort."};
   }
-  async function profile(current?:string) {
+  async function profile(current?:string, getFamily?: () => ReturnType<typeof loadFamily>) {
     if (!auth.scopes.includes("tasks.read")) throw Error("Profile unavailable");
     const row = await load();
     const { revision } = row;
     const memory = decode(row);
+    const graph = getFamily && memory.details?.some(d => d.kind === "hobby" && d.relationship === "self")
+      ? (await getFamily())?.graph : undefined;
+    const speakers = graph?.members.filter(member => member.linked_user_id === auth.actor);
+    const hasPastime = !!graph && speakers?.length === 1 &&
+      currentDetails(memory.details ?? [], graph, speakers[0].name, new Date()).some(d => d.kind === "hobby");
     return {
       activePlanEvents:learningFeatureEnabled(job.binding) ?
       memory.plans?.flatMap(g=>g.versions.filter(v=>!v.ended && Date.parse(v.expires)>Date.now()).map(v=>v.event)) : undefined,
-      hasPastime:activeDetails(memory.details??[],new Date()).some(d=>d.kind==="hobby" && d.relationship==="self" && Date.parse(d.observed)<=Date.now()),
+      hasPastime,
       allowRecall:(!!current && hasLocalHit(memory,current)) || (!!current && learningFeatureEnabled(job.binding) && !!memory.plans?.some(g=>g.versions.length)),
       hasDetails:!!memory.details?.length,
       privateNames: familyFacts(memory.notes).map(f => f.person),

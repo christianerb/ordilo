@@ -54,6 +54,17 @@ const date = (day?: string | null) => day ? " · " + day.split("-").reverse().jo
 const reply = (text: string): Reply => ({ private: true, text });
 const stale = reply("Diese Auswahl ist nicht mehr gültig. Bitte frag noch einmal.");
 
+type BriefingSnapshot = Awaited<ReturnType<ReturnType<typeof memoryStore>["routines"]>>;
+function briefingDelivery(snapshot: Pick<BriefingSnapshot,
+  "plans" | "plansExpires" | "familyRevision" | "familyMemoryRevision" | "revision" | "contextRevision">) {
+  const { plans, plansExpires, familyRevision, familyMemoryRevision, revision, contextRevision } = snapshot;
+  const hasPlans = plans.length > 0 && plansExpires && familyRevision && (revision || familyMemoryRevision);
+  return {
+    familyRevision, familyMemoryRevision, memoryRevision: revision, contextRevision,
+    ...(hasPlans ? { learnedPlan: true, expires: plansExpires } : {}),
+  };
+}
+
 export async function dialog(client: ReturnType<typeof createClient>, config: Config, job: Job,
   auth: { actor: string; family: string; scopes: string[] }, msg: Inbound,
   fileTask?: { title: string; due_date: string }, unlinkedFileQuestion = false): Promise<Reply | null> {
@@ -259,7 +270,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     const [history, pending, profile] = await Promise.all([
       !job.research_parent && !day && !week && !standalone && auth.scopes.includes("tasks.read") ? client.rpc("wa_agent_context", source) : null,
       !job.research_parent && !day && !week && !standalone && propose && !msg.part ? client.rpc("wa_revision_sources", source) : null,
-      chat && !msg.context ? memoryStore(client, config, job, auth).profile(!job.research_parent && !msg.forwarded && !msg.afterFile && !msg.run ? msg.text : undefined)
+      chat && !msg.context ? memoryStore(client, config, job, auth).profile(!job.research_parent && !msg.forwarded && !msg.afterFile && !msg.run ? msg.text : undefined, getFamily)
         .catch(() => { throw new PlanningError("Profile unavailable"); }) : null,
     ]);
     const sources = pending?.data ?? [];
@@ -311,10 +322,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       const result = await dailyBriefing(day, reads, routines.items,
         calendarRead ? () => briefingCalendar(client, auth.family, day) : undefined, planning, new Date(), routines.preferences,
         { birthdays: routines.birthdays, plans: routines.plans, resolveTaskAssignees });
-      const hasPlans = routines.plans.length > 0 && !!routines.plansExpires && !!routines.familyRevision && !!(routines.revision || routines.familyMemoryRevision);
-      return { ...result, private: true, conversational: true, calendarRead,
-        familyRevision: routines.familyRevision, familyMemoryRevision: routines.familyMemoryRevision, memoryRevision: routines.revision, contextRevision: routines.contextRevision,
-        ...(hasPlans ? { learnedPlan: true, expires: routines.plansExpires } : {}) };
+      return { ...result, private: true, conversational: true, calendarRead, ...briefingDelivery(routines) };
     }
     if (week) {
       const weekCtx = await memoryStore(client, config, job, auth).weekContext(week.startDay, week.endDay, msg.to);
@@ -328,10 +336,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         { birthdaysByDay: weekCtx.birthdaysByDay, plans: weekCtx.plans, resolveTaskAssignees },
         weekCtx.preferences,
       );
-      const hasPlans = weekCtx.plans.length > 0 && !!weekCtx.plansExpires && !!weekCtx.familyRevision && !!(weekCtx.revision || weekCtx.familyMemoryRevision);
-      return { ...result, private: true, conversational: true, calendarRead,
-        familyRevision: weekCtx.familyRevision, familyMemoryRevision: weekCtx.familyMemoryRevision, memoryRevision: weekCtx.revision, contextRevision: weekCtx.contextRevision,
-        ...(hasPlans ? { learnedPlan: true, expires: weekCtx.plansExpires } : {}) };
+      return { ...result, private: true, conversational: true, calendarRead, ...briefingDelivery(weekCtx) };
     }
     const focus = profilesAllowed(job.binding, msg.to) && !job.research_parent && !msg.part
       ? context?.familyFocus : undefined;

@@ -13,7 +13,7 @@ import { plansAt } from "./plan-history";
 import type { Memory } from "./memory";
 
 export const privateQuery = z.strictObject({
-  subject:z.enum(["self","named","child","son","daughter","unclear"]),
+  subject:z.enum(["self","named","child","son","daughter","previous","unclear"]),
   name:z.string().nullable(), history:z.boolean(),
   anchor:z.string().nullable().describe("Copy a distinctive literal subject or identifier from current, or null"),
 });
@@ -46,7 +46,7 @@ export function localEvidence(memory: Memory, text: string, anchor?:string|null)
 
 function resolveOwner(graph: FamilyGraph, text: string, query: PrivateQuery) {
   const {name,subject}=query;
-  if (subject==="unclear" || (subject==="named")!==!!name ||
+  if (subject==="previous" || subject==="unclear" || (subject==="named")!==!!name ||
     namesOtherPerson(text,graph.members.map(m=>m.name),name?key(name):undefined)) return;
   const matches=subject==="named"?graph.members.filter(m=>name && key(name)===key(m.name) && mentionsName(text,m.name)):
     subject==="self"?graph.members.filter(m=>m.linked_user_id===graph.actor):
@@ -74,7 +74,13 @@ export function scopedLocalEvidence(memory: Memory, graph: FamilyGraph, text: st
   });
 }
 
-export function scopedPlans(memory:Memory, graph:FamilyGraph, text:string, query:PrivateQuery, now:Date) {
+export function scopedPlans(memory:Memory, graph:FamilyGraph, text:string, query:PrivateQuery, now:Date, focus?:string) {
+  if (query.subject === "previous") {
+    if (!focus || query.history || query.name || namesOtherPerson(text, graph.members.map(m => m.name))) return [];
+    // Re-resolve the exact event against current permissions. Never fall back to another trip.
+    const matches = plansAt(memory, graph, now).filter(plan => plan.event === focus);
+    return matches.length === 1 ? matches : [];
+  }
   const member = resolveOwner(graph, text, query)?.id;
   if (!member) return [];
   if (!query.history) return plansAt(memory,graph,now).filter(v=>v.member===member);

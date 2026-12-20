@@ -2,7 +2,7 @@
 import { replySchema } from "../messages";
 import { randomBytes, randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
-import { seal } from "../config";
+import { digest, seal, whatsappConfig } from "../config";
 import { memoryStore } from "../memory";
 
 const actor = randomUUID(), id = randomUUID(), graphRevision = "a".repeat(64);
@@ -48,14 +48,55 @@ it("does not offer expired or other people's hobbies for a personal suggestion",
   const revision=randomUUID();
   const rpc=vi.fn();
   const store=memoryStore({rpc} as unknown as Parameters<typeof memoryStore>[0],config,job,auth);
+  const otherId=randomUUID(), partner=randomUUID();
   const own={member:id,kind:"hobby",value:"drawing",relationship:"self",observed:new Date().toISOString()};
   for (const [detail,expected] of [
     [own,true],
+    [{...own,member:otherId,sharedBy:"Robin"},false],
     [{...own,observed:new Date(Date.now()-181*86400000).toISOString()},false],
     [{...own,relationship:"child",member:randomUUID()},false],
   ] as const){
     const sealed=seal(config,key,{version:1,notes:[],details:[detail]});
     rpc.mockResolvedValue({data:{sealed,revision}});
-    expect((await store.profile()).hasPastime).toBe(expected);
+    const family = async () => ({revision:graphRevision,graph:{actor,edges:[],members:[
+      {id,name:"Sam",linked_user_id:actor,birthdate:null},
+      {id:otherId,name:"Robin",linked_user_id:partner,birthdate:null},
+    ]}});
+    expect((await store.profile(undefined, family)).hasPastime).toBe(expected);
   }
+});
+
+it("delivers the generic fallback for a malformed invitation without disclosing a hobby", async () => {
+  const { drainWhatsApp } = await import("../worker");
+  const secret = randomBytes(32).toString("hex");
+  try {
+    for (const [name, value] of Object.entries({
+      APP_SECRET: secret, VERIFY_TOKEN: secret, ACCESS_TOKEN: secret, DATA_KEY: secret,
+      NUMBER: "49123456789", PHONE_NUMBER_ID: "123", GRAPH_VERSION: "v23.0",
+    })) vi.stubEnv("WHATSAPP_" + name, value);
+    vi.stubEnv("ORDILO_AGENT_LEARNING_BINDING", "0");
+    const config = whatsappConfig()!;
+    const job = { id: 1, lease: randomUUID(), binding: randomUUID(), event_key: "test" };
+    const auth = { actor, family: randomUUID(), scopes: ["tasks.read"] };
+    const key = "memory:" + JSON.stringify([job.binding, actor, auth.family, auth.scopes]);
+    const sealed = seal(config, key, { version: 1, notes: [], details: [
+      { member: id, kind: "hobby", relationship: "self", value: "Töpfern", observed: new Date().toISOString() },
+    ] });
+    const row = { sealed, revision: randomUUID(), context_revision: randomUUID(), family_revision: randomUUID() };
+    const rpc = vi.fn().mockResolvedValueOnce({ data: row });
+    const store = memoryStore({ rpc } as never, config, job, auth);
+    const answer = await store.recall({ field: "hobby", relative: "self", person: null, weekday: null,
+      activity: null, language: "de", suggest: "Missing placeholder" }, "Was kann ich machen?", config.number);
+    expect(answer).toMatchObject({ text: expect.stringContaining("Spaziergang"), memoryRevision: row.revision,
+      contextRevision: row.context_revision, familyMemoryRevision: row.family_revision });
+    const send = vi.fn().mockResolvedValue(Response.json({ messages: [{ id: "sent" }] }));
+    vi.stubGlobal("fetch", send);
+    rpc.mockResolvedValueOnce({ data: { ...job, phase: "outbox", received_at: new Date().toISOString(),
+      subject: digest(config, "sender", config.number), payload: seal(config, "outbox:test", { ...answer, to: config.number }) } })
+      .mockResolvedValueOnce({ data: auth }).mockResolvedValueOnce({ data: row })
+      .mockResolvedValueOnce({ data: true }).mockResolvedValueOnce({ data: null });
+    await drainWhatsApp({ rpc } as never);
+    expect(send).toHaveBeenCalledOnce();
+    expect(send.mock.calls[0][1].body).not.toContain("Töpfern");
+  } finally { vi.unstubAllEnvs(); vi.unstubAllGlobals(); }
 });

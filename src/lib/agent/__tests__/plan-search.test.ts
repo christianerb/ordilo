@@ -71,3 +71,21 @@ it("does not revive a retired decision through a duplicate note", () => {
       .toEqual(versions.length === 2 ? [changed.statement] : []);
   }
 });
+
+it("keeps implicit follow-ups on the authorized child's trip without switching to the parent's train", () => {
+  const parentTrip = { ...item, statement: "Mein Zug fährt um 8 Uhr." };
+  const childTrip = { ...item, event: "b".repeat(64), statement: "Isas Zug fährt um 12 Uhr." };
+  const data = { ...memory, plans: [
+    { ...memory.plans![0], versions: [parentTrip] },
+    { ...memory.plans![1], versions: [childTrip] },
+  ] };
+  const previous = { ...q, subject: "previous" as const };
+  const ask = "Wann fährt der?";
+  expect(scopedPlans(data, graph, ask, previous, now, childTrip.event).map(p => p.statement)).toEqual([childTrip.statement]);
+  expect(scopedPlans(data, { ...graph, edges: [] }, ask, previous, now, childTrip.event)).toEqual([]);
+  expect(scopedPlans(data, graph, ask, previous, now)).toEqual([]);
+  expect(scopedPlans(data, graph, "Und Kai?", previous, now, childTrip.event)).toEqual([]);
+  expect(scopedPlans(data, graph, ask, previous, new Date(item.expires), childTrip.event)).toEqual([]);
+  expect(scopedPlans(data, graph, ask, { ...previous, subject: "self" }, now, childTrip.event)
+    .map(p => p.statement)).toEqual([parentTrip.statement]);
+});

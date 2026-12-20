@@ -303,7 +303,7 @@ it.each([true, false])("only forces a hidden plan lookup when a visible correcti
   const question = "Wir nehmen doch den Zug statt der Fähre.";
   vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
     expect(JSON.parse(input.message).previous?.question).toBe(visible ? question : undefined);
-    expect(input.instructions.includes("MUSST du recallPrivate")).toBe(!visible);
+    expect(input.instructions.includes("MUSST du recallPrivate mit subject previous")).toBe(!visible);
     return { kind: "answer", text: "Die Abfahrt ist noch offen." };
   });
   await converse({ actor: "actor", profile: { ...profile, revision }, reads, received,
