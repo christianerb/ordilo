@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { randomBytes, randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
-import { open, seal } from "../config";
+import { digest, open, seal } from "../config";
 import { stageLearning } from "../learning";
 import { memoryKey } from "../memory";
 
@@ -46,9 +46,11 @@ it("stages the speaker's plan after a school question about an ungranted child",
         return {data:!!args.cipher && !!args.initial_memory};
       },
     }));
+    const initial = vi.fn();
     await stageLearning({rpc:lazyRpc} as unknown as Parameters<typeof stageLearning>[0],config,job,auth,
-      {command:"text",text:"Morgen fahre ich mit Sky an die Ostsee.",messageId:"message-2",to:config.number});
+      {command:"text",text:"Morgen fahre ich mit Sky an die Ostsee.",messageId:"message-2",to:config.number}, undefined, initial);
     const lazy = lazyRpc.mock.calls.find(([name]) => name==="wa_stage_learning");
+    expect(initial).toHaveBeenCalledWith(digest(config, "initial-memory", lazy![1].initial_memory!));
     expect(lazy?.[1]).toMatchObject({expected_revision:null,initial_memory:expect.any(String)});
     expect(open(config,"learning:test",lazy![1].cipher!)).toMatchObject({target:id,planOnly:true});
 

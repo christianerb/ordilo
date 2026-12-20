@@ -60,6 +60,7 @@ export const replySchema = z.object({
   conversational: z.boolean().optional(), calendarRead: z.boolean().optional(), calendarWrite: z.boolean().optional(),
   familyRevision: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   memoryRevision: z.uuid().optional(),
+  initialMemoryDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   contextRevision: z.uuid().optional(),
   familyMemoryRevision: z.uuid().optional(),
   expires: z.string().optional(),

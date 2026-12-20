@@ -267,6 +267,14 @@ export function shouldStageLearning(
 }
 
 async function processJob(client: Backend, config: Config, job: Job) {
+  async function drop(reason:
+    | "personal_revision" | "family_revision" | "family_graph" | "plan_guard" | "consent"
+    | "recipient" | "authorization" | "expired" | "file_access" | "archive" | "deadline"
+    | "watch_disabled" | "briefing" | "quiet" | "research_disabled" | "calendar_disabled" | "pilot_disabled"
+  ) {
+    await finish("dead");
+    console.info("whatsapp.reply_dropped", { reason, phase: job.phase });
+  }
   async function finish(outcome: string, content?: string) {
     const { data, error } = await client.rpc("wa_finish", { job: job.id, claim: job.lease, outcome, content });
     if (error || data !== true) throw new Error("Checkpoint failed");
@@ -275,13 +283,13 @@ async function processJob(client: Backend, config: Config, job: Job) {
     const payload = open(config, job.phase + ":" + job.event_key, job.payload);
     if (job.phase === "inbox") {
       const msg = inbound.parse(payload);
-      if (digest(config, "sender", msg.to) !== job.subject) return finish("dead");
+      if (digest(config, "sender", msg.to) !== job.subject) return drop("recipient");
       const auth = await authority(client, job);
       if (msg.afterFile) {
-        if (!job.binding || !auth || !conversationalPilot(job.binding, msg.to)) return finish("dead");
+        if (!job.binding || !auth || !conversationalPilot(job.binding, msg.to)) return drop("file_access");
         const access = await client.rpc("wa_file_access", { job: job.id, claim: job.lease, doc: msg.afterFile });
         if (access.error) throw Error("Follow-up check failed");
-        if (!access.data) return finish("dead");
+        if (!access.data) return drop("file_access");
       }
       const receipt = msg.messageId && !msg.part && !msg.afterFile && job.attempts === 1 &&
         job.binding && auth?.scopes.includes("tasks.read") && conversationalPilot(job.binding, msg.to) &&
@@ -299,7 +307,10 @@ async function processJob(client: Backend, config: Config, job: Job) {
       if (auth && job.binding && shouldStageLearning(job, msg, response, transcript)) {
         try {
           if (!msg.voice || (transcript && (process.env.ORDILO_AGENT_VOICE_CONFIRM !== "1" || response.text.length+transcript.length<900))) {
-            const button=await stageLearning(client,config,{...job,binding:job.binding},auth,msg,transcript);
+            const button=await stageLearning(client,config,{...job,binding:job.binding},auth,msg,transcript, initial => {
+              if (response?.conversational && !response.memoryRevision && !response.contextRevision)
+                response.initialMemoryDigest = initial;
+            });
             if (button && !response.buttons) {
               response.private=true;
               response.text+="\n\nHabe ich dich richtig verstanden? „"+transcript+"“ Zum Lernen bitte innerhalb von zehn Minuten bestätigen.";
@@ -359,22 +370,22 @@ async function processJob(client: Backend, config: Config, job: Job) {
     }
     const output = outbound.parse(payload);
     const recipient=output.private ? await authority(client,job) : undefined;
-    if (digest(config, "sender", output.to) !== job.subject ||
-        (output.private && !recipient) ||
-        Date.now() >= Date.parse(job.received_at) + 86400000 - 10000) return finish("dead");
-    if (output.expires && Date.parse(output.expires) <= Date.now()) return finish("dead");
+    if (digest(config, "sender", output.to) !== job.subject) return drop("recipient");
+    if (output.private && !recipient) return drop("authorization");
+    if (Date.now() >= Date.parse(job.received_at) + 86400000 - 10000) return drop("expired");
+    if (output.expires && Date.parse(output.expires) <= Date.now()) return drop("expired");
     if (output.permissionStatus) {
       const current = await authority(client, job);
-      if (!job.binding || !current) return finish("dead");
+      if (!job.binding || !current) return drop("authorization");
       const consent = (await getAiDataSharingStatus(current.actor, client)) === "granted";
       output.text = permissions(job.binding, output.to, current.scopes, consent);
     }
-    if (output.learnedPlan && (!job.binding || !learningFeatureEnabled(job.binding) || !output.familyRevision || !output.memoryRevision || !output.expires || !Number.isFinite(Date.parse(output.expires)))) return finish("dead");
-    if (output.watch && (!job.binding || !watchesEnabled(job.binding,output.to))) return finish("dead");
+    if (output.learnedPlan && (!job.binding || !learningFeatureEnabled(job.binding) || !output.familyRevision || (!output.memoryRevision && !output.familyMemoryRevision) || !output.expires || !Number.isFinite(Date.parse(output.expires)))) return drop("plan_guard");
+    if (output.watch && (!job.binding || !watchesEnabled(job.binding,output.to))) return drop("watch_disabled");
     if (output.briefing) {
       const current = await authority(client, job);
       if (!job.binding || !current?.scopes.includes("tasks.read") || !output.reminder || !output.deferred ||
-          !output.expires || !conversationalPilot(job.binding, output.to)) return finish("dead");
+          !output.expires || !conversationalPilot(job.binding, output.to)) return drop("briefing");
       const { dailyBriefing } = await import("@/lib/agent/briefing");
       const { briefingCalendar } = await import("@/lib/agent/availability");
       const { memoryStore } = await import("./memory");
@@ -387,7 +398,7 @@ async function processJob(client: Backend, config: Config, job: Job) {
         const { watchHint }=await import("@/lib/agent/watch");
         const hint=await watchHint(output.briefing,reads,routines.items,new Date(output.expires),dayCal);
         console.info("whatsapp.watch",{outcome:hint?"conflict":"quiet"});
-        if (!hint) return finish("dead");
+        if (!hint) return drop("quiet");
         output.text=hint;
       } else {
         const briefing=await dailyBriefing(
@@ -400,76 +411,79 @@ async function processJob(client: Backend, config: Config, job: Job) {
       output.calendarRead = calendarRead;
       output.familyRevision = routines.familyRevision;
       output.memoryRevision = routines.revision;
+      output.familyMemoryRevision = routines.familyMemoryRevision;
       output.contextRevision = routines.contextRevision;
     }
     if (job.research_parent && (!job.binding || !conversationalPilot(job.binding, output.to) ||
-        !webSearchEnabled())) return finish("dead");
-    if (output.calendarRead && (!job.binding || !calendarReadEnabled(job.binding))) return finish("dead");
+        !webSearchEnabled())) return drop("research_disabled");
+    if (output.calendarRead && (!job.binding || !calendarReadEnabled(job.binding))) return drop("calendar_disabled");
     if (output.calendarWrite) {
       if (!job.binding || !calendarWriteFeatureEnabled(job.binding) ||
-          !conversationalPilot(job.binding, output.to)) return finish("dead");
+          !conversationalPilot(job.binding, output.to)) return drop("calendar_disabled");
       const consent = await client.rpc("wa_memory_read", { job: job.id, claim: job.lease });
       if (consent.error) throw Error("Consent unavailable");
-      if (!consent.data) return finish("dead");
+      if (!consent.data) return drop("consent");
     }
-    if (output.conversational || output.memoryRevision) {
-      if (!job.binding || !(output.conversational ? conversationalPilot(job.binding, output.to) : whatsappPilot(job.binding))) return finish("dead");
+    if (output.conversational || output.memoryRevision || output.familyMemoryRevision) {
+      if (!job.binding || !(output.conversational ? conversationalPilot(job.binding, output.to) : whatsappPilot(job.binding))) return drop("pilot_disabled");
       const consent = await client.rpc("wa_memory_read", { job: job.id, claim: job.lease });
       if (consent.error) throw Error("Consent unavailable");
-      if (!consent.data) return finish("dead");
+      if (!consent.data) return drop("consent");
       const useContextRev = !output.learnedPlan && output.contextRevision !== undefined && consent.data.context_revision !== undefined;
       const liveRev = useContextRev ? (consent.data.context_revision ?? null) : (consent.data.revision ?? null);
       const expectedRev = useContextRev ? (output.contextRevision ?? null) : (output.memoryRevision ?? null);
-      if (liveRev !== expectedRev) return finish("dead");
-      if (output.familyMemoryRevision && consent.data.family_revision !== undefined) {
-        const liveFamRev = output.learnedPlan || consent.data.family_context_revision === undefined
-          ? (consent.data.family_revision ?? null)
-          : (consent.data.family_context_revision ?? null);
-        if (liveFamRev !== output.familyMemoryRevision) return finish("dead");
-      }
+      // Staging the first message can create an empty personal row after planning.
+      // Accept only this job's exact ciphertext, never another writer's initialization.
+      const initializedHere = expectedRev === null && !!output.initialMemoryDigest &&
+        !!consent.data.revision && consent.data.context_revision == null && !!consent.data.sealed &&
+        digest(config, "initial-memory", consent.data.sealed) === output.initialMemoryDigest;
+      if (liveRev !== expectedRev && !initializedHere) return drop("personal_revision");
+      // Context revisions survive automatic learning. Content revisions do not.
+      if (output.familyMemoryRevision && consent.data.family_revision !== output.familyMemoryRevision)
+        return drop("family_revision");
     }
-    if ((output.deferred || output.fileSearch) && (!job.binding || !conversationalPilot(job.binding, output.to))) return finish("dead");
+    if ((output.deferred || output.fileSearch) && (!job.binding || !conversationalPilot(job.binding, output.to))) return drop("pilot_disabled");
     if (output.familyRevision) {
-      if (!job.binding || !output.conversational) return finish("dead");
+      if (!job.binding || !output.conversational) return drop("family_graph");
       const current = await authority(client, job);
       if (!current || (await loadFamily(client,config,job.binding,output.to,current))?.revision !== output.familyRevision)
-        return finish("dead");
+        return drop("family_graph");
     }
     if (output.archiveMember && (!output.archiveDoc || !output.familyRevision || !output.calendarRead || !output.fileSearch))
-      return finish("dead");
+      return drop("archive");
     if (output.archiveDoc) {
       const current = await authority(client, job);
       if (!current || !job.binding || !await archiveAllowed(client, { ...job, binding: job.binding }, current,
-        output.archiveDoc, output.text, output.archiveMember)) return finish("dead");
+        output.archiveDoc, output.text, output.archiveMember)) return drop("archive");
     }
     if (output.statusFile) {
       const status = await client.rpc("wa_file_status_allowed", { job: job.id, claim: job.lease, doc: output.statusFile });
       if (status.error) throw Error("File status check failed");
-      if (!status.data) return finish("dead");
+      if (!status.data) return drop("file_access");
     }
     if (output.fileRef) {
-      if (!job.binding || !extendedPilot(job.binding, output.to)) return finish("dead");
+      if (!job.binding || !extendedPilot(job.binding, output.to)) return drop("file_access");
       const { data, error } = await client.rpc("wa_file_access", { job: job.id, claim: job.lease, doc: output.fileRef });
       if (error) throw new Error("File check failed");
-      if (!data) return finish("dead");
+      if (!data) return drop("file_access");
     }
     let reminderDue = 0;
     if (output.reminder) {
       const deadline = await client.rpc("wa_reminder_deadline", { job: job.id, claim: job.lease });
       if (deadline.error) throw Error("Reminder check failed");
       reminderDue = Date.parse(deadline.data ?? "");
-      if (!(reminderDue > Date.now())) return finish("dead");
+      if (!(reminderDue > Date.now())) return drop("deadline");
     }
-    if (output.watch && output.briefing && !watchDispatch(new Date())) return finish("dead");
+    if (output.watch && output.briefing && !watchDispatch(new Date())) return drop("deadline");
     if (output.proposedSlot && output.buttons && recipient && job.binding && watchesEnabled(job.binding,output.to)) {
       const hint=await proposalHint(client,config,{...job,binding:job.binding},recipient,output.to,output.proposedSlot);
-      if (output.expires && Date.parse(output.expires)<=Date.now()) return finish("dead");
+      if (output.expires && Date.parse(output.expires)<=Date.now()) return drop("expired");
       if (hint && output.text.length+hint.length+2<=1024) {
         output.text=hint+"\n\n"+output.text;
         console.info("whatsapp.proposal_hint",{outcome:"included"});
       }
     }
-    if (output.expires && Date.parse(output.expires) <= Date.now()) return finish("dead");
+    if (output.expires && Date.parse(output.expires) <= Date.now()) return drop("expired");
     const sent = await deliver(config, output.to, output, job.attempts);
     if (!sent) return finish("retry");
     // A delayed confirmation can land inside the dispatch window. Wake only

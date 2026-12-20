@@ -311,9 +311,9 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       const result = await dailyBriefing(day, reads, routines.items,
         calendarRead ? () => briefingCalendar(client, auth.family, day) : undefined, planning, new Date(), routines.preferences,
         { birthdays: routines.birthdays, plans: routines.plans, resolveTaskAssignees });
-      const hasPlans = routines.plans.length > 0 && !!routines.plansExpires && !!routines.familyRevision && !!routines.revision;
+      const hasPlans = routines.plans.length > 0 && !!routines.plansExpires && !!routines.familyRevision && !!(routines.revision || routines.familyMemoryRevision);
       return { ...result, private: true, conversational: true, calendarRead,
-        familyRevision: routines.familyRevision, memoryRevision: routines.revision, contextRevision: routines.contextRevision,
+        familyRevision: routines.familyRevision, familyMemoryRevision: routines.familyMemoryRevision, memoryRevision: routines.revision, contextRevision: routines.contextRevision,
         ...(hasPlans ? { learnedPlan: true, expires: routines.plansExpires } : {}) };
     }
     if (week) {
@@ -328,9 +328,9 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         { birthdaysByDay: weekCtx.birthdaysByDay, plans: weekCtx.plans, resolveTaskAssignees },
         weekCtx.preferences,
       );
-      const hasPlans = weekCtx.plans.length > 0 && !!weekCtx.plansExpires && !!weekCtx.familyRevision && !!weekCtx.revision;
+      const hasPlans = weekCtx.plans.length > 0 && !!weekCtx.plansExpires && !!weekCtx.familyRevision && !!(weekCtx.revision || weekCtx.familyMemoryRevision);
       return { ...result, private: true, conversational: true, calendarRead,
-        familyRevision: weekCtx.familyRevision, memoryRevision: weekCtx.revision, contextRevision: weekCtx.contextRevision,
+        familyRevision: weekCtx.familyRevision, familyMemoryRevision: weekCtx.familyMemoryRevision, memoryRevision: weekCtx.revision, contextRevision: weekCtx.contextRevision,
         ...(hasPlans ? { learnedPlan: true, expires: weekCtx.plansExpires } : {}) };
     }
     const focus = profilesAllowed(job.binding, msg.to) && !job.research_parent && !msg.part
@@ -347,7 +347,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           allowFamilyDocuments: archiveEnabled(job.binding) && calendarReadEnabled(job.binding),
           allowRecall:currentProfile.allowRecall,
           previousPlan:!!context && !msg.context && (context.planFocus
-            ? context.planFocus.memory===currentProfile.contextRevision
+            ? context.planFocus.memory===currentProfile.contextRevision && !!currentProfile.activePlanEvents?.includes(context.planFocus.event)
             : !!history?.data?.source && !!currentProfile.activePlanEvents?.includes(history.data.source)),
           isolated: !!(msg.forwarded || msg.afterFile || msg.run),
           previousPastimeIdea:!!context?.suggestedPastime && !!focus && !msg.context && focusMatch,
@@ -386,7 +386,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
             if (names.error || !names.data) throw Error("Privacy filter unavailable");
             return [...protectedNames(auth.actor, names.data), ...currentProfile.privateNames];
           },
-          previous: context?.exchange, profile: { preferences: currentProfile.preferences, revision: currentProfile.revision, contextRevision: currentProfile.contextRevision },
+          previous: context?.exchange, profile: { personalRevision: currentProfile.personalRevision, preferences: currentProfile.preferences, revision: currentProfile.revision, contextRevision: currentProfile.contextRevision },
         });
         if (job.research_parent) {
           if (!answer?.text) throw new PlanningError("Missing research result");
@@ -397,10 +397,10 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
               return await checkpoint(client, config, job, msg.to, msg.text, results, currentProfile.revision);
             }
             return { private: true, text: results.map((r, i) => (i + 1) + ". " + r).join("\n\n"),
-              conversational: true, memoryRevision: currentProfile.revision ?? undefined, contextRevision: currentProfile.contextRevision ?? undefined };
+              conversational: true, memoryRevision: currentProfile.personalRevision ?? undefined, contextRevision: currentProfile.contextRevision ?? undefined };
           }
           return { private: true, text: "Zu deiner Recherche\n" + answer.text, conversational: true,
-            memoryRevision: currentProfile.revision ?? undefined, contextRevision: currentProfile.contextRevision ?? undefined };
+            memoryRevision: currentProfile.personalRevision ?? undefined, contextRevision: currentProfile.contextRevision ?? undefined };
         }
         if (answer?.privateQuery) return memoryStore(client,config,job,auth).retrieve(
           answer.privateQuery,msg.text,msg.to,currentProfile.revision,

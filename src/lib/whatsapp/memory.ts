@@ -81,12 +81,12 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
   function contextRev(row: { revision?: string | null; context_revision?: string | null }): string | null {
     return row.context_revision !== undefined ? (row.context_revision ?? null) : (row.revision ?? null);
   }
-  function familyMemRev(row: { family_revision?: string | null; family_context_revision?: string | null }, strict = false): string | undefined {
-    if (row.family_revision === undefined) return undefined;
-    const rev = strict || row.family_context_revision === undefined
-      ? row.family_revision
-      : row.family_context_revision;
-    return rev ?? undefined;
+  function snapshot(row: { revision?: string | null; context_revision?: string | null; family_revision?: string | null }) {
+    return {
+      memoryRevision: row.revision ?? undefined,
+      contextRevision: contextRev(row) ?? undefined,
+      familyMemoryRevision: row.family_revision ?? undefined,
+    };
   }
   function fitText(value: string) {
     return value.length > 3900 ? value.slice(0, 3850).trimEnd() + "\n… (gekürzt)" : value;
@@ -130,7 +130,6 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
   }
   async function about(name: string, to: string) {
     const row = await load();
-    const { revision } = row;
     const ctxRev = contextRev(row);
     const memory = decode(row);
     const family = await loadFamily(client,config,job.binding,to,auth);
@@ -139,7 +138,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     const result = editMemory(memory, command, new Date(), family?.graph);
     return { private: true, text: result.text.length > 3900 ? "Welche Angabe suchst du genau?" : result.text,
       refs: family ? focusFor(command,memory.notes,family,ctxRev,result.schoolMember) : undefined,
-      familyRevision: family?.revision, conversational: true, memoryRevision: revision ?? undefined, contextRevision: ctxRev ?? undefined };
+      familyRevision: family?.revision, conversational: true, ...snapshot(row) };
   }
   async function hasSubject(name: string, to: string) {
     const row = await load();
@@ -153,7 +152,6 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
   }
   async function reference(query: FamilyReference, current: string, to: string, focus?: Focus): Promise<Reply> {
     const row = await load();
-    const { revision } = row;
     const ctxRev = contextRev(row);
     const family = await loadFamily(client,config,job.binding,to,auth);
     const memory = decode(row);
@@ -162,7 +160,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     const result = editMemory(memory,command,new Date(),family.graph);
     return { private: true, conversational: true, text: result.text.length > 3900 ? "Welche Angabe suchst du?" : result.text,
       refs: focusFor(command,memory.notes,family,ctxRev,result.schoolMember),
-      familyRevision: family.revision, memoryRevision: revision ?? undefined, contextRevision: ctxRev ?? undefined };
+      familyRevision: family.revision, ...snapshot(row) };
   }
   async function recall(query:DetailRead|undefined,current:string,to:string,focus?:Focus):Promise<Reply> {
     const row=await load();
@@ -180,23 +178,20 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     const origin=!query && focus && explainRecall(focus,current,family,memory,ctxRev??revision,now);
     const refs=result ? {suggestedPastime:query?.suggest ? true as const : undefined,visible:[],more:false,filter:{match:null,from:null,through:null},
       familyFocus:{person:result.person,day:result.day,activity:result.activity,graph:family.revision,memory:ctxRev,evidence:result.evidence}} : undefined;
-    return {private:true,conversational:true,familyRevision:family.revision,memoryRevision:revision??undefined,contextRevision:ctxRev??undefined,familyMemoryRevision:familyMemRev(row),refs,
+    return {private:true,conversational:true,familyRevision:family.revision,...snapshot(row),refs,
       text:result?.text || origin || (query?"Für wen suchst du die Angabe? Ich finde gerade nichts Eindeutiges."
         :"Ich kann die Herkunft gerade nicht mehr sicher zuordnen.")};
   }
   async function summary(query: FamilySummary, current: string, to: string): Promise<Reply> {
     const row = await load();
-    const { revision } = row;
-    const ctxRev = contextRev(row);
     const family = await loadFamily(client,config,job.binding,to,auth);
     if (!family) return { private: true, text: "Ich kann hier keine Familienprofile lesen." };
     const text = summarizeFamily(query,current,family.graph,decode(row).notes);
     return { private: true, conversational: true, text: text.length > 3900 ? "Bitte grenze die Frage ein." : text,
-      familyRevision: family.revision, memoryRevision: revision ?? undefined, contextRevision: ctxRev ?? undefined };
+      familyRevision: family.revision, ...snapshot(row) };
   }
   async function path(query: z.infer<typeof familyPath>, current: string, to: string): Promise<Reply> {
     const row = await load();
-    const { revision } = row;
     const ctxRev = contextRev(row);
     const family = await loadFamily(client,config,job.binding,to,auth);
     const member = family && resolveSubject(family.graph,query,current);
@@ -210,7 +205,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     const text=result.text;
     return { private: true, conversational: true, text: text.length > 3900 ? "Welche Angabe suchst du?" : text,
       refs: focusFor(command,memory.notes,family,ctxRev,result.schoolMember),
-      familyRevision: family.revision, memoryRevision: revision ?? undefined, contextRevision: ctxRev ?? undefined };
+      familyRevision: family.revision, ...snapshot(row) };
   }
   async function handle(command: MemoryCommand, to: string, continuation?: { focus: Focus; current: string }, current = "", offer?:{graph:string;memory:string|null}): Promise<Reply | null> {
     const row = await load();
@@ -239,7 +234,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     if (plans.length && family && (revision || row.family_revision)) {
       return { private: true, conversational: true, learnedPlan: true,
         familyRevision: family.revision, memoryRevision: revision ?? undefined,
-        familyMemoryRevision: familyMemRev(row, true),
+        familyMemoryRevision: row.family_revision ?? undefined,
         expires: new Date(Math.min(...plans.map(p => Date.parse(p.expires)))).toISOString(),
         text: fitText(result.text) };
     }
@@ -251,22 +246,22 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
         if (refs?.familyFocus) {
           refs.familyFocus.gap=false;
           refs.familyFocus.evidence=evidence.routine.evidence;
-          return {private:true,conversational:true,familyRevision:family.revision,memoryRevision:revision??undefined,contextRevision:ctxRev??undefined,
+          return {private:true,conversational:true,familyRevision:family.revision,...snapshot(row),
             text:evidence.routine.text,refs};
         }
       }
       if (evidence?.document) return evidence.document;
       if (evidence?.occupancy) return { private:true, conversational:true, calendarRead:true,
-        familyRevision:family.revision, memoryRevision:revision ?? undefined, contextRevision:ctxRev ?? undefined,
+        familyRevision:family.revision, ...snapshot(row),
         refs:focusFor(command,memory.notes,family,ctxRev,result.schoolMember),
         text:result.text + " " + evidence.occupancy };
     }
     if (family && result.next === undefined) return { private: true, text: command.kind === "show" ? fitText(result.text) : (result.text.length > 3900 ? "Das sind viele Angaben. Nach wem suchst du?" : result.text),
       refs: focusFor(command,memory.notes,family,ctxRev,result.schoolMember),
-      familyRevision: family.revision, conversational: true, memoryRevision: revision ?? undefined, contextRevision: ctxRev ?? undefined };
+      familyRevision: family.revision, conversational: true, ...snapshot(row) };
     const response = { private: true, text: offer && command.kind==="learningOff"
       ? "Alles klar, dann bleibt das automatische Lernen aus." : result.text };
-    if (result.next === undefined) return { ...response, memoryRevision: revision ?? undefined, contextRevision: ctxRev ?? undefined };
+    if (result.next === undefined) return { ...response, ...snapshot(row) };
     const supportsShared = row.family_revision !== undefined;
     const content = seal(config, "outbox:" + job.event_key, { ...response, to });
     if (supportsShared) {
@@ -303,7 +298,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     catch { return false; }
   }
   async function retrieve(query:PrivateQuery,text:string,to:string,expected:string|null,turn?:{
-    previous?:string;focus?:{event:string;memory:string;graph:string};hints:boolean
+    previous?:string;focus?:{event:string;memory:string|null;graph:string};hints:boolean
   }):Promise<Reply> {
     const row=await load();
     const {revision}=row;
@@ -314,7 +309,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     const enabled = learningFeatureEnabled(job.binding);
     const family = await loadFamily(client,config,job.binding,to,auth);
     const local = family ? scopedLocalEvidence(memory, family.graph, text, query) : [];
-    const base={private:true,conversational:true,memoryRevision:revision??undefined,contextRevision:ctxRev??undefined,familyMemoryRevision:familyMemRev(row, true)};
+    const base={private:true,conversational:true,...snapshot(row)};
     const makeRefs=(answerText:string)=>{
       const r=remember(text,answerText,ctxRev);
       r.exchange.received=new Date().toISOString();
@@ -333,7 +328,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
         turn?.hints && memory.planHints !== false && !query.history,
         query.history ? undefined : focus);
       if (hit && Date.parse(hit.expires)>Date.now()) return {...base,familyRevision:family.revision,expires:hit.expires,learnedPlan:true,
-        refs:query.history || !ctxRev ? undefined : {visible:[],more:false,filter:{match:null,from:null,through:null},
+        refs:query.history ? undefined : {visible:[],more:false,filter:{match:null,from:null,through:null},
           planFocus:{event:hit.event,memory:ctxRev,graph:family.revision}},
         watch:hit.watch,text:hit.text};
     }
@@ -355,6 +350,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       hasDetails:!!memory.details?.length,
       privateNames: familyFacts(memory.notes).map(f => f.person),
       preferences: publicProfile(memory),
+      personalRevision: revision ?? null,
       revision: revision ?? row.family_revision ?? null,
       contextRevision: contextRev(row),
     };
@@ -423,6 +419,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       birthdays,
       plans,
       plansExpires,
+      familyMemoryRevision: row.family_revision ?? undefined,
       familyRevision: family?.revision,
       initiative,
       preferences: { short, emojis, tone },
@@ -453,6 +450,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       birthdaysByDay,
       plans,
       plansExpires,
+      familyMemoryRevision: row.family_revision ?? undefined,
       familyRevision: family?.revision,
       preferences: { short, emojis, tone },
       revision: revision ?? undefined,
@@ -480,7 +478,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       summary,
       hasMemory: summary.length > 0,
       familyRevision: family?.revision,
-      familyMemoryRevision: familyMemRev(row),
+      familyMemoryRevision: row.family_revision ?? undefined,
     };
   }
   return { retrieve, planningRoutines, recall, reference, hasSubject, hasProfile, summary, path, about, preferences, handle, hamburg, profile, routines, weekContext, sharedContext };

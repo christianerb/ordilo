@@ -63,7 +63,11 @@ export function scopedLocalEvidence(memory: Memory, graph: FamilyGraph, text: st
   if (!person) return [];
   const names = graph.members.map(m => m.name);
   const isSelf = person.linked_user_id === graph.actor;
+  // An old copy in notes must not outrank a correction or cancellation.
+  const retired = memory.plans?.find(grant => grant.memberId === person.id)?.versions
+    .filter(version => version.ended).map(version => words(version.statement).join(" ")) ?? [];
   return localEvidence(memory, text, query.anchor).filter(span => {
+    if (retired.includes(words(span).join(" "))) return false;
     const mentionsOther = namesOtherPerson(span, names, key(person.name));
     if (isSelf) return !mentionsOther || selfReference.test(span);
     return !mentionsOther && mentionsName(span, person.name);

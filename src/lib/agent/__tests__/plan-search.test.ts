@@ -57,3 +57,17 @@ it("compares competing lexical and semantic rankings for the same query", () => 
     rankPlans("Fahrrad", candidates, vectors, mode)[0].statement);
   expect(winners).toEqual(["Fahrrad","Bus","Fahrrad"]);
 });
+
+it("does not revive a retired decision through a duplicate note", () => {
+  const prior = { ...item, statement: "Wir nehmen die Fähre zur Wolkeninsel.", ended: "2026-03-03T00:00:00Z" };
+  const changed = { ...item, event: "b".repeat(64), statement: "Wir nehmen den Zug zur Wolkeninsel.", observed: prior.ended };
+  const query = { ...q, subject: "self" as const, anchor: "Wolkeninsel" };
+  const question = "Wie kommen wir zur Wolkeninsel?";
+  for (const versions of [[prior, changed], [prior]]) {
+    const state = { ...memory, notes: [prior.statement.slice(0, -1), "Die Karte der Wolkeninsel liegt im Regal."],
+      plans: [{ ...memory.plans![0], versions }] };
+    expect(scopedLocalEvidence(state, graph, question, query)).toEqual([state.notes[1]]);
+    expect(scopedPlans(state, graph, question, query, now).map(plan => plan.statement))
+      .toEqual(versions.length === 2 ? [changed.statement] : []);
+  }
+});

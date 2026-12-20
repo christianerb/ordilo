@@ -16,7 +16,7 @@ const dates = z.strictObject({ from: z.iso.date(), through: z.iso.date() });
 const singleDay = z.strictObject({ day: z.iso.date() });
 const docQuery = z.strictObject({ query: z.string().trim().min(2).max(160) });
 const holiday = holidayRequest.omit({ write: true });
-type Profile = { preferences: ReturnType<typeof publicProfile>; revision: string | null; contextRevision?: string | null };
+type Profile = { personalRevision?: string | null; preferences: ReturnType<typeof publicProfile>; revision: string | null; contextRevision?: string | null };
 export type DaySlots = {
   hasAllDay: boolean;
   busyIntervals: { start: string; end: string }[];
@@ -320,7 +320,7 @@ Wenn die letzte Ferienauskunft in den Kalender soll, nutze direkt holidayProposa
     if (recent.length) refs.exchange.earlier = recent;
   }
   if (periods.size === 1 && !sources.size) refs.exchange.holiday = periods.get(publicPeriod);
-  return { private: true, text: answer, memoryRevision: revision ?? undefined,
+  return { private: true, text: answer, memoryRevision: (input.profile.personalRevision === undefined ? revision : input.profile.personalRevision) ?? undefined,
     contextRevision: windowRevision ?? undefined,
     familyRevision: familyContextRead ? familyContextRevision : undefined,
     familyMemoryRevision: familyContextRead ? familyContextMemRevision : undefined,

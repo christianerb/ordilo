@@ -78,3 +78,45 @@ it("keeps a child's corrected trip current across parents, channels and days", (
     expect(plansAt(dayThree, viewer, new Date("2026-05-05T12:00:00Z"))).toEqual([]);
   }
 });
+
+it("keeps thirty days of alternating parent updates isolated across three children", () => {
+  const members = ["Jona", "Kim", "Mira", "Noa", "Sam"].map((name, i) => ({
+    name, id: crypto.randomUUID(), linked_user_id: i < 2 ? crypto.randomUUID() : null, birthdate: null,
+  }));
+  const children = members.slice(2);
+  const parents = members.slice(0, 2);
+  const edges = children.flatMap(child => parents.map(parent => ({
+    member_id: child.id, related_member_id: parent.id, role: "Kind",
+  })));
+  const viewers = parents.map(parent => ({ actor: parent.linked_user_id!, members, edges }));
+  const current = new Map<string, { event: string; statement: string }>();
+  let shared = splitMemory(initial).shared;
+  for (let day = 0; day < 30; day++) {
+    const time = new Date(Date.UTC(2026, 3, day + 1, 10));
+    const child = children[day % children.length];
+    const writer = viewers[day % 2];
+    const event = (day + 1).toString(16).padStart(64, "0");
+    const previous = current.get(child.id);
+    const cancel = !!previous && day % 5 === 0;
+    const statement = child.name + (cancel ? " sagt ab." : day % 2 ? " fährt mit dem Zug." : " nimmt den Bus.");
+    const update = revisePlan(mergeMemory(null, shared), writer, child.id, time, {
+      source: day % 2 ? "confirmed_transcript" : "text", event, topic: "Ausflug", statement,
+      observed: time.toISOString(), replaces: previous?.event, cancel,
+    });
+    expect(update).toBeDefined();
+    shared = splitMemory(update!).shared;
+    if (cancel) current.delete(child.id);
+    else current.set(child.id, { event, statement });
+
+    for (const viewer of viewers) {
+      const loaded = mergeMemory(null, shared);
+      const active = plansAt(loaded, viewer, time);
+      for (const member of children) {
+        const expected = current.get(member.id);
+        expect(active.filter(plan => plan.member === member.id).map(plan => [plan.event, plan.statement]))
+          .toEqual(expected ? [[expected.event, expected.statement]] : []);
+      }
+      expect(plansAt(loaded, { ...viewer, edges: [] }, time)).toEqual([]);
+    }
+  }
+});

@@ -71,20 +71,20 @@ export function eligibleHouseholdMessage(msg: Inbound) {
 }
 
 // Stage only an encrypted copy of the user's own eligible turn. No model in the delivery path.
-export async function stageLearning(client:Client, config:Config, job:Job, auth:Auth, message:Inbound, transcript?:string) {
+export async function stageLearning(client:Client, config:Config, job:Job, auth:Auth, message:Inbound, transcript?:string, onInitial?: (digest: string) => void) {
   if (!enabled(job.binding,message.to)) return;
   const controller=new AbortController();
   const timeout=setTimeout(()=>controller.abort(),750);
   try {
     return await Promise.race([
-      prepareLearning(client,config,job,auth,message,controller.signal,transcript),
+      prepareLearning(client,config,job,auth,message,controller.signal,transcript,onInitial),
       new Promise<undefined>(resolve=>controller.signal.addEventListener("abort",()=>resolve(undefined),{once:true})),
     ]);
   } finally {clearTimeout(timeout);}
 }
 
 async function prepareLearning(client:Client, config:Config, job:Job, auth:Auth, message:Inbound,
-  signal:AbortSignal, transcript?:string) {
+  signal:AbortSignal, transcript?:string, onInitial?: (digest: string) => void) {
   const voice=!!message.voice;
   if (voice && !transcript) return;
   const msg:Inbound=voice ? {...message,voice:undefined,text:transcript!,command:"text"} : message;
@@ -147,6 +147,8 @@ async function prepareLearning(client:Client, config:Config, job:Job, auth:Auth,
       ...(!data.family_revision ? { initial_family_memory: seal(familyMemoryCipherConfig(config), familyMemoryKey(auth.family), split!.shared) } : {}),
     } : {}),
   };
+  // The RPC can commit even if the client times out. Bind the outbox to this exact insert.
+  if (stageArgs.initial_memory) onInitial?.(digest(config, "initial-memory", stageArgs.initial_memory));
   const result=await client.rpc("wa_stage_learning", stageArgs).abortSignal(signal);
   if (result.error) throw Error("Learning unavailable");
   if (result.data && requireVoiceConfirm) return {id:"transcript:"+job.event_key,title:"Stimmt so"};

@@ -310,3 +310,19 @@ it.each([true, false])("only forces a hidden plan lookup when a visible correcti
     text: "Wann genau fährt der?", allowRecall: true, previousPlan: true,
     previous: visible ? { question, answer: "Also der Zug.", revision, received } : undefined });
 });
+
+it("does not use a shared revision as the recipient's personal delivery revision", async () => {
+  const shared = crypto.randomUUID();
+  vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+    expect(input.allowRecall).toBe(true);
+    await input.reads.familyContext.read({}, signal);
+    return { kind: "answer", text: "Der Zug." };
+  });
+  const result = await converse({
+    actor: "actor", reads, received, text: "Wie fahren wir?", allowRecall: true,
+    profile: { ...profile, revision: shared, personalRevision: null, contextRevision: null },
+    familyContext: async () => ({ hasMemory: true, summary: "Zug", familyMemoryRevision: shared }),
+  });
+  expect(result?.memoryRevision).toBeUndefined();
+  expect(result?.familyMemoryRevision).toBe(shared);
+});

@@ -251,3 +251,45 @@ it("wakes the sender immediately after checkpointing a delayed confirmation", as
     "wa_finish", "wa_release_reminders", "wa_claim_reminder", "wa_claim_job",
   ]);
 });
+
+it.each([
+  ["unchanged shared content with a separate context revision", "shared", true],
+  ["changed content despite unchanged context", "changed", false],
+  ["missing shared revision", "missing", false],
+  ["first turn initialized by this exact learning job", "initial", true],
+  ["different initial ciphertext", "other", false],
+  ["manual reset after initialization", "reset", false],
+] as const)("checks the correct memory snapshot for %s", async (_, scenario, allowed) => {
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP", "1");
+  const config = whatsappConfig()!;
+  const send = vi.fn().mockResolvedValue(Response.json({ messages: [{ id: "sent" }] }));
+  vi.stubGlobal("fetch", send);
+  const old = crypto.randomUUID();
+  const first = ["initial", "other", "reset"].includes(scenario);
+  const row = {
+    revision: id, context_revision: scenario === "reset" ? old : null,
+    sealed: scenario === "other" ? "unrelated" : "initial",
+    family_revision: scenario === "missing" ? undefined : id,
+    family_context_revision: old,
+  };
+  const expected = first
+    ? { initialMemoryDigest: digest(config, "initial-memory", "initial") }
+    : { memoryRevision: id, familyMemoryRevision: scenario === "changed" ? old : id };
+  rpc.mockResolvedValueOnce({ data: {
+    id: 1, subject: digest(config, "sender", number), binding: id, event_key: "e", lease: id,
+    received_at: new Date().toISOString(), phase: "outbox",
+    payload: seal(config, "outbox:e", { to: number, text: secret, private: true, conversational: true, ...expected }),
+  } }).mockResolvedValueOnce({ data: { actor: id, family: id, scopes: ["tasks.read"] } })
+    .mockResolvedValueOnce({ data: row }).mockResolvedValueOnce({ data: true }).mockResolvedValueOnce({ data: null });
+  const log = vi.spyOn(console, "info").mockImplementation(() => {});
+  try {
+    await drainWhatsApp({ rpc } as never);
+    expect(send).toHaveBeenCalledTimes(allowed ? 1 : 0);
+    expect(rpc.mock.calls[3][1].outcome).toBe(allowed ? "sent" : "dead");
+    if (!allowed) expect(log).toHaveBeenCalledWith("whatsapp.reply_dropped", {
+      reason: first ? "personal_revision" : "family_revision", phase: "outbox",
+    });
+    expect(JSON.stringify(log.mock.calls)).not.toContain(secret);
+    expect(JSON.stringify(log.mock.calls)).not.toContain(number);
+  } finally { log.mockRestore(); }
+});
