@@ -34,7 +34,20 @@ begin
   other:=public.wa_claim_learning();
   assert other is not null and (other->>'id')::bigint=n;
   assert other->>'family_memory'='original' and (other->>'family_revision')::uuid=l;
-  assert public.wa_complete_learning(n,(other->>'claim')::uuid,'personal','corrected');
+  -- A follow-up can arrive while a different worker is still saving the correction.
+  insert into public.wa_jobs(event_key,subject,binding,received_at,grants)
+    values('follow-up',h,b,now(),g);
+  -- A different chat can still make progress while this one waits.
+  insert into public.wa_jobs(event_key,subject,received_at) values('independent',repeat('c',64),now());
+  assert (public.wa_claim_job()->>'event_key') is not distinct from 'independent';
+  assert public.wa_claim_job() is null, 'follow-up can read the stale ferry';
+  update public.wa_jobs set lease=l where event_key='follow-up';
+  assert not public.wa_complete_learning(n,(other->>'claim')::uuid,'personal','corrected');
+  update public.wa_jobs set lease=null,phase='outbox' where event_key='follow-up';
+  assert not public.wa_complete_learning(n,(other->>'claim')::uuid,'personal','corrected');
+  update public.wa_jobs set phase='inbox' where event_key='follow-up';
+  assert public.wa_complete_learning(n,(other->>'claim')::uuid,'personal','corrected'), 'queued question blocks correction';
+  assert public.wa_claim_job()->>'event_key' = 'follow-up';
   assert (select sealed='corrected' from public.family_memory where family_id=f);
   assert public.wa_claim_learning() is null;
 end $$;

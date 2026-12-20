@@ -285,6 +285,7 @@ export async function runLearning(client:Client,config:Config) {
     const result=await client.rpc("wa_complete_learning", completeArgs);
     if (result.error) throw Error("Write unavailable");
     console.info("whatsapp.learning",{outcome:!result.data?"stale":(cipher || familyCipher)?"learned":"skipped"});
+    return result.data === true;
   } catch {
     // The short lease bounds retries. Never log text, provider errors or identities.
     console.warn("whatsapp.learning_failed");

@@ -1,6 +1,7 @@
 import { expect,it } from "vitest";
 import { scopedLocalEvidence,hasLocalHit,scopedPlans,localEvidence,rankPlans, type PrivateQuery } from "../plan-search";
-import type { Memory } from "../memory";
+import { memorySchema, type Memory } from "../memory";
+import { revisePlan, plansAt } from "../plan-history";
 
 const actor=crypto.randomUUID(), self=crypto.randomUUID(), child=crypto.randomUUID();
 const graph={actor,members:[{id:self,name:"Kai",linked_user_id:actor,birthdate:null},
@@ -88,4 +89,22 @@ it("keeps implicit follow-ups on the authorized child's trip without switching t
   expect(scopedPlans(data, graph, ask, previous, new Date(item.expires), childTrip.event)).toEqual([]);
   expect(scopedPlans(data, graph, ask, { ...previous, subject: "self" }, now, childTrip.event)
     .map(p => p.statement)).toEqual([parentTrip.statement]);
+});
+
+it("can answer a cancellation without reactivating the trip", () => {
+  const statement = "Wir haben die Tour abgesagt.";
+  const state = revisePlan(memory, graph, self, now, {
+    ...item, statement, event: "c".repeat(64), observed: now.toISOString(), replaces: item.event, cancel: true,
+  })!;
+  const query = { ...q, subject: "self" as const, anchor: "Tour" };
+  const lookup = (data: Memory) => scopedPlans(data, graph, "Findet die Tour statt?", query, now);
+  expect(plansAt(state, graph, now).filter(v => v.member === self)).toEqual([]);
+  expect(lookup(memorySchema.parse(state)).map(v => v.statement)).toEqual([statement]);
+  expect(scopedPlans(state, { ...graph, actor: crypto.randomUUID() }, "Tour?", query, now)).toEqual([]);
+  expect(scopedPlans(state, graph, "Tour?", query, new Date("2026-04-06"))).toEqual([]);
+  expect(scopedPlans(state, graph, "Wann?", { ...q, subject: "previous" }, now, item.event)).toEqual([]);
+  const resumed = revisePlan(state, graph, self, now, {
+    ...item, event: "d".repeat(64), observed: now.toISOString(), statement: "Die Tour findet doch statt.",
+  })!;
+  expect(lookup(resumed).map(v => v.statement)).toEqual(["Die Tour findet doch statt."]);
 });

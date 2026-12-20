@@ -11,6 +11,7 @@ const version = z.strictObject({
   source: z.enum(["text","confirmed_transcript"]),
   observed: z.iso.datetime(), expires: z.iso.datetime(),
   ended: z.iso.datetime().optional(),
+  cancelled: z.literal(true).optional(),
   sharedBy: z.string().min(1).max(40).optional(),
 });
 export const planGrant = z.strictObject({
@@ -58,6 +59,11 @@ export function controlPlans(memory: Memory, command: NonNullable<ReturnType<typ
 
 // Records live inside the existing authenticated ciphertext, never in the family document index.
 export function plansAt(memory: Memory, graph: FamilyGraph, now: Date, at = now) {
+  return decisionsAt(memory, graph, now, at).filter(v => !v.cancelled);
+}
+
+// Cancellations are answers to direct questions, never trips for a briefing.
+export function decisionsAt(memory: Memory, graph: FamilyGraph, now: Date, at = now) {
   if (at > now) return [];
   return (memory.plans ?? []).flatMap(g => {
     const member = authorizedMember(graph,g);
@@ -86,15 +92,18 @@ export function revisePlan(memory:Memory,graph:FamilyGraph,member:string,now:Dat
       time+lifetime<=now.getTime() || time<Date.parse(grant.since) || (grant.last && time<Date.parse(grant.last)) ||
       grant.versions.some(v=>v.event===input.event)) return;
   const versions=grant.versions.filter(v=>Date.parse(v.expires)>now.getTime());
-  const old=versions.find(v=>!v.ended && v.event===input.replaces);
+  const old=versions.find(v=>!v.ended && !v.cancelled && v.event===input.replaces);
   if ((input.cancel || input.replaces) && !old) return;
-  if (!input.cancel && versions.some(v=>!v.ended && v!==old && key(v.topic)===key(input.topic))) return;
-  const next=versions.map(v=>v===old ? {...v,ended:input.observed}:v);
-  if (!input.cancel) {
-    const {observed,statement,source,event,topic}=input;
-    if (!statement.trim() || !topic.trim() || masked(statement)!==statement || masked(topic)!==topic) return;
-    next.push(version.parse({observed,statement,source,event,topic,expires:new Date(time+lifetime).toISOString()}));
-  }
+  const {observed,statement,source,event} = input;
+  const topic = old?.topic ?? input.topic;
+  if (!statement.trim() || !topic.trim() || masked(statement)!==statement || masked(topic)!==topic) return;
+  const current = versions.find(v => !v.ended && key(v.topic) === key(topic));
+  if (current && current !== old && !current.cancelled) return;
+  const next = versions.map(v => v === current ? {...v, ended: observed} : v);
+  next.push(version.parse({
+    observed, statement, source, event, topic, expires: new Date(time + lifetime).toISOString(),
+    ...(input.cancel ? { cancelled: true } : {}),
+  }));
   while (next.length>8) {
     const retired=next.findIndex(v=>v.ended);
     next.splice(retired>=0?retired:0,1);

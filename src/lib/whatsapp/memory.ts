@@ -1,5 +1,5 @@
 import {hasLocalHit,scopedLocalEvidence,scopedPlans,searchPlans,type PrivateQuery} from "@/lib/agent/plan-search";
-import { plansAt } from "@/lib/agent/plan-history";
+import { decisionsAt, plansAt } from "@/lib/agent/plan-history";
 import { currentDetails } from "@/lib/agent/personal-details";
 import {days,readDetail,explainRecall,type DetailRead} from "@/lib/agent/recall";
 import { additionalEvidence } from "./family-evidence";
@@ -229,7 +229,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       : command.kind === "learningStatus" && learningDisabled
         ? { ...memory, learningOff: true, learning: [], everyday: [], plans: [] }
         : memory;
-    const plans = command.kind === "show" && family ? plansAt(visible, family.graph, now) : [];
+    const plans = command.kind === "show" && family ? decisionsAt(visible, family.graph, now) : [];
     const result = editMemory(visible, command, now, family?.graph);
     if (plans.length && family && (revision || row.family_revision)) {
       return { private: true, conversational: true, learnedPlan: true,

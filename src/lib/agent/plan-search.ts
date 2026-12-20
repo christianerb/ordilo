@@ -9,7 +9,7 @@ import { withUsageScope } from "@/lib/analytics/api-usage";
 import { masked } from "./conversation";
 import { key, relatives, type FamilyGraph } from "./family-graph";
 import { mentionsName, namesOtherPerson } from "./family-names";
-import { plansAt } from "./plan-history";
+import { decisionsAt, plansAt } from "./plan-history";
 import type { Memory } from "./memory";
 
 export const privateQuery = z.strictObject({
@@ -78,12 +78,12 @@ export function scopedPlans(memory:Memory, graph:FamilyGraph, text:string, query
   if (query.subject === "previous") {
     if (!focus || query.history || query.name || namesOtherPerson(text, graph.members.map(m => m.name))) return [];
     // Re-resolve the exact event against current permissions. Never fall back to another trip.
-    const matches = plansAt(memory, graph, now).filter(plan => plan.event === focus);
+    const matches = decisionsAt(memory, graph, now).filter(plan => plan.event === focus);
     return matches.length === 1 ? matches : [];
   }
   const member = resolveOwner(graph, text, query)?.id;
   if (!member) return [];
-  if (!query.history) return plansAt(memory,graph,now).filter(v=>v.member===member);
+  if (!query.history) return decisionsAt(memory,graph,now).filter(v=>v.member===member);
   const grant=memory.plans?.find(g=>g.memberId===member);
   return (grant?.versions??[]).filter(v=>v.ended).flatMap(v=>
     plansAt(memory,graph,now,new Date(v.observed)).filter(p=>p.member===member && p.event===v.event));

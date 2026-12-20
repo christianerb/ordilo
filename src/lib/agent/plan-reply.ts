@@ -46,7 +46,7 @@ function numbersSupported(line: string, span: string) {
   return lineNums.every(n => spanNums.includes(n) || spanValues.has(String(Number(n))));
 }
 
-type Source = { ended?: string; statement: string };
+type Source = { cancelled?: boolean; ended?: string; statement: string };
 export function planReply(hit: Source, choice: Omit<Selection,"hint"|"when"|"day">, check: Pick<z.infer<typeof verification>,"relevant"|"entailed">) {
   if (!check.relevant) return;
   const line = choice.answer.trim();
@@ -62,7 +62,7 @@ type ActiveDecision = Source & { event:string; observed:string; expires:string }
 export function hintDeadline(hit:ActiveDecision, source:string|boolean|undefined, preferences:Preferences, now:Date) {
   const observed = new Date(hit.observed);
   const allowed = typeof source === "boolean" ? source : Boolean(source);
-  if (!allowed || hit.ended || preferences.short || preferences.tone==="direct" ||
+  if (!allowed || hit.ended || hit.cancelled || preferences.short || preferences.tone==="direct" ||
       !Number.isFinite(observed.getTime()) || observed>now) return;
   const until=Math.min(Date.parse(hit.expires),nextBerlinMidnight(now.getTime()));
   if (until>now.getTime()) return new Date(until).toISOString();

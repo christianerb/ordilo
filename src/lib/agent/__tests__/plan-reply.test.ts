@@ -36,7 +36,7 @@ it("allows plan hints after intermediate messages while respecting expiry and co
   }
   expect(hintDeadline({...active,event:"other"},true,{},now)).toBe("2026-03-29T22:00:00.000Z");
   expect(hintDeadline({...active,observed:"2026-03-28T15:00:00Z"},true,{},now)).toBe("2026-03-29T22:00:00.000Z");
-  for(const entry of [{ended:active.observed},{expires:now.toISOString()}])
+  for(const entry of [{cancelled:true},{ended:active.observed},{expires:now.toISOString()}])
     expect(hintDeadline({...active,...entry},true,{},now)).toBeUndefined();
   expect(hintDeadline(active,false,{},now)).toBeUndefined();
   expect(hintDeadline(active,undefined,{},now)).toBeUndefined();
