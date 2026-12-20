@@ -1,6 +1,16 @@
-import { expect,it } from "vitest";
+import { expect,it,vi } from "vitest";
 import { scopedLocalEvidence,hasLocalHit,scopedPlans,localEvidence,rankPlans, type PrivateQuery } from "../plan-search";
-import type { Memory } from "../memory";
+import { memorySchema, type Memory } from "../memory";
+import { revisePlan, plansAt } from "../plan-history";
+
+const responses = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/analytics/api-usage", () => ({ withUsageScope: (_scope: unknown, run: () => unknown) => run() }));
+vi.mock("@/lib/ai/chat-client", () => ({
+  chatClient: () => ({
+    embeddings: { create: async () => ({ data: [0, 1].map(index => ({ index, embedding: Array(1536).fill(0) })) }) },
+    responses: { create: responses },
+  }),
+}));
 
 const actor=crypto.randomUUID(), self=crypto.randomUUID(), child=crypto.randomUUID();
 const graph={actor,members:[{id:self,name:"Kai",linked_user_id:actor,birthdate:null},
@@ -12,7 +22,7 @@ const item={source:"text" as const,topic:"Tour",event:"a".repeat(64),observed:si
 const memory:Memory={version:1,notes:["Die Mappe Morgenstern liegt auf dem Tisch."],
   topics:[{name:"Wandertag",status:"August",day:"2026-03-01"}],
   plans:[{memberId:self,relationship:"self",since,versions:[item]},
-    {memberId:child,relationship:"child",since,versions:[{...item,statement:"Bus"}]}]};
+    {memberId:child,relationship:"child",since,versions:[{...item,event:"f".repeat(64),statement:"Bus"}]}]};
 const q:PrivateQuery={subject:"daughter",name:null,anchor:null,history:false};
 it("scopes by relationship before ranking and drops unlinked or ambiguous identities",()=>{
   expect(scopedPlans(memory,graph,"Was macht meine Tochter?",q,now).map(v=>v.statement)).toEqual(["Bus"]);
@@ -88,4 +98,36 @@ it("keeps implicit follow-ups on the authorized child's trip without switching t
   expect(scopedPlans(data, graph, ask, previous, new Date(item.expires), childTrip.event)).toEqual([]);
   expect(scopedPlans(data, graph, ask, { ...previous, subject: "self" }, now, childTrip.event)
     .map(p => p.statement)).toEqual([parentTrip.statement]);
+});
+
+it("can answer a cancellation without reactivating the trip", () => {
+  const statement = "Wir haben die Tour abgesagt.";
+  const state = revisePlan(memory, graph, self, now, {
+    ...item, statement, event: "c".repeat(64), observed: now.toISOString(), replaces: item.event, cancel: true,
+  })!;
+  const query = { ...q, subject: "self" as const, anchor: "Tour" };
+  const lookup = (data: Memory) => scopedPlans(data, graph, "Findet die Tour statt?", query, now);
+  expect(plansAt(state, graph, now).filter(v => v.member === self)).toEqual([]);
+  expect(lookup(memorySchema.parse(state)).map(v => v.statement)).toEqual([statement]);
+  expect(scopedPlans(state, { ...graph, actor: crypto.randomUUID() }, "Tour?", query, now)).toEqual([]);
+  expect(scopedPlans(state, graph, "Tour?", query, new Date("2026-04-06"))).toEqual([]);
+  expect(scopedPlans(state, graph, "Wann?", { ...q, subject: "previous" }, now, item.event)).toEqual([]);
+  const resumed = revisePlan(state, graph, self, now, {
+    ...item, event: "d".repeat(64), observed: now.toISOString(), statement: "Die Tour findet doch statt.",
+  })!;
+  expect(lookup(resumed).map(v => v.statement)).toEqual(["Die Tour findet doch statt."]);
+});
+
+it("passes cancellation status through selection and verification to the final answer", async () => {
+  const { searchPlans } = await import("../plan-search");
+  const statement = "Die Tour ist abgesagt.";
+  const answer = "Nein, die Tour findet nicht statt.";
+  const [trip] = scopedPlans(memory, graph, "Tour?", { ...q, subject: "self" }, now);
+  const completed = (output: object) => ({ status: "completed", output_text: JSON.stringify(output) });
+  responses.mockResolvedValueOnce(completed({ index: 0, evidence: statement, answer, day: null, when: null, hint: null }))
+    .mockResolvedValueOnce(completed({ relevant: true, entailed: true, dateSupported: false, open: false, repeatsAnswer: false }));
+  const result = await searchPlans(actor, "Findet die Tour statt?", [{ ...trip, statement, cancelled: true }]);
+  expect(JSON.parse(responses.mock.calls[0][0].input).options[0].cancelled).toBe(true);
+  expect(JSON.parse(responses.mock.calls[1][0].input).cancelled).toBe(true);
+  expect(result).toMatchObject({ text: answer, watch: false });
 });

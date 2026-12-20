@@ -33,6 +33,7 @@ When allowHint is true, the event is tomorrow and a detail is explicitly unresol
 in hint as a separate short sentence in the same language. Otherwise use null. Do not repeat the answer,
 give advice, ask questions or make offers. Use one short conversational sentence. ${style.direct ? "Be direct." : style.warm ? "Be warm and relaxed." : "Be attentive and matter of fact."}
 No headings, quotation wrapper, memory explanation, emojis, links, or claims to have acted.
+A cancelled decision means the plan is off. Say so directly, without suggesting it is still happening.
 Closed versions are historical. Make that clear. Never invent times, commitments or bookings.`;
 }
 
@@ -46,7 +47,7 @@ function numbersSupported(line: string, span: string) {
   return lineNums.every(n => spanNums.includes(n) || spanValues.has(String(Number(n))));
 }
 
-type Source = { ended?: string; statement: string };
+type Source = { cancelled?: boolean; ended?: string; statement: string };
 export function planReply(hit: Source, choice: Omit<Selection,"hint"|"when"|"day">, check: Pick<z.infer<typeof verification>,"relevant"|"entailed">) {
   if (!check.relevant) return;
   const line = choice.answer.trim();
@@ -62,7 +63,7 @@ type ActiveDecision = Source & { event:string; observed:string; expires:string }
 export function hintDeadline(hit:ActiveDecision, source:string|boolean|undefined, preferences:Preferences, now:Date) {
   const observed = new Date(hit.observed);
   const allowed = typeof source === "boolean" ? source : Boolean(source);
-  if (!allowed || hit.ended || preferences.short || preferences.tone==="direct" ||
+  if (!allowed || hit.ended || hit.cancelled || preferences.short || preferences.tone==="direct" ||
       !Number.isFinite(observed.getTime()) || observed>now) return;
   const until=Math.min(Date.parse(hit.expires),nextBerlinMidnight(now.getTime()));
   if (until>now.getTime()) return new Date(until).toISOString();

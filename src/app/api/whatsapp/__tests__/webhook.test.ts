@@ -293,3 +293,13 @@ it.each([
     expect(JSON.stringify(log.mock.calls)).not.toContain(number);
   } finally { log.mockRestore(); }
 });
+
+it("checks for waiting questions immediately after completing learning", async () => {
+  const learning = await import("@/lib/whatsapp/learning");
+  const learn = vi.spyOn(learning, "runLearning").mockResolvedValueOnce(true).mockResolvedValue(undefined);
+  try {
+    rpc.mockResolvedValue({ data: null });
+    await drainWhatsApp({ rpc } as never);
+    expect(rpc.mock.calls.map(([name]) => name)).toEqual(["wa_claim_job", "wa_claim_job"]);
+  } finally { learn.mockRestore(); }
+});

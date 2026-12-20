@@ -167,6 +167,7 @@ export type ClientFamilyMemory = {
     memberName: string;
     event: string;
     statement: string;
+    cancelled?: boolean;
     sharedBy?: string;
   }>;
 };
@@ -213,6 +214,7 @@ export function serializeFamilyMemoryForClient(
         memberName: byId.get(g.memberId) ?? "Familienmitglied",
         event: v.event,
         statement: v.statement,
+        ...(v.cancelled ? { cancelled: true } : {}),
         ...(v.sharedBy ? { sharedBy: v.sharedBy } : {}),
       })),
   );
@@ -246,7 +248,7 @@ export function formatFamilyMemoryForPrompt(
   }
   for (const plan of view.plans.slice(0, 8)) {
     const by = plan.sharedBy ? ` (geteilt von ${plan.sharedBy})` : "";
-    lines.push(`- Plan ${plan.memberName}: ${plan.statement}${by}`);
+    lines.push(`- ${plan.cancelled ? "Absage" : "Plan"} ${plan.memberName}: ${plan.statement}${by}`);
   }
 
   if (!lines.length) return "";

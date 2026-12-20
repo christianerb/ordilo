@@ -1,4 +1,4 @@
-import { planGrant, planCommand, controlPlans, plansAt } from "./plan-history";
+import { planGrant, planCommand, controlPlans, decisionsAt } from "./plan-history";
 import { everydayGrant, everydayKind, everydayCommand, everydayStatus, controlEveryday } from "./everyday";
 import {activeDetails,noteKey,detailSchema,detailCommand,editDetail,showDetails} from "./personal-details";
 import { authorizedMember, controlLearning, learningCommand, learningSchema, recallEducation } from "./learning";
@@ -255,7 +255,7 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
     }
     case "show": {
       const items = [...notes];
-      if (graph) items.push(...plansAt(current,graph,now).map(v=>v.name+" · "+v.statement));
+      if (graph) items.push(...decisionsAt(current,graph,now).map(v=>v.name+" · "+v.statement));
       if (current.details?.length && graph) items.push(...showDetails(current.details,graph,now));
       if (current.learning?.length) items.push("Mit „Automatisches Lernen“ siehst du deine Freigaben und was ich gelernt habe.");
       if (current.topics?.length) items.push("Gespeicherte Themen ("+current.topics.length+"). Frag mich „Meine Themen“.");

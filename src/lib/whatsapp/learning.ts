@@ -273,11 +273,13 @@ async function proposal(client:Client,config:Config,job:z.infer<typeof queueEntr
 
 export async function runLearning(client:Client,config:Config) {
   if (!learningWorkerEnabled()) return;
+  let lease: {job: number; claim: string} | undefined;
   try {
     const {data,error}=await client.rpc("wa_claim_learning",{});
     if (error) throw Error("Claim unavailable");
     if (!data) return;
     const job=queueEntry.parse(data);
+    lease = { job: job.id, claim: job.claim };
     const { cipher, familyCipher } = await proposal(client,config,job);
     const completeArgs = familyCipher !== undefined
       ? { job: job.id, claim: job.claim, cipher, family_cipher: familyCipher }
@@ -285,8 +287,15 @@ export async function runLearning(client:Client,config:Config) {
     const result=await client.rpc("wa_complete_learning", completeArgs);
     if (result.error) throw Error("Write unavailable");
     console.info("whatsapp.learning",{outcome:!result.data?"stale":(cipher || familyCipher)?"learned":"skipped"});
+    if (result.data === true) return true;
   } catch {
     // The short lease bounds retries. Never log text, provider errors or identities.
     console.warn("whatsapp.learning_failed");
+  }
+  if (lease) {
+    try {
+      const result = await client.rpc("wa_defer_learning", lease);
+      return !result.error && result.data === true;
+    } catch { /* The lease expires even if the database is unavailable. */ }
   }
 }

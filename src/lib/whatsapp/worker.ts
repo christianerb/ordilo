@@ -504,7 +504,11 @@ export async function drainWhatsApp(client: Backend, remindersOnly = false) {
     try {
       const { data, error } = await client.rpc(remindersOnly ? "wa_claim_reminder" : "wa_claim_job", {});
       if (error) throw Error("Claim failed");
-      if (!data) break;
+      if (!data) {
+        // Completing a staged turn can unblock a follow-up that already arrived.
+        if (!remindersOnly && await runLearning(client, config)) continue;
+        return;
+      }
       job = jobSchema.parse(data);
       const start = Date.now();
       const result = await processJob(client, config, job);
