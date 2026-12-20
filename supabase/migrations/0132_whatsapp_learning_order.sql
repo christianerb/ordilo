@@ -1,5 +1,5 @@
 -- A delivered turn has up to one learning lease to publish its changes before
--- the next inbox read. Never hold delivery, other chats or unconfirmed voice.
+-- the next inbox read. Never hold delivery, other families or unconfirmed voice.
 create or replace function public.wa_claim_job()
 returns jsonb language plpgsql security invoker set search_path='' as $$
 declare j public.wa_jobs;
@@ -14,7 +14,15 @@ begin
       and (coalesce(b.batch_id,b.id),b.id)<(coalesce(a.batch_id,a.id),a.id) and b.phase in ('inbox','outbox'))
     and not (a.phase='inbox' and exists(
       select from public.wa_learning q join public.wa_jobs prior on prior.id=q.job_id
-      where q.binding=a.binding and q.job_id<a.id and q.sealed is not null and not q.awaiting
+      where (q.binding=a.binding or q.family_id=(select c.family_id from public.channel_connections c where c.id=a.binding))
+        -- Only the head can run. A deferred failure must not block chat via its successors.
+        and not exists (
+          select from public.wa_learning earlier
+          where (earlier.binding=q.binding or earlier.family_id=q.family_id)
+            and earlier.job_id<q.job_id and earlier.sealed is not null and not earlier.awaiting
+        )
+        and (q.attempts=0 or q.lease is not null or q.due<=now())
+        and q.job_id<a.id and q.sealed is not null and not q.awaiting
         and q.expires>now() and prior.phase='sent' and prior.sent_digest is not null
         and prior.available_at>now()-interval '45 seconds'
     ))
@@ -73,8 +81,9 @@ begin
 
   -- A queued inbox has no snapshot yet. Protect leased reads and unpublished replies.
   if (cipher is not null or family_cipher is not null)
-     and exists(select from public.wa_jobs where binding = b
-       and (phase = 'outbox' or (phase = 'inbox' and lease is not null))) then
+     and exists(select from public.wa_jobs j join public.channel_connections c on c.id=j.binding
+       where (j.binding=b or (family_cipher is not null and c.family_id=fam))
+         and (j.phase='outbox' or (j.phase='inbox' and j.lease is not null))) then
     return false;
   end if;
 
@@ -113,3 +122,43 @@ $$;
 
 revoke all on function public.wa_complete_learning(bigint, uuid, text, text) from public, anon, authenticated;
 grant execute on function public.wa_complete_learning(bigint, uuid, text, text) to service_role;
+
+-- Release a failed attempt without discarding its input or shortening retry backoff.
+create or replace function public.wa_defer_learning(job bigint, claim uuid)
+returns boolean language plpgsql security invoker set search_path='' as $$
+begin
+  update public.wa_learning set lease=null
+    where job_id=job and lease=claim and sealed is not null;
+  return found;
+end;
+$$;
+revoke all on function public.wa_defer_learning(bigint,uuid) from public,anon,authenticated;
+grant execute on function public.wa_defer_learning(bigint,uuid) to service_role;
+
+-- After a timeout or deferral a read can proceed, but cannot claim the old plan is current.
+create or replace function public.wa_memory_read(job bigint, claim uuid)
+returns jsonb language sql stable security invoker set search_path='' as $$
+  select jsonb_build_object(
+    'revision', m.revision,
+    'context_revision', m.context_revision,
+    'sealed', m.sealed,
+    'family_revision', fm.revision,
+    'family_context_revision', fm.context_revision,
+    'family_sealed', fm.sealed,
+    'learning_pending', exists(
+      select from public.wa_learning q join public.wa_jobs prior on prior.id=q.job_id
+      where (q.binding=c.id or q.family_id=c.family_id) and q.job_id<j.id
+        and q.sealed is not null and not q.awaiting and q.expires>now()
+        and prior.phase='sent' and prior.sent_digest is not null
+    )
+  )
+  from public.wa_jobs j
+  join public.channel_connections c on c.id = j.binding
+  join public.user_consents u on u.user_id = c.actor_id and u.ai_data_sharing = 'granted'
+  left join public.wa_memory m on m.binding = c.id
+  left join public.family_memory fm on fm.family_id = c.family_id
+  where j.id = job and j.phase in ('inbox', 'outbox') and 'tasks.read' = any(j.grants)
+    and public.wa_authority(job, claim) is not null;
+$$;
+revoke all on function public.wa_memory_read(bigint,uuid) from public,anon,authenticated;
+grant execute on function public.wa_memory_read(bigint,uuid) to service_role;

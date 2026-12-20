@@ -33,6 +33,7 @@ When allowHint is true, the event is tomorrow and a detail is explicitly unresol
 in hint as a separate short sentence in the same language. Otherwise use null. Do not repeat the answer,
 give advice, ask questions or make offers. Use one short conversational sentence. ${style.direct ? "Be direct." : style.warm ? "Be warm and relaxed." : "Be attentive and matter of fact."}
 No headings, quotation wrapper, memory explanation, emojis, links, or claims to have acted.
+A cancelled decision means the plan is off. Say so directly, without suggesting it is still happening.
 Closed versions are historical. Make that clear. Never invent times, commitments or bookings.`;
 }
 

@@ -106,7 +106,8 @@ export function revisePlan(memory:Memory,graph:FamilyGraph,member:string,now:Dat
   }));
   while (next.length>8) {
     const retired=next.findIndex(v=>v.ended);
-    next.splice(retired>=0?retired:0,1);
+    const discard = retired >= 0 ? retired : next.findIndex(v => v.cancelled);
+    next.splice(Math.max(0, discard), 1);
   }
   return {...memory,plans:grantsList.map(g=>g===grant?{...g,last:input.observed,versions:next}:g)};
 }

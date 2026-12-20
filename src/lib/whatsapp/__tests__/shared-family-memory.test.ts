@@ -197,3 +197,15 @@ describe("shared family_memory multiplayer brain", () => {
     expect(routineOrigin).toContain("Lisa hat mir das am");
   });
 });
+
+it("does not claim the old plan is current while a delivered change is awaiting retry", async () => {
+  const revision = randomUUID();
+  const rpc = vi.fn().mockResolvedValue({ data: { revision, learning_pending: true, sealed: null } });
+  const store = memoryStore({ rpc } as unknown as Parameters<typeof memoryStore>[0], config,
+    { id: 2, lease: randomUUID(), binding: randomUUID(), event_key: "a".repeat(64) },
+    { actor: randomUUID(), family: randomUUID(), scopes: ["tasks.read"] });
+  const result = await store.retrieve({ subject: "self", history: false, name: null, anchor: "Insel" },
+    "Wie kommen wir zur Insel?", config.number, revision);
+  expect(result.text).toContain("prüfe noch");
+  expect(rpc).toHaveBeenCalledOnce();
+});

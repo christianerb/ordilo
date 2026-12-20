@@ -120,3 +120,16 @@ it("keeps thirty days of alternating parent updates isolated across three childr
     }
   }
 });
+
+it("evicts a cancellation before displacing another current plan", () => {
+  let state = saved;
+  for (let i = 1; i < 8; i++) {
+    state = revisePlan(state, graph, id, now, { ...first, topic: "Tour " + i, event: String(i).repeat(64) })!;
+  }
+  state = revisePlan(state, graph, id, now, {
+    ...first, statement: "Tour 7 fällt aus.", event: "c".repeat(64), replaces: "7".repeat(64), cancel: true,
+  })!;
+  state = revisePlan(state, graph, id, now, { ...first, topic: "Kino", event: "d".repeat(64) })!;
+  expect(plansAt(state, graph, now)).toHaveLength(8);
+  expect(plansAt(state, graph, now).map(v => v.topic)).toContain(first.topic);
+});

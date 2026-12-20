@@ -1,7 +1,16 @@
-import { expect,it } from "vitest";
+import { expect,it,vi } from "vitest";
 import { scopedLocalEvidence,hasLocalHit,scopedPlans,localEvidence,rankPlans, type PrivateQuery } from "../plan-search";
 import { memorySchema, type Memory } from "../memory";
 import { revisePlan, plansAt } from "../plan-history";
+
+const responses = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/analytics/api-usage", () => ({ withUsageScope: (_scope: unknown, run: () => unknown) => run() }));
+vi.mock("@/lib/ai/chat-client", () => ({
+  chatClient: () => ({
+    embeddings: { create: async () => ({ data: [0, 1].map(index => ({ index, embedding: Array(1536).fill(0) })) }) },
+    responses: { create: responses },
+  }),
+}));
 
 const actor=crypto.randomUUID(), self=crypto.randomUUID(), child=crypto.randomUUID();
 const graph={actor,members:[{id:self,name:"Kai",linked_user_id:actor,birthdate:null},
@@ -13,7 +22,7 @@ const item={source:"text" as const,topic:"Tour",event:"a".repeat(64),observed:si
 const memory:Memory={version:1,notes:["Die Mappe Morgenstern liegt auf dem Tisch."],
   topics:[{name:"Wandertag",status:"August",day:"2026-03-01"}],
   plans:[{memberId:self,relationship:"self",since,versions:[item]},
-    {memberId:child,relationship:"child",since,versions:[{...item,statement:"Bus"}]}]};
+    {memberId:child,relationship:"child",since,versions:[{...item,event:"f".repeat(64),statement:"Bus"}]}]};
 const q:PrivateQuery={subject:"daughter",name:null,anchor:null,history:false};
 it("scopes by relationship before ranking and drops unlinked or ambiguous identities",()=>{
   expect(scopedPlans(memory,graph,"Was macht meine Tochter?",q,now).map(v=>v.statement)).toEqual(["Bus"]);
@@ -107,4 +116,18 @@ it("can answer a cancellation without reactivating the trip", () => {
     ...item, event: "d".repeat(64), observed: now.toISOString(), statement: "Die Tour findet doch statt.",
   })!;
   expect(lookup(resumed).map(v => v.statement)).toEqual(["Die Tour findet doch statt."]);
+});
+
+it("passes cancellation status through selection and verification to the final answer", async () => {
+  const { searchPlans } = await import("../plan-search");
+  const statement = "Die Tour ist abgesagt.";
+  const answer = "Nein, die Tour findet nicht statt.";
+  const [trip] = scopedPlans(memory, graph, "Tour?", { ...q, subject: "self" }, now);
+  const completed = (output: object) => ({ status: "completed", output_text: JSON.stringify(output) });
+  responses.mockResolvedValueOnce(completed({ index: 0, evidence: statement, answer, day: null, when: null, hint: null }))
+    .mockResolvedValueOnce(completed({ relevant: true, entailed: true, dateSupported: false, open: false, repeatsAnswer: false }));
+  const result = await searchPlans(actor, "Findet die Tour statt?", [{ ...trip, statement, cancelled: true }]);
+  expect(JSON.parse(responses.mock.calls[0][0].input).options[0].cancelled).toBe(true);
+  expect(JSON.parse(responses.mock.calls[1][0].input).cancelled).toBe(true);
+  expect(result).toMatchObject({ text: answer, watch: false });
 });

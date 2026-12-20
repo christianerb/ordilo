@@ -175,6 +175,13 @@ describe("shared family_memory store & Web/iOS <-> WhatsApp parity", () => {
     expect(formatted).toContain("Leo: Schule Stadtteilschule Mitte (geteilt von Anna)");
     expect(formatted).toContain("Plan Leo: Klassenfahrt im Juli (geteilt von Christian)");
 
+    const cancelled = structuredClone(firstSave.memory);
+    cancelled.plans![0].versions[0].cancelled = true;
+    cancelled.plans![0].versions[0].statement = "Die Klassenfahrt fällt aus.";
+    const cancellation = formatFamilyMemoryForPrompt(cancelled, members, now);
+    expect(cancellation).toContain("Absage Leo: Die Klassenfahrt fällt aus.");
+    expect(cancellation).not.toContain("Plan Leo:");
+
     // Prompt places family memory inside AKTUELLER KONTEXT at the end (preserving prefix cache)
     const prompt = buildAgenticSystemPrompt({
       members: [{ name: "Leo", role: "child" }],

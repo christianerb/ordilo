@@ -303,6 +303,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     const row=await load();
     const {revision}=row;
     const ctxRev=contextRev(row);
+    if (row.learning_pending) return {private:true,text:"Ich prüfe noch die letzte Änderung. Frag mich bitte gleich noch mal."};
     const liveRev = revision ?? row.family_revision ?? null;
     if (!expected || liveRev!==expected) return {private:true,text:"Da hat sich gerade etwas geändert. Frag mich bitte noch mal."};
     const memory=decode(row);
