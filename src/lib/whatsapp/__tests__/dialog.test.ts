@@ -374,3 +374,50 @@ it("keeps the conversation window alive when background learning rotates revisio
     });
   } finally { run.mockRestore(); }
 });
+
+it("routes a quoted plan through recall and rechecks the exact event and graph", async () => {
+  enableConversationPilot();
+  const loop = await import("@/lib/agent/loop");
+  const family = await import("../family");
+  const plans = await import("@/lib/agent/plan-search");
+  const { seal } = await import("../config");
+  const { memoryKey } = await import("../memory");
+  const memberId = randomUUID(), revision = randomUUID();
+  const graph = { actor: auth.actor, edges: [], members: [
+    { id: memberId, name: "Sam", linked_user_id: auth.actor, birthdate: null },
+  ] };
+  const graphRevision = "a".repeat(64), event = "b".repeat(64);
+  const loaded = vi.spyOn(family, "loadFamily").mockResolvedValue({ graph, revision: graphRevision });
+  const run = vi.spyOn(loop, "runLoop").mockResolvedValue({ kind: "recallPrivate",
+    query: { subject: "previous", history: false, name: null, anchor: null } });
+  const search = vi.spyOn(plans, "searchPlans").mockResolvedValue(undefined);
+  const observed = new Date(Date.now() - 60000).toISOString();
+  const sealed = seal(config, memoryKey(job.binding, auth), { version: 1, notes: [], plans: [
+    { memberId, relationship: "self", since: observed, versions: [
+      { event, observed, expires: new Date(Date.now() + 60000).toISOString(),
+        topic: "Ausflug", statement: "Der Zug fährt um 12 Uhr.", source: "text" },
+    ] },
+  ] });
+  const quote = storeContext(config, job.binding, job.event_key, auth, {
+    visible: [], more: false, filter: { match: null, from: null, through: null },
+    planFocus: { event, memory: revision, graph: graphRevision },
+  });
+  const prior = rpc.getMockImplementation()!;
+  rpc.mockImplementation(async (name, args) => {
+    if (name === "wa_memory_read") return { data: { revision, sealed } };
+    if (name === "wa_agent_context" && args.reply_to === digest(config, "sent", "quoted"))
+      return { data: { source: job.event_key, sealed: quote } };
+    return prior(name, args);
+  });
+  const ask = () => dialog(client, config, job, auth, { command: "text", text: "Wann genau?", to: config.number, context: "quoted" });
+  try {
+    await ask();
+    expect(run.mock.calls[0]?.[1].instructions).toContain("MUSST du recallPrivate mit subject previous");
+    expect(search.mock.calls[0]?.[2].map(plan => plan.event)).toEqual([event]);
+    expect(search.mock.calls[0]?.[5]).toBe(event);
+    loaded.mockResolvedValue({ graph, revision: "c".repeat(64) });
+    await ask();
+    expect(search.mock.calls.slice(1).flatMap(call => call[2])).toEqual([]);
+    expect(understand).not.toHaveBeenCalled();
+  } finally { loaded.mockRestore(); run.mockRestore(); search.mockRestore(); }
+});

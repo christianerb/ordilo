@@ -340,10 +340,15 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     }
     const focus = profilesAllowed(job.binding, msg.to) && !job.research_parent && !msg.part
       ? context?.familyFocus : undefined;
-    if (chat && (!msg.context || context?.exchange || focus)) {
+    const quotedPlan = msg.context && !msg.forwarded && !msg.afterFile && !msg.run && !job.research_parent
+      ? context?.planFocus : undefined;
+    if (chat && (!msg.context || context?.exchange || focus || quotedPlan)) {
       try {
         const { converse } = await import("@/lib/agent/assistant");
-        const currentProfile = profile ?? await memoryStore(client, config, job, auth).profile();
+        const currentProfile = profile ?? await memoryStore(client, config, job, auth).profile(quotedPlan ? msg.text : undefined);
+        if (quotedPlan && (quotedPlan.memory !== currentProfile.contextRevision ||
+            !currentProfile.activePlanEvents?.includes(quotedPlan.event) ||
+            (await getFamily())?.revision !== quotedPlan.graph)) return stale;
         const steps = job.research_parent ? researchSteps(msg.text) : [msg.text];
         const done = job.research_parent && msg.run ? msg.run.results : [];
         if (msg.run && (msg.run.revision !== currentProfile.revision || done.length >= steps.length)) return stale;
@@ -351,7 +356,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         const answer = await converse({
           allowFamilyDocuments: archiveEnabled(job.binding) && calendarReadEnabled(job.binding),
           allowRecall:currentProfile.allowRecall,
-          previousPlan:!!context && !msg.context && (context.planFocus
+          previousPlan:!!quotedPlan || !!context && !msg.context && (context.planFocus
             ? context.planFocus.memory===currentProfile.contextRevision && !!currentProfile.activePlanEvents?.includes(context.planFocus.event)
             : !!history?.data?.source && !!currentProfile.activePlanEvents?.includes(history.data.source)),
           isolated: !!(msg.forwarded || msg.afterFile || msg.run),
@@ -409,6 +414,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         }
         if (answer?.privateQuery) return memoryStore(client,config,job,auth).retrieve(
           answer.privateQuery,msg.text,msg.to,currentProfile.revision,
+          quotedPlan ? { focus: quotedPlan, hints: false } :
           !msg.context && !msg.forwarded && !msg.afterFile && !msg.run
             ? {previous:context ? history?.data?.source : undefined,focus:context?.planFocus, hints:watchesEnabled(job.binding,msg.to)} : undefined);
         if (answer?.memorySource || answer?.personalDetail)
@@ -473,7 +479,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     }
     const result = await runAgentTurn({
       pendingCount: sources.length, text: msg.text, received: job.received_at,
-      context: context?.familyFocus || context?.exchange || context?.draftTitle ? undefined : context, quoted: !!msg.context, part: msg.part, scopes: auth.scopes,
+      context: context?.familyFocus || context?.planFocus || context?.exchange || context?.draftTitle ? undefined : context, quoted: !!msg.context, part: msg.part, scopes: auth.scopes,
     }, {
       plan: async input => standalone ? [quick.intent] : planTurn(auth.actor, input, quick?.kind === "planCreate"),
       resolveAssignee,
