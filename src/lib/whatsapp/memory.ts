@@ -118,8 +118,9 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     if (error || !data) throw new Error("Memory unavailable");
     return data;
   }
-  function decode(row: { sealed: string | null; family_sealed?: string | null }): Memory {
-    return decodeMergedMemory(config, key, auth.family, row);
+  function decode(row: Awaited<ReturnType<typeof load>>): Memory {
+    const memory = decodeMergedMemory(config, key, auth.family, row);
+    return row.learning_pending ? { ...memory, plans: [] } : memory;
   }
   async function preferences() {
     if (!auth.scopes.includes("tasks.read")) return {};
@@ -215,7 +216,9 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     const control = !!offer || command.kind==="planPermission" || command.kind==="everydayPermission" || command.kind==="detail" || command.kind==="show" || command.kind === "learningStatus" || command.kind === "educationPermission";
     const family = control || command.kind === "profiles" || command.kind === "family" || command.kind === "lookup"
       ? await loadFamily(client,config,job.binding,to,auth) : undefined;
-    const memory = command.kind === "clear" ? { version: 1 as const, notes: [] } : decode(row);
+    // Never persist the filtered read view when editing unrelated preferences.
+    const memory = command.kind === "clear" ? { version: 1 as const, notes: [] }
+      : command.kind === "show" ? decode(row) : decodeMergedMemory(config, key, auth.family, row);
     if (offer && (family?.revision!==offer.graph || revision!==offer.memory))
       return {private:true,text:"Deine Angaben haben sich geändert. Mit „Gedächtnis einrichten“ kannst du neu wählen."};
     if (offer && command.kind==="learningOff" && (memory.learning?.length || memory.everyday?.length || memory.plans?.length))
@@ -352,7 +355,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       activePlanEvents:learningFeatureEnabled(job.binding) ?
       memory.plans?.flatMap(g=>g.versions.filter(v=>!v.ended && Date.parse(v.expires)>Date.now()).map(v=>v.event)) : undefined,
       hasPastime,
-      allowRecall:(!!current && hasLocalHit(memory,current)) || (!!current && learningFeatureEnabled(job.binding) && !!memory.plans?.some(g=>g.versions.length)),
+      allowRecall:(!!current && hasLocalHit(memory,current)) || (!!current && learningFeatureEnabled(job.binding) && (row.learning_pending || !!memory.plans?.some(g=>g.versions.length))),
       hasDetails:!!memory.details?.length,
       privateNames: familyFacts(memory.notes).map(f => f.person),
       preferences: publicProfile(memory),

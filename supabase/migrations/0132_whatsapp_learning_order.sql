@@ -135,6 +135,18 @@ $$;
 revoke all on function public.wa_defer_learning(bigint,uuid) from public,anon,authenticated;
 grant execute on function public.wa_defer_learning(bigint,uuid) to service_role;
 
+create or replace function public.wa_learning_pending(connection_id uuid, family uuid, before_job bigint)
+returns boolean language sql stable security invoker set search_path='' as $$
+  select exists(
+      select from public.wa_learning q join public.wa_jobs prior on prior.id=q.job_id
+      where (q.binding=connection_id or q.family_id=family) and (before_job is null or q.job_id<before_job)
+        and q.sealed is not null and not q.awaiting and q.expires>now()
+        and prior.phase='sent' and prior.sent_digest is not null
+    );
+$$;
+revoke all on function public.wa_learning_pending(uuid,uuid,bigint) from public,anon,authenticated;
+grant execute on function public.wa_learning_pending(uuid,uuid,bigint) to service_role;
+
 -- After a timeout or deferral a read can proceed, but cannot claim the old plan is current.
 create or replace function public.wa_memory_read(job bigint, claim uuid)
 returns jsonb language sql stable security invoker set search_path='' as $$
@@ -145,12 +157,7 @@ returns jsonb language sql stable security invoker set search_path='' as $$
     'family_revision', fm.revision,
     'family_context_revision', fm.context_revision,
     'family_sealed', fm.sealed,
-    'learning_pending', exists(
-      select from public.wa_learning q join public.wa_jobs prior on prior.id=q.job_id
-      where (q.binding=c.id or q.family_id=c.family_id) and q.job_id<j.id
-        and q.sealed is not null and not q.awaiting and q.expires>now()
-        and prior.phase='sent' and prior.sent_digest is not null
-    )
+    'learning_pending', public.wa_learning_pending(c.id,c.family_id,j.id)
   )
   from public.wa_jobs j
   join public.channel_connections c on c.id = j.binding
@@ -162,3 +169,71 @@ returns jsonb language sql stable security invoker set search_path='' as $$
 $$;
 revoke all on function public.wa_memory_read(bigint,uuid) from public,anon,authenticated;
 grant execute on function public.wa_memory_read(bigint,uuid) to service_role;
+
+-- Retry proactive briefings on the next scheduler tick instead of announcing a stale trip.
+create or replace function public.wa_proactive_eligible(p_limit int default 25)
+returns table (
+  binding uuid,
+  actor_id uuid,
+  family_id uuid,
+  subject_digest text,
+  grants text[],
+  sealed_recipient text,
+  morning_enabled boolean,
+  morning_time text,
+  weekly_enabled boolean,
+  weekly_day smallint,
+  weekly_time text,
+  nudges_enabled boolean,
+  quiet_start text,
+  quiet_end text,
+  timezone text,
+  last_inbound_at timestamptz,
+  last_morning_day date,
+  last_weekly_day date,
+  last_nudge_day date,
+  personal_sealed text,
+  family_sealed text
+)
+language sql stable security invoker set search_path='' as $$
+  select
+    s.binding,
+    c.actor_id,
+    c.family_id,
+    c.subject_digest,
+    c.grants,
+    s.sealed_recipient,
+    s.morning_enabled,
+    s.morning_time,
+    s.weekly_enabled,
+    s.weekly_day,
+    s.weekly_time,
+    s.nudges_enabled,
+    s.quiet_start,
+    s.quiet_end,
+    s.timezone,
+    s.last_inbound_at,
+    s.last_morning_day,
+    s.last_weekly_day,
+    s.last_nudge_day,
+    m.sealed as personal_sealed,
+    fm.sealed as family_sealed
+  from public.wa_proactive_schedules s
+  join public.channel_connections c on c.id = s.binding
+  join public.user_consents u on u.user_id = c.actor_id and u.ai_data_sharing = 'granted'
+  join public.family_memberships mem on mem.user_id = c.actor_id and mem.family_id = c.family_id
+  left join public.wa_memory m on m.binding = c.id
+  left join public.family_memory fm on fm.family_id = c.family_id
+  where c.channel = 'whatsapp'
+    and c.revoked_at is null
+    and c.activated_at is not null
+    and mem.role in ('owner', 'adult')
+    and 'tasks.read' = any(c.grants)
+    and (s.morning_enabled or s.weekly_enabled or s.nudges_enabled)
+    and not public.wa_learning_pending(c.id,c.family_id,null)
+  order by s.updated_at asc
+  limit greatest(1, least(coalesce(p_limit, 25), 100));
+$$;
+
+revoke all on function public.wa_proactive_eligible(int) from public, anon, authenticated;
+grant execute on function public.wa_proactive_eligible(int) to service_role;

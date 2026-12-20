@@ -49,6 +49,8 @@ begin
     values('partner',repeat('d',64),second_binding,now(),g);
   insert into public.wa_jobs(event_key,subject,binding,received_at) values('independent',repeat('c',64),unrelated,now());
   assert (public.wa_claim_job()->>'event_key') is not distinct from 'independent';
+  insert into public.wa_proactive_schedules(binding,morning_enabled) values(b,true);
+  assert not exists(select from public.wa_proactive_eligible() where binding=b);
   assert public.wa_claim_job() is null, 'follow-up can read the stale ferry';
   update public.wa_jobs set lease=l where event_key='follow-up';
   update public.wa_jobs set available_at=now()+interval '60 seconds' where event_key='follow-up';
@@ -58,6 +60,7 @@ begin
   assert not public.wa_complete_learning(n,(other->>'claim')::uuid,'personal','corrected');
   update public.wa_jobs set phase='inbox' where event_key='follow-up';
   assert public.wa_complete_learning(n,(other->>'claim')::uuid,'personal','corrected'), 'queued question blocks correction';
+  assert exists(select from public.wa_proactive_eligible() where binding=b);
   work:=public.wa_claim_job();
   assert work->>'event_key' = 'follow-up';
   assert not (public.wa_memory_read((work->>'id')::bigint,(work->>'lease')::uuid)->>'learning_pending')::boolean;

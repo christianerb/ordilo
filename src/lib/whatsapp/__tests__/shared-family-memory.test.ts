@@ -209,3 +209,37 @@ it("does not claim the old plan is current while a delivered change is awaiting 
   expect(result.text).toContain("prüfe noch");
   expect(rpc).toHaveBeenCalledOnce();
 });
+
+it("hides pending plans from overviews, briefings and model context without losing the saved plan", async () => {
+  const family = await import("../family");
+  const actor = randomUUID(), memberId = randomUUID(), binding = randomUUID();
+  const auth = { actor, family: randomUUID(), scopes: ["tasks.read"] };
+  const graph = { actor, members: [{ id: memberId, name: "Alex", linked_user_id: actor, birthdate: null }], edges: [] };
+  const loaded = vi.spyOn(family, "loadFamily").mockResolvedValue({ graph, revision: "a".repeat(64) });
+  vi.stubEnv("ORDILO_AGENT_LEARNING_BINDING", binding);
+  const observed = new Date(Date.now() - 60000).toISOString();
+  const sealed = seal(config, memoryKey(binding, auth), { version: 1, notes: [], plans: [
+    { memberId, relationship: "self", since: observed, versions: [{
+      event: "b".repeat(64), topic: "Tour", statement: "Wir nehmen die Fähre.", source: "text",
+      observed, expires: new Date(Date.now() + 60000).toISOString(),
+    }] },
+  ] });
+  const row = { revision: randomUUID(), sealed, learning_pending: true };
+  const rpc = vi.fn().mockResolvedValue({ data: row });
+  const store = memoryStore({ rpc } as unknown as Parameters<typeof memoryStore>[0], config,
+    { binding, id: 2, lease: randomUUID(), event_key: "c".repeat(64) }, auth);
+  try {
+    for (const pending of [true, false]) {
+      row.learning_pending = pending;
+      const day = observed.slice(0, 10);
+      const overview = await store.handle({ kind: "show" }, config.number);
+      const context = await store.sharedContext(config.number);
+      const daily = await store.routines(day, config.number);
+      const weekly = await store.weekContext(day, day, config.number);
+      expect(overview?.text.includes("Fähre")).toBe(!pending);
+      expect(context.summary.includes("Fähre")).toBe(!pending);
+      expect(daily.plans).toHaveLength(pending ? 0 : 1);
+      expect(weekly.plans).toEqual(daily.plans);
+    }
+  } finally { loaded.mockRestore(); vi.unstubAllEnvs(); }
+});
