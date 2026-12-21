@@ -1,3 +1,4 @@
+import { localFamilyRead } from "@/lib/agent/family-local";
 import { archiveEnabled, memberSearch, searchFamilyArchive } from "./selected-archive";
 import "server-only";
 import { z } from "zod";
@@ -515,6 +516,28 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     if (!await hasAiDataSharingConsent(auth.actor, client)) {
       return reply("Für freie Texte braucht Ordilo deine KI-Einwilligung. „Offene Aufgaben“ und „Stopp“ gehen ohne KI.");
     }
+    if (conversational && !msg.context && !msg.forwarded && !msg.run && !msg.afterFile &&
+        !unlinkedFileQuestion && profilesAllowed(job.binding, msg.to)) {
+      const read = localFamilyRead(msg.text);
+      if (read) {
+        const store = memoryStore(client, config, job, auth);
+        if (read.kind === "clarifyPair") return reply("Welche beiden meinst du? Nenn mir bitte beide Namen.");
+        if (read.kind === "summary") return store.summary({ query: read.query }, msg.text, msg.to);
+        if (read.kind === "reference" && read.query.field !== "previous")
+          return store.reference(read.query, msg.text, msg.to);
+        const history = await client.rpc("wa_agent_context", lease);
+        const focus = !history.error && history.data ? readContext(config, job.binding, auth, history.data)?.familyFocus : undefined;
+        if (read.kind === "continue") {
+          if (!focus) return reply("Wen genau meinst du?");
+          const command = read.field === "birthday"
+            ? resolveFollowUp("birthday", focus.person)
+            : { kind: "family" as const, field: read.field, activity: read.activity, person: focus.person };
+          return store.handle(command, msg.to, { focus, current: msg.text });
+        }
+        if (focus?.field && await store.hasSubject(read.query.person, msg.to))
+          return store.reference(read.query, msg.text, msg.to, focus);
+      }
+    }
     const memory = enabled && memoryCommand(msg.text);
     if (memory) {
       if (memory.kind==="initiative" || memory.kind==="planHints") {
@@ -536,7 +559,12 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       // A greedy shortcut may have captured additional words. Keep real compound names local.
       if (conversational && !msg.context && !msg.part && !job.research_parent && profilesAllowed(job.binding,msg.to)) {
         if (memory.kind === "profiles" && memory.query.type === "birthday" && memory.query.name.includes(" ") &&
-            !await store.hasProfile(memory.query.name,msg.to)) uncertainProfile = "birthday";
+            !await store.hasProfile(memory.query.name,msg.to)) {
+          const simple = /^([\p{L}-]+) (?:eigentlich|noch mal|nochmal)$/u.exec(memory.query.name);
+          if (simple && await store.hasProfile(simple[1], msg.to))
+            return store.handle({ kind: "profiles", query: { type: "birthday", name: simple[1] } }, msg.to);
+          uncertainProfile = "birthday";
+        }
         if (memory.kind === "family" && memory.field === "school" && memory.person) {
           // The local parser recognizes German clauses. Only a singular subject pronoun
           // can inherit context. Unknown names never fall back to the last person.

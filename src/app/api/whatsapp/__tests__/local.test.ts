@@ -162,7 +162,7 @@ localTest("benchmarks family questions with signed WhatsApp turns", async () => 
   const result = recordRun(familyRun(rounds), "family", baseline);
   expect(result.regressions).toEqual([]);
   expect(result.unstable).toEqual([]);
-  expect(rounds.flat().filter(s => ["missing","wrong-person-or-detail","error"].includes(s.outcome))).toEqual([]);
+  expect(rounds.flat().filter(s => s.outcome !== "pass")).toEqual([]);
 }, realFamily ? 900000 : 270000);
 
 localTest("asks once, binds a direct memory decision and rejects replay",()=>runSigned(true,[],true),30000);
@@ -463,6 +463,24 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
       rounds.push(familySamples(scores, times));
 
       if (realFamily) return;
+      // Additional signed turns stay outside the fixed 100-question score.
+      expect(await ask("Wann wurde Viona geboren?")).toContain("02.11.2019");
+      expect(await ask("Und Fenno?")).toContain("18.05.2017");
+      const birth = await ask("Wann wurde er geboren?");
+      expect(birth).toContain("18.05.2017");
+      expect(birth).not.toContain("02.11.2019");
+      expect(await ask("Wer ist mein Sohn?")).toContain("Jorin");
+      const unknownRoutine = await ask("Und wann schwimmt er?");
+      expect(unknownRoutine).toContain("weiß ich nicht");
+      expect(unknownRoutine).not.toMatch(/Liora|donnerstags|15 Uhr/iu);
+      expect(await ask("Wie heißt meine Tochter?")).toContain("Liora");
+      const otherActivity = await ask("Wann hat sie Tennis?");
+      expect(otherActivity).toContain("weiß ich nicht");
+      expect(otherActivity).not.toMatch(/Schwimmen|donnerstags|15 Uhr/iu);
+      expect(await ask("Wann ist Vionas Geburtstag?")).toContain("02.11.2019");
+      const november = await ask("Wer von uns hat im November Geburtstag?");
+      expect(november).toContain("Viona");
+      expect(november).not.toContain("Fenno");
       // Inject the same structured plan in each locale. This tests execution, not model accuracy.
       plannedRead = true;
       for (const prompt of ["Wie heißt die Schule von meiner Tochter?", "Welche Schule besucht meine Tochter?", "Where does my daughter attend school?",

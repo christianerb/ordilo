@@ -32,6 +32,8 @@ export function profileQuestion(text: string) {
   if (/^wer hat (bei uns )?als nächstes geburtstag$/.test(q)) return { type: "next" } as const;
   if (/^welche geburtstage (kennst du|sind eingetragen)( aus (meiner|unserer) familie)?$/.test(q)) return { type: "dates" } as const;
   if (/^wer ist das jüngste familienmitglied$/.test(q)) return { type: "youngest" } as const;
+  const born = /^wann wurde ([\p{L} -]+) geboren$/u.exec(q);
+  if (born && !/^(?:er|sie|es)$/.test(born[1])) return { type: "birthday", name: born[1] } as const;
   const birthday = /^(?:wann hat ([\p{L} -]+) geburtstag|welches geburtsdatum ist für ([\p{L} -]+) eingetragen)$/u.exec(q);
   if (birthday) return { type: "birthday", name: birthday[1] ?? birthday[2] } as const;
   const compare = /^wer ist älter,? ([\p{L} -]+) oder ([\p{L} -]+)$/u.exec(q);

@@ -31,35 +31,70 @@ export function aboutPerson(name: string, notes: string[], graph?: FamilyGraph):
     return { kind: "family", field: "about", person: name };
 }
 
+export const routineDays = ["montags", "dienstags", "mittwochs", "donnerstags", "freitags", "samstags", "sonntags"];
+
+const activities = new Set(["schwimmen", "training", "fußball", "musik", "ballett", "sport", "klavier", "tennis",
+  "judo", "handball", "reiten", "turnen", "tanzen", "gitarre", "chor", "basketball", "hockey"]);
+
+export function routineSubject(q: string) {
+  const swimming = /^wann schwimmt (.+)$/u.exec(q);
+  if (swimming) return { who: swimming[1], activity: "schwimmen" };
+  const match = /^(?:wann|um wie viel uhr|an welchem tag) (?:geht|hat|muss|spielt) (.+?) (?:immer |regelmäßig )?(?:zum )?([\p{L}-]+)$/u.exec(q);
+  if (match && activities.has(match[2])) return { who: match[1], activity: match[2] };
+}
+
+function subject(value: string) {
+  const relative = /^(?:mein|unser)e? (tochter|sohn|kind|mutter|vater|bruder|schwester)$/.exec(value);
+  if (relative) return { person: "", relation: relative[1] === "kind" ? "kinder" : relative[1] };
+  if (/^[\p{L}-]{1,100}$/u.test(value)) return { person: value };
+}
+
+function familyDetail(q: string): Question | undefined {
+  const school = /^(?:welche schule besucht (.+)|wo ist (.+) eingeschult|an welcher schule ist (.+)|(?:kannst du mir sagen,? )?welche schule (.+) besucht)$/u.exec(q);
+  if (school) {
+    const who = subject(school[1] ?? school[2] ?? school[3] ?? school[4]);
+    if (who)
+      return { kind: "family", field: "school", institution: "schule", ...who };
+  }
+  const routine = routineSubject(q);
+  if (routine && !/^(?:sie|er|es)$/.test(routine.who)) {
+    const who = subject(routine.who);
+    if (who) return { kind: "family", field: "routine", ...who, activity: routine.activity };
+  }
+  const schedule = /^(?:was macht (.+) ([\p{L}]+)|was hat (.+) ([\p{L}]+) vor)$/u.exec(q);
+  if (schedule) {
+    const who = subject(schedule[1] ?? schedule[3]);
+    const day = schedule[2] ?? schedule[4];
+    if (routineDays.includes(day) && who)
+      return { kind: "family", field: "routine", ...who, day };
+  }
+}
+
 export function familyQuestion(text: string): Question | { kind: "profiles"; query: NonNullable<ReturnType<typeof profileQuestion>> } | undefined {
   const query = profileQuestion(text);
   if (query) return { kind: "profiles", query };
   const q = key(text).replace(/[?!.]+$/, "").replace(/^und /,"").replace(/ +/g," ");
-  const relative = /^wie (?:heißt|heißen) (?:noch mal )?mein(?:e)? (tochter|sohn|kinder|partner|partnerin|frau|mann|mutter|vater|bruder|schwester)$/.exec(q);
+  const detail = familyDetail(q);
+  if (detail) return detail;
+  const relative = /^(?:wie (?:heißt|heißen)|wer ist) (?:noch mal )?(?:mein|unser)e? (tochter|sohn|kinder|partner|partnerin|frau|mann|mutter|vater|bruder|schwester)$/.exec(q);
   if (relative) return { kind: "family", field: "relative", person: "", relation: relative[1] };
-  const place = /^(?:(?:auf|in) welche schule geht (.+)|wo geht (.+) zur schule|wie heißt die schule (?:von (.+)|mein(?:er|es) (tochter|sohn)s?))$/u.exec(q);
+  const place = /^(?:(?:auf|in) welche schule geht (.+)|wo geht (.+) zur schule|wie heißt die schule (?:von (.+)|mein(?:er|es) (tochter|sohn|kind)(?:es|s)?))$/u.exec(q);
   if (place) {
     const person = place[1] ?? place[2] ?? place[3] ?? "";
     // Reuse the same relationship vocabulary as explicit notes.
     // Normalize the possessive case only in a question, never in stored facts.
-    const relation = place[4] ?? roleOf(person.replace(/^(mein|unser)e[rmns] /u,"$1 "));
+    const role = place[4] ?? roleOf(person.replace(/^(mein|unser)e[rmns] /u,"$1 "));
+    const relation = role === "kind" ? "kinder" : role;
     return { kind: "family", field: "school", person: relation ? "" : person, relation };
   }
-  const when = /^(?:an welchem tag|wann|um wie viel uhr) (?:geht|hat) ([\p{L}-]+) (?:zum )?([\p{L}-]+)$/u.exec(q);
-  if (when && /^(schwimmen|training|fußball|musik|ballett|sport|klavier|tennis)$/.test(when[2]))
-    return { kind: "family", field: "routine", person: when[1], activity: when[2] };
   const training = /^(?:um wie viel uhr|wann) ist ([\p{L}-]+)s schwimmtraining$/u.exec(q);
   if (training) return { kind: "family", field: "routine", person: training[1], activity: "schwimmen" };
   const schedule = /^wer hat ((?:montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)s um (?:[01]?\d|2[0-3])(?::[0-5]\d)? uhr [\p{L}-]+)$/u.exec(q);
   if (schedule) return { kind: "family", field: "routine", person: "", schedule: schedule[1] };
-  const day = /^was macht ([\p{L}-]+) ((?:montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)s)$/u.exec(q);
-  if (day) return { kind: "family", field: "routine", person: day[1], day: day[2] };
-  const role = /^wer ist ([\p{L}-]+) (?:bei uns|in unserer familie)[?!.]*$/iu.exec(text);
-  if (role) return { kind: "family", field: "role", person: role[1] };
-  const school = /^welche (schule|kita) besucht ([\p{L}-]+)[?!.]*$/iu.exec(text);
-  if (school) return { kind: "family", field: "school", institution: key(school[1]) === "kita" ? "kita" : "schule", person: school[2] };
-  const routine = /^wann hat ([\p{L}-]+) (?:immer |regelmäßig )?(schwimmen|training|fußball|musik|ballett|sport|klavier|tennis)[?!.]*$/iu.exec(text);
-  if (routine) return { kind: "family", field: "routine", person: routine[1], activity: routine[2].toLowerCase() };
+  const role = /^(?:wer ist ([\p{L}-]+) (?:bei uns|in unserer familie)|was ist ([\p{L}-]+) für mich|ist ([\p{L}-]+) (?:mein|unser)e? (?:sohn|tochter|kind|mutter|vater|bruder|schwester))$/u.exec(q);
+  if (role) return { kind: "family", field: "role", person: role[1] ?? role[2] ?? role[3] };
+  const kita = /^welche kita besucht ([\p{L}-]+)$/u.exec(q);
+  if (kita) return { kind: "family", field: "school", institution: "kita", person: kita[1] };
 }
 
 export function relationNames(facts: Fact[], role: string, graph?: FamilyGraph) {

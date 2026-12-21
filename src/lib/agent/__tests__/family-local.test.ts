@@ -1,0 +1,118 @@
+import { expect, it } from "vitest";
+import { localFamilyRead } from "../family-local";
+import { summarizeFamily } from "../family-summary";
+import { focusFor, validContinuation } from "../family-focus";
+import { resolveReference } from "../family-reference";
+import { editMemory, memoryCommand } from "../memory";
+
+const state = {
+  revision: "a".repeat(64),
+  graph: { actor: "actor", edges: [], members: [
+    { id: "1", name: "Romy", birthdate: "2011-03-19", linked_user_id: null },
+    { id: "2", name: "Niko", birthdate: "2014-12-01", linked_user_id: null },
+  ] },
+};
+const notes = ["Romy ist meine Tochter", "Niko ist mein Sohn", "Niko besucht die Waldschule",
+  "Romy hat mittwochs um 17 Uhr Tennis", "Niko hat freitags um 14 Uhr Judo"];
+function ask(text: string, facts = notes) {
+  const local = localFamilyRead(text);
+  if (local?.kind === "summary") return summarizeFamily({ query: local.query }, text, state.graph, facts);
+  const command = memoryCommand(text);
+  if (!command) throw Error("No local read");
+  const result = editMemory({ version: 1, notes: facts }, command, new Date(), state.graph);
+  expect(result.next).toBeUndefined();
+  return result.text;
+}
+
+it("answers with current profiles and intersects day, activity and relationship", () => {
+  expect(ask("Wer hat im März Geburtstag?")).toBe("Romy · 19.03.2011");
+  expect(ask("Wer ist jünger, Romy oder Niko?")).toBe("Niko ist jünger.");
+  expect(ask("Wann wurde Romy geboren?")).toContain("19.03.2011");
+  expect(ask("Wie viele Kinder haben wir?")).toContain("2");
+  expect(ask("Wie viele Familienprofile sind eingetragen?")).toContain("2");
+  expect(ask("Wie heißen unsere Kinder?")).toMatch(/Romy und Niko/);
+  expect(ask("Wer ist mein Sohn?")).toBe("Niko.");
+  expect(ask("Ist Romy mein Sohn?")).toContain("Tochter");
+  expect(ask("Wer geht mittwochs zum Tennis?")).toBe("Dazu finde ich Romy.");
+  expect(ask("Wer geht freitags zum Tennis?")).not.toMatch(/Niko|Romy/);
+  expect(ask("Was hat mein Sohn freitags vor?")).toContain("Judo");
+  expect(ask("Wann hat meine Tochter Tennis?")).toContain("17 Uhr");
+  expect(ask("Wann hat meine Tochter Judo?")).not.toMatch(/14 Uhr|Niko/);
+});
+
+it("resolves school questions without discarding additional relationships or ambiguity", () => {
+  for (const q of ["Welche Schule besucht mein Sohn?", "Wie heißt die Schule meines Sohnes?",
+    "Wo ist Niko eingeschult?", "An welcher Schule ist Niko?", "Kannst du mir sagen, welche Schule Niko besucht?"]) {
+    expect(ask(q)).toContain("Waldschule");
+  }
+  expect(ask("Welche Schule besucht mein Sohn?", [...notes, "Theo ist mein Sohn"])).not.toContain("Waldschule");
+  expect(ask("Welche Schule besucht Nik?")).not.toContain("Waldschule");
+  expect(memoryCommand("Welche Schule besucht Nikos Sohn?")).toBeUndefined();
+  expect(memoryCommand("Was hat mein Sohn freitags vor und wann ist Tennis?")).toBeUndefined();
+});
+
+it("checks inflections and changes of subject against the current snapshot", () => {
+  const focus = focusFor(memoryCommand("Wann hat Romy Geburtstag?")!, notes, state, null)!.familyFocus!;
+  for (const text of ["Wann ist Nikos Geburtstag?", "Wie heißt Nikos Schule?", "Und Niko?"]) {
+    const read = localFamilyRead(text);
+    if (read?.kind !== "reference") throw Error("No reference");
+    const cmd = resolveReference(read.query, text, state, notes, null, focus);
+    expect(cmd).toBeDefined();
+    if (read.query.field === "previous") {
+      expect(resolveReference(read.query, text, state, notes, "changed", focus)).toBeUndefined();
+      expect(resolveReference(read.query, text, state, notes, null)).toBeUndefined();
+    } else {
+      expect(resolveReference(read.query, text, state, [...notes, "Nikos ist mein Sohn"], null)).toBeUndefined();
+    }
+  }
+  for (const text of ["Und wann schwimmt sie?", "Wie heißt seine Schule?", "Wann muss er zum Schwimmen?"]) {
+    expect(localFamilyRead(text)?.kind).toBe("continue");
+    expect(validContinuation(focus, text, state, "changed", notes)).toBe(false);
+  }
+  expect(localFamilyRead("Und wer ist jünger von den beiden?")?.kind).toBe("clarifyPair");
+  expect(localFamilyRead("Wer ist jünger, Romy oder Niko oder Sam?")).toBeUndefined();
+});
+
+it("keeps activity filters when the speaker changes phrasing", () => {
+  for (const q of ["Wann hat er Judo?", "Und wann muss sie zum Judo?", "Wann geht er zum Judo?"]) {
+    expect(localFamilyRead(q)).toEqual({ kind: "continue", field: "routine", activity: "judo" });
+  }
+  expect(ask("Wann geht Niko zum Judo?")).toContain("14 Uhr");
+  expect(ask("Wann hat Romy regelmäßig Tennis?")).toContain("17 Uhr");
+  expect(memoryCommand("Wann hat die Tochter von Niko Judo?")).toBeUndefined();
+  expect(memoryCommand("Wann muss Niko zum Judo und danach zum Tennis?")).toBeUndefined();
+});
+
+it("treats a child as a son, daughter or child and asks when multiple children match", () => {
+  const single = ["Ada ist meine Tochter", "Ada besucht die Grundschule West"];
+  const multiple = ["Ada ist mein Kind", "Ada besucht die Grundschule West", "Noa ist mein Sohn"];
+  for (const q of ["Welche Schule besucht mein Kind?", "Wo geht mein Kind zur Schule?",
+    "Wie heißt die Schule meines Kindes?", "Wie heißt die Schule von meinem Kind?"]) {
+    expect(ask(q, single)).toContain("Grundschule West");
+    expect(ask(q, multiple)).toContain("Wen meinst du");
+    expect(ask(q, multiple)).not.toContain("Grundschule West");
+  }
+});
+
+it("applies the same name and activity limits to local and model queries", () => {
+  for (const question of [
+    (name: string) => "Wer ist jünger, " + name + " oder Romy?",
+    (activity: string) => "Wer geht montags zum " + activity + "?",
+    (name: string) => "Wann ist " + name + "s Geburtstag?",
+    (name: string) => "Wie heißt " + name + "s Schule?",
+  ]) {
+    expect(localFamilyRead(question("a".repeat(100)))).toBeDefined();
+    expect(localFamilyRead(question("a".repeat(101)))).toBeUndefined();
+  }
+});
+
+it.each(["er", "sie", "es"])("uses a verified birthday focus for %s instead of a literal profile", pronoun => {
+  const question = "Wann wurde " + pronoun + " geboren?";
+  expect(memoryCommand(question)).toBeUndefined();
+  expect(localFamilyRead(question)).toEqual({ kind: "continue", field: "birthday" });
+  expect(localFamilyRead("Und wann hat " + pronoun + " Geburtstag?")).toEqual({ kind: "continue", field: "birthday" });
+  const focus = focusFor(memoryCommand("Wer ist mein Sohn?")!, notes, state, null)!.familyFocus!;
+  expect(focus.person).toBe("niko");
+  expect(validContinuation(focus, question, state, null, notes)).toBe(true);
+  expect(validContinuation(focus, question, { ...state, revision: "changed" }, null, notes)).toBe(false);
+});
