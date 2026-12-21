@@ -82,3 +82,26 @@ it("keeps activity filters when the speaker changes phrasing", () => {
   expect(memoryCommand("Wann hat die Tochter von Niko Judo?")).toBeUndefined();
   expect(memoryCommand("Wann muss Niko zum Judo und danach zum Tennis?")).toBeUndefined();
 });
+
+it("treats a child as a son, daughter or child and asks when multiple children match", () => {
+  const single = ["Ada ist meine Tochter", "Ada besucht die Grundschule West"];
+  const multiple = ["Ada ist mein Kind", "Ada besucht die Grundschule West", "Noa ist mein Sohn"];
+  for (const q of ["Welche Schule besucht mein Kind?", "Wo geht mein Kind zur Schule?",
+    "Wie heißt die Schule meines Kindes?", "Wie heißt die Schule von meinem Kind?"]) {
+    expect(ask(q, single)).toContain("Grundschule West");
+    expect(ask(q, multiple)).toContain("Wen meinst du");
+    expect(ask(q, multiple)).not.toContain("Grundschule West");
+  }
+});
+
+it("applies the same name and activity limits to local and model queries", () => {
+  for (const question of [
+    (name: string) => "Wer ist jünger, " + name + " oder Romy?",
+    (activity: string) => "Wer geht montags zum " + activity + "?",
+    (name: string) => "Wann ist " + name + "s Geburtstag?",
+    (name: string) => "Wie heißt " + name + "s Schule?",
+  ]) {
+    expect(localFamilyRead(question("a".repeat(100)))).toBeDefined();
+    expect(localFamilyRead(question("a".repeat(101)))).toBeUndefined();
+  }
+});

@@ -1,4 +1,3 @@
-import { familyDetail } from "./family-local";
 import { joinNames } from "@/lib/family/relations";
 import { key, matchesRole, profileQuestion, relatives, type FamilyGraph } from "./family-graph";
 // Derive a local index from explicit notes. No second store or automatic inference.
@@ -32,6 +31,45 @@ export function aboutPerson(name: string, notes: string[], graph?: FamilyGraph):
     return { kind: "family", field: "about", person: name };
 }
 
+export const routineDays = ["montags", "dienstags", "mittwochs", "donnerstags", "freitags", "samstags", "sonntags"];
+
+const activities = new Set(["schwimmen", "training", "fußball", "musik", "ballett", "sport", "klavier", "tennis",
+  "judo", "handball", "reiten", "turnen", "tanzen", "gitarre", "chor", "basketball", "hockey"]);
+
+export function routineSubject(q: string) {
+  const swimming = /^wann schwimmt (.+)$/u.exec(q);
+  if (swimming) return { who: swimming[1], activity: "schwimmen" };
+  const match = /^(?:wann|um wie viel uhr|an welchem tag) (?:geht|hat|muss|spielt) (.+?) (?:immer |regelmäßig )?(?:zum )?([\p{L}-]+)$/u.exec(q);
+  if (match && activities.has(match[2])) return { who: match[1], activity: match[2] };
+}
+
+function subject(value: string) {
+  const relative = /^(?:mein|unser)e? (tochter|sohn|kind|mutter|vater|bruder|schwester)$/.exec(value);
+  if (relative) return { person: "", relation: relative[1] === "kind" ? "kinder" : relative[1] };
+  if (/^[\p{L}-]{1,100}$/u.test(value)) return { person: value };
+}
+
+function familyDetail(q: string): Question | undefined {
+  const school = /^(?:welche schule besucht (.+)|wo ist (.+) eingeschult|an welcher schule ist (.+)|(?:kannst du mir sagen,? )?welche schule (.+) besucht)$/u.exec(q);
+  if (school) {
+    const who = subject(school[1] ?? school[2] ?? school[3] ?? school[4]);
+    if (who)
+      return { kind: "family", field: "school", institution: "schule", ...who };
+  }
+  const routine = routineSubject(q);
+  if (routine && !/^(?:sie|er|es)$/.test(routine.who)) {
+    const who = subject(routine.who);
+    if (who) return { kind: "family", field: "routine", ...who, activity: routine.activity };
+  }
+  const schedule = /^(?:was macht (.+) ([\p{L}]+)|was hat (.+) ([\p{L}]+) vor)$/u.exec(q);
+  if (schedule) {
+    const who = subject(schedule[1] ?? schedule[3]);
+    const day = schedule[2] ?? schedule[4];
+    if (routineDays.includes(day) && who)
+      return { kind: "family", field: "routine", ...who, day };
+  }
+}
+
 export function familyQuestion(text: string): Question | { kind: "profiles"; query: NonNullable<ReturnType<typeof profileQuestion>> } | undefined {
   const query = profileQuestion(text);
   if (query) return { kind: "profiles", query };
@@ -40,12 +78,13 @@ export function familyQuestion(text: string): Question | { kind: "profiles"; que
   if (detail) return detail;
   const relative = /^(?:wie (?:heißt|heißen)|wer ist) (?:noch mal )?(?:mein|unser)e? (tochter|sohn|kinder|partner|partnerin|frau|mann|mutter|vater|bruder|schwester)$/.exec(q);
   if (relative) return { kind: "family", field: "relative", person: "", relation: relative[1] };
-  const place = /^(?:(?:auf|in) welche schule geht (.+)|wo geht (.+) zur schule|wie heißt die schule (?:von (.+)|mein(?:er|es) (tochter|sohn)(?:es|s)?))$/u.exec(q);
+  const place = /^(?:(?:auf|in) welche schule geht (.+)|wo geht (.+) zur schule|wie heißt die schule (?:von (.+)|mein(?:er|es) (tochter|sohn|kind)(?:es|s)?))$/u.exec(q);
   if (place) {
     const person = place[1] ?? place[2] ?? place[3] ?? "";
     // Reuse the same relationship vocabulary as explicit notes.
     // Normalize the possessive case only in a question, never in stored facts.
-    const relation = place[4] ?? roleOf(person.replace(/^(mein|unser)e[rmns] /u,"$1 "));
+    const role = place[4] ?? roleOf(person.replace(/^(mein|unser)e[rmns] /u,"$1 "));
+    const relation = role === "kind" ? "kinder" : role;
     return { kind: "family", field: "school", person: relation ? "" : person, relation };
   }
   const training = /^(?:um wie viel uhr|wann) ist ([\p{L}-]+)s schwimmtraining$/u.exec(q);
