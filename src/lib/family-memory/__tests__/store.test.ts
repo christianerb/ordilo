@@ -207,3 +207,32 @@ describe("shared family_memory store & Web/iOS <-> WhatsApp parity", () => {
     expect(cleared).toEqual({ ok: true, next: emptySharedFamilyMemory() });
   });
 });
+
+it("round-trips full multibyte capacity and ranks late entries before the prompt cutoff", () => {
+  const family = randomUUID(), member = randomUUID();
+  const now = new Date("2026-09-10T00:00:00Z");
+  const notes = Array.from({length:200}, (_,i)=>String(i).padEnd(160,"界"));
+  notes[199] = "Die Schuppenschlüssel liegen im Korb";
+  const details = Array.from({length:200}, (_,i)=>({
+    member, relationship:"child" as const, kind:"hobby" as const,
+    value:String(i).padEnd(120,"界"), observed:now.toISOString(),
+  }));
+  details[199].value = "Bogenschießen";
+  const full = { ...emptySharedFamilyMemory(), notes, details };
+  const cipher = sealFamilyMemory(key,family,full);
+  expect(cipher.length).toBeGreaterThan(16384);
+  expect(cipher.length).toBeLessThanOrEqual(524288);
+  expect(openFamilyMemory(key,family,cipher)).toEqual(full);
+  expect(applyFamilyMemoryPatch(full,{kind:"add_note",note:"Noch etwas"}).ok).toBe(false);
+  const removed = applyFamilyMemoryPatch(full,{kind:"remove_note",index:199});
+  expect(removed.ok && removed.next.notes).toEqual(notes.slice(0,199));
+  const members = [{id:member,name:"Leni",role:"child"}];
+  const prompt = formatFamilyMemoryForPrompt(full,members,now,"Wo sind die Schuppenschlüssel?");
+  expect(prompt.startsWith("- "+notes[199])).toBe(true);
+  expect(prompt.length).toBeLessThanOrEqual(1500);
+  const complete = new Set([...notes.map(n=>"- "+n),...details.map(d=>"- Leni (Hobby): "+d.value)]);
+  expect(prompt.split("\n").every(line=>complete.has(line))).toBe(true);
+  const query = "Wann ist Bogenschießen?";
+  expect(formatFamilyMemoryForPrompt(full,members,now,query)).toContain("Bogenschießen");
+  expect(formatFamilyMemoryForPrompt(full,members,new Date(+now+181*86400000),query)).not.toContain("Bogenschießen");
+});

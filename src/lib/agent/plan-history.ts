@@ -53,7 +53,7 @@ export function controlPlans(memory: Memory, command: NonNullable<ReturnType<typ
   if (rest.length >= 8) return {text:"Bitte entferne zuerst eine Freigabe."};
   const grant: Grant = {memberId:person.id,relationship:person.linked_user_id===graph.actor?"self":"child",
     since:now.toISOString(),versions:[]};
-  return {text:"Ich darf mir Pläne für "+person.name+" in diesem Chat bis zu 30 Tage merken und per KI wiederfinden. Mit „Pläne löschen für "+person.name+"“ entfernst du sie.",
+  return {text:"Ich darf mir Pläne für "+person.name+" im Familiengedächtnis bis zu 30 Tage merken und per KI wiederfinden. Mit „Pläne löschen für "+person.name+"“ entfernst du sie.",
     next:{...memory,learningOff:undefined,disabledPlans:disabled.length?disabled:undefined,plans:[...rest,grant]}};
 }
 

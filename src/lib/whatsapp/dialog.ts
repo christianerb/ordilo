@@ -389,7 +389,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           searchDocuments: archiveEnabled(job.binding) && !job.research_parent
             ? (query: string) => searchFamilyArchive(client, job, auth, query) : undefined,
           familyContext: !job.research_parent && !msg.forwarded && !msg.afterFile && !msg.run
-            ? () => memoryStore(client, config, job, auth).sharedContext(msg.to) : undefined,
+            ? () => memoryStore(client, config, job, auth).sharedContext(msg.to, msg.text) : undefined,
           daySlots: calendarReadEnabled(job.binding)
             ? async (slotDay: string) => {
                 const [cal, dayRoutines] = await Promise.all([

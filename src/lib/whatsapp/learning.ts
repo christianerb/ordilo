@@ -1,10 +1,11 @@
+import { maxFamilyCipher } from "@/lib/family-memory/limits";
 import { socialTurn } from "@/lib/agent/voice";
 import {observePlan,planSubject} from "@/lib/agent/observe-plan";
 import "server-only";
 import { z } from "zod";
 import { masked } from "@/lib/agent/conversation";
 import { key } from "@/lib/agent/family-graph";
-import { mentionsName } from "@/lib/agent/family-names";
+import { mentionsProfile } from "@/lib/agent/family-names";
 import { learningFeatureEnabled, learningWorkerEnabled } from "@/lib/agent/capabilities";
 import { authorizedMember, eligible, learn, validUntil } from "@/lib/agent/learning";
 import { compactMemory, memoryCommand, memorySchema, personalMemorySchema, sharedFamilyMemorySchema, splitMemory } from "@/lib/agent/memory";
@@ -99,7 +100,8 @@ async function prepareLearning(client:Client, config:Config, job:Job, auth:Auth,
   const ctxRev = data.context_revision !== undefined ? (data.context_revision ?? null) : (data.revision ?? null);
   const family = await loadFamily(client,config,job.binding,msg.to,auth,signal);
   if (!family) return;
-  const named = householdPhoneOnly ? [] : family.graph.members.filter(m=>mentionsName(msg.text,m.name));
+  const names = family.graph.members.map(m=>m.name);
+  const named = householdPhoneOnly ? [] : family.graph.members.filter(m=>mentionsProfile(msg.text,m.name,names));
   const plan = householdPhoneOnly ? undefined : planSubject(family.graph,memory,msg.text);
   let target = named.length===1 ? named[0] : undefined;
   let prior:string|undefined;
@@ -197,6 +199,7 @@ async function proposal(client:Client,config:Config,job:z.infer<typeof queueEntr
   const source=turn.voice?"confirmed_transcript":"text";
   let next;
   let ranModel = Boolean(school);
+  let personalCandidate = false;
   if (observation && turn.target && observation.memberId===turn.target) {
     const learning=learn(memory.learning??[],family.graph,turn.target,{
       value:observation.value,event:job.event,observed:observed.toISOString(),validUntil:validUntil(observed),
@@ -210,6 +213,7 @@ async function proposal(client:Client,config:Config,job:z.infer<typeof queueEntr
     }
     ranModel = true;
     const raw=await observeEveryday(job.actor,turn.text);
+    personalCandidate = raw.speaker || raw.intent !== "ignore";
     if ((!!turn.selfOnly || turn.gap) === raw.speaker) {
       const updated = applyEveryday(memory,family.graph,subject,turn.text,raw,observed,source,new Date());
       if (updated && speakerName && updated.details) {
@@ -244,7 +248,15 @@ async function proposal(client:Client,config:Config,job:z.infer<typeof queueEntr
       next = updated;
     }
   }
-  if (household && !next && !observation) {
+  // An opt-out, failed correction or rejected personal detail must never become
+  // a permanent household note via the fallback classifier.
+  const names = family.graph.members.map(m=>m.name);
+  // A single, completed placement describes the object even if the speaker moved it.
+  const placement = /^ich (?:habe|hab) (?:die|den|das) [\p{L}-]+ (?:jetzt )?(?:dauerhaft )?(?:im|in|am|auf|unter|hinter|neben) [\p{L} -]{2,60} (?:abgelegt|verstaut|gelegt|gestellt|aufbewahrt)[.!]?$/iu.test(turn.text.trim());
+  const firstPerson = /(?<![\p{L}\p{M}])(?:ich|mein(?:e|em|en|er|es)?|mir|mich|i|my|me|yo|mi|mis|io|mio|mia|je|mon|ma)(?![\p{L}\p{M}])/iu.test(turn.text);
+  const scopedPerson = personalCandidate || names.some(name=>mentionsProfile(turn.text,name,names)) ||
+    (firstPerson && !placement);
+  if (household && !next && !observation && (!scopedPerson || turn.householdOnly && isHouseholdContactPhoneText(turn.text))) {
     if (ranModel) {
       const check = await client.rpc("wa_check_learning", checkArgs);
       if (check.error || !check.data || !enabled(job.binding, turn.to)) return { cipher: null };
@@ -260,7 +272,7 @@ async function proposal(client:Client,config:Config,job:z.infer<typeof queueEntr
       const { personal, shared } = splitMemory(memorySchema.parse(candidate));
       const personalCipher = seal(config, memoryKey(job.binding, job), personalMemorySchema.parse(personal));
       const familyCipher = seal(familyMemoryCipherConfig(config), familyMemoryKey(job.family), sharedFamilyMemorySchema.parse(shared));
-      if (personalCipher.length <= 8192 && familyCipher.length <= 8192) {
+      if (personalCipher.length <= 8192 && familyCipher.length <= maxFamilyCipher) {
         return { cipher: personalCipher, familyCipher };
       }
     } else {

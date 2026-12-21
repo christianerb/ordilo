@@ -1,3 +1,6 @@
+import { rankMemory } from "./relevance";
+import { lifetimes } from "@/lib/agent/personal-details";
+import { maxFamilyCipher } from "@/lib/family-memory/limits";
 import "server-only";
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from "node:crypto";
 import { maxNotes, sharedFamilyMemorySchema, type SharedFamilyMemory } from "@/lib/agent/memory";
@@ -7,14 +10,6 @@ import type { Database } from "@/types/database";
 type DbClient = SupabaseClient<Database>;
 
 const KEY_RE = /^[a-f0-9]{64}$/i;
-const DETAIL_LIFETIMES_DAYS: Record<string, number> = {
-  role: 365,
-  routine: 90,
-  preference: 180,
-  event: 7,
-  friend: 90,
-  hobby: 180,
-};
 const DETAIL_LABELS: Record<string, string> = {
   role: "Rolle",
   routine: "Routine",
@@ -109,7 +104,7 @@ export async function saveFamilyMemory(
 
   const validated = sharedFamilyMemorySchema.parse(memory);
   const sealed = sealFamilyMemory(key, familyId, validated);
-  if (sealed.length > 16384) return { ok: false, reason: "too_large" };
+  if (sealed.length > maxFamilyCipher) return { ok: false, reason: "too_large" };
 
   const nextRevision = randomUUID();
   const nowIso = new Date().toISOString();
@@ -172,10 +167,10 @@ export type ClientFamilyMemory = {
   }>;
 };
 
-function isDetailActive(observed: string, kind: string, nowMs: number): boolean {
-  const days = DETAIL_LIFETIMES_DAYS[kind] ?? 90;
+function isDetailActive(observed: string, kind: keyof typeof lifetimes, nowMs: number): boolean {
+  const days = lifetimes[kind];
   const ts = Date.parse(observed);
-  return Number.isFinite(ts) && ts + days * 86_400_000 > nowMs;
+  return Number.isFinite(ts) && ts <= nowMs && ts + days * 86_400_000 > nowMs;
 }
 
 export function serializeFamilyMemoryForClient(
@@ -231,29 +226,37 @@ export function formatFamilyMemoryForPrompt(
   memory: SharedFamilyMemory,
   members: readonly FamilyMemberRef[],
   now = new Date(),
+  query = "",
 ): string {
   const view = serializeFamilyMemoryForClient(memory, members, now);
   const lines: string[] = [];
 
-  for (const note of view.notes.slice(0, 15)) {
+  for (const note of view.notes) {
     lines.push(`- ${note}`);
   }
-  for (const school of view.schools.slice(0, 6)) {
+  for (const school of view.schools) {
     const by = school.sharedBy ? ` (geteilt von ${school.sharedBy})` : "";
     lines.push(`- ${school.memberName}: Schule ${school.value}${by}`);
   }
-  for (const detail of view.details.slice(0, 12)) {
+  for (const detail of view.details) {
     const by = detail.sharedBy ? ` (geteilt von ${detail.sharedBy})` : "";
     lines.push(`- ${detail.memberName} (${detail.kindLabel}): ${detail.value}${by}`);
   }
-  for (const plan of view.plans.slice(0, 8)) {
+  for (const plan of view.plans) {
     const by = plan.sharedBy ? ` (geteilt von ${plan.sharedBy})` : "";
     lines.push(`- ${plan.cancelled ? "Absage" : "Plan"} ${plan.memberName}: ${plan.statement}${by}`);
   }
 
   if (!lines.length) return "";
-  const joined = lines.join("\n");
-  return joined.length > 1500 ? joined.slice(0, 1497).trimEnd() + "…" : joined;
+  const selected: string[] = [];
+  let length = 0;
+  for (const {value} of rankMemory(lines, query)) {
+    if (length + value.length > 1500) continue;
+    selected.push(value);
+    length += value.length + 1;
+    if (selected.length >= 20) break;
+  }
+  return selected.join("\n");
 }
 
 export type FamilyMemoryPatchAction =

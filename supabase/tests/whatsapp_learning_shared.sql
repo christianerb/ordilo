@@ -18,7 +18,13 @@ begin
   assert not has_function_privilege('anon','public.wa_claim_learning()','execute');
   assert not has_function_privilege('authenticated','public.wa_complete_learning(bigint,uuid,text,text)','execute');
   insert into public.wa_memory(binding,revision,sealed) values(b,v,'sealed');
-  insert into public.family_memory(family_id, revision, sealed) values(f, l, 'original');
+  insert into public.family_memory(family_id, revision, sealed) values(f, l, repeat('a',524288));
+  begin
+    update public.family_memory set sealed=repeat('a',524289) where family_id=f;
+    raise exception 'Unbounded family memory';
+  exception when check_violation then null;
+  end;
+  update public.family_memory set sealed='original' where family_id=f;
   for i in 1..2 loop
     insert into public.wa_jobs(event_key,subject,binding,received_at,available_at,lease,grants,reserved)
       values('shared'||i,h,b,now(),now()+interval '60 seconds',l,g,true) returning id into n;

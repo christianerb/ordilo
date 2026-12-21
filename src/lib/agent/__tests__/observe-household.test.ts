@@ -126,7 +126,7 @@ describe("implicit household memory extraction", () => {
     // Respects maxNotes capacity
     const full: Memory = {
       version: 1,
-      notes: Array.from({ length: 20 }, (_, i) => `Notiz ${i + 1}`),
+      notes: Array.from({ length: 200 }, (_, i) => `Notiz ${i + 1}`),
     };
     expect(applyHouseholdNote(full, "Unser Steuerberater heißt Herr Klein.", {
       intent: "add",

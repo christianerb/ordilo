@@ -34,7 +34,7 @@ export function aboutPerson(name: string, notes: string[], graph?: FamilyGraph):
 export const routineDays = ["montags", "dienstags", "mittwochs", "donnerstags", "freitags", "samstags", "sonntags"];
 
 const activities = new Set(["schwimmen", "training", "fußball", "musik", "ballett", "sport", "klavier", "tennis",
-  "judo", "handball", "reiten", "turnen", "tanzen", "gitarre", "chor", "basketball", "hockey"]);
+  "judo", "handball", "reiten", "turnen", "tanzen", "gitarre", "chor", "basketball", "hockey", "fechten", "trompete", "geige", "flöte", "rudern", "volleyball", "klettern"]);
 
 // Only narrow a read with unambiguous words in the current request.
 export function familyFilters(field: "routine" | "school", current: string) {

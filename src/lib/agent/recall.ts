@@ -1,9 +1,10 @@
+import { mentionsProfile } from "./family-names";
 import { speakerProfile } from "./everyday";
 import {z} from "zod";
 import type {KnowledgeGap} from './family-context';
 import {currentDetails,detailSchema} from "./personal-details";
 import {key,relatives,type FamilyGraph} from "./family-graph";
-import {familyIntent,roles,mentionsName,namesOtherPerson} from "./family-intent";
+import {familyIntent,roles,namesOtherPerson} from "./family-intent";
 import {omittedHop} from "./family-path";
 import {validContinuation,type Focus} from "./family-focus";
 import {recallEducation} from "./learning";
@@ -61,13 +62,17 @@ function relevant(value:string,topic:Pick<Focus,"day"|"activity">) {
     (!topic.activity || includesActivity(value,topic.activity));
 }
 
+function bounded(text: string) {
+  return text.length <= 3600 ? text : "Dazu habe ich viele Angaben. Wonach suchst du genau?";
+}
+
 export function routineEvidence(gap:KnowledgeGap,graph:FamilyGraph,memory:Memory,now:Date) {
   if (gap.field!=="routine") return;
   const items=currentDetails(memory.details??[],graph,gap.person,now)
     .filter(d=>d.kind==="routine" && relevant(d.value,gap));
   if (!items.length) return;
   return {evidence:{member:items[0].member,kind:"routine" as const},
-    text:items.map(item=>"„"+item.value+"“").join("\n")};
+    text:bounded(items.map(item=>"„"+item.value+"“").join("\n"))};
 }
 
 export function readDetail(query:DetailRead,current:string,family:Snapshot,memory:Memory,revision:string|null,
@@ -86,7 +91,7 @@ export function readDetail(query:DetailRead,current:string,family:Snapshot,memor
     if (matches.length!==1) return;
     name=key(matches[0].name);
   } else if (person) {
-    if (!mentionsName(current,person) || namesOtherPerson(current,names,key(person)) || omittedHop(current,0)) return;
+    if (!mentionsProfile(current,person,names) || namesOtherPerson(current,names,key(person)) || omittedHop(current,0)) return;
     name=key(person);
   } else {
     if (!focus || !validContinuation(focus,current,family,revision,memory.notes) || omittedHop(current,0)) return;
@@ -134,12 +139,12 @@ export function readDetail(query:DetailRead,current:string,family:Snapshot,memor
       focus.evidence.kind === field && validContinuation(focus,current,family,revision,memory.notes);
     const text = memory.short || memory.tone === "direct" || continuation
       ? compact : answer;
-    return {text, person:name, evidence:{member:member.id,kind:field}};
+    return {text:bounded(text), person:name, evidence:{member:member.id,kind:field}};
   }
   const values=items.map(d=>"„"+d.value+"“");
   const text=values.length===1 ? values[0] :
     "Das hast du mir zu "+member.name+" gesagt\n"+values.map(v=>"• "+v).join("\n");
-  return {...topic,text,person:name,evidence:{member:member.id,kind:field}};
+  return {...topic,text:bounded(text),person:name,evidence:{member:member.id,kind:field}};
 }
 
 // Only the encrypted focus contains the pointer. Re-read all evidence locally.

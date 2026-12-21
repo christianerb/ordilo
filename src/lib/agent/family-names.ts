@@ -13,6 +13,12 @@ export function mentionsName(current: string, person: string) {
   return spans(words(current),person,false).length > 0;
 }
 
+// An s-genitive is valid only when it cannot also name a different household member.
+export function mentionsProfile(text: string, person: string, names: readonly string[]) {
+  return mentionsName(text,person) ||
+    (mentionsName(text,person + "s") && !names.some(name => key(name) === key(person) + "s"));
+}
+
 export function resolveFamilyAssignee<T extends { id: string; name: string }>(
   rawName: string | null | undefined,
   members: readonly T[],

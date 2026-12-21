@@ -82,3 +82,25 @@ it("replaces only an unambiguous learned value and never guesses a missing prede
   expect(apply(two,update,"Correction, my hobby is Golf")).toBeUndefined();
   expect(apply(edit("Merk dir Hobby für Noa: Lesen"),update,"Correction, my hobby is Golf")).toBeUndefined();
 });
+
+it("binds possessives only to an unambiguous enabled profile",()=>{
+  const text = "Noas Hobby ist Tennis";
+  expect(apply(base,{},text)?.details?.[0].member).toBe(id);
+  expect(apply(edit("Hobbys löschen für Noa",allowed),{},text)).toBeUndefined();
+  const collision = {...graph,members:[...graph.members,{...graph.members[0],id:randomUUID(),name:"Noas",linked_user_id:null}]};
+  expect(applyEveryday(base,collision,id,text,raw,now,"text",now)).toBeUndefined();
+});
+
+it("never learns a positive preference by stripping a negation",()=>{
+  const text="Noa isst keine Pilze.";
+  expect(apply(base,{field:"preference",value:"Pilze"},text)).toBeUndefined();
+  expect(apply(base,{field:"preference",value:"isst keine Pilze"},text)?.details?.[0].value).toBe("isst keine Pilze");
+});
+
+it("requires a retained negative predicate for corrections too",()=>{
+  const saved=apply(base,{field:"preference",value:"Käse"},"Noa mag Käse.")!;
+  const correction={intent:"correction",field:"preference",previous:null};
+  const text="Korrektur, Noa mag keine Pilze.";
+  expect(apply(saved,{...correction,value:"Pilze"},text)).toBeUndefined();
+  expect(apply(saved,{...correction,value:"mag keine Pilze"},text)?.details?.map(d=>d.value)).toEqual(["mag keine Pilze"]);
+});
