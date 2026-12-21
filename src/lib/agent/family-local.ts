@@ -6,7 +6,7 @@ import { familyReference, type FamilyReference } from "./family-reference";
 type LocalRead =
   | { kind: "summary"; query: FamilySummary["query"] }
   | { kind: "reference"; query: FamilyReference }
-  | { kind: "continue"; field: "school" | "routine"; activity?: string }
+  | { kind: "continue"; field: "birthday" | "school" | "routine"; activity?: string }
   | { kind: "clarifyPair" };
 
 const monthName = new Intl.DateTimeFormat("de-DE", { month: "long", timeZone: "UTC" });
@@ -36,6 +36,8 @@ function parseQuestion(text: string): LocalRead | undefined {
   const participants = /^wer geht ([\p{L}]+) (?:zum )?([\p{L}-]+)$/u.exec(q);
   if (participants && routineDays.includes(participants[1]))
     return { kind: "summary", query: { operation: "participants", weekday: routineDays.indexOf(participants[1]) + 1, activity: participants[2] } };
+  if (/^wann (?:wurde (?:er|sie|es) geboren|hat (?:er|sie|es) geburtstag)$/.test(q))
+    return { kind: "continue", field: "birthday" };
   const birthday = /^wann ist ([\p{L}-]+)s geburtstag$/u.exec(q);
   if (birthday) return { kind: "reference", query: { field: "birthday", person: birthday[1] } };
   const school = /^wie heißt ([\p{L}-]+)s schule$/u.exec(q);

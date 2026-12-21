@@ -466,6 +466,9 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
       // Additional signed turns stay outside the fixed 100-question score.
       expect(await ask("Wann wurde Viona geboren?")).toContain("02.11.2019");
       expect(await ask("Und Fenno?")).toContain("18.05.2017");
+      const birth = await ask("Wann wurde er geboren?");
+      expect(birth).toContain("18.05.2017");
+      expect(birth).not.toContain("02.11.2019");
       expect(await ask("Wer ist mein Sohn?")).toContain("Jorin");
       const unknownRoutine = await ask("Und wann schwimmt er?");
       expect(unknownRoutine).toContain("weiß ich nicht");

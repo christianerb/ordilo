@@ -529,8 +529,10 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         const focus = !history.error && history.data ? readContext(config, job.binding, auth, history.data)?.familyFocus : undefined;
         if (read.kind === "continue") {
           if (!focus) return reply("Wen genau meinst du?");
-          return store.handle({ kind: "family", field: read.field, activity: read.activity, person: focus.person },
-            msg.to, { focus, current: msg.text });
+          const command = read.field === "birthday"
+            ? resolveFollowUp("birthday", focus.person)
+            : { kind: "family" as const, field: read.field, activity: read.activity, person: focus.person };
+          return store.handle(command, msg.to, { focus, current: msg.text });
         }
         if (focus?.field && await store.hasSubject(read.query.person, msg.to))
           return store.reference(read.query, msg.text, msg.to, focus);

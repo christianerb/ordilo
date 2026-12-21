@@ -105,3 +105,14 @@ it("applies the same name and activity limits to local and model queries", () =>
     expect(localFamilyRead(question("a".repeat(101)))).toBeUndefined();
   }
 });
+
+it.each(["er", "sie", "es"])("uses a verified birthday focus for %s instead of a literal profile", pronoun => {
+  const question = "Wann wurde " + pronoun + " geboren?";
+  expect(memoryCommand(question)).toBeUndefined();
+  expect(localFamilyRead(question)).toEqual({ kind: "continue", field: "birthday" });
+  expect(localFamilyRead("Und wann hat " + pronoun + " Geburtstag?")).toEqual({ kind: "continue", field: "birthday" });
+  const focus = focusFor(memoryCommand("Wer ist mein Sohn?")!, notes, state, null)!.familyFocus!;
+  expect(focus.person).toBe("niko");
+  expect(validContinuation(focus, question, state, null, notes)).toBe(true);
+  expect(validContinuation(focus, question, { ...state, revision: "changed" }, null, notes)).toBe(false);
+});
