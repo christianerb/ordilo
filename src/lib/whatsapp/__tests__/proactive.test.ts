@@ -142,9 +142,20 @@ function createProactiveClient(rows: Record<string, unknown>[], options?: {
   const updates: Record<string, unknown>[] = [];
   const pushQueued: Record<string, unknown>[] = [];
 
+  const claims = new Set<string>();
   const client = {
-    rpc: vi.fn(async (name: string) => {
-      if (name === "wa_proactive_eligible") return { data: rows, error: null };
+    rpc: vi.fn(async (name: string, args: Record<string, string>) => {
+      if (name === "wa_proactive_page") {
+        const start = args.p_after ? rows.findIndex(row => row.binding === args.p_after) + 1 : 0;
+        return { data: rows.slice(start, start + 25), error: null };
+      }
+      if (name === "wa_proactive_claim") {
+        const key = [args.p_binding, args.p_kind, args.p_day].join(":");
+        if (claims.has(key)) return { data: false, error: null };
+        claims.add(key);
+        updates.push({ [`last_${args.p_kind}_day`]: args.p_day });
+        return { data: true, error: null };
+      }
       if (name === "channel_tasks") return { data: { tasks: options?.tasks ?? [], nextOffset: null }, error: null };
       if (name === "wa_family") return { data: null, error: null };
       return { data: null, error: null };
@@ -153,10 +164,14 @@ function createProactiveClient(rows: Record<string, unknown>[], options?: {
       if (table === "wa_proactive_schedules") {
         return {
           update: (patch: Record<string, unknown>) => ({
-            eq: async () => {
-              updates.push(patch);
-              return { error: null };
-            },
+            eq: (_field: string, binding: string) => ({
+              eq: async (column: string, day: string) => {
+                const kind = column.split("_")[1];
+                claims.delete([binding, kind, day].join(":"));
+                updates.push(patch);
+                return { error: null };
+              },
+            }),
           }),
         };
       }
@@ -206,11 +221,11 @@ function createProactiveClient(rows: Record<string, unknown>[], options?: {
 }
 
 describe("runProactiveWhatsApp delivery & fallback", () => {
-  it("sends free-form WhatsApp text when 24h window is open and marks dedupe day", async () => {
+  function morningRow() {
     const binding = randomUUID();
     const to = "4917612345678";
-    const now = new Date("2026-06-15T05:35:00Z"); // Monday 07:35 Europe/Berlin
-    const { client, updates } = createProactiveClient([{
+    return {
+      updated_at: "2026-06-14T20:00:00Z",
       binding,
       actor_id: randomUUID(),
       family_id: randomUUID(),
@@ -232,7 +247,52 @@ describe("runProactiveWhatsApp delivery & fallback", () => {
       last_nudge_day: null,
       personal_sealed: null,
       family_sealed: null,
-    }]);
+    };
+  }
+  const clock = new Date("2026-06-15T05:35:00Z");
+  it("reserves each item once across concurrent workers and multiple pages", async () => {
+    const { client } = createProactiveClient(Array.from({ length: 27 }, morningRow));
+    const send = vi.fn(async () => ({ ok: true as const, sentDigest: "sent" }));
+    await Promise.all([runProactiveWhatsApp(client, clock, config, send), runProactiveWhatsApp(client, clock, config, send)]);
+    expect(send).toHaveBeenCalledTimes(27);
+  });
+
+  it("releases a definite rejection for a retry and lets other families proceed", async () => {
+    const { client } = createProactiveClient([morningRow(), morningRow()]);
+    const send = vi.fn<typeof import("../worker").deliverWhatsAppMessage>()
+      .mockResolvedValueOnce({ ok: false, outsideWindow: false })
+      .mockResolvedValue({ ok: true, sentDigest: "sent" });
+    expect(await runProactiveWhatsApp(client, clock, config, send)).toMatchObject({ failures: 1, morning: 1 });
+    expect(await runProactiveWhatsApp(client, clock, config, send)).toMatchObject({ morning: 1 });
+    expect(send).toHaveBeenCalledTimes(3);
+  });
+
+  it("only sends the open-task hint from 15:00 outside quiet hours", async () => {
+    const row = { ...morningRow(), morning_enabled: false, nudges_enabled: true };
+    const tasks = [{ id: randomUUID(), title: "Privat", due_date: "2026-06-15", status: "open" }];
+    const { client } = createProactiveClient([row], { tasks });
+    const send = vi.fn<typeof import("../worker").deliverWhatsAppMessage>().mockResolvedValue({ ok: true, sentDigest: "sent" });
+    for (const hour of [12, 13, 14]) {
+      await runProactiveWhatsApp(client, new Date(Date.UTC(2026, 5, 15, hour)), config, send);
+      expect(send).toHaveBeenCalledTimes(hour < 13 ? 0 : 1);
+    }
+    expect(send.mock.calls[0][2].text).not.toContain("Privat");
+  });
+
+  it("does not replay or push after an ambiguous provider response", async () => {
+    const { client, pushQueued } = createProactiveClient([morningRow()], {
+      devices: [{ id: randomUUID(), timezone: "Europe/Berlin" }],
+    });
+    const send = vi.fn(async () => ({ ok: false as const, outsideWindow: false, uncertain: true }));
+    expect(await runProactiveWhatsApp(client, clock, config, send)).toMatchObject({ failures: 1 });
+    await runProactiveWhatsApp(client, clock, config, send);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(pushQueued).toHaveLength(0);
+  });
+
+  it("sends free-form WhatsApp text when 24h window is open and marks dedupe day", async () => {
+    const now = clock;
+    const { client, updates } = createProactiveClient([morningRow()]);
 
     const sender = vi.fn<typeof import("../worker").deliverWhatsAppMessage>(async () => ({
       ok: true as const,
@@ -328,7 +388,7 @@ describe("runProactiveWhatsApp delivery & fallback", () => {
     expect(pushQueued[0]).toMatchObject({
       device_id: deviceId,
       kind: "daily",
-      event_key: `proactive:weekly:${familyId}:2026-06-14`,
+      event_key: `proactive:weekly:${binding}:2026-06-14`,
     });
     expect(updates).toEqual([expect.objectContaining({ last_weekly_day: "2026-06-14" })]);
   });

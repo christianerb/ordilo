@@ -7,11 +7,11 @@ afterEach(() => vi.unstubAllGlobals());
 const now = new Date("2026-09-06T08:00:00Z");
 const delivery: PushDelivery = { id: "delivery", device_id: "device", user_id: "user", family_id: "family", event_key: "daily:family:2026-09-06", kind: "daily", document_id: null, task_id: null, state: "sending", attempts: 1, retry_at: now.toISOString(), receipt_id: null, created_at: now.toISOString() };
 
-function clientFor({ member = true, quiet = false, attempts = 1, due = true, eventKey = delivery.event_key, pref = true as boolean | null, prefError = false } = {}) {
+function clientFor({ authorized = true, member = true, quiet = false, attempts = 1, due = true, eventKey = delivery.event_key, pref = true as boolean | null, prefError = false } = {}) {
   const updates: Record<string, unknown>[] = [];
   const deletions: string[] = [];
   const client = {
-    rpc: vi.fn().mockResolvedValue({ data: [{ ...delivery, attempts, event_key: eventKey }], error: null }),
+    rpc: vi.fn(async (name: string) => ({ data: name === "wa_proactive_push_allowed" ? authorized : [{ ...delivery, attempts, event_key: eventKey }], error: null })),
     from: vi.fn((table: string) => {
       let mutation = false;
       const chain = {
@@ -129,4 +129,18 @@ describe("durable private push delivery", () => {
     expect(await queueDailyPushNotifications(client, now)).toBe(0);
     expect(upserts).toHaveLength(0);
   });
+});
+
+it("delivers only current, authorized proactive fallback pushes", async () => {
+  const eventKey = "proactive:weekly:bf348985-0619-4741-b856-8b2f6a8a52cb:2026-09-06";
+  const send = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ data: { status: "ok", id: "ticket" } }) });
+  vi.stubGlobal("fetch", send);
+  for (const options of [{ eventKey, authorized: false }, { eventKey: eventKey.replace("09-06", "09-05") }, { eventKey, pref: false }]) {
+    const fixture = clientFor(options);
+    await deliverPushNotifications(fixture.client, now);
+    expect(fixture.deletions).toContain("push_deliveries");
+  }
+  expect(send).not.toHaveBeenCalled();
+  expect((await deliverPushNotifications(clientFor({ eventKey, due: false }).client, now)).accepted).toBe(1);
+  expect(send).toHaveBeenCalledTimes(1);
 });

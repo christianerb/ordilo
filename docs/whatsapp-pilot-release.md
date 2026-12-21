@@ -10,3 +10,11 @@
 ## Bei Fehlern
 
 Bei fremden Daten, unbestätigten Änderungen, doppelten Nachrichten oder verspätetem Versand den Pilotbetrieb stoppen. Die betroffene Verbindung in Ordilo trennen. Bei Bedarf die betroffenen Freigaben entfernen, erneut deployen und die Sperre prüfen. Den Gesprächspiloten über ORDILO_AGENT_LOOP abschalten. Bereits an Meta übergebene Nachrichten können nicht zurückgerufen werden. Keine Migration zurückdrehen oder bestätigte Einträge pauschal löschen. Vor erneuter Freigabe den Fehler mit synthetischen Daten nachstellen und den Integrationstest wiederholen.
+
+## Wiederkehrende Briefings und Familienhinweise
+
+- Migration 0133 vor dem neuen Worker ausrollen. Sie ergänzt eine Ansicht und drei Funktionen für die Serverrolle. Bestehende Zeitpläne bleiben erhalten. Lokal mit `bash scripts/test-whatsapp.sh` auf einer isolierten Datenbank prüfen.
+- Mit einem freigegebenen Testkonto „Morgenbriefing um 7:30“, „Hinweise an“ und „Meine Briefings“ prüfen. Im Kalender zwei überlappende Termine anlegen. Der Hinweis nennt die Uhrzeit und lässt die Titel weg. Zwei direkt aufeinanderfolgende Termine lösen keinen Hinweis aus.
+- An einem Tag ohne Konflikt eine offene Aufgabe für heute eintragen. Ab 15 Uhr kann der tägliche Hinweis darauf aufmerksam machen. Nach „Hinweise aus“ darf auch ein wartender Ersatz-Push für diesen Hinweis nicht mehr versendet werden. Tages- und Wochenbriefings haben eigene Schalter.
+- Die Datenbank reserviert jede Versandart einmal pro Verbindung und lokalem Tag. Nach einer eindeutigen Ablehnung ohne Ersatzkanal kann der nächste Lauf im Zeitfenster erneut versuchen. Bei unklarer Antwort oder Absturz nach der Reservierung kann eine Nachricht ausfallen. Die Reservierung dann nicht manuell zurücksetzen.
+- Bei HTTP 503 den Scheduler und die Anzahl der Fehler unter `whatsapp.proactive_failed` prüfen. Ein angenommener WhatsApp-Auftrag oder ein eingereihter Push belegt keine Zustellung am Gerät. Für einen Stopp aller wiederkehrenden Nachrichten `ORDILO_AGENT_PROACTIVE_BINDING=0` setzen und den Worker neu deployen.

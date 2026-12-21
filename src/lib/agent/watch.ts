@@ -44,6 +44,7 @@ export async function watchHint(
   routines:string[],
   due:Date,
   calendar?: () => Promise<FamilyEvent[] | { dates: string[]; events: FamilyEvent[] }>,
+  includeDueTasks = false,
 ) {
   const [titles, calResult] = await Promise.all([
     taskTools(reads,true).dayTitles(day),
@@ -53,4 +54,7 @@ export async function watchHint(
   const slots = !calResult ? [] : Array.isArray(calResult) ? calResult : calResult.events;
   const time=upcomingClash(day,titles,routines,due,slots);
   if (time) return "Heute um "+time+" Uhr steht bei euch mehr als eine Sache an. Falls das knapp wird, schreib mir „Plan meinen Tag für heute“. Dann schauen wir zusammen drauf.";
+  if (includeDueTasks && titles.length && day === berlinDay(due) && watchWindow(due)) {
+    return "Für heute ist noch etwas offen. Schreib mir „Was steht heute an?“, wenn du die Liste sehen willst.";
+  }
 }

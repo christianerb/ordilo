@@ -47,3 +47,20 @@ it("detects a task colliding with a calendar interval without exposing titles", 
   expect(hint).toContain("15:00");
   expect(hint).not.toContain("Privat");
 });
+
+it("detects calendar overlaps but ignores duplicates and touching intervals", () => {
+  const first = { kind: "calendar" as const, day, start: "14:00", end: "15:00", title: "Privat" };
+  expect(upcomingClash(day, [], [], due, [first, { ...first }, { ...first, start: "15:00", end: "16:00" }])).toBeUndefined();
+  expect(upcomingClash(day, [], [], due, [first, { ...first, start: "14:45", end: "16:00" }])).toBe("14:45");
+});
+
+it("keeps due-task hints private and opt-in without changing one-off watches", async () => {
+  const reads = { list: vi.fn().mockResolvedValue({ tasks: [{ ...fixtureTask(1, "Privat"), due_date: day }], nextOffset: null }), get: vi.fn() };
+  const afternoon = new Date("2026-07-14T13:00:00Z");
+  expect(await watchHint(day, reads, [], afternoon)).toBeUndefined();
+  const hint = await watchHint(day, reads, [], afternoon, undefined, true);
+  expect(hint).toContain("noch etwas offen");
+  expect(hint).not.toContain("Privat");
+  reads.list.mockResolvedValue({ tasks: [], nextOffset: null });
+  expect(await watchHint(day, reads, [], afternoon, undefined, true)).toBeUndefined();
+});
