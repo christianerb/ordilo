@@ -1,3 +1,4 @@
+import type { Focus } from "./family-focus";
 import { key } from "./family-graph";
 import { routineSubject, routineDays } from "./family-context";
 import { familySummary, type FamilySummary } from "./family-summary";
@@ -46,6 +47,19 @@ function parseQuestion(text: string): LocalRead | undefined {
   const routine = routineSubject(q);
   if (routine && /^(?:sie|er|es)$/.test(routine.who))
     return { kind: "continue", field: "routine", activity: routine.activity };
-  const change = /^und ([\p{L}-]{2,100})$/u.exec(full);
+  const change = /^(?:und (?:(?:mein sohn|meine tochter) )?|and (?:my (?:son|daughter) )?|¿?y (?:mi (?:hijo|hija) )?|e (?:mi[oa] figli[oa] )?)([\p{L}-]{2,100})$/u.exec(full);
+  const same = /^(?:kannst du mir |sag mir )?das (?:bitte )?(?:auch für ([\p{L}-]{2,100})|für ([\p{L}-]{2,100}) auch)(?: sagen)?$/u.exec(q);
+  if (same) return { kind: "reference", query: { field: "previous", person: same[1] ?? same[2] } };
   if (change) return { kind: "reference", query: { field: "previous", person: change[1] } };
+}
+
+// The calling store must validate the focus against the current graph and memory.
+export function routineContinuation(text: string, focus?: Focus) {
+  if (focus?.field !== "routine") return;
+  const q = key(text).replace(/[?!.]+$/, "");
+  const change = /^und (?:am )?([\p{L}]+)$/u.exec(q);
+  const day = change && routineDays.find(d => d === change[1] || d.slice(0,-1) === change[1]);
+  if (day) return { kind: "family", field: "routine", person: focus.person, day, activity: focus.activity } as const;
+  if ((!focus.activity && !focus.day) || !/^(?:und )?(?:wann (?:fängt (?:das|es|der kurs) an|geht (?:das|es) los|beginnt (?:das|der kurs))|um wie viel uhr)(?: genau)?$/.test(q)) return;
+  return { kind: "family", field: "routine", person: focus.person, activity: focus.activity, day: focus.day } as const;
 }

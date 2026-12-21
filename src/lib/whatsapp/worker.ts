@@ -1,3 +1,4 @@
+import { interruptedExchange } from "@/lib/agent/conversation";
 import { getAiDataSharingStatus } from "@/lib/ai/consent";
 import "server-only";
 import { z } from "zod";
@@ -337,7 +338,11 @@ async function processJob(client: Backend, config: Config, job: Job) {
       if (refs?.familyFocus && auth && job.binding && !msg.context && !msg.part &&
           !output.buttons && !output.fileSearch && !output.calendarRead && output.familyRevision && output.conversational) {
         const { data,error } = await client.rpc("wa_agent_context",{job:job.id,claim:job.lease});
-        const prior = !error && data ? readContext(config,job.binding,auth,data)?.familyFocus : undefined;
+        const history = !error && data ? readContext(config,job.binding,auth,data) : undefined;
+        const prior = history?.familyFocus;
+        // Never re-send the source of a locally learned fact on a follow-up.
+        if (!msg.forwarded && !msg.afterFile && !msg.run && !job.research_parent && !refs.exchange)
+          refs.exchange = interruptedExchange(history?.exchange,refs.familyFocus,job.received_at);
         const fingerprint = digest(config,"family-answer",dialogueIdentity(refs.familyFocus,output.text));
         const turn = familyDialogue(output.text,refs.familyFocus,fingerprint,prior,Date.now());
         refs.familyFocus = turn.next;

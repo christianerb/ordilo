@@ -33,3 +33,19 @@ it("distinguishes overlapping profiles from a second independent mention", () =>
   expect(namesOtherPerson("Ana Sofia",names,"ana")).toBe(true);
   expect(namesOtherPerson("Hans",["han","hans"],"han")).toBe(true);
 });
+
+it("restricts model reads to the requested recurring day, activity and institution", () => {
+  const notes = ["Lea hat freitags um 13 Uhr Tennis", "Lea hat montags um 18 Uhr Chor",
+    "Lea besucht die Kita Mond", "Lea besucht die Bergschule"];
+  function read(text: string, field: "routine" | "school" = "routine") {
+    const cmd = resolveFamilyIntent({ field, person: "Lea", relative: null }, text);
+    return editMemory({ version: 1, notes }, cmd!).text;
+  }
+  expect(read("Was ist für Lea jeden Freitag geplant?")).not.toContain("Chor");
+  expect(read("Wann beginnt bei Lea die Tennisstunde?")).toContain("13 Uhr");
+  expect(read("Wann beginnt bei Lea die Tennisstunde?")).not.toContain("18 Uhr");
+  expect(read("Hat Lea montags Tennis?")).not.toContain("Uhr");
+  expect(read("Wie heißt die Kita von Lea?", "school")).toContain("Mond");
+  expect(read("Wie heißt die Schule von Lea?", "school")).not.toContain("Mond");
+  expect(read("Wann hat Lea Tennis und Chor?")).toContain("Chor");
+});

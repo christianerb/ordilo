@@ -128,6 +128,7 @@ it("only fills an invitation from the speaker's own current hobby",()=>{
   const ask=(query:typeof request | Parameters<typeof readDetail>[0],memory=saved,time=now)=>
     readDetail(query,"Ich habe frei. Was könnte ich machen?",family,memory,revision,time);
   expect(ask(request)?.text).toBe("Wie wär’s heute mit Segeln?");
+  expect(ask({...request,suggest:"Du könntest [activity] segeln."})?.text).toBe("Segeln?");
   expect(ask({...request,relative:"son"})).toBeUndefined();
   expect(ask({...request,suggest:"[activity] und [activity]"})).toBeUndefined();
   expect(ask({...request,suggest:"https://example.org/[activity]"})).toBeUndefined();

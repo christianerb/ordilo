@@ -187,8 +187,12 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     const row = await load();
     const family = await loadFamily(client,config,job.binding,to,auth);
     if (!family) return { private: true, text: "Ich kann hier keine Familienprofile lesen." };
-    const text = summarizeFamily(query,current,family.graph,decode(row).notes);
-    return { private: true, conversational: true, text: text.length > 3900 ? "Bitte grenze die Frage ein." : text,
+    const notes = decode(row).notes;
+    let refs: ReturnType<typeof focusFor>;
+    const text = summarizeFamily(query,current,family.graph,notes, name => {
+      refs = focusFor({ kind: "family", field: "about", person: name },notes,family,contextRev(row));
+    });
+    return { private: true, conversational: true, refs, text: text.length > 3900 ? "Bitte grenze die Frage ein." : text,
       familyRevision: family.revision, ...snapshot(row) };
   }
   async function path(query: z.infer<typeof familyPath>, current: string, to: string): Promise<Reply> {
@@ -200,7 +204,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     const memory = decode(row);
     const command: MemoryCommand = query.field === "names"
       ? { kind: "family", field: "about", person: member.name }
-      : resolveFollowUp(query.field,normalize(member.name));
+      : resolveFollowUp(query.field,normalize(member.name),undefined,current);
     const result=query.field==="names" ? {text:member.name+".",schoolMember:undefined}
       : editMemory(memory,command,new Date(),family.graph);
     const text=result.text;

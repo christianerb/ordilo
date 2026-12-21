@@ -73,3 +73,19 @@ it("distinguishes a roster from a count and ranks only complete profiles", () =>
     expect(ask({operation},"",{...graph,members:[tie[0],{...tie[1],birthdate:null}]})).not.toMatch(/Sam|Paz/);
   }
 });
+
+it("distinguishes calendar order from age and reports ties and missing dates", () => {
+  const request = { operation: "lastBirthdayInYear" } as const;
+  expect(ask(request)).toBe("Sam · 14.07.");
+  expect(ask(request,"",{ ...graph, members: graph.members.map(m => ({ ...m, birthdate: null })) })).not.toContain("Sam");
+  expect(ask(request,"",{ ...graph, members: graph.members.map(m => ({ ...m, birthdate: "2018-01-05" })) })).toContain("Sam und Paz");
+  expect(ask({ operation: "listBirthdays" })).toContain("01.03.2008");
+});
+
+it("retains a subject for a follow-up only after a unique age comparison", () => {
+  const request = { query: { operation: "older", first: "Sam", second: "Paz" } } as const;
+  const subjects: string[] = [];
+  for (const text of ["Paz oder Sam", "Sam oder wer?"])
+    summarizeFamily(request,text,graph,notes, name => subjects.push(name));
+  expect(subjects).toEqual(["Sam"]);
+});

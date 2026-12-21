@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { localFamilyRead } from "../family-local";
+import { localFamilyRead, routineContinuation } from "../family-local";
 import { summarizeFamily } from "../family-summary";
 import { focusFor, validContinuation } from "../family-focus";
 import { resolveReference } from "../family-reference";
@@ -116,3 +116,43 @@ it.each(["er", "sie", "es"])("uses a verified birthday focus for %s instead of a
   expect(validContinuation(focus, question, state, null, notes)).toBe(true);
   expect(validContinuation(focus, question, { ...state, revision: "changed" }, null, notes)).toBe(false);
 });
+
+it("repeats only a scoped routine time and preserves the requested activity when switching days", () => {
+  const focus = focusFor(memoryCommand("Wann hat Romy Tennis?")!, notes, state, null)!.familyFocus!;
+  const cmd = routineContinuation("Wann geht das los?",focus);
+  expect(editMemory({version:1,notes},cmd!).text).toContain("17 Uhr");
+  const changed = routineContinuation("Und am Freitag?",{...focus,day:"mittwochs"});
+  expect(changed).toEqual({kind:"family",field:"routine",person:"romy",day:"freitags",activity:"tennis"});
+  expect(editMemory({version:1,notes:[...notes,"Romy hat freitags um 14 Uhr Judo"]},changed!).text).not.toContain("Judo");
+  expect(routineContinuation("Wann geht das los?",{...focus,field:"school"})).toBeUndefined();
+  expect(routineContinuation("Wann geht das los?",{...focus,activity:undefined})).toBeUndefined();
+  expect(routineContinuation("Und am Freitag mit Niko?",focus)).toBeUndefined();
+  expect(routineContinuation("Und am Freitag?")).toBeUndefined();
+});
+
+it("uses a single explicitly named sibling without inferring any sibling relationship", () => {
+  expect(ask("Und wo geht ihr Bruder Niko zur Schule?")).toContain("Waldschule");
+  expect(ask("Wo geht Romys Bruder zur Schule?")).not.toContain("Waldschule");
+  expect(ask("Wo geht ihr Bruder Niko oder Theo zur Schule?")).not.toContain("Waldschule");
+});
+
+it("grounds a named request for the same information in the previous authorized field", () => {
+  const focus = focusFor(memoryCommand("Wann hat Romy Geburtstag?")!,notes,state,null)!.familyFocus!;
+  for (const text of ["Kannst du mir das für Niko auch sagen?", "Das bitte auch für Niko?"]) {
+    const read = localFamilyRead(text);
+    if (read?.kind !== "reference") throw Error("No reference");
+    expect(resolveReference(read.query,text,state,notes,null,focus)).toMatchObject({query:{type:"birthday",name:"niko"}});
+    expect(resolveReference(read.query,text,state,notes,null)).toBeUndefined();
+  }
+  expect(localFamilyRead("Das auch für Niko und Ina?")).toBeUndefined();
+});
+
+it.each(["Und mein Sohn Niko?", "¿Y mi hijo Niko?", "And my son Niko?", "E mio figlio Niko?"])(
+  "carries the field across languages only for verified names · %s", text => {
+    const read = localFamilyRead(text);
+    if (read?.kind !== "reference") throw Error("No reference");
+    const focus = focusFor(memoryCommand("Wann hat Romy Geburtstag?")!,notes,state,null)!.familyFocus!;
+    expect(resolveReference(read.query,text,state,notes,null,focus)).toMatchObject({query:{name:"niko"}});
+    expect(resolveReference(read.query,text,state,notes,"changed",focus)).toBeUndefined();
+    expect(resolveReference({...read.query,person:"Luca"},text,state,notes,null,focus)).toBeUndefined();
+  });

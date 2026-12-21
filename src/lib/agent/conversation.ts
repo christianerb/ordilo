@@ -2,6 +2,7 @@ import "server-only";
 import { exchange, type Exchange } from "./contracts";
 import { redactPII, redactSecretsForStorage } from "@/lib/ai/pii-redact";
 import { knownHamburg } from "./school-holidays";
+import type { Focus } from "./family-focus";
 import type { Memory } from "./memory";
 
 export function publicProfile(memory: Memory) {
@@ -23,7 +24,7 @@ export function remember(question: string, answer: string, revision: string | nu
 }
 
 export function previousExchange(previous: Exchange | undefined, revision: string | null) {
-  if (!previous || previous.revision !== revision) return;
+  if (!previous || previous.earlierOnly || previous.revision !== revision) return;
   return { question: previous.question, answer: previous.answer };
 }
 
@@ -44,4 +45,15 @@ export function conversationWindow(history: Exchange | undefined, revision: stri
   const previous = latest ? previousExchange(history, revision) : undefined;
   const earlier = previous ? recent.slice(0, -1) : recent;
   return { recent, previous, earlier: earlier.length ? earlier : undefined };
+}
+
+// Keep only previously masked user text across an intervening local profile read.
+// Do not propagate a profile answer, a holiday offer or a new retention timestamp.
+export function interruptedExchange(history: Exchange | undefined, focus: Pick<Focus,"memory"|"field"|"evidence"|"gap">, received: string): Exchange | undefined {
+  if (history?.holiday || focus.evidence || focus.gap || focus.field !== "birthday") return;
+  const revision = focus.memory;
+  const recent = recentTurns(history, revision, received);
+  const last = recent.pop();
+  if (!last) return;
+  return { question: last.text, answer: "", received: last.at, revision, earlierOnly: true, earlier: recent };
 }

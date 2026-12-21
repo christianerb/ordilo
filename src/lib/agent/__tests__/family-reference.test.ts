@@ -61,3 +61,8 @@ it("keeps a known subject without a role and carries activity filters locally", 
   expect(answer.text).toContain("Judo");
   expect(answer.text).not.toContain("Handball");
 });
+
+it("narrows possessive and English routine reads without carrying a different activity", () => {
+  const cmd = resolveReference({person:"Juno",field:"routine"},"What time is Junos swimming on Fridays?",state,[],null);
+  expect(cmd).toMatchObject({kind:"family",person:"juno",activity:"schwimmen",day:"freitags"});
+});

@@ -7,7 +7,7 @@ import { familyIntent, mentionsName, roles } from "./family-intent";
 const name = z.string().trim().min(1).max(100);
 export const familySummary = z.strictObject({
   query: z.discriminatedUnion("operation", [
-    z.strictObject({ operation: z.enum(["listProfiles","youngest","oldest","countProfiles"]) }),
+    z.strictObject({ operation: z.enum(["listProfiles","youngest","oldest","countProfiles","listBirthdays","lastBirthdayInYear"]) }),
     z.strictObject({ operation: z.literal("countRelatives"), relative: familyIntent.shape.relative.unwrap() }),
     z.strictObject({ operation: z.literal("birthdaysInMonth"), month: z.number().int().min(1).max(12) }),
     z.strictObject({ operation: z.enum(["older","younger"]), first: name, second: name }),
@@ -20,7 +20,7 @@ export type FamilySummary = z.infer<typeof familySummary>;
 const unclear = "Wen genau meinst du? Bitte nenn mir die Namen.";
 const missing = "Dazu finde ich keine passende Angabe.";
 
-export function summarizeFamily({ query }: FamilySummary, current: string, graph: FamilyGraph, notes: string[]) {
+export function summarizeFamily({ query }: FamilySummary, current: string, graph: FamilyGraph, notes: string[], onSubject?: (name: string) => void) {
   const members = graph.members;
   const named = (person: string) => members.filter(m => key(m.name) === key(person));
   const distinct = (names: string[]) => names.every(person => named(person).length <= 1);
@@ -29,6 +29,15 @@ export function summarizeFamily({ query }: FamilySummary, current: string, graph
     case "youngest":
     case "oldest":
       return profileAnswer(graph,{ type: query.operation === "listProfiles" ? "list" : query.operation },new Date());
+    case "listBirthdays":
+      return profileAnswer(graph,{ type: "dates" },new Date());
+    case "lastBirthdayInYear": {
+      if (!members.length || members.some(m => !m.birthdate)) return missing;
+      const last = members.map(m => m.birthdate!.slice(5)).sort().at(-1);
+      const names = members.filter(m => m.birthdate!.slice(5) === last).map(m => m.name);
+      if (!distinct(names)) return unclear;
+      return names.join(" und ") + " · " + last!.split("-").reverse().join(".") + ".";
+    }
     case "countProfiles":
       if (members.length === 1) return "In Ordilo ist ein Familienprofil eingetragen.";
       return "In Ordilo sind " + members.length + " Familienprofile eingetragen.";
@@ -59,6 +68,7 @@ export function summarizeFamily({ query }: FamilySummary, current: string, graph
       if (a.birthdate === b.birthdate) return "Beide haben dasselbe Geburtsdatum.";
       const older = query.operation === "older";
       const chosen = (a.birthdate < b.birthdate) === older ? a : b;
+      onSubject?.(chosen.name);
       return chosen.name + (older ? " ist älter." : " ist jünger.");
     }
     case "participants": {

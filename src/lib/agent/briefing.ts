@@ -1,7 +1,7 @@
 import "server-only";
 import {replyStyle} from "./voice";
 import type {Preferences} from "./memory";
-import { berlinDay, nextBerlinMidnight } from "@/lib/berlin-date";
+import { berlinDay, nextBerlinMidnight, weekdays } from "@/lib/berlin-date";
 import type { CalendarDayEntry } from "./availability";
 import { familyEvents, conflictingTimes, type FamilyEvent } from "./family-events";
 import { singleClockTime } from "./task-clock";
@@ -101,7 +101,7 @@ function formatPlan(p: BriefingPlan) {
   return p.person ? `${displayTitle(p.person)} · ${statement}` : statement;
 }
 
-export const weekdays = ["sonntag", "montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag"];
+export { weekdays } from "@/lib/berlin-date";
 const shortWeekdays = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
 
 export function routinesForDay(notes: string[], day: string) {

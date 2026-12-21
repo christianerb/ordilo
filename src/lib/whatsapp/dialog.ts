@@ -1,4 +1,4 @@
-import { localFamilyRead } from "@/lib/agent/family-local";
+import { localFamilyRead, routineContinuation } from "@/lib/agent/family-local";
 import { archiveEnabled, memberSearch, searchFamilyArchive } from "./selected-archive";
 import "server-only";
 import { z } from "zod";
@@ -27,7 +27,7 @@ import { directReply, missingTaskTime, timedTaskRequest } from "@/lib/agent/repl
 import { briefingRequest, dailyBriefing, weeklyBriefing, weeklyBriefingRequest } from "@/lib/agent/briefing";
 import { draftFollowUp, resolveDraftClock, retimeTitle, singleClockTime } from "@/lib/agent/task-clock";
 import { calendarWrites } from "./permissions";
-import { quickRequest } from "@/lib/agent/quick";
+import { draftDay, quickRequest } from "@/lib/agent/quick";
 import { ordinaryReminder, planTurn } from "@/lib/agent/plan";
 import { readContext } from "./context";
 import { briefingCalendar, busyDays, dayCalendarSlots, weeklyCalendarEntries } from "@/lib/agent/availability";
@@ -296,6 +296,13 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       if (error) throw new Error("Revision failed");
       return data ? renderProposal(data, corrected) : reply("Ich konnte den Vorschlag nicht ändern. Bitte prüfe ihn noch einmal.");
     }
+    if (conversational && propose && !msg.part && !msg.forwarded && !msg.run && !msg.afterFile &&
+        !job.research_parent && context?.draftTitle && sources.length === 1 && history?.data?.source === sources[0]) {
+      if (/^(?:(?:ist (?:das|es) )?schon gespeichert(?: oder muss ich (?:das |es )?noch bestätigen)?|muss ich (?:das |es )?noch bestätigen)\?$/iu.test(msg.text.trim()))
+        return reply("Der Vorschlag ist noch offen. Tippe auf den Button unter dem Vorschlag, um ihn zu bestätigen.");
+      const due = draftDay(msg.text, job.received_at);
+      if (due) return revise({ due_date: due });
+    }
     if (clock && (context?.draftTitle || clock.resume)) {
       if (sources.length > 1) return reply("Ich habe mehrere Vorschläge offen. Antworte direkt auf den, den du ändern möchtest.");
       if (!sources.length) return stale;
@@ -343,6 +350,10 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       ? context?.familyFocus : undefined;
     const quotedPlan = msg.context && !msg.forwarded && !msg.afterFile && !msg.run && !job.research_parent
       ? context?.planFocus : undefined;
+    const continuation = routineContinuation(msg.text, focus);
+    if (chat && continuation && focus && !msg.context && !msg.forwarded && !msg.part && !msg.run &&
+        !msg.afterFile && !job.research_parent && profilesAllowed(job.binding, msg.to))
+      return memoryStore(client,config,job,auth).handle(continuation,msg.to,{ focus, current: msg.text });
     if (chat && (!msg.context || context?.exchange || focus || quotedPlan)) {
       try {
         const { converse } = await import("@/lib/agent/assistant");
@@ -424,7 +435,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           if (!focus) return reply("Wen genau meinst du?");
           const field = answer.familyFollowUp;
           const store = memoryStore(client, config, job, auth);
-          return store.handle(resolveFollowUp(field, focus.person), msg.to, { focus, current: msg.text });
+          return store.handle(resolveFollowUp(field, focus.person, undefined, msg.text), msg.to, { focus, current: msg.text });
         }
         if (answer?.familyDocument) return memberSearch(client,config,{ ...job, binding: job.binding },auth,
           msg.to,msg.text,answer.familyDocument);
@@ -434,6 +445,8 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         if (answer?.familyIntent) {
           const command = resolveFamilyIntent(answer.familyIntent, msg.text);
           const { person, field, relative } = answer.familyIntent;
+          if (field === "birthday" && relative && !person)
+            return memoryStore(client,config,job,auth).path({ field, anchor: null, steps: [relative] },msg.text,msg.to);
           if (!command && person && !relative && field !== "names") {
             return memoryStore(client,config,job,auth).reference({ person, field },msg.text,msg.to);
           }

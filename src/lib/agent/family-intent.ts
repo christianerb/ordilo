@@ -1,3 +1,4 @@
+import { familyFilters } from "./family-context";
 import { omittedHop } from "./family-path";
 import { mentionsName } from "./family-names";
 import { z } from "zod";
@@ -30,10 +31,10 @@ export function resolveFamilyIntent(intent: FamilyIntent, current: string): Memo
   }
   const relation = relative ? roles[relative] : undefined;
   if (field === "names" && relation) return { kind: "family", field: "relative", person: "", relation };
-  if (field === "school" || field === "routine") return { kind: "family", field, person: person ?? "", relation };
+  if (field === "school" || field === "routine") return { kind: "family", field, person: person ?? "", relation, ...familyFilters(field,current) };
 }
 
-export function resolveFollowUp(field: "birthday"|"relationship"|"school"|"routine", person: string, institution?: "schule" | "kita"): MemoryCommand {
+export function resolveFollowUp(field: "birthday"|"relationship"|"school"|"routine", person: string, institution?: "schule" | "kita", current = ""): MemoryCommand {
   return field === "birthday" ? { kind: "profiles", query: { type: "birthday", name: person } }
-    : { kind: "family", field: field === "relationship" ? "role" : field, person, ...(field === "school" && institution ? {institution} : {}) };
+    : { kind: "family", field: field === "relationship" ? "role" : field, person, ...(field === "relationship" ? {} : familyFilters(field,current)), ...(field === "school" && institution ? {institution} : {}) };
 }

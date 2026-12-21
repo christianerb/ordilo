@@ -36,6 +36,24 @@ export const routineDays = ["montags", "dienstags", "mittwochs", "donnerstags", 
 const activities = new Set(["schwimmen", "training", "fußball", "musik", "ballett", "sport", "klavier", "tennis",
   "judo", "handball", "reiten", "turnen", "tanzen", "gitarre", "chor", "basketball", "hockey"]);
 
+// Only narrow a read with unambiguous words in the current request.
+export function familyFilters(field: "routine" | "school", current: string) {
+  const tokens: string[] = key(current).match(/[\p{L}\p{M}-]+/gu) ?? [];
+  if (field === "school") {
+    const daycare = tokens.some(t => /^(?:kita|kindergarten|daycare|kindertagesstätte)$/.test(t));
+    return daycare && !tokens.some(t => /schule$|^school$/.test(t)) ? { institution: "kita" as const } : {};
+  }
+  const englishDays = ["monday","tuesday","wednesday","thursday","friday","saturday","sunday"];
+  const days = routineDays.filter((d,i) => tokens.includes(d) || tokens.includes(d.slice(0,-1)) ||
+    tokens.includes(englishDays[i]) || tokens.includes(englishDays[i] + "s"));
+  const subjects = [...activities].filter(a => tokens.some(t =>
+    t === a || (a === "schwimmen" && /^(?:swimming|schwimmkurs|schwimmtraining)$/.test(t)) || ["kurs", "stunde", "unterricht", "training"].some(suffix => t === a + suffix)));
+  return {
+    ...(days.length === 1 ? { day: days[0] } : {}),
+    ...(subjects.length === 1 ? { activity: subjects[0] } : {}),
+  };
+}
+
 export function routineSubject(q: string) {
   const swimming = /^wann schwimmt (.+)$/u.exec(q);
   if (swimming) return { who: swimming[1], activity: "schwimmen" };
@@ -80,7 +98,10 @@ export function familyQuestion(text: string): Question | { kind: "profiles"; que
   if (relative) return { kind: "family", field: "relative", person: "", relation: relative[1] };
   const place = /^(?:(?:auf|in) welche schule geht (.+)|wo geht (.+) zur schule|wie heißt die schule (?:von (.+)|mein(?:er|es) (tochter|sohn|kind)(?:es|s)?))$/u.exec(q);
   if (place) {
-    const person = place[1] ?? place[2] ?? place[3] ?? "";
+    const raw = place[1] ?? place[2] ?? place[3] ?? "";
+    // A name in apposition is explicit. Never drop a possessive chain or a second name.
+    const person = /^(?:meine|seine|ihre|unsere) (?:schwester|tochter) ([\p{L}-]+)$/u.exec(raw)?.[1]
+      ?? /^(?:mein|sein|ihr|unser) (?:bruder|sohn) ([\p{L}-]+)$/u.exec(raw)?.[1] ?? raw;
     // Reuse the same relationship vocabulary as explicit notes.
     // Normalize the possessive case only in a question, never in stored facts.
     const role = place[4] ?? roleOf(person.replace(/^(mein|unser)e[rmns] /u,"$1 "));

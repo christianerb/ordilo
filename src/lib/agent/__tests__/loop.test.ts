@@ -275,3 +275,16 @@ it("blocks public web tools after familyContext and blocks familyContext after s
   expect(webRead).toHaveBeenCalledTimes(1);
   expect(ctxRead).not.toHaveBeenCalled();
 });
+
+it("stops advertising first-step handoffs and public searches after a private read", async () => {
+  const model = new MockLanguageModelV3({ doGenerate: [
+    call("familyContext"), call("finish", { text: "Keine Angabe." }),
+  ] });
+  await decide(model, { ...input, allowFamily: true, reads: {
+    ...input.reads, familyContext: input.reads.count, searchWeb: input.reads.count,
+  } },new AbortController().signal);
+  const names = model.doGenerateCalls.map(c => c.tools?.map(t => t.name));
+  expect(names[0]).toContain("familyRead");
+  expect(names[1]).toEqual(expect.arrayContaining(["count","finish"]));
+  for (const name of ["familyRead","familySummary","tasks","searchWeb"]) expect(names[1]).not.toContain(name);
+});
