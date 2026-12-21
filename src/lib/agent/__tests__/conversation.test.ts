@@ -39,11 +39,15 @@ it("retains earlier masked user text across a profile lookup without renewing th
   const revision = crypto.randomUUID();
   const received = "2026-12-16T12:00:00Z";
   const history = { ...remember("Ausflug zum Hafen", "Private Antwort",revision).exchange, received };
-  const carried = interruptedExchange(history,revision,"2026-12-16T12:02:00Z");
+  const focus = {field:"birthday", memory:revision} as const;
+  expect(interruptedExchange(history,{...focus,field:"school"},received)).toBeUndefined();
+  expect(interruptedExchange(history,{...focus,evidence:{member:"m",kind:"school"}},received)).toBeUndefined();
+  expect(interruptedExchange(history,{...focus,gap:true},received)).toBeUndefined();
+  const carried = interruptedExchange(history,focus,"2026-12-16T12:02:00Z");
   expect(JSON.stringify(carried)).not.toContain("Private Antwort");
   expect(conversationWindow(carried,revision,"2026-12-16T12:05:00Z")).toMatchObject({
     previous:undefined, earlier:[{text:"Ausflug zum Hafen",at:received}],
   });
-  expect(interruptedExchange(carried,revision,"2026-12-16T12:30:00Z")).toBeUndefined();
-  expect(interruptedExchange(carried,null,received)).toBeUndefined();
+  expect(interruptedExchange(carried,focus,"2026-12-16T12:30:00Z")).toBeUndefined();
+  expect(interruptedExchange(carried,{...focus,memory:null},received)).toBeUndefined();
 });

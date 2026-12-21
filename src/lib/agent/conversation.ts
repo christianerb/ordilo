@@ -2,6 +2,7 @@ import "server-only";
 import { exchange, type Exchange } from "./contracts";
 import { redactPII, redactSecretsForStorage } from "@/lib/ai/pii-redact";
 import { knownHamburg } from "./school-holidays";
+import type { Focus } from "./family-focus";
 import type { Memory } from "./memory";
 
 export function publicProfile(memory: Memory) {
@@ -48,8 +49,9 @@ export function conversationWindow(history: Exchange | undefined, revision: stri
 
 // Keep only previously masked user text across an intervening local profile read.
 // Do not propagate a profile answer, a holiday offer or a new retention timestamp.
-export function interruptedExchange(history: Exchange | undefined, revision: string | null, received: string): Exchange | undefined {
-  if (history?.holiday) return;
+export function interruptedExchange(history: Exchange | undefined, focus: Pick<Focus,"memory"|"field"|"evidence"|"gap">, received: string): Exchange | undefined {
+  if (history?.holiday || focus.evidence || focus.gap || focus.field !== "birthday") return;
+  const revision = focus.memory;
   const recent = recentTurns(history, revision, received);
   const last = recent.pop();
   if (!last) return;
