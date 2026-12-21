@@ -270,30 +270,24 @@ export async function handleProactiveCommand(
   return { private: true, text: confirmation };
 }
 
-type EligibleSchedule = {
-  updated_at: string;
-  binding: string;
-  actor_id: string;
-  family_id: string;
-  subject_digest: string;
-  grants: string[];
-  sealed_recipient: string | null;
-  morning_enabled: boolean;
-  morning_time: string;
-  weekly_enabled: boolean;
-  weekly_day: number;
-  weekly_time: string;
-  nudges_enabled: boolean;
-  quiet_start: string;
-  quiet_end: string;
-  timezone: string;
-  last_inbound_at: string | null;
-  last_morning_day: string | null;
-  last_weekly_day: string | null;
-  last_nudge_day: string | null;
-  personal_sealed: string | null;
-  family_sealed: string | null;
-};
+const schedulePage = z.array(z.object({
+  binding: z.uuid(),
+  actor_id: z.uuid(),
+  family_id: z.uuid(),
+  updated_at: z.iso.datetime({ offset: true }),
+  subject_digest: z.string().min(1),
+  grants: z.array(z.string()),
+  sealed_recipient: z.string().nullable(),
+  last_inbound_at: z.iso.datetime({ offset: true }).nullable(),
+  personal_sealed: z.string().nullable(),
+  family_sealed: z.string().nullable(),
+  local_day: z.iso.date(),
+  morning_due: z.boolean(),
+  weekly_due: z.boolean(),
+  nudge_due: z.boolean(),
+  timezone: z.string(),
+})).max(25);
+type EligibleSchedule = z.infer<typeof schedulePage>[number];
 
 async function queuePushFallback(
   client: Client,
@@ -432,22 +426,12 @@ export async function runProactiveWhatsApp(
 
   let failures = 0;
   const processSchedule = async (raw: EligibleSchedule) => {
-    if (!proactiveFeatureEnabled(raw.binding)) {
+    if (!proactiveFeatureEnabled(raw.binding) || !(raw.morning_due || raw.weekly_due || raw.nudge_due)) {
       summary.skipped++;
       return;
     }
-    const local = localClock(now, raw.timezone || "Europe/Berlin");
-    const morningDue = raw.morning_enabled && raw.last_morning_day !== local.day && isTimeDue(local.hhmm, raw.morning_time);
-    const weeklyDue = raw.weekly_enabled && raw.last_weekly_day !== local.day &&
-      local.weekday === raw.weekly_day && isTimeDue(local.hhmm, raw.weekly_time);
-    const nudgeDue = raw.nudges_enabled && raw.last_nudge_day !== local.day &&
-      !isWithinQuietHours(now, raw.timezone || "Europe/Berlin", raw.quiet_start, raw.quiet_end) &&
-      local.hour >= 9 && local.hour < 19;
-
-    if (!morningDue && !weeklyDue && !nudgeDue) {
-      summary.skipped++;
-      return;
-    }
+    const day = raw.local_day;
+    const weekday = new Date(day + "T00:00:00Z").getUTCDay();
 
     const to = raw.sealed_recipient
       ? openRecipient(config, raw.binding, raw.sealed_recipient, raw.subject_digest)
@@ -476,22 +460,30 @@ export async function runProactiveWhatsApp(
         }))
       : [];
 
-    if (morningDue) {
-      const items = mergeRoutinesForDay(memory, local.day, family, now);
-      const birthdays: BriefingBirthday[] = family ? birthdaysOnDay(family.graph.members, local.day) : [];
+    async function attempt(send: () => Promise<void>) {
+      try {
+        await send();
+      } catch {
+        failures++;
+      }
+    }
+
+    if (raw.morning_due) await attempt(async () => {
+      const items = mergeRoutinesForDay(memory, day, family, now);
+      const birthdays: BriefingBirthday[] = family ? birthdaysOnDay(family.graph.members, day) : [];
       const resolveTaskAssignees = (taskIds: readonly string[]) =>
         loadTaskAssignees(client, raw.family_id, taskIds, family?.graph.members);
       const result = await dailyBriefing(
-        local.day,
+        day,
         reads,
         items,
-        calEnabled ? () => briefingCalendar(client, raw.family_id, local.day) : undefined,
+        calEnabled ? () => briefingCalendar(client, raw.family_id, day) : undefined,
         false,
         now,
         prefs,
         { birthdays, plans: activePlans, resolveTaskAssignees },
       );
-      const outcome = await sendProactiveItem(client, config, raw, to, "morning", local.day, result.text, now, sender);
+      const outcome = await sendProactiveItem(client, config, raw, to, "morning", day, result.text, now, sender);
       if (outcome !== "skipped") {
         summary.morning++;
         if (outcome === "whatsapp_template") summary.templates++;
@@ -499,10 +491,10 @@ export async function runProactiveWhatsApp(
       } else {
         summary.skipped++;
       }
-    }
+    });
 
-    if (weeklyDue) {
-      const startDay = local.weekday === 0 ? addDays(local.day, 1) : local.day;
+    if (raw.weekly_due) await attempt(async () => {
+      const startDay = weekday === 0 ? addDays(day, 1) : day;
       const endDay = addDays(startDay, 6);
       const routinesByDay: Record<string, string[]> = {};
       const birthdaysByDay: Record<string, BriefingBirthday[]> = {};
@@ -522,7 +514,7 @@ export async function runProactiveWhatsApp(
         { birthdaysByDay, plans: activePlans, resolveTaskAssignees },
         prefs,
       );
-      const outcome = await sendProactiveItem(client, config, raw, to, "weekly", local.day, result.text, now, sender);
+      const outcome = await sendProactiveItem(client, config, raw, to, "weekly", day, result.text, now, sender);
       if (outcome !== "skipped") {
         summary.weekly++;
         if (outcome === "whatsapp_template") summary.templates++;
@@ -530,20 +522,20 @@ export async function runProactiveWhatsApp(
       } else {
         summary.skipped++;
       }
-    }
+    });
 
-    if (nudgeDue) {
-      const items = mergeRoutinesForDay(memory, local.day, family, now);
+    if (raw.nudge_due) await attempt(async () => {
+      const items = mergeRoutinesForDay(memory, day, family, now);
       const hint = await watchHint(
-        local.day,
+        day,
         reads,
         items,
         now,
-        calEnabled ? () => briefingCalendar(client, raw.family_id, local.day) : undefined,
-        local.hour >= 15,
+        calEnabled ? () => briefingCalendar(client, raw.family_id, day) : undefined,
+        localClock(now, raw.timezone).hour >= 15,
       );
       if (hint) {
-        const outcome = await sendProactiveItem(client, config, raw, to, "nudge", local.day, hint, now, sender);
+        const outcome = await sendProactiveItem(client, config, raw, to, "nudge", day, hint, now, sender);
         if (outcome !== "skipped") {
           summary.nudges++;
           if (outcome === "whatsapp_template") summary.templates++;
@@ -554,14 +546,25 @@ export async function runProactiveWhatsApp(
       } else {
         summary.skipped++;
       }
-    }
+    });
   };
 
   let after: string | undefined;
   for (;;) {
-    const page = await client.rpc("wa_proactive_page", { p_after: after });
-    if (page.error || !Array.isArray(page.data)) throw Error("Proactive schedule lookup failed");
-    const rows = page.data as EligibleSchedule[];
+    let rows: EligibleSchedule[];
+    try {
+      const page = await client.rpc("wa_proactive_page", { p_after: after });
+      if (page.error) throw Error("Schedule lookup failed");
+      rows = schedulePage.parse(page.data);
+      let previous = after ?? "";
+      for (const row of rows) {
+        if (row.binding <= previous) throw Error("Invalid schedule cursor");
+        previous = row.binding;
+      }
+    } catch {
+      failures++;
+      break;
+    }
     for (let i = 0; i < rows.length; i += 5) {
       const results = await Promise.allSettled(rows.slice(i, i + 5).map(processSchedule));
       failures += results.filter(result => result.status === "rejected").length;

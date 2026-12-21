@@ -135,6 +135,7 @@ describe("proactive WhatsApp commands and scheduling helpers", () => {
 });
 
 function createProactiveClient(rows: Record<string, unknown>[], options?: {
+  pageError?: boolean;
   tasks?: Record<string, unknown>[];
   pushEnabled?: boolean;
   devices?: { id: string; timezone: string }[];
@@ -142,12 +143,22 @@ function createProactiveClient(rows: Record<string, unknown>[], options?: {
   const updates: Record<string, unknown>[] = [];
   const pushQueued: Record<string, unknown>[] = [];
 
+  const ordered = rows.map(row => ({
+    updated_at: "2026-06-14T20:00:00Z",
+    local_day: row.weekly_enabled && row.weekly_day === 0 ? "2026-06-14" : "2026-06-15",
+    morning_due: !!row.morning_enabled && !row.last_morning_day,
+    weekly_due: !!row.weekly_enabled,
+    nudge_due: !!row.nudges_enabled,
+    ...row,
+    binding: row.binding as string,
+  })).sort((a, b) => a.binding.localeCompare(b.binding));
   const claims = new Set<string>();
   const client = {
     rpc: vi.fn(async (name: string, args: Record<string, string>) => {
       if (name === "wa_proactive_page") {
-        const start = args.p_after ? rows.findIndex(row => row.binding === args.p_after) + 1 : 0;
-        return { data: rows.slice(start, start + 25), error: null };
+        if (args.p_after && options?.pageError) throw Error("Private error");
+        const start = args.p_after ? ordered.findIndex(row => row.binding === args.p_after) + 1 : 0;
+        return { data: ordered.slice(start, start + 25), error: null };
       }
       if (name === "wa_proactive_claim") {
         const key = [args.p_binding, args.p_kind, args.p_day].join(":");
@@ -250,6 +261,41 @@ describe("runProactiveWhatsApp delivery & fallback", () => {
     };
   }
   const clock = new Date("2026-06-15T05:35:00Z");
+  it("still sends a weekly briefing after a simultaneous morning failure", async () => {
+    const { client } = createProactiveClient([{ ...morningRow(), weekly_enabled: true, weekly_day: 1 }]);
+    const send = vi.fn<typeof import("../worker").deliverWhatsAppMessage>()
+      .mockRejectedValueOnce(Error("offline")).mockResolvedValue({ ok: true, sentDigest: "weekly" });
+    expect(await runProactiveWhatsApp(client, clock, config, send)).toMatchObject({ failures: 1, weekly: 1, morning: 0 });
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it("uses the database day and due flags even if the worker clock differs", async () => {
+    const { client, updates } = createProactiveClient([{ ...morningRow(), local_day: "2026-06-16", morning_time: "09:00" }]);
+    const send = vi.fn(async () => ({ ok: true as const, sentDigest: "sent" }));
+    expect(await runProactiveWhatsApp(client, clock, config, send)).toMatchObject({ morning: 1 });
+    expect(updates).toEqual([{ last_morning_day: "2026-06-16" }]);
+  });
+
+  it("counts failed pages together with earlier failures without logging private data", async () => {
+    const { client } = createProactiveClient(Array.from({ length: 25 }, morningRow), { pageError: true });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const send = vi.fn(async () => ({ ok: true as const, sentDigest: "sent" })).mockRejectedValueOnce(Error("private"));
+    try {
+      expect(await runProactiveWhatsApp(client, clock, config, send)).toMatchObject({ failures: 2, morning: 24 });
+      expect(warn).toHaveBeenCalledExactlyOnceWith("whatsapp.proactive_failed", { failures: 2 });
+    } finally { warn.mockRestore(); }
+  });
+
+  it("rejects malformed rows and repeated cursors before sending", async () => {
+    const row = morningRow();
+    const send = vi.fn(async () => ({ ok: true as const, sentDigest: "sent" }));
+    for (const rows of [[{ ...row, updated_at: "invalid" }], [row, row]]) {
+      const { client } = createProactiveClient(rows);
+      expect(await runProactiveWhatsApp(client, clock, config, send)).toMatchObject({ failures: 1 });
+    }
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it("reserves each item once across concurrent workers and multiple pages", async () => {
     const { client } = createProactiveClient(Array.from({ length: 27 }, morningRow));
     const send = vi.fn(async () => ({ ok: true as const, sentDigest: "sent" }));
