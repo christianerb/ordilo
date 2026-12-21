@@ -5,7 +5,7 @@ import { familySummary } from "./family-summary";
 import { familyDocument } from "./family-document";
 import { familyPath } from "./family-path";
 import "server-only";
-import { ToolLoopAgent, isStepCount, tool, type LanguageModel } from "ai";
+import { ToolLoopAgent, isStepCount, tool, type LanguageModel, type ToolSet } from "ai";
 import { createOpenAI } from "@ai-sdk/openai";
 import { familyIntent, type FamilyIntent } from "./family-intent";
 import { z } from "zod";
@@ -101,11 +101,18 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
       },
     })];
   }));
-  const agent = new ToolLoopAgent({
+  const agent = new ToolLoopAgent<never, ToolSet>({
     model, instructions: input.instructions, maxRetries: 0, maxOutputTokens: 850,
     providerOptions: { openai: { store: false, reasoningEffort: "low", parallelToolCalls: false } },
     toolChoice: "required",
-    prepareStep: ({ stepNumber }) => publicData && (stepNumber >= browserTurns || Date.now() >= deadline) ? { activeTools: ["finish"] } : {},
+    prepareStep: ({ stepNumber }) => {
+      if (!stepNumber) return {};
+      if (publicData && (stepNumber >= browserTurns || Date.now() >= deadline)) return { activeTools: ["finish"] };
+      // Handoffs are valid only before the first read. Keep enforcing this below too.
+      const allowed = Object.keys(input.reads).filter(name =>
+        publicData ? name === "openSource" : !privateDocRead || (name !== "searchWeb" && name !== "openSource"));
+      return { activeTools: [...allowed, "finish"] };
+    },
     stopWhen: [isStepCount(input.reads.openSource ? browserTurns + 1 : 4), ({ steps }) => steps.some(s => s.toolCalls.length !== 1)],
     tools: {
       ...reads,
@@ -114,7 +121,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
         inputSchema:pastime,
       })}:{}),
       ...(input.allowRecall && !input.researchOnly ? { recallPrivate: tool({
-        description: "First step only, any language. Retrieve an earlier private decision, object location or plan. Use finish instead if the user just shared an idea in previous and wants to know whether it was decided. An undecided idea is not a decision. Excludes profile, school, birthday, hobby, routines, tasks and public questions. Use previous for implicit follow-ups to the last plan without a new subject, including a child’s plan. Use self for explicitly own or shared plans. For named, copy the exact name from current. For a direct child use the indicated relationship. Otherwise name is null. Use history only for an explicitly superseded plan.",
+        description: "First step only, any language. Retrieve an earlier private decision, object location or plan. Use finish instead if the user just shared an idea in previous and wants to know whether it was decided. An undecided idea is not a decision. Excludes profile, school, birthday, hobby, routines, tasks and public questions. Use previous for implicit follow-ups to the last plan without a new subject, including a child’s plan. Use self for own or shared plans and household items without a named owner. Use finish if the conversation already answers the question. For named, copy the exact name from current. For a direct child use the indicated relationship. Otherwise name is null. Use history only for an explicitly superseded plan.",
         inputSchema: privateQuery,
       }) } : {}),
       ...(input.allowFamily && input.allowFamilyDetails && !input.researchOnly ? {personalDetail:tool({
@@ -138,7 +145,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
         inputSchema: familyDocument,
       }) } : {}),
       ...(input.allowFamily && !input.researchOnly ? { familySummary: tool({
-        description: "First step only, any language. Use listProfiles for household member names, countProfiles only for a quantity, youngest or oldest for a whole-family age ranking. Count relatives, compare ages of two explicitly named people, filter birthdays by month, or find who participates in a recurring activity. Do not invent names or criteria. For a single person use familyRead.",
+        description: "First step only, any language. Use listProfiles for household member names, listBirthdays for all dates of birth, lastBirthdayInYear for the last birthday by calendar month and day (not age), countProfiles only for a quantity, youngest or oldest for a whole-family age ranking. Count relatives, compare ages of two explicitly named people, filter birthdays by month, or find who participates in a recurring activity. Do not invent names or criteria. For a single person use familyRead.",
         inputSchema: familySummary,
       }) } : {}),
       ...(input.allowFamily && !input.researchOnly ? { familyRead: tool({
@@ -166,7 +173,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
         inputSchema: relativeReminder,
       }) } : {}),
       finish: tool({ description: "Antwort oder Rückfrage an den Nutzer senden.", inputSchema: finish }),
-      ...(!input.researchOnly && { tasks: tool({ description: "Use for task list operations (list, create, edit, complete) AND when the user naturally mentions an actionable to-do or obligation they need to get done (e.g. 'Wir müssen bis Donnerstag noch Kuchen backen', 'Ich muss morgen beim Kinderarzt anrufen', 'Nicht vergessen, Milch zu kaufen'), so the planner can offer a 1-tap confirmation button. Pure travel/event narratives, past decisions, household facts, or questions about plans stay with finish. No execution.", inputSchema: handoff }) }),
+      ...(!input.researchOnly && { tasks: tool({ description: "Use for task list operations (list, create, edit, complete) AND when the user naturally mentions an actionable to-do or obligation they need to get done (e.g. 'Wir müssen bis Donnerstag noch Kuchen backen', 'Ich muss morgen beim Kinderarzt anrufen', 'Nicht vergessen, Milch zu kaufen'), so the planner can offer a 1-tap confirmation button. Pure travel/event narratives, agreed roles or contributions at an event, past decisions, household facts, and questions about plans stay with finish unless an open obligation is stated. No execution.", inputSchema: handoff }) }),
     },
   });
   const result = await agent.generate({ prompt: input.message, abortSignal: signal });

@@ -55,3 +55,14 @@ it("retains old notes and preferences and replaces only a complete match", () =>
   expect(next.notes[10]).toBe("Kiste 10");
   expect(full.notes[1]).toBe("Kiste 1");
 });
+
+it("strips a polite prefix before the note delimiter, preserving literal note text", () => {
+  expect(memoryCommand("Merke dir bitte: Rucksack im Flur")).toEqual({kind:"add",note:"Rucksack im Flur"});
+  expect(memoryCommand("Merk dir: Bitte anrufen")).toEqual({kind:"add",note:"Bitte anrufen"});
+  expect(memoryCommand("Vergiss Bitte: anrufen")).toEqual({kind:"remove",note:"Bitte: anrufen"});
+});
+
+it("accepts a terse response request before an explicit note but never infers deletion", () => {
+  expect(memoryCommand("Antwort bitte kurz. Merk dir: Der Hund heißt Keks.")).toEqual({kind:"add",note:"Der Hund heißt Keks."});
+  expect(memoryCommand("Antwort bitte kurz. Vergiss alles")).toBeUndefined();
+});

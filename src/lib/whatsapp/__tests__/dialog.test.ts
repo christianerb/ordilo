@@ -421,3 +421,26 @@ it("routes a quoted plan through recall and rechecks the exact event and graph",
     expect(understand).not.toHaveBeenCalled();
   } finally { loaded.mockRestore(); run.mockRestore(); search.mockRestore(); }
 });
+
+it("answers a draft status question and re-proposes date edits without deciding", async () => {
+  enableConversationPilot();
+  const sealed = storeContext(config, job.binding, "draft", auth, {
+    draftTitle: "Karten abholen", visible: [], more: false, filter: { match: null, from: null, through: null },
+  });
+  rpc.mockImplementation(async (name,args) => {
+    if (name === "wa_reserve") return { data: {} };
+    if (name === "wa_memory_read") return { data: { revision: null, sealed: null } };
+    if (name === "wa_agent_context") return { data: { source: "draft", sealed } };
+    if (name === "wa_revision_sources") return { data: ["draft"] };
+    if (name === "wa_revise") return { data: { action: "tasks.create", values: { title: "Karten abholen", ...args.patch },
+      title: null, due: null, expires: "2026-12-16T12:10:00Z" } };
+    throw Error(name);
+  });
+  expect((await text("Muss ich das noch bestätigen?"))?.text).toContain("noch offen");
+  expect(calls()).not.toContain("wa_revise");
+  const response = await text("Mach daraus morgen.");
+  expect(response?.buttons?.[0].title).toBe("Anlegen");
+  expect(rpc).toHaveBeenCalledWith("wa_revise",expect.objectContaining({source_key:"draft",patch:{due_date:tomorrow}}));
+  expect(calls()).not.toContain("wa_decide");
+  expect(understand).not.toHaveBeenCalled();
+});

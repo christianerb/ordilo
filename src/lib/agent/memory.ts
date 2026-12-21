@@ -168,7 +168,7 @@ export function memoryCommand(input: string) {
   if (length) return { kind: "length", short: length[1].toLowerCase() !== "normal" } as const;
   const replace = /^(?:ändere|korrigiere) (?:die |meine )?notiz [„"]([^“"]+)[“"] (?:in|zu) [„"]([^“"]+)[“"][.!]?$/iu.exec(text);
   if (replace) return { kind: "replace", previous: replace[1].trim(), note: replace[2].trim() } as const;
-  const note = /^(merk(?:e)? dir|vergiss)\b[\s:,]*([\s\S]*)$/i.exec(text);
+  const note = /^(?:antworte? bitte kurz[.!] +(?=merke? dir:))?(merk(?:e)? dir(?: bitte(?=:))?|vergiss)\b[\s:,]*([\s\S]*)$/i.exec(text);
   if (note) return { kind: /^v/i.test(text) ? "remove" : "add", note: note[2].trim() } as const;
 }
 export type MemoryCommand = NonNullable<ReturnType<typeof memoryCommand>>;

@@ -326,3 +326,11 @@ it("does not use a shared revision as the recipient's personal delivery revision
   expect(result?.memoryRevision).toBeUndefined();
   expect(result?.familyMemoryRevision).toBe(shared);
 });
+
+it("does not substitute the institution for a teacher in a model-directed school follow-up", async () => {
+  vi.mocked(runLoop).mockResolvedValueOnce({ kind:"familyFollowUp", field:"school" });
+  const result = await converse({ actor:"actor", received, profile, reads, text:"Wie heißt sein Klassenlehrer?",
+    allowFamily:true, allowFamilyFollowUp:true });
+  expect(result?.text).toContain("nicht bestimmen");
+  expect(result?.familyFollowUp).toBeUndefined();
+});

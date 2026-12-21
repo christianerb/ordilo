@@ -120,7 +120,10 @@ export function readDetail(query:DetailRead,current:string,family:Snapshot,memor
       if (member.linked_user_id!==graph.actor || relative!=="self" || field!=="hobby" || language==="other") return;
       const idea=items.reduce((a,b)=>a.observed>=b.observed?a:b).value;
       if (query.suggest.split("[activity]").length!==2 || /[\p{Cc}\p{Cf}]|https?:|www\./iu.test(query.suggest)) return;
-      const text=query.suggest.replace("[activity]",()=>idea);
+      const [before, after] = query.suggest.split("[activity]");
+      const adjacent = [before.trim().split(/\s+/).at(-1), after.trim().split(/\s+/)[0]];
+      const repeated = adjacent.some(word => word && key(word.replace(/[.!?,]+$/, "")) === key(idea));
+      const text = repeated ? idea + "?" : before + idea + after;
       return {text:memory.short || memory.tone==="direct"?idea+"?":text,person:name,evidence:{member:member.id,kind:field}};
     }
     const list = new Intl.ListFormat(language === "other" ? "de" : language).format(values);

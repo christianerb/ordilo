@@ -31,4 +31,9 @@ NEXT_PUBLIC_SUPABASE_URL=$(jq -er .API_URL <<< "$config")
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$(jq -er .PUBLISHABLE_KEY <<< "$config")
 SUPABASE_SERVICE_ROLE_KEY=$(jq -er .SERVICE_ROLE_KEY <<< "$config")
 export NEXT_PUBLIC_SUPABASE_URL NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY SUPABASE_SERVICE_ROLE_KEY
-ORDILO_WA_LOCAL=1 ./node_modules/.bin/vitest run src/app/api/whatsapp/__tests__/local.test.ts
+case "${ORDILO_STORIES:-}" in
+  live|smoke) suite=stories ;;
+  "") suite=local ;;
+  *) exit 2 ;;
+esac
+ORDILO_WA_LOCAL=1 ./node_modules/.bin/vitest run "src/app/api/whatsapp/__tests__/$suite.test.ts"

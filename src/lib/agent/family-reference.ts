@@ -23,7 +23,7 @@ export function resolveReference(query: FamilyReference, current: string,
     if (!mentionsName(current,inflected) || known.has(inflected)) return;
   } else if (query.field !== "previous") return;
   if (namesOtherPerson(current,known,person)) return;
-  if (query.field !== "previous") return resolveFollowUp(query.field,person);
+  if (query.field !== "previous") return resolveFollowUp(query.field,person,undefined,current);
   if (!focus?.field || focus.graph !== snapshot.revision || focus.memory !== memory ||
       !known.has(focus.person) || focus.person === person) return;
   if (focus.field === "routine")

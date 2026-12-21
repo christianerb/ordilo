@@ -17,6 +17,7 @@ export const plannedIntent = taskIntent.extend({
 export type Intent = z.infer<typeof plannedIntent>;
 
 export const exchange = z.strictObject({
+  earlierOnly: z.literal(true).optional(),
   received: z.iso.datetime({ offset: true }).optional(),
   earlier: z.array(z.strictObject({text:z.string().max(600), at:z.iso.datetime({offset:true})})).max(6).optional(),
   question: z.string().max(600), answer: z.string().max(900),
