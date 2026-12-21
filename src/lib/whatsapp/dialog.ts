@@ -553,6 +553,8 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     }
     const memory = enabled && memoryCommand(msg.text);
     if (memory) {
+      if (memory.kind==="detail" && memory.renew && (msg.part || msg.run || msg.afterFile || job.research_parent || !learningFeatureEnabled(job.binding)))
+        return reply("Bitte bestätige die Routine direkt im verbundenen Chat mit aktivem Lernen.");
       if (memory.kind==="initiative" || memory.kind==="planHints") {
         if (!msg.messageId || msg.context || msg.run || msg.part || msg.afterFile || job.research_parent || msg.forwarded)
           return reply("Schick mir deine Entscheidung bitte direkt als Text.");

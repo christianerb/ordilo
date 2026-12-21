@@ -3,7 +3,7 @@ import { omittedHop } from "./family-path";
 import { z } from "zod";
 import { key, type FamilyGraph } from "./family-graph";
 import { authorizedMember, eligible } from "./learning";
-import { givenName, activeDetails, editDetail, noteKey } from "./personal-details";
+import { givenName, literalCategory, preferenceCategory, activeDetails, editDetail, noteKey } from "./personal-details";
 import type { Memory } from "./memory";
 
 const categories={preference:"Vorlieben",hobby:"Hobbys",routine:"Routinen",friend:"Freundschaften"};
@@ -79,11 +79,29 @@ export function everydaySubject(graph: FamilyGraph, text: string, turn: {gap:boo
   return turn.gap ? speakerProfile(graph, text)?.id : turn.target;
 }
 
+// Bind an unambiguous German possessive to the selected profile before extraction.
+export function explicitFriend(graph:FamilyGraph,target:string,text:string) {
+  const match=/^([\p{Lu}][\p{L}-]+) (?:beste Freundin|bester Freund) heißt (\p{Lu}[\p{L}-]{1,31})[.!]?$/u.exec(text.trim());
+  const member=graph.members.find(m=>m.id===target);
+  if (!match || !member || match[1]!==member.name+"s" ||
+      graph.members.some(m=>key(m.name)===key(match[1]) || key(m.name)===key(match[2])) ||
+      graph.members.filter(m=>key(m.name)===key(member.name)).length!==1) return;
+  return {intent:"assertion",field:"friend",person:member.name,speaker:false,value:match[2],previous:null} as const;
+}
+
+// Model quotes may include the label ("Lieblingsfarbe ist Türkis") or only the value.
+// Strip only an explicit favorite label, never a negation or arbitrary sentence.
+function favoriteValue(value:string) {
+  return value.replace(/^(?:[\p{L}-]+s )?Lieblings[\p{L}]+ ist (?:jetzt )?/iu,"");
+}
+
 export function applyEveryday(memory:Memory,graph:FamilyGraph,target:string,text:string,raw:unknown,
   observed:Date,source:"text"|"confirmed_transcript",now:Date) {
   const parsed=candidate.safeParse(raw);
   if (!parsed.success || parsed.data.intent==="ignore" || observed>now) return;
-  const {intent,field,value,speaker}=parsed.data;
+  const {intent,field,speaker}=parsed.data;
+  const category=field==="preference" ? preferenceCategory(text) : undefined;
+  const value=category ? favoriteValue(parsed.data.value) : parsed.data.value;
   const self = speaker ? speakerProfile(graph, text) : undefined;
   const person = speaker ? self?.name : parsed.data.person;
   if (speaker && (parsed.data.person || self?.id !== target)) return;
@@ -109,28 +127,40 @@ export function applyEveryday(memory:Memory,graph:FamilyGraph,target:string,text
       !/\b(?:kein\w*|nicht|never|not)\b/i.test(value)) return;
   const everyday=grantsList.map(g=>g===grant?{...g,last:observed.toISOString()}:g);
   const items=activeDetails(memory.details??[],now);
-  const same=items.filter(d=>d.member===target && d.kind===field);
+  const same=items.filter(d=>d.member===target && d.kind===field && (!category || !d.category || d.category===category));
   if (same.some(d=>d.source && Date.parse(d.observed)>observed.getTime())) return;
+  const matchingValue=(candidate:string)=>same.filter(d=>d.source &&
+    (category ? (d.category ?? literalCategory(d.value))===category &&
+      noteKey(favoriteValue(d.value))===noteKey(favoriteValue(candidate)) : noteKey(d.value)===noteKey(candidate)));
   let previous = parsed.data.previous;
   if (intent === "correction") {
     if (previous !== null) {
       if (!previous.trim() || !literal(previous)) return;
+      const matches=matchingValue(previous);
+      if (matches.length!==1) return;
+      previous=matches[0].value;
     } else {
       // Only a single learned candidate can be replaced without naming the previous value.
-      if (same.length !== 1 || !same[0].source) return;
-      previous = same[0].value;
+      const candidates=category ? same.filter(d=>(d.category ?? literalCategory(d.value))===category) : same;
+      if (candidates.length !== 1 || !candidates[0].source) return;
+      previous = candidates[0].value;
     }
     if (!same.some(item => item.source && noteKey(item.value) === noteKey(previous!))) return;
   }
-  const rest=items.filter(d=>!same.includes(d)||!previous||noteKey(d.value)!==noteKey(previous));
+  const replaced=intent==="correction" && previous ? matchingValue(previous) : [];
+  if (intent==="correction" && replaced.length!==1) return;
+  const rest=items.filter(d=>!replaced.includes(d));
   if (intent==="withdraw") {
-    const details=items.filter(d=>!d.source || !same.includes(d)||noteKey(d.value)!==noteKey(value));
-    if (details.length===items.length) return;
+    const withdrawn=matchingValue(value);
+    if (withdrawn.length!==1) return;
+    const details=items.filter(d=>d!==withdrawn[0]);
     return {...memory,everyday,details};
   }
   if (same.some(d=>!d.source)) return;
-  const result=editDetail(intent==="correction"?rest:items,{field,kind:"detail",name:key(person),value,remove:false},observed,graph,true);
+  const result=editDetail(intent==="correction"?rest:items,{field,kind:"detail",name:key(person),value,remove:false},observed,graph,true,category);
   if (!result.updated) return;
-  result.updated[result.updated.length-1].source=source;
+  const added=result.updated[result.updated.length-1];
+  added.source=source;
+  if (category) added.category=category;
   return {...memory,everyday,details:result.updated};
 }

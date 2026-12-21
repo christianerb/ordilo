@@ -1,3 +1,4 @@
+import { detailSchema } from "@/lib/agent/personal-details";
 import { maxNotes } from "@/lib/family-memory/limits";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth/require-user";
@@ -18,6 +19,7 @@ const patchBodySchema = z.strictObject({
     z.strictObject({
       kind: z.literal("remove_detail"),
       memberId: z.uuid(),
+      category: detailSchema.shape.category.nullable().optional(),
       detailKind: z.enum(["role", "routine", "preference", "event", "friend", "hobby"]),
       value: z.string().min(1).max(120),
     }),

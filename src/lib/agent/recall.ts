@@ -1,8 +1,8 @@
 import { mentionsProfile } from "./family-names";
-import { speakerProfile } from "./everyday";
+import { isEverydayAllowed, speakerProfile } from "./everyday";
 import {z} from "zod";
 import type {KnowledgeGap} from './family-context';
-import {currentDetails,detailSchema} from "./personal-details";
+import {currentDetails,detailSchema,preferenceCategory,literalCategory} from "./personal-details";
 import {key,relatives,type FamilyGraph} from "./family-graph";
 import {familyIntent,roles,namesOtherPerson} from "./family-intent";
 import {omittedHop} from "./family-path";
@@ -66,13 +66,22 @@ function bounded(text: string) {
   return text.length <= 3600 ? text : "Dazu habe ich viele Angaben. Wonach suchst du genau?";
 }
 
+export function reviewRoutine(items: NonNullable<Memory["details"]>,graph: FamilyGraph,memory: Memory,now:Date) {
+  const item=items[0];
+  if (items.length!==1 || item.kind!=="routine" || memory.initiative===false ||
+    +now-Date.parse(item.observed)<76*86400000 || !isEverydayAllowed(memory,graph,item.member,"routine")) return "";
+  const member=graph.members.find(m=>m.id===item.member);
+  if (!member) return "";
+  return "\nGilt das noch? Dann schreib „Bestätige Routine für "+member.name+": "+item.value+"“.";
+}
+
 export function routineEvidence(gap:KnowledgeGap,graph:FamilyGraph,memory:Memory,now:Date) {
   if (gap.field!=="routine") return;
   const items=currentDetails(memory.details??[],graph,gap.person,now)
     .filter(d=>d.kind==="routine" && relevant(d.value,gap));
   if (!items.length) return;
   return {evidence:{member:items[0].member,kind:"routine" as const},
-    text:bounded(items.map(item=>"„"+item.value+"“").join("\n"))};
+    text:bounded(items.map(item=>"„"+item.value+"“").join("\n")+reviewRoutine(items,graph,memory,now))};
 }
 
 export function readDetail(query:DetailRead,current:string,family:Snapshot,memory:Memory,revision:string|null,
@@ -113,7 +122,9 @@ export function readDetail(query:DetailRead,current:string,family:Snapshot,memor
   }
   if (query.suggest && (field!=="hobby" || relative!=="self")) return;
   if (relative==="self" && graph.members.filter(m=>key(m.name)===name).length!==1) return;
-  const items=currentDetails(memory.details??[],graph,name,now).filter(d=>d.kind===field && relevant(d.value,topic));
+  const category=field==="preference" ? preferenceCategory(current) : undefined;
+  const available=currentDetails(memory.details??[],graph,name,now).filter(d=>d.kind===field && relevant(d.value,topic));
+  const items=category ? available.filter(d=>(d.category ?? literalCategory(d.value))===category) : available;
   if (field==="routine" && items.length>1 && !topic.day && !topic.activity) return;
   if (!items.length) return;
   const member=graph.members.find(m=>m.id===items[0].member)!;
@@ -144,7 +155,7 @@ export function readDetail(query:DetailRead,current:string,family:Snapshot,memor
   const values=items.map(d=>"„"+d.value+"“");
   const text=values.length===1 ? values[0] :
     "Das hast du mir zu "+member.name+" gesagt\n"+values.map(v=>"• "+v).join("\n");
-  return {...topic,text:bounded(text),person:name,evidence:{member:member.id,kind:field}};
+  return {...topic,text:bounded(text+reviewRoutine(items,graph,memory,now)),person:name,evidence:{member:member.id,kind:field}};
 }
 
 // Only the encrypted focus contains the pointer. Re-read all evidence locally.

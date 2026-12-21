@@ -1,7 +1,8 @@
+import { searchTerms } from "@/lib/family-memory/semantic";
 import { maxFamilyCipher } from "@/lib/family-memory/limits";
 import {hasLocalHit,scopedLocalEvidence,scopedPlans,searchPlans,type PrivateQuery} from "@/lib/agent/plan-search";
 import { decisionsAt, plansAt } from "@/lib/agent/plan-history";
-import { currentDetails } from "@/lib/agent/personal-details";
+import { currentDetails, preferenceCategory } from "@/lib/agent/personal-details";
 import {days,readDetail,routineEvidence,explainRecall,type DetailRead} from "@/lib/agent/recall";
 import { additionalEvidence } from "./family-evidence";
 import { resolveReference, type FamilyReference } from "@/lib/agent/family-reference";
@@ -190,6 +191,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       familyFocus:{person:result.person,day:result.day,activity:result.activity,graph:family.revision,memory:ctxRev,evidence:result.evidence}} : undefined;
     return {private:true,conversational:true,familyRevision:family.revision,...snapshot(row),refs,
       text:result?.text || origin || (query?.relative==="self" && query.field==="hobby" ? "Zu deinem Hobby weiß ich gerade nichts Aktuelles. Was machst du gern?"
+        :query?.field==="preference" && preferenceCategory(current) ? "Zu dieser Vorliebe weiß ich noch nichts Eindeutiges. Was mag die Person am liebsten?"
         :query?"Für wen suchst du die Angabe? Ich finde gerade nichts Eindeutiges."
         :"Ich kann die Herkunft gerade nicht mehr sicher zuordnen.")};
   }
@@ -281,6 +283,16 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     if (result.next === undefined) return { ...response, ...snapshot(row) };
     const supportsShared = row.family_revision !== undefined;
     const content = seal(config, "outbox:" + job.event_key, { ...response, to });
+    if (command.kind==="privateNotes" && result.next) {
+      // Preserve any legacy unsplit record until a regular shared write migrates it.
+      const prior=decodePersonalBlob(config,key,row.sealed);
+      const value=prior && "notes" in prior ? {...prior,privateNotes:result.next.privateNotes} : splitMemory(result.next).personal;
+      const cipher=seal(config,key,value);
+      if (cipher.length>8192) return {private:true,text:"Dein privater Speicher ist voll. Bitte lösche zuerst eine private Notiz."};
+      const {data,error}=await client.rpc("wa_memory_save",{...lease,expected:revision,sealed_value:cipher,content,update_family:false});
+      if (error || !data) throw Error("Private checkpoint failed");
+      return null;
+    }
     if (supportsShared) {
       const split = result.next ? sealSplitFitting(result.next, now) : { personalCipher: null, familyCipher: null };
       // The database limit applies to base64 ciphertext, not character count.
@@ -488,7 +500,8 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     const family = await loadFamily(client, config, job.binding, to, auth).catch(() => undefined);
     const members = (family?.graph.members ?? []).map(m => ({ id: m.id, name: m.name }));
     const { shared } = splitMemory(memory);
-    const formatted = formatFamilyMemoryForPrompt(shared, members, now, query);
+    const formatted = formatFamilyMemoryForPrompt(shared, members, now, query,
+      await searchTerms(auth.actor,query,shared.notes.length));
     const parts: string[] = [];
     if (members.length) {
       parts.push("Familie: " + members.map(m => m.name).join(", "));

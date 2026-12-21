@@ -243,3 +243,39 @@ it("hides pending plans from overviews, briefings and model context without losi
     }
   } finally { loaded.mockRestore(); vi.unstubAllEnvs(); }
 });
+
+it("keeps explicitly private notes on one binding across shared updates and deletion",async()=>{
+  const {editMemory,memoryCommand}=await import("@/lib/agent/memory");
+  const actor=randomUUID(),family=randomUUID(),binding=randomUUID(),scopes=["tasks.read"];
+  const auth={actor,family,scopes};
+  const key=memoryKey(binding,auth);
+  const family_sealed=seal(config,familyMemoryKey(family),{version:1,notes:["Blumen im Flur"]});
+  const data={sealed:null,family_sealed,revision:null,family_revision:randomUUID()};
+  const rpc=vi.fn().mockResolvedValueOnce({data}).mockResolvedValueOnce({data:true});
+  const store=memoryStore({rpc} as never,config,{binding,id:1,lease:randomUUID(),event_key:"private"},auth);
+  const input="Privat: Überraschung im Schrank";
+  await store.handle(memoryCommand(input)!,config.number);
+  const save=rpc.mock.calls[1][1];
+  expect(save.update_family).toBe(false);
+  expect(save.family_sealed).toBeUndefined();
+  const personal=decodeMergedMemory(config,key,family,{sealed:save.sealed_value,family_sealed});
+  const otherKey=memoryKey(randomUUID(),{...auth,actor:randomUUID()});
+  expect(()=>decodeMergedMemory(config,otherKey,family,{sealed:save.sealed_value,family_sealed})).toThrow();
+  const other=decodeMergedMemory(config,otherKey,family,data);
+  const edit=(state:Memory,text:string)=>editMemory(state,memoryCommand(text)!);
+  const list="Meine privaten Notizen";
+  expect(edit(other,list).text).not.toContain("Überraschung");
+  for (const prefix of ["Merk dir bitte privat: ","Merk dir: Privat: ","Merk dir nur für mich: ","Merk dir als private Notiz: ","Privatnotiz: "]){
+    const changed=edit(personal,prefix+"Geschenk im Schrank").next!;
+    expect(edit(changed,list).text).toContain("Geschenk im Schrank");
+    expect(edit(mergeMemory(null,splitMemory(changed).shared),list).text).not.toContain("Geschenk im Schrank");
+    expect(JSON.stringify(splitMemory(changed).shared)).not.toContain("Geschenk");
+  }
+  expect(edit(personal,"Merk dir das bitte privat Geschenk im Schrank").next).toBeUndefined();
+  expect(edit(personal,"Zeige meine Notizen").text).not.toContain("Überraschung");
+  const changed=splitMemory(edit(personal,"Merk dir: Teller im Regal").next!);
+  expect(JSON.stringify(changed.shared)).not.toContain("Überraschung");
+  expect(edit(mergeMemory(changed.personal,changed.shared),list).text).toContain("Überraschung");
+  expect(edit(edit(personal,"Vergiss privat: Überraschung im Schrank").next!,list).text).not.toContain("Überraschung");
+  expect(edit(personal,"Privat: PIN 1234").next).toBeUndefined();
+});

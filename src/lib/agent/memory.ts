@@ -1,6 +1,7 @@
+import { privateNoteCommand, editPrivateNotes } from "./private-notes";
 import { planGrant, planCommand, controlPlans, decisionsAt } from "./plan-history";
-import { everydayGrant, everydayKind, everydayCommand, everydayStatus, controlEveryday } from "./everyday";
-import {activeDetails,noteKey,detailSchema,detailCommand,editDetail,showDetails} from "./personal-details";
+import { isEverydayAllowed, everydayGrant, everydayKind, everydayCommand, everydayStatus, controlEveryday } from "./everyday";
+import {currentDetails,activeDetails,noteKey,detailSchema,detailCommand,editDetail,showDetails} from "./personal-details";
 import { authorizedMember, controlLearning, learningCommand, learningSchema, recallEducation } from "./learning";
 import { topicCommand, topicSchema, topicTurn } from "./topics";
 import { key, profileAnswer, type FamilyGraph } from "./family-graph";
@@ -11,6 +12,7 @@ import { maxNotes, maxDetails } from "@/lib/family-memory/limits";
 export { maxNotes };
 export const memorySchema = z.strictObject({
   version: z.literal(1),
+  privateNotes: z.array(z.string().min(1).max(160)).max(20).optional(),
   learningOff: z.boolean().optional(),
   disabledPlans: z.array(z.uuid()).max(16).optional(),
   disabledEducation: z.array(z.uuid()).max(16).optional(),
@@ -29,6 +31,7 @@ export const memorySchema = z.strictObject({
 });
 export const personalMemorySchema = z.strictObject({
   version: z.literal(1),
+  privateNotes: z.array(z.string().min(1).max(160)).max(20).optional(),
   learningOff: z.boolean().optional(),
   disabledPlans: z.array(z.uuid()).max(16).optional(),
   disabledEducation: z.array(z.uuid()).max(16).optional(),
@@ -58,6 +61,7 @@ export type Preferences = Pick<Memory, "short" | "emojis" | "tone">;
 export function splitMemory(memory: Memory): { personal: PersonalMemory; shared: SharedFamilyMemory } {
   const personal: PersonalMemory = {
     version: 1,
+    ...(memory.privateNotes?.length ? { privateNotes: memory.privateNotes } : {}),
     ...(memory.learningOff !== undefined ? { learningOff: memory.learningOff } : {}),
     ...(memory.disabledPlans?.length ? { disabledPlans: memory.disabledPlans } : {}),
     ...(memory.disabledEducation?.length ? { disabledEducation: memory.disabledEducation } : {}),
@@ -98,6 +102,7 @@ export function mergeMemory(
 
   return memorySchema.parse({
     version: 1,
+    ...(base.privateNotes?.length ? { privateNotes: base.privateNotes } : {}),
     ...(base.learningOff !== undefined ? { learningOff: base.learningOff } : {}),
     ...(base.disabledPlans?.length ? { disabledPlans: base.disabledPlans } : {}),
     ...(base.disabledEducation?.length ? { disabledEducation: base.disabledEducation } : {}),
@@ -138,6 +143,8 @@ export function compactMemory(memory: Memory, now: Date, dropEnded = false): Mem
 }
 
 export function memoryCommand(input: string) {
+  const personal = privateNoteCommand(input);
+  if (personal) return personal;
   const text = input.trim().replace(/^bitte +/i, "");
   if (/^(was hast du dir(?: über (?:mich|uns))? gemerkt|was weißt du über (?:mich|uns)|zeige? (?:mir )?(?:meine|unsere) notizen)[?!.]*$/i.test(text))
     return { kind: "show" } as const;
@@ -179,7 +186,17 @@ export type MemoryCommand = NonNullable<ReturnType<typeof memoryCommand>>;
 export function editMemory(current: Memory, command: MemoryCommand, now: Date = new Date(), graph?: FamilyGraph): { text: string; schoolMember?:string; gap?: KnowledgeGap; next?: Memory | null } {
   const { notes, short, emojis } = current;
   switch (command.kind) {
+    case "privateNotes": return editPrivateNotes(current,command);
     case "detail": {
+      if (command.renew) {
+        const match = graph && currentDetails(current.details??[],graph,command.name,now)
+          .filter(d=>d.kind==="routine" && d.value===command.value);
+        if (!graph || command.field!=="routine" || match?.length!==1 ||
+          !isEverydayAllowed(current,graph,match[0].member,"routine"))
+          return {text:"Ich konnte diese Routine nicht eindeutig bestätigen. Bitte prüfe deine Notizen."};
+        const details=current.details!.map(d=>d===match[0] ? {...d,observed:now.toISOString()} : d);
+        return {text:"Danke! Die Routine gilt jetzt wieder für 90 Tage im Familiengedächtnis.",next:{...current,details}};
+      }
       const result=editDetail(current.details??[],command,now,graph);
       // Legacy notes may have been stored before structured details existed.
       const remaining=command.remove ? notes.filter(note=>{
@@ -285,7 +302,7 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
       "Wenn du direkt zu einem Plan für morgen nachfragst, sage ich dir auch, was noch offen ist. Mit „Planhinweise aus“ stoppst du das.":
       "Ich lasse die Zusatzhinweise zu Plänen weg.", next:{...current,planHints:command.enabled}};
     case "initiative": return {text:command.enabled?
-      "Bei neuen Aufgaben mit Uhrzeit achte ich auf andere Aufgaben, Routinen und freigegebene Termine. Der Hinweis steht direkt beim Vorschlag. Mit „Mitdenken aus“ stoppst du das.":
+      "Bei neuen Aufgaben mit Uhrzeit achte ich auf andere Aufgaben, Routinen und freigegebene Termine. Der Hinweis steht direkt beim Vorschlag. Im aktiven Morgenbriefing frage ich auch nach älteren Routinen. Mit „Mitdenken aus“ stoppst du das.":
       "Ich lasse die Hinweise bei neuen Aufgaben weg. Deine Erinnerungen und Tageschecks bleiben bestehen.",
       next:{...current,initiative:command.enabled}};
     case "tone": return {text:command.tone==="direct"?"Ich komme direkt zum Punkt.":command.tone==="warm"?"Klar, machen wir’s ein bisschen lockerer.":"Ich antworte wieder wie gewohnt.",

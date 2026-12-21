@@ -1,4 +1,4 @@
-import { rankMemory } from "./relevance";
+import { rankMemory, planningPriority, localAlternatives } from "./relevance";
 import { lifetimes } from "@/lib/agent/personal-details";
 import { maxFamilyCipher } from "@/lib/family-memory/limits";
 import "server-only";
@@ -148,6 +148,7 @@ export type ClientFamilyMemory = {
     memberName: string;
     kind: string;
     kindLabel: string;
+    category?: string;
     value: string;
     sharedBy?: string;
   }>;
@@ -187,7 +188,8 @@ export function serializeFamilyMemoryForClient(
       memberId: d.member,
       memberName: byId.get(d.member) ?? "Familienmitglied",
       kind: d.kind,
-      kindLabel: DETAIL_LABELS[d.kind] ?? d.kind,
+      ...(d.category ? {category:d.category} : {}),
+      kindLabel: d.category ?? DETAIL_LABELS[d.kind] ?? d.kind,
       value: d.value,
       ...(d.sharedBy ? { sharedBy: d.sharedBy } : {}),
     }));
@@ -227,6 +229,7 @@ export function formatFamilyMemoryForPrompt(
   members: readonly FamilyMemberRef[],
   now = new Date(),
   query = "",
+  alternatives: readonly string[] = [],
 ): string {
   const view = serializeFamilyMemoryForClient(memory, members, now);
   const lines: string[] = [];
@@ -250,7 +253,21 @@ export function formatFamilyMemoryForPrompt(
   if (!lines.length) return "";
   const selected: string[] = [];
   let length = 0;
-  for (const {value} of rankMemory(lines, query)) {
+  const priorities = [
+    ...view.notes.map(note=>planningPriority(query,note)),
+    ...view.schools.map(()=>0),
+    ...view.details.map(d=>planningPriority(query,d.value,d.kind)),
+    ...view.plans.map(()=>0),
+  ];
+  const related=[...localAlternatives(query),...alternatives];
+  if (related.length) {
+    for (const match of rankMemory(lines,related.join(" "))) {
+      priorities[match.index]+=Math.min(14,match.score*0.75);
+    }
+  }
+  const ranked = rankMemory(lines,query).map(row=>({...row,score:row.score+priorities[row.index]}))
+    .sort((a,b)=>b.score-a.score || a.index-b.index);
+  for (const {value} of ranked) {
     if (length + value.length > 1500) continue;
     selected.push(value);
     length += value.length + 1;
@@ -262,7 +279,7 @@ export function formatFamilyMemoryForPrompt(
 export type FamilyMemoryPatchAction =
   | { kind: "add_note"; note: string }
   | { kind: "remove_note"; index: number }
-  | { kind: "remove_detail"; memberId: string; detailKind: string; value: string }
+  | { kind: "remove_detail"; memberId: string; detailKind: string; value: string; category?: string | null }
   | { kind: "remove_school"; memberId: string }
   | { kind: "remove_plan"; memberId: string; event: string }
   | { kind: "clear_all" };
@@ -295,9 +312,10 @@ export function applyFamilyMemoryPatch(
     };
   }
   if (action.kind === "remove_detail") {
-    const nextDetails = (current.details ?? []).filter(
-      d => !(d.member === action.memberId && d.kind === action.detailKind && d.value === action.value),
-    );
+    const matches=(current.details??[]).filter(d=>d.member===action.memberId && d.kind===action.detailKind &&
+      d.value===action.value && (action.category===undefined || (d.category??null)===action.category));
+    if(matches.length>1) return {ok:false,error:"Mehrere Angaben passen. Bitte aktualisiere die App und wähle die Angabe erneut."};
+    const nextDetails=(current.details??[]).filter(d=>d!==matches[0]);
     const next: SharedFamilyMemory = { ...current };
     if (nextDetails.length) next.details = nextDetails;
     else delete next.details;

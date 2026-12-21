@@ -12,8 +12,8 @@ import { briefingCalendar, weeklyCalendarEntries } from "@/lib/agent/availabilit
 import { calendarReadEnabled, learningFeatureEnabled, proactiveFeatureEnabled } from "@/lib/agent/capabilities";
 import { plansAt } from "@/lib/agent/plan-history";
 import { currentDetails } from "@/lib/agent/personal-details";
-import { days } from "@/lib/agent/recall";
-import { key as normalize } from "@/lib/agent/family-graph";
+import { days, reviewRoutine } from "@/lib/agent/recall";
+import { key as normalize, type FamilyGraph } from "@/lib/agent/family-graph";
 import { watchHint } from "@/lib/agent/watch";
 import { channelTaskReads } from "@/lib/channels/tasks";
 import { isPushQuietTime } from "@/lib/push";
@@ -386,6 +386,20 @@ async function sendProactiveItem(
   throw Error("No delivery channel available");
 }
 
+// Only append to an already scheduled briefing. The daily claim deduplicates delivery.
+export function routineCheckIn(memory:ReturnType<typeof decodeMergedMemory>,graph:FamilyGraph,now:Date,day:string,timezone:string) {
+  if (!memory.initiative || !memory.details?.length) return "";
+  const prompts:string[]=[];
+  for (const member of graph.members) {
+    for (const item of currentDetails(memory.details,graph,member.name,now)) {
+      if (item.kind!=="routine" || addDays(localClock(new Date(item.observed),timezone).day,80)!==day) continue;
+      const prompt=reviewRoutine([item],graph,memory,now);
+      if (prompt) prompts.push("\n\n"+member.name+" · "+item.value+prompt);
+    }
+  }
+  return prompts.join("").length<=900 ? prompts.join("") : "\n\nMehrere Routinen laufen bald ab. Prüfe sie bitte mit „Zeige meine Notizen“.";
+}
+
 function mergeRoutinesForDay(
   memory: ReturnType<typeof decodeMergedMemory>,
   day: string,
@@ -483,7 +497,10 @@ export async function runProactiveWhatsApp(
         prefs,
         { birthdays, plans: activePlans, resolveTaskAssignees },
       );
-      const outcome = await sendProactiveItem(client, config, raw, to, "morning", day, result.text, now, sender);
+      const review=family && learningFeatureEnabled(raw.binding)
+        ? routineCheckIn(memory,family.graph,now,day,raw.timezone) : "";
+      const text=result.text.length+review.length<=3800 ? result.text+review : result.text;
+      const outcome = await sendProactiveItem(client, config, raw, to, "morning", day, text, now, sender);
       if (outcome !== "skipped") {
         summary.morning++;
         if (outcome === "whatsapp_template") summary.templates++;

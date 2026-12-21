@@ -135,3 +135,53 @@ it("only fills an invitation from the speaker's own current hobby",()=>{
   expect(ask(request,base)).toBeUndefined();
   expect(ask(request,saved,new Date(+now+181*86400000))).toBeUndefined();
 });
+
+it("keeps a favorite color correction separate from other food preferences",async()=>{
+  const {applyEveryday}=await import("../everyday");
+  const save=(memory:Memory,text:string,value:string,previous:string|null=null)=>
+    applyEveryday(memory,family.graph,child,text,{intent:previous?"correction":"assertion",
+      field:"preference",person:"Jo",value,previous},now,"text",now)!;
+  const snack=save(base,"Jo liebt Mangoquark.","Mangoquark");
+  const first=save(snack,"Jos Lieblingsfarbe ist Türkis.","Türkis");
+  const changed=save(first,"Jos Lieblingsfarbe ist jetzt Lila statt Türkis.","Lila","Türkis");
+  const request={field:"preference",person:"Jo",relative:null,activity:null,weekday:null} as const;
+  expect(readDetail(request,"Welche Farbe mag Jo?",family,snack,revision,now)).toBeUndefined();
+  expect(readDetail(request,"Welche Farbe mag Jo?",family,changed,revision,now)?.text).toBe("Lila.");
+  expect(changed.details?.map(d=>d.value)).toEqual(["Mangoquark","Lila"]);
+});
+
+it("reuses literal categories for old food preferences and corrections without a prior value",async()=>{
+  const {applyEveryday}=await import("../everyday");
+  const old:Memory={...base,details:["Erdbeereis","Reis","Milchreis","Kokosreis","Türkis","Zitroneneis"].map(value=>({
+    member:child,kind:"preference",value,relationship:"child",observed:now.toISOString(),source:"text",
+  }))};
+  const request={field:"preference",person:"Jo",relative:null,activity:null,weekday:null} as const;
+  const ice=readDetail(request,"Welche Eissorte mag Jo?",family,old,revision,now)?.text;
+  expect(ice).toBe("Erdbeereis und Zitroneneis.");
+  const updated=applyEveryday(old,family.graph,child,"Jos Lieblingsfarbe ist jetzt Lila.",{
+    intent:"correction",field:"preference",value:"Lila",previous:null,person:"Jo"},now,"text",now)!;
+  expect(updated.details?.map(d=>d.value)).toEqual(["Erdbeereis","Reis","Milchreis","Kokosreis","Zitroneneis","Lila"]);
+});
+
+it("matches a short correction against a previously learned full predicate only in the same category",async()=>{
+  const {applyEveryday}=await import("../everyday");
+  const old:Memory={...base,details:[{member:child,kind:"preference",value:"Lieblingsfarbe ist Türkis",category:"Farbe",
+    relationship:"child",observed:now.toISOString(),source:"text"}]};
+  const change=(previous:string)=>applyEveryday(old,family.graph,child,"Jos Lieblingsfarbe ist jetzt Lila statt "+previous+".",{
+    intent:"correction",field:"preference",value:"Lieblingsfarbe ist jetzt Lila",previous,person:"Jo"},now,"text",now);
+  expect(applyEveryday(old,family.graph,child,"Türkis ist nicht mehr Jos Lieblingsfarbe.",{
+    intent:"withdraw",field:"preference",person:"Jo",value:"Türkis",previous:null},now,"text",now)?.details).toEqual([]);
+  expect(change("Blau")).toBeUndefined();
+  expect(change("Türkis")?.details?.map(d=>d.value)).toEqual(["Lila"]);
+});
+
+it("does not discard an identical value in another preference category",async()=>{
+  const {applyEveryday}=await import("../everyday");
+  const save=(memory:Memory,text:string,value:string,previous:string|null=null)=>
+    applyEveryday(memory,family.graph,child,text,{intent:previous?"correction":"assertion",
+      field:"preference",person:"Jo",value,previous},now,"text",now)!;
+  const fruit=save(base,"Jos Lieblingsobst ist Orange.","Orange");
+  const both=save(fruit,"Jos Lieblingsfarbe ist Orange.","Orange");
+  const changed=save(both,"Jos Lieblingsfarbe ist jetzt Lila statt Orange.","Lila","Orange");
+  expect(changed.details?.map(d=>[d.category,d.value])).toEqual([["Obst","Orange"],["Farbe","Lila"]]);
+});

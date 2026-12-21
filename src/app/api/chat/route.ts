@@ -1,3 +1,4 @@
+import { searchTerms } from "@/lib/family-memory/semantic";
 import { attributeUsageUser, withUsageScope } from "@/lib/analytics/api-usage";
 import { requireUser } from "@/lib/auth/require-user";
 import { createClient as createServerClient } from "@/lib/supabase/server";
@@ -248,7 +249,7 @@ async function handleChat(request: Request): Promise<Response> {
           name: member.name,
           role: member.role,
         })),
-        new Date(), message,
+        new Date(), message, await searchTerms(user.id,message,familyMemoryResult.memory.notes.length),
       ) || undefined
     : undefined;
   const speakerName =
