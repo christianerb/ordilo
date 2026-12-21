@@ -1949,6 +1949,9 @@ export type Database = {
       wa_research: { Args: { job: number; claim: string; operation: string; next_key?: string; sealed?: string; acknowledgement?: string }; Returns: string };
       wa_voice_latency: { Args: Record<never, never>; Returns: unknown };
       wa_health_metrics: { Args: Record<string, never>; Returns: Record<string, number | null> };
+      wa_proactive_page: { Args: { p_after?: string }; Returns: Record<string, unknown>[] };
+      wa_proactive_claim: { Args: { p_binding: string; p_kind: string; p_day: string; p_version: string }; Returns: boolean };
+      wa_proactive_push_allowed: { Args: { p_actor: string; p_family: string; p_event: string }; Returns: boolean };
       wa_proactive_eligible: { Args: { p_limit?: number }; Returns: Record<string, unknown>[] };
       wa_voice_metrics: { Args: { job: number; claim: string; download_ms: number; transcription_ms: number }; Returns: undefined };
       wa_claim_job: { Args: Record<string, never>; Returns: Record<string, unknown> | null };

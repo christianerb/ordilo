@@ -1,3 +1,4 @@
+import { proactiveFeatureEnabled } from "@/lib/agent/capabilities";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, PushDelivery } from "@/types/database";
 import { eventOccursOn, type CalendarEvent } from "@/lib/calendar";
@@ -121,7 +122,20 @@ export async function deliverPushNotifications(client: Client, now = new Date())
       }
       if (delivery.kind === "daily") {
         const { day } = localPushClock(now, device.timezone);
-        if (delivery.event_key !== `daily:${delivery.family_id}:${day}` || !await familyNeedsReminder(client, delivery.family_id, day)) {
+        let allowed = false;
+        if (delivery.event_key.startsWith("proactive:")) {
+          const [, , binding, scheduledDay] = delivery.event_key.split(":");
+          if (scheduledDay === day && proactiveFeatureEnabled(binding)) {
+            const check = await client.rpc("wa_proactive_push_allowed", {
+              p_actor: delivery.user_id, p_family: delivery.family_id, p_event: delivery.event_key,
+            });
+            if (check.error) throw Error("Proactive authorization unavailable");
+            allowed = check.data === true;
+          }
+        } else if (delivery.event_key === `daily:${delivery.family_id}:${day}`) {
+          allowed = await familyNeedsReminder(client, delivery.family_id, day);
+        }
+        if (!allowed) {
           await client.from("push_deliveries").delete().eq("id", delivery.id);
           continue;
         }

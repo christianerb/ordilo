@@ -178,7 +178,7 @@ export async function deliverWhatsAppMessage(
   to: string,
   response: Reply,
   attempt?: number,
-): Promise<{ ok: true; sentDigest: string } | { ok: false; outsideWindow: boolean }> {
+): Promise<{ ok: true; sentDigest: string } | { ok: false; outsideWindow: boolean; uncertain?: boolean }> {
   let status: number | null = null;
   try {
     const messagePayload = response.template
@@ -223,18 +223,18 @@ export async function deliverWhatsAppMessage(
       console.warn("whatsapp.delivery_failed", {
         reason: "rejected", status, attempt, code: error?.code, subcode: error?.error_subcode,
       });
-      return { ok: false, outsideWindow: error?.code === 131047 };
+      return { ok: false, outsideWindow: error?.code === 131047, uncertain: status >= 500 };
     }
     const data = graphSuccess.safeParse(body);
     if (!data.success) {
       console.warn("whatsapp.delivery_failed", { reason: "invalid_response", status, attempt });
-      return { ok: false, outsideWindow: false };
+      return { ok: false, outsideWindow: false, uncertain: true };
     }
     return { ok: true, sentDigest: digest(config, "sent", data.data.messages[0].id) };
   } catch (err) {
     const reason = err instanceof Error && err.name === "TimeoutError" ? "timeout" : "network";
     console.warn("whatsapp.delivery_failed", { reason, status, attempt });
-    return { ok: false, outsideWindow: false };
+    return { ok: false, outsideWindow: false, uncertain: true };
   }
 }
 

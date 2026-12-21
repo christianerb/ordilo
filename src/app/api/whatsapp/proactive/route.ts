@@ -6,6 +6,10 @@ import { runProactiveWhatsApp } from "@/lib/whatsapp/proactive";
 export async function POST(request: Request) {
   const denied = await requireScheduledWorkerAuth(request);
   if (denied) return denied;
-  const summary = await runProactiveWhatsApp(createClient());
-  return NextResponse.json(summary);
+  try {
+    const summary = await runProactiveWhatsApp(createClient());
+    return NextResponse.json(summary, { status: "failures" in summary ? 503 : 200 });
+  } catch {
+    return NextResponse.json({ error: "Proactive worker unavailable" }, { status: 503 });
+  }
 }
