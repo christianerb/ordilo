@@ -14,7 +14,7 @@ it("stores only explicit notes, deduplicates and removes by full value", () => {
   expect(edit("Vergiss Mappe", first).next).toBeUndefined();
   expect(edit("Vergiss Mappe im Flur", first).next).toEqual(empty);
   expect(edit("Vergiss alles", first).next).toBeNull();
-  expect(edit("Merk dir mehr", { ...first, notes: Array.from({ length: 20 }, (_,i) => String(i)) }).next).toBeUndefined();
+  expect(edit("Merk dir mehr", { ...first, notes: Array.from({ length: 200 }, (_,i) => String(i)) }).next).toBeUndefined();
 });
 
 it.each(["PIN 1234", "mein Passwort", "a".repeat(161), ""])("declines unsafe or invalid notes", note => {
@@ -44,7 +44,7 @@ it("recalls only matching explicit notes and never changes them on lookup", () =
 });
 
 it("retains old notes and preferences and replaces only a complete match", () => {
-  const full = { ...empty, short: true, notes: Array.from({ length: 20 }, (_,i) => "Kiste "+i) };
+  const full = { ...empty, short: true, notes: Array.from({ length: 200 }, (_,i) => "Kiste "+i) };
   expect(edit("Merk dir: Kiste neu", { ...full, notes: full.notes.slice(0,5) }).next?.notes).toHaveLength(6);
   expect(edit("Ändere Notiz „Kiste“ in „Flur“",full).next).toBeUndefined();
   expect(edit("Ändere Notiz „Kiste 1“ in „Kiste 2“",full).next).toBeUndefined();
@@ -65,4 +65,17 @@ it("strips a polite prefix before the note delimiter, preserving literal note te
 it("accepts a terse response request before an explicit note but never infers deletion", () => {
   expect(memoryCommand("Antwort bitte kurz. Merk dir: Der Hund heißt Keks.")).toEqual({kind:"add",note:"Der Hund heißt Keks."});
   expect(memoryCommand("Antwort bitte kurz. Vergiss alles")).toBeUndefined();
+});
+
+it("pages through all 200 long notes without truncating entries", () => {
+  const notes = Array.from({length:200}, (_,i)=>String(i).padEnd(160,"x"));
+  const seen:string[]=[];
+  for (let i=1;i<=20;i++) {
+    const {text} = edit(i===1 ? "Zeige meine Notizen" : "Notizen Seite "+i,{...empty,notes});
+    expect(text.length).toBeLessThan(3900);
+    seen.push(...text.split("\n").filter(line=>line.startsWith("• ")).map(line=>line.slice(2)));
+    if (!text.includes("Weiter mit")) break;
+  }
+  expect(seen).toEqual(notes);
+  expect(edit("Notizen Seite 99",{...empty,notes}).text).toContain("endet");
 });

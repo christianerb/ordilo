@@ -3,8 +3,8 @@ import {key,type FamilyGraph} from "./family-graph";
 import {eligible} from "./learning";
 import {masked} from "./conversation";
 
-// Automatic details require a separate scoped grant.
-const lifetimes={role:365,routine:90,preference:180,event:7,friend:90,hobby:180} as const;
+import { maxDetails } from "@/lib/family-memory/limits";
+export const lifetimes={role:365,routine:90,preference:180,event:7,friend:90,hobby:180} as const;
 const labels={role:"Rolle",routine:"Routine",preference:"Vorliebe",event:"Ereignis",friend:"Freundschaft",hobby:"Hobby"} as const;
 export type DetailKind=keyof typeof labels;
 export const detailSchema=z.strictObject({
@@ -60,12 +60,12 @@ export function editDetail(items:Detail[],command:NonNullable<ReturnType<typeof 
   if (command.field==="friend" && !givenName(value))
     return {text:"Bitte nenne nur einen Vornamen."};
   const active=activeDetails(rest,now).filter(d=>automatic || !d.source || d.member!==member.id || d.kind!==command.field);
-  if (active.length>=12) return {text:"Bitte lösche zuerst eine ältere Angabe."};
+  if (active.length>=maxDetails) return {text:"Bitte lösche zuerst eine ältere Angabe."};
   const speakerName=graph.members.find(m=>m.linked_user_id===graph.actor)?.name?.trim().slice(0,40);
   const item=detailSchema.parse({kind:command.field,member:member.id,value,observed:now.toISOString(),
     relationship:member.linked_user_id===graph.actor?"self":"child",
     ...(speakerName ? {sharedBy:speakerName} : {})});
-  return {text:"Für "+member.name+" merke ich mir „"+value+"“ für "+lifetimes[item.kind]+" Tage. Das bleibt in diesem Chat.",updated:[...active,item]};
+  return {text:"Für "+member.name+" merke ich mir „"+value+"“ für "+lifetimes[item.kind]+" Tage. Deine Familie kann das in Ordilo sehen.",updated:[...active,item]};
 }
 
 export function showDetails(items:Detail[],graph:FamilyGraph,now:Date) {

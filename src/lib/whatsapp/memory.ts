@@ -1,7 +1,8 @@
+import { maxFamilyCipher } from "@/lib/family-memory/limits";
 import {hasLocalHit,scopedLocalEvidence,scopedPlans,searchPlans,type PrivateQuery} from "@/lib/agent/plan-search";
 import { decisionsAt, plansAt } from "@/lib/agent/plan-history";
 import { currentDetails } from "@/lib/agent/personal-details";
-import {days,readDetail,explainRecall,type DetailRead} from "@/lib/agent/recall";
+import {days,readDetail,routineEvidence,explainRecall,type DetailRead} from "@/lib/agent/recall";
 import { additionalEvidence } from "./family-evidence";
 import { resolveReference, type FamilyReference } from "@/lib/agent/family-reference";
 import { summarizeFamily, type FamilySummary } from "@/lib/agent/family-summary";
@@ -107,7 +108,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       const familyCipher = hasSharedMemoryData(shared)
         ? seal(familyMemoryCipherConfig(config), famKey, sharedFamilyMemorySchema.parse(shared))
         : null;
-      if (personalCipher.length <= 8192 && (!familyCipher || familyCipher.length <= 8192)) {
+      if (personalCipher.length <= 8192 && (!familyCipher || familyCipher.length <= maxFamilyCipher)) {
         return { personalCipher, familyCipher };
       }
     }
@@ -158,9 +159,17 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     const memory = decode(row);
     const command = family && resolveReference(query,current,family,memory.notes,ctxRev,focus);
     if (!command || !family) return { private: true, text: "Wen genau meinst du und welche Angabe brauchst du?" };
-    const result = editMemory(memory,command,new Date(),family.graph);
-    return { private: true, conversational: true, text: result.text.length > 3900 ? "Welche Angabe suchst du?" : result.text,
-      refs: focusFor(command,memory.notes,family,ctxRev,result.schoolMember),
+    const now = new Date();
+    const result = editMemory(memory,command,now,family.graph);
+    const refs = focusFor(command,memory.notes,family,ctxRev,result.schoolMember);
+    const routine = result.gap && routineEvidence(result.gap,family.graph,memory,now);
+    if (routine && refs?.familyFocus) {
+      refs.familyFocus.gap = false;
+      refs.familyFocus.evidence = routine.evidence;
+    }
+    const answer = routine?.text ?? result.text;
+    return { private: true, conversational: true, text: answer.length > 3900 ? "Welche Angabe suchst du?" : answer,
+      refs,
       familyRevision: family.revision, ...snapshot(row) };
   }
   async function recall(query:DetailRead|undefined,current:string,to:string,focus?:Focus):Promise<Reply> {
@@ -180,7 +189,8 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     const refs=result ? {suggestedPastime:query?.suggest ? true as const : undefined,visible:[],more:false,filter:{match:null,from:null,through:null},
       familyFocus:{person:result.person,day:result.day,activity:result.activity,graph:family.revision,memory:ctxRev,evidence:result.evidence}} : undefined;
     return {private:true,conversational:true,familyRevision:family.revision,...snapshot(row),refs,
-      text:result?.text || origin || (query?"Für wen suchst du die Angabe? Ich finde gerade nichts Eindeutiges."
+      text:result?.text || origin || (query?.relative==="self" && query.field==="hobby" ? "Zu deinem Hobby weiß ich gerade nichts Aktuelles. Was machst du gern?"
+        :query?"Für wen suchst du die Angabe? Ich finde gerade nichts Eindeutiges."
         :"Ich kann die Herkunft gerade nicht mehr sicher zuordnen.")};
   }
   async function summary(query: FamilySummary, current: string, to: string): Promise<Reply> {
@@ -470,7 +480,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       contextRevision: contextRev(row) ?? undefined,
     };
   }
-  async function sharedContext(to: string) {
+  async function sharedContext(to: string, query = "") {
     if (!auth.scopes.includes("tasks.read")) throw Error("Profile unavailable");
     const row = await load();
     const memory = decode(row);
@@ -478,7 +488,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     const family = await loadFamily(client, config, job.binding, to, auth).catch(() => undefined);
     const members = (family?.graph.members ?? []).map(m => ({ id: m.id, name: m.name }));
     const { shared } = splitMemory(memory);
-    const formatted = formatFamilyMemoryForPrompt(shared, members, now);
+    const formatted = formatFamilyMemoryForPrompt(shared, members, now, query);
     const parts: string[] = [];
     if (members.length) {
       parts.push("Familie: " + members.map(m => m.name).join(", "));

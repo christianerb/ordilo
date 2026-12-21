@@ -1,4 +1,4 @@
-import { namesOtherPerson } from "./family-names";
+import { namesOtherPerson, mentionsProfile } from "./family-names";
 import { omittedHop } from "./family-path";
 import { z } from "zod";
 import { key, type FamilyGraph } from "./family-graph";
@@ -33,7 +33,7 @@ export function everydayStatus(memory:Memory,graph:FamilyGraph) {
   });
   return [...active,memory.learningOff
     ? "Automatisches Lernen ist aus. Mit „Lernen an“ oder zum Beispiel „Hobbys erlauben für“ mit dem Namen schaltest du es wieder ein."
-    : "Vorlieben, Hobbys, Routinen und Freundschaften merke ich mir automatisch für dich und deine Kinder (bis zu 180 Tage, nur in diesem Chat; bei Freunden nur den Vornamen).",
+    : "Vorlieben, Hobbys, Routinen und Freundschaften merke ich mir automatisch für dich und deine Kinder (bis zu 180 Tage im Familiengedächtnis, bei Freunden nur den Vornamen).",
     "Mit „Hobbys löschen für“ (oder Vorlieben, Routinen, Freundschaften) und dem Namen stoppst du einzelne Bereiche. „Was hast du dir gemerkt?“ zeigt dir alles."].join("\n");
 }
 
@@ -100,9 +100,13 @@ export function applyEveryday(memory:Memory,graph:FamilyGraph,target:string,text
   const member=authorizedMember(graph,grant);
   if (!member || (grant.last && observed.getTime()<Date.parse(grant.last)) || observed.getTime()<Date.parse(grant.since) || !person || key(person)!==key(member.name)) return;
   const literal=(v:string)=>new RegExp("(?<![\\p{L}\\p{M}\\p{N}-])"+v.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"(?![\\p{L}\\p{M}\\p{N}-])","u").test(text);
-  if ((!speaker && !literal(person)) || !literal(value) || !value.trim() || value!==value.trim() ||
+  const names = graph.members.map(m=>m.name);
+  if (!speaker && (!mentionsProfile(text,person,names) || namesOtherPerson(text,names,key(person)))) return;
+  if (!literal(value) || !value.trim() || value!==value.trim() ||
       key(person)===key(value) || !/^[\p{L}\p{M}\p{N} :.’'-]{1,80}$/u.test(value) ||
       (field==="friend" && !givenName(value))) return;
+  if (intent!=="withdraw" && field==="preference" && /\b(?:kein\w*|nicht|never|not)\b/i.test(text) &&
+      !/\b(?:kein\w*|nicht|never|not)\b/i.test(value)) return;
   const everyday=grantsList.map(g=>g===grant?{...g,last:observed.toISOString()}:g);
   const items=activeDetails(memory.details??[],now);
   const same=items.filter(d=>d.member===target && d.kind===field);

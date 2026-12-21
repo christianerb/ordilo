@@ -7,7 +7,8 @@ import { key, profileAnswer, type FamilyGraph } from "./family-graph";
 import { type KnowledgeGap, familyAnswer, familyQuestion } from "./family-context";
 import { z } from "zod";
 
-export const maxNotes = 20;
+import { maxNotes, maxDetails } from "@/lib/family-memory/limits";
+export { maxNotes };
 export const memorySchema = z.strictObject({
   version: z.literal(1),
   learningOff: z.boolean().optional(),
@@ -17,7 +18,7 @@ export const memorySchema = z.strictObject({
   learning: learningSchema.optional(),
   plans:z.array(planGrant).max(8).optional(),
   everyday:z.array(everydayGrant).max(20).optional(),
-  details:z.array(detailSchema).max(12).optional(),
+  details:z.array(detailSchema).max(maxDetails).optional(),
   topics: z.array(topicSchema).max(5).optional(),
   notes: z.array(z.string().min(1).max(160)).max(maxNotes),
   emojis: z.boolean().optional(),
@@ -44,7 +45,7 @@ export const sharedFamilyMemorySchema = z.strictObject({
   learning: learningSchema.optional(),
   plans: z.array(planGrant).max(8).optional(),
   everyday: z.array(everydayGrant).max(20).optional(),
-  details: z.array(detailSchema).max(12).optional(),
+  details: z.array(detailSchema).max(maxDetails).optional(),
   topics: z.array(topicSchema).max(5).optional(),
   notes: z.array(z.string().min(1).max(160)).max(maxNotes),
 });
@@ -141,6 +142,8 @@ export function memoryCommand(input: string) {
   if (/^(was hast du dir(?: über (?:mich|uns))? gemerkt|was weißt du über (?:mich|uns)|zeige? (?:mir )?(?:meine|unsere) notizen)[?!.]*$/i.test(text))
     return { kind: "show" } as const;
   if (/^vergiss alles(?:,? was du dir gemerkt hast)?[.!]*$/i.test(text)) return { kind: "clear" } as const;
+  const page = /^(?:zeige? (?:mir )?)?(?:meine |unsere )?notizen seite ([1-9]\d?)[?!.]*$/i.exec(text);
+  if (page) return {kind:"show", page:Number(page[1])} as const;
   const detail=detailCommand(text);
   if (detail) return detail;
   const plan=planCommand(text);
@@ -198,7 +201,7 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
       if (command.kind==="learningOn") return {text:result.text,next:{...current,learningOff:undefined,disabledPlans:undefined,disabledEducation:undefined,disabledEveryday:undefined}};
       if (command.kind==="learningStatus" && graph) {
         const school=current.learningOff ? "Automatisches Lernen ist aus." :
-          (current.learning?.length ? result.text.split("\n\n")[0] : "Automatisches Lernen ist aktiv. Ich merke mir Schulangaben, Pläne und Alltagsdetails für dich und deine Kinder nur in diesem Chat.");
+          (current.learning?.length ? result.text.split("\n\n")[0] : "Automatisches Lernen ist aktiv. Ich merke mir Schulangaben, Pläne und Alltagsdetails für dich und deine Kinder im gemeinsamen Familiengedächtnis.");
         const permissions=(current.plans??[]).map(g=>authorizedMember(graph,g)?.name).filter(Boolean);
         return {text:[school,everydayStatus(current,graph),permissions.length?"Pläne für "+permissions.join(", "):"",
           "Mit „Lernen aus“ löschst du alles automatisch Gelernte und schaltest das Lernen ab. Mit „Lernen an“ schaltest du es wieder ein."].filter(Boolean).join("\n\n")};
@@ -264,8 +267,18 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
       if (current.tone) items.push(current.tone==="direct"?"Direkter Ton":"Lockerer Ton");
       if (short !== undefined) items.push(short ? "Kurze Bestätigungen" : "Normale Bestätigungen");
       if (emojis !== undefined) items.push(emojis ? "Mit Emojis" : "Ohne Emojis");
-      return { text: items.length ? "Das habe ich mir gemerkt\n• " + items.join("\n• ") +
-        "\n\nMit „Vergiss“ und dem genauen Text löschst du eine Notiz. „Vergiss alles“ löscht die ganze Liste." : "Ich habe mir noch nichts gemerkt." };
+      if (!items.length) return { text:"Ich habe mir noch nichts gemerkt." };
+      const pages = [""];
+      for (const item of items) {
+        const line = "\n• " + item;
+        if (pages[pages.length-1].length + line.length > 3500) pages.push("");
+        pages[pages.length-1] += line;
+      }
+      const page = "page" in command ? command.page ?? 1 : 1;
+      if (page > pages.length) return {text:"Die Liste endet auf Seite " + pages.length + "."};
+      const next = page < pages.length ? "\n\nWeiter mit „Notizen Seite " + (page+1) + "“." : "";
+      return { text:"Das habe ich mir gemerkt" + (pages.length > 1 ? " (" + page + "/" + pages.length + ")" : "") +
+        pages[page-1] + next + "\n\nMit „Vergiss“ und dem genauen Text löschst du eine Notiz. „Vergiss alles“ löscht die ganze Liste." };
     }
     case "clear": return { text: "Deine Notizen, Themen, gelernten Angaben und Antwortwünsche sind gelöscht. Wenn ich mir künftig nichts mehr automatisch merken soll, schreib „Lernen aus“.", next: null };
     case "planHints": return {text:command.enabled?
@@ -298,7 +311,7 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
     return { text: "Ich habe die Notiz geändert.", next: { ...current, notes: notes.map(n => n === matches[0] ? note : n) } };
   }
   if (keep.length !== notes.length) return { text: "Das habe ich mir schon gemerkt." };
-  if (notes.length >= maxNotes) return { text: "Ich habe schon 20 Notizen. Welche soll ich vergessen?" };
+  if (notes.length >= maxNotes) return { text: `Ich habe schon ${maxNotes} Notizen. Welche soll ich vergessen?` };
   return { text: "Hab ich mir gemerkt. Mit „Was hast du dir gemerkt?“ siehst du deine Liste.",
     next: { ...current, notes: [...notes, note] } };
 }

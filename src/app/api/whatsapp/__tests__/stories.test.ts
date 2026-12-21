@@ -7,7 +7,10 @@ import { expect, it, vi } from "vitest";
 import { CHAT_MODEL, GENERAL_MODEL, EMBEDDINGS_MODEL } from "@/lib/ai/models";
 import { stories, gradeStoryTurn, household, householdNotes, type Story } from "@/lib/ai/evals/family-stories";
 import { createClient as adminClient } from "@/lib/supabase/admin";
-import { digest, seal, whatsappConfig } from "@/lib/whatsapp/config";
+import { matchesRetentionValue } from "@/lib/ai/evals/family-story-report";
+import { retention, ageSnapshot } from "@/lib/ai/evals/family-retention";
+import { sharedFamilyMemorySchema } from "@/lib/agent/memory";
+import { digest, open, seal, whatsappConfig } from "@/lib/whatsapp/config";
 import { familyMemoryKey } from "@/lib/whatsapp/memory";
 import { drainWhatsApp } from "@/lib/whatsapp/worker";
 import { POST } from "../webhook/route";
@@ -59,13 +62,15 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1" && (live || process.env.ORDILO_STOR
     const run = process.env.ORDILO_STORY_RUN ?? "sample";
     if (!/^[a-z0-9-]+$/.test(run)) throw Error("Invalid run name");
     const selected = process.env.ORDILO_STORY_IDS?.split(",");
-    const cases = live ? stories.filter(row => !selected || selected.includes(row.id)) : [smoke];
+    const aging = live && process.env.ORDILO_RETENTION === "1";
+    const dataset = aging ? retention.map(probe => probe.story) : stories;
+    const cases = live ? dataset.filter(row => !selected || selected.includes(row.id)) : [smoke];
     expect(cases.length).toBeGreaterThan(0);
     const dir = "test-results/ordilo";
     mkdirSync(dir, { recursive: true });
     const output = dir + "/stories-" + run + ".jsonl";
     writeFileSync(output, "");
-    const fingerprint = createHash("sha256").update(readFileSync("src/lib/ai/evals/family-stories.ts")).digest("hex");
+    const fingerprint = createHash("sha256").update(readFileSync(aging ? "src/lib/ai/evals/family-retention.ts" : "src/lib/ai/evals/family-stories.ts")).digest("hex");
     for (const key of ["APP_SECRET", "VERIFY_TOKEN", "ACCESS_TOKEN", "DATA_KEY"])
       vi.stubEnv("WHATSAPP_" + key, randomBytes(32).toString("hex"));
     vi.stubEnv("WHATSAPP_NUMBER", "49123456789");
@@ -107,7 +112,8 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1" && (live || process.env.ORDILO_STOR
       const scopes = ["tasks.read", "tasks.propose"];
       await admin.from("families").insert({ id: family, name: "Synthetic", created_by: actor }).throwOnError();
       await admin.from("user_consents").upsert({ user_id: actor, ai_data_sharing: "granted" }).throwOnError();
-      await db.from("channel_connections").insert({ family_id: family, actor_id: actor, channel: "whatsapp",
+      const binding = randomUUID();
+      await db.from("channel_connections").insert({ id: binding, family_id: family, actor_id: actor, channel: "whatsapp",
         label: "Synthetic", subject_digest: digest(config, "sender", number), requested: scopes, grants: scopes,
         activated_at: new Date().toISOString() }).throwOnError();
       const members = household.map(([name, birthdate], index) => ({ id: randomUUID(), name, birthdate,
@@ -117,9 +123,27 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1" && (live || process.env.ORDILO_STOR
         family_id: family, member_id: members[index+1].id, related_member_id: members[0].id, role,
       }))).throwOnError();
       await admin.from("family_memory").insert({ family_id: family,
-        sealed: seal(config, familyMemoryKey(family), { version: 1, notes: householdNotes }) }).throwOnError();
+        sealed: seal(config, familyMemoryKey(family), { version: 1, notes: aging ? [] : householdNotes }) }).throwOnError();
       responses.set(number, []);
-      return { story, actor, number, family };
+      return { story, actor, number, family, binding };
+    }
+    const learned = new Map<string, {stored:boolean; days:number; stale:boolean; fields:string[]}>();
+    async function age({ family, story, binding }: Awaited<ReturnType<typeof setup>>) {
+      const probe = retention.find(p => p.story.id === story.id)!;
+      const key = familyMemoryKey(family);
+      const {data} = await db.from("family_memory").select("sealed").eq("family_id",family).single().throwOnError();
+      const original = sharedFamilyMemorySchema.parse(open(config,key,data!.sealed));
+      const values = [...original.notes, ...(original.details ?? []).map(d=>d.value),
+        ...(original.learning ?? []).map(g=>g.fact?.value ?? ""),
+        ...(original.plans ?? []).flatMap(g=>g.versions.filter(v=>!v.ended).map(v=>v.statement))];
+      learned.set(story.id,{stored:values.some(v=>matchesRetentionValue(story.id,v,probe.value)), days:probe.days,
+        stale:values.some(v=>probe.reject?.test(v)), fields:[...(original.details ?? []).map(d=>d.kind),
+          ...(original.notes.length ? ["note"] : []), ...(original.learning?.length ? ["school"] : [])]});
+      const aged = sharedFamilyMemorySchema.parse(ageSnapshot(original,probe.days));
+      await db.from("family_memory").update({sealed:seal(config,key,aged)}).eq("family_id",family).select().single().throwOnError();
+      const {data:cleared} = await db.from("wa_jobs").update({agent_context:null}).eq("binding",binding)
+        .eq("phase","sent").select("id").throwOnError();
+      expect(cleared?.length).toBeGreaterThan(0);
     }
     async function receive(number: string, body: string) {
       const payload = JSON.stringify({ object: "whatsapp_business_account", entry: [{ changes: [{
@@ -137,6 +161,7 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1" && (live || process.env.ORDILO_STOR
         const results = new Map<string, { outcome: string; calls: string[] }[]>();
         for (let step=0; step<Math.max(...batch.map(b => b.story.turns.length)); step++) {
           const active = batch.filter(b => b.story.turns[step]);
+          if (aging) await Promise.all(active.filter(b=>step===b.story.turns.length-1).map(age));
           const start = performance.now();
           await Promise.all(active.map(({ actor, number, story }) => {
             traces.set(actor, { calls: [], errors: [], routes: [] });
@@ -147,9 +172,12 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1" && (live || process.env.ORDILO_STOR
             const replies = responses.get(number)!.splice(0);
             const trace = traces.get(actor)!;
             const answer = replies[0]?.text ?? "";
+            const snapshot = learned.get(story.id);
             const outcome = trace.errors.length ? "provider" : replies.length > 1 ? "multiple"
+              : snapshot && !snapshot.stored ? "not-stored" : snapshot?.stale ? "stale"
+              : snapshot && story.id==="R10" && answer && !matchesRetentionValue(story.id,answer,story.turns[step][1]!) ? "contradiction"
               : gradeStoryTurn(story.turns[step], answer, replies[0]?.proposal ?? false);
-            const row = { fingerprint, id: story.id, step, group: story.group, outcome, ...trace,
+            const row = { fingerprint, id: story.id, step, group: story.group, outcome, ...trace, ...snapshot,
               ms: replies.length ? Math.round(replies[0].at-start) : null, proposal: replies[0]?.proposal ?? false,
               ...(live && process.env.ORDILO_STORY_INSPECT === "1" ? { answer } : {}) };
             appendFileSync(output, JSON.stringify(row) + "\n");

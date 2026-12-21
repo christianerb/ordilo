@@ -31,6 +31,7 @@ let pathRead: boolean | "school" = false;
 let plannedRead = false;
 let followUp = false;
 let recallTool:"memorySource"|"personalDetail"|undefined;
+const householdChecks:string[]=[];
 let transcript = "Wann geht es los?";
 vi.mock("next/server", () => ({ after: vi.fn() }));
 vi.mock("@/lib/analytics/api-usage", () => ({
@@ -54,6 +55,26 @@ vi.mock("@/lib/analytics/api-usage", () => ({
       if (String(_url) !== "https://api.openai.com/v1/responses" || request.model !== CHAT_MODEL)
         throw Error("Unexpected model request");
       return measureFamilyCall(() => modelFetch(_url, { ...init, redirect: "error" }), decisions);
+    }
+    if (request.text?.format?.name === "plan_observation" && /Pilze|Schwimmkarten/.test(request.input)) {
+      const answer={intent:"ignore",speaker:false,subject:"",topic:"",anchor:null,evidence:"",previous:null};
+      return Response.json({object:"response",status:"completed",output:[{type:"message",
+        content:[{type:"output_text",text:JSON.stringify(answer)}]}]});
+    }
+    if (request.text?.format?.name === "everyday_fact" && /Pilze|Schwimmkarten/.test(request.input)) {
+      const answer = JSON.parse(request.input).text.includes("Pilze")
+        ? {intent:"assertion",speaker:true,person:"",field:"preference",value:"mag keine Pilze",previous:null}
+        : {intent:"ignore",speaker:false,person:"",field:"preference",value:"",previous:null};
+      return Response.json({object:"response",status:"completed",output:[{type:"message",
+        content:[{type:"output_text",text:JSON.stringify(answer)}]}]});
+    }
+    if (request.text?.format?.name === "household_note") {
+      const {message,existingNotes}=JSON.parse(request.input);
+      householdChecks.push(message);
+      const replaceIndex = existingNotes.find((row:{note:string})=>row.note.includes("Schwimmkarten"))?.index ?? null;
+      const intent = replaceIndex === null ? "add" : "replace";
+      return Response.json({object:"response",status:"completed",output:[{type:"message",
+        content:[{type:"output_text",text:JSON.stringify({intent,note:message,replaceIndex})}]}]});
     }
     if (request.text?.format?.name === "ordilo_observation") {
       const {text,answeringEducationGap}=JSON.parse(request.input);
@@ -564,6 +585,18 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
       recallTool=undefined;
       expect(await ask("Automatisches Lernen")).toContain("bestätigten Transkript");
       vi.stubEnv("ORDILO_AGENT_VOICE_CONFIRM","");
+      expect(await ask("Vorlieben löschen für Arin")).toContain("gelöscht");
+      await ask("Ich mag keine Pilze.");
+      await ask("Unsere Schwimmkarten liegen im Flur.");
+      expect(householdChecks).not.toContain("Ich mag keine Pilze.");
+      expect(householdChecks).toContain("Unsere Schwimmkarten liegen im Flur.");
+      const learnedNotes=await ask("Was hast du dir gemerkt?");
+      expect(learnedNotes).toContain("Schwimmkarten");
+      expect(learnedNotes).not.toContain("Pilze");
+      await ask("Ich habe die Schwimmkarten jetzt dauerhaft im Keller verstaut.");
+      const moved=await ask("Was hast du dir gemerkt?");
+      expect(moved).toContain("Schwimmkarten jetzt dauerhaft im Keller");
+      expect(moved).not.toContain("Schwimmkarten liegen im Flur");
       expect(await ask("Lernen aus")).toContain("Notizen bleiben");
       expect(await ask(school)).not.toContain("Waldschule");
       await ask("Merk dir Vorliebe für Arin: Pistazieneis");

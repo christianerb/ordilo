@@ -1,3 +1,4 @@
+import { rankMemory } from "@/lib/family-memory/relevance";
 import "server-only";
 import { z } from "zod";
 import { withUsageScope } from "@/lib/analytics/api-usage";
@@ -130,6 +131,7 @@ export async function observeHouseholdNote(
   text: string,
   existingNotes: readonly string[],
 ): Promise<HouseholdObservation> {
+  const selected = rankMemory(existingNotes,text).filter(row => row.score > 0).slice(0, 15);
   const result = await withUsageScope({ userId: actor, operation: "chat" }, () =>
     chatClient(9000).responses.create({
       model: GENERAL_MODEL,
@@ -142,16 +144,16 @@ Accept facts such as:
 - trusted contacts by role, name, and optional phone number (e.g. "Kinderarzt: Dr. Weber, Tel. 040 123456", "Kita Sonnenschein: 040 987654") — copy phone numbers digit-for-digit so the family can tap to call; never include email addresses or street addresses,
 - where household items are kept (e.g. "Ersatzschlüssel Gartenhaus: hinter dem Stromkasten", "Impfpässe: blauer Ordner im Flur"),
 - recurring household logistics or opening hours (e.g. "Müllabfuhr: mittwochs", "Kita schließt freitags um 15 Uhr"),
-- everyday dietary needs, food dislikes or family preferences (e.g. "Mia mag keine Walnüsse", "Christian isst kein Fleisch"),
+- shared household preferences, never individual preferences, hobbies, friends, schools or personal routines,
 - ongoing household issues or useful family context (e.g. "Waschmaschine macht beim Schleudern Geräusche").
 Write the shortest clear self-contained note in the language of the message (max 140 chars), using only facts explicitly stated in the message.
-If the message updates or replaces an entry in existingNotes, return intent "replace" with its zero-based replaceIndex and the updated note.
-If the message explicitly states an entry in existingNotes is resolved or no longer true (e.g. "Die Waschmaschine läuft wieder"), return intent "remove" with its zero-based replaceIndex and note "".
+If the message updates or replaces an entry in existingNotes, return intent "replace" with its index from the supplied list as replaceIndex and the updated note.
+If the message explicitly states an entry in existingNotes is resolved or no longer true (e.g. "Die Waschmaschine läuft wieder"), return intent "remove" with its index from the supplied list as replaceIndex and note "".
 Reject: greetings, thanks, weather or transient smalltalk ("Bin gleich da", "Heute regnet es"), pure questions, one-off tasks/reminders/appointments without lasting household knowledge, jokes, guesses, hearsay, passwords, PINs, TANs, IBANs, credit cards, email addresses, exact street addresses, and sensitive medical diagnoses.
 On rejection return intent "ignore", note "", replaceIndex null.`,
       input: JSON.stringify({
         message: text,
-        existingNotes: existingNotes.map((note, index) => ({ index, note })),
+        existingNotes: selected.map(({value},index) => ({ index, note:value })),
       }),
       text: {
         format: {
@@ -164,5 +166,11 @@ On rejection return intent "ignore", note "", replaceIndex null.`,
     }),
   );
   if (result.status !== "completed") throw Error("Incomplete household observation");
-  return householdObservation.parse(JSON.parse(result.output_text));
+  const change = householdObservation.parse(JSON.parse(result.output_text));
+  if (change.intent === "replace" || change.intent === "remove") {
+    const row = change.replaceIndex === null ? undefined : selected[change.replaceIndex];
+    if (!row) return {intent:"ignore",note:"",replaceIndex:null};
+    return {...change, replaceIndex:row.index};
+  }
+  return change;
 }

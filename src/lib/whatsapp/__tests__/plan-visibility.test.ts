@@ -63,6 +63,10 @@ it("does not offer expired or other people's hobbies for a personal suggestion",
       {id:otherId,name:"Robin",linked_user_id:partner,birthdate:null},
     ]}});
     expect((await store.profile(undefined, family)).hasPastime).toBe(expected);
+    const recall = await store.recall({field:"hobby",relative:"self",person:null,weekday:null,activity:null},
+      "Was ist mein Hobby?",config.number);
+    expect(recall.text).toContain(expected ? "drawing" : "Zu deinem Hobby weiß ich gerade nichts Aktuelles");
+    if (!expected) expect(recall.text).not.toContain("drawing");
   }
 });
 

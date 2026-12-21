@@ -37,7 +37,7 @@ export async function welcome(client:Args[0],config:Args[1],job:Job,auth:Args[3]
     if (setup(msg)) response.text+=" "+direct;
     return;
   }
-  const intro="Darf ich mir merken, wer auf welche Schule geht? Ich prüfe deine Nachrichten hier per KI und nutze die Angabe bis zu einem Jahr nur in diesem Chat. Das gilt nur für die Person, die du auswählst. Mit „Lernen aus“ löschst du das Gelernte. Du kannst auch ohne Lernen weitermachen. "+direct;
+  const intro="Darf ich mir merken, wer auf welche Schule geht? Ich prüfe deine Nachrichten hier per KI und nutze die Angabe bis zu einem Jahr im gemeinsamen Familiengedächtnis. Das gilt nur für die Person, die du auswählst. Mit „Lernen aus“ löschst du das Gelernte. Du kannst auch ohne Lernen weitermachen. "+direct;
   response.text=intro;
   response.private=true;
   response.conversational=true;

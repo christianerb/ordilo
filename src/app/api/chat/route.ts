@@ -248,6 +248,7 @@ async function handleChat(request: Request): Promise<Response> {
           name: member.name,
           role: member.role,
         })),
+        new Date(), message,
       ) || undefined
     : undefined;
   const speakerName =

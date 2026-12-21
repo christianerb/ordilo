@@ -66,7 +66,7 @@ export function controlLearning(current: Learning, command: Control, now: Date, 
   if (command.kind === "learningOff")
     return {text:"Automatisches Lernen ist aus. Die gelernten Angaben habe ich gelöscht. Deine Notizen bleiben.", updated:[]};
   if (command.kind === "learningOn")
-    return {text:"Automatisches Lernen ist wieder an. Ich merke mir Pläne, Hobbys, Vorlieben, Routinen, Freundschaften und Schulangaben für dich und deine Kinder hier im Chat. Mit „Lernen aus“ stoppst du das wieder.", updated:current};
+    return {text:"Automatisches Lernen ist wieder an. Ich merke mir Pläne, Hobbys, Vorlieben, Routinen, Freundschaften und Schulangaben für dich und deine Kinder im gemeinsamen Familiengedächtnis. Mit „Lernen aus“ stoppst du das wieder.", updated:current};
   if (!graph) return {text:"Ich kann die Familienprofile gerade nicht prüfen. Mit „Lernen aus“ löschst du alles automatisch Gelernte."};
   if (command.kind === "learningStatus") {
     const details = current.map(grant => {
@@ -81,7 +81,7 @@ export function controlLearning(current: Learning, command: Control, now: Date, 
         (fact.source === "text" ? "deiner Nachricht" : "deinem bestätigten Transkript") + " vom " + date + ")";
     });
     return {text:[details.length ? details.join("\n") : "Automatisches Lernen ist aus.",
-      "Wenn du es erlaubst, prüfe ich deine Nachrichten hier per KI auf Schulangaben. Ich nutze sie bis zu einem Jahr nur in diesem Chat. Für jede Person entscheidest du einzeln.",
+      "Wenn du es erlaubst, prüfe ich deine Nachrichten hier per KI auf Schulangaben. Ich nutze sie bis zu einem Jahr im gemeinsamen Familiengedächtnis. Für jede Person entscheidest du einzeln.",
       "Schreib „Schulwissen erlauben für“ oder „Schulwissen löschen für“ mit dem Namen. „Lernen aus“ beendet das Lernen und löscht alle gelernten Angaben."].join("\n\n")};
   }
   const matches = graph.members.filter(m => key(m.name) === command.name);
@@ -92,7 +92,7 @@ export function controlLearning(current: Learning, command: Control, now: Date, 
   if (!eligible(graph, member.id)) return {text:"Das geht nur für dich selbst oder ein direkt zugeordnetes Kind ohne eigenes Konto."};
   if (current.some(g=>g.memberId===member.id && authorizedMember(graph,g))) return {text:"Das hast du schon erlaubt.", memberId:member.id, allow:true};
   if (rest.length >= maxGrants) return {text:"Bitte entferne zuerst eine Freigabe."};
-  return {text:"Ab jetzt merke ich mir Schulangaben für diese Person nur in diesem Chat. „Lernen aus“ löscht sie wieder.",
+  return {text:"Ab jetzt merke ich mir Schulangaben für diese Person im gemeinsamen Familiengedächtnis. „Lernen aus“ löscht sie wieder.",
     updated:[...rest,{memberId:member.id,relationship:member.linked_user_id===graph.actor?"self":"child",since:now.toISOString()}], memberId:member.id, allow:true};
 }
 

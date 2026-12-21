@@ -1,3 +1,4 @@
+import { maxNotes } from "@/lib/family-memory/limits";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth/require-user";
 import { createClient as createServerClient, getBearerToken } from "@/lib/supabase/server";
@@ -13,7 +14,7 @@ const patchBodySchema = z.strictObject({
   expectedRevision: z.uuid().nullable().optional(),
   action: z.discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("add_note"), note: z.string().trim().min(1).max(160) }),
-    z.strictObject({ kind: z.literal("remove_note"), index: z.number().int().min(0).max(50) }),
+    z.strictObject({ kind: z.literal("remove_note"), index: z.number().int().min(0).max(maxNotes - 1) }),
     z.strictObject({
       kind: z.literal("remove_detail"),
       memberId: z.uuid(),
