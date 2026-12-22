@@ -526,3 +526,20 @@ describe("runProactiveWhatsApp delivery & fallback", () => {
     expect(sender).not.toHaveBeenCalled();
   });
 });
+
+it("offers one renewal on day 80 in an opted-in morning briefing only",async()=>{
+  const {routineCheckIn}=await import("../proactive");
+  const actor=randomUUID(),member=randomUUID();
+  const graph={actor,members:[{id:member,name:"Mara",linked_user_id:actor,birthdate:null}],edges:[]};
+  const now=new Date("2026-04-04T06:00:00Z");
+  const memory={version:1 as const,initiative:true,notes:[],details:[{member,relationship:"self" as const,kind:"routine" as const,
+    observed:new Date(+now-80*86400000).toISOString(),value:"freitags Fechten"}]};
+  const check=(state:typeof memory & {learningOff?:boolean},day="2026-04-04")=>routineCheckIn(state,graph,now,day,"Europe/Berlin");
+  expect(check(memory)).toContain("Bestätige Routine für Mara: freitags Fechten");
+  const sameDay=check({...memory,details:[...memory.details,{...memory.details[0],value:"montags Turnen"}]});
+  expect(sameDay).toContain("freitags Fechten");
+  expect(sameDay).toContain("montags Turnen");
+  expect(check(memory,"2026-04-05")).toBe("");
+  expect(check({...memory,initiative:false})).toBe("");
+  expect(check({...memory,learningOff:true})).toBe("");
+});

@@ -236,3 +236,34 @@ it("round-trips full multibyte capacity and ranks late entries before the prompt
   expect(formatFamilyMemoryForPrompt(full,members,now,query)).toContain("Bogenschießen");
   expect(formatFamilyMemoryForPrompt(full,members,new Date(+now+181*86400000),query)).not.toContain("Bogenschießen");
 });
+
+it("prioritizes implicit preferences in a crowded meal or gift request",()=>{
+  const member=randomUUID(), now=new Date();
+  const members=[{id:member,name:"Mira",role:"child"}];
+  const base={member,observed:now.toISOString(),relationship:"child" as const};
+  const full={...emptySharedFamilyMemory(),notes:Array.from({length:200},(_,i)=>"Regal "+i),
+    details:[{...base,kind:"preference" as const,value:"isst keine Pilze"},
+      {...base,kind:"hobby" as const,value:"Klettern"}]};
+  expect(formatFamilyMemoryForPrompt(full,members,now,"Was kochen wir?").split("\n")[0]).toContain("isst keine Pilze");
+  expect(formatFamilyMemoryForPrompt(full,members,now,"Was soll ich schenken?")).toContain("Klettern");
+  expect(formatFamilyMemoryForPrompt(full,members,new Date(+now+181*86400000),"Was kochen wir?")).not.toContain("Pilze");
+});
+
+it("finds late household items by purpose or regional vocabulary without network access",()=>{
+  const notes=[...Array.from({length:190},(_,i)=>"Regal "+i),"Tortenglocke im Bastelschrank","Brotdosen im Flur"];
+  const search=(q:string)=>formatFamilyMemoryForPrompt({version:1,notes},[],new Date(),q).split("\n")[0];
+  expect(search("Womit kann ich den Kuchen abdecken?")).toContain("Bastelschrank");
+  expect(search("Wo ist die Vesperdose?")).toContain("Flur");
+});
+
+it("deletes only the selected category and refuses ambiguous legacy deletions",()=>{
+  const member=randomUUID(), now=new Date();
+  const base={member,observed:now.toISOString(),kind:"preference" as const,value:"Orange",relationship:"self" as const};
+  const memory={...emptySharedFamilyMemory(),details:[{...base,category:"Farbe" as const},{...base,category:"Obst" as const}]};
+  const view=serializeFamilyMemoryForClient(memory,[],now);
+  expect(view.details.map(d=>d.category)).toEqual(["Farbe","Obst"]);
+  const action={kind:"remove_detail" as const,memberId:member,detailKind:"preference",value:"Orange"};
+  expect(applyFamilyMemoryPatch(memory,action).ok).toBe(false);
+  const updated=applyFamilyMemoryPatch(memory,{...action,category:view.details[0].category});
+  expect(updated.ok && updated.next.details).toEqual([memory.details[1]]);
+});

@@ -140,3 +140,26 @@ describe("/api/family/memory route", () => {
     expect((await removed.json()).notes).toEqual([]);
   });
 });
+
+it("round-trips the category discriminator and refuses ambiguous deletes on old clients",async()=>{
+  const {sealFamilyMemory}=await import("@/lib/family-memory/store");
+  const member=randomUUID(),revision=randomUUID();
+  const base={member,observed:new Date().toISOString(),kind:"preference" as const,value:"Orange",relationship:"self" as const};
+  const sealed=sealFamilyMemory(key,familyId,{version:1,notes:[],details:[
+    {...base,category:"Farbe"},{...base,category:"Obst"},
+  ]});
+  const db=buildSupabaseMock("adult");
+  const table=db.from("family_memory");
+  if (!("insert" in table) || !table.insert) throw Error("Missing test store");
+  await table.insert({family_id:familyId,revision,sealed});
+  serverClientMock.mockResolvedValue(db);
+  const remove=(category?:string)=>PATCH(new Request("https://app.ordilo.de/api/family/memory",{
+    method:"PATCH",headers:{"Content-Type":"application/json",origin:"https://app.ordilo.de"},
+    body:JSON.stringify({familyId,expectedRevision:revision,
+      action:{kind:"remove_detail",memberId:member,detailKind:"preference",value:"Orange",category}}),
+  }));
+  expect((await remove()).status).toBe(400);
+  const result=await remove("Farbe");
+  expect(result.status).toBe(200);
+  expect((await result.json()).details).toEqual([expect.objectContaining({category:"Obst",value:"Orange"})]);
+});

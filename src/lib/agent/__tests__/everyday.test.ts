@@ -104,3 +104,14 @@ it("requires a retained negative predicate for corrections too",()=>{
   expect(apply(saved,{...correction,value:"Pilze"},text)).toBeUndefined();
   expect(apply(saved,{...correction,value:"mag keine Pilze"},text)?.details?.map(d=>d.value)).toEqual(["mag keine Pilze"]);
 });
+
+it("binds clear friendship statements even after a prior friendship expired",async()=>{
+  const {explicitFriend}=await import("../everyday");
+  const sentence="Noas beste Freundin heißt Jonna.";
+  const prior:Memory={...base,details:[{kind:"friend",member:id,value:"Maja",source:"text",relationship:"self",observed:new Date(+now-120*86400000).toISOString()}]};
+  const match=explicitFriend(graph,id,sentence);
+  expect(applyEveryday(prior,graph,id,sentence,match,now,"text",now)?.details?.map(d=>d.value)).toEqual(["Jonna"]);
+  expect(applyEveryday(edit("Lernen aus"),graph,id,sentence,match,now,"text",now)).toBeUndefined();
+  expect(explicitFriend(graph,id,"Noas beste Freundin heißt Jonna?")).toBeUndefined();
+  expect(explicitFriend(graph,id,"Noas beste Freundin heißt Jonna Weber.")).toBeUndefined();
+});

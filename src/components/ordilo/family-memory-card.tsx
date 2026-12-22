@@ -16,6 +16,7 @@ interface MemoryResponse {
     memberName: string;
     kind: string;
     kindLabel: string;
+    category?: string;
     value: string;
     sharedBy?: string;
   }>;
@@ -255,7 +256,7 @@ export function FamilyMemoryCard({ familyId }: { familyId: string }) {
                     ))}
                     {data.details.map((item) => (
                       <li
-                        key={`detail-${item.memberId}-${item.kind}-${item.value}`}
+                        key={`detail-${item.memberId}-${item.kind}-${item.category??""}-${item.value}`}
                         className="flex items-center justify-between gap-2 px-3 py-2 text-sm text-foreground"
                       >
                         <div className="min-w-0 flex-1">
@@ -277,10 +278,11 @@ export function FamilyMemoryCard({ familyId }: { familyId: string }) {
                                 kind: "remove_detail",
                                 memberId: item.memberId,
                                 detailKind: item.kind,
+                                category: item.category ?? null,
                                 value: item.value,
                               })
                             }
-                            aria-label={`Eintrag für ${item.memberName} entfernen`}
+                            aria-label={`${item.kindLabel} für ${item.memberName} entfernen`}
                             className="inline-flex size-7 shrink-0 items-center justify-center rounded-ordilo-sm text-muted-foreground transition-colors hover:bg-[var(--sand-warm)] hover:text-foreground disabled:opacity-50"
                           >
                             <X className="size-3.5" aria-hidden="true" />

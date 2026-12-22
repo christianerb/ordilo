@@ -5,6 +5,10 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { createClient } from "@supabase/supabase-js";
 import { expect, it, vi } from "vitest";
 import { CHAT_MODEL, GENERAL_MODEL, EMBEDDINGS_MODEL } from "@/lib/ai/models";
+import { familyYear, yearEvidence } from "@/lib/ai/evals/family-year";
+import { householdObservation, observeHouseholdNote, applyHouseholdNote } from "@/lib/agent/observe-household";
+import type { SharedFamilyMemory } from "@/lib/agent/memory";
+import type { Turn } from "@/lib/ai/evals/family-stories";
 import { stories, gradeStoryTurn, household, householdNotes, type Story } from "@/lib/ai/evals/family-stories";
 import { createClient as adminClient } from "@/lib/supabase/admin";
 import { matchesRetentionValue } from "@/lib/ai/evals/family-story-report";
@@ -62,6 +66,7 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1" && (live || process.env.ORDILO_STOR
     const run = process.env.ORDILO_STORY_RUN ?? "sample";
     if (!/^[a-z0-9-]+$/.test(run)) throw Error("Invalid run name");
     const selected = process.env.ORDILO_STORY_IDS?.split(",");
+    const annual = live && process.env.ORDILO_YEAR === "1";
     const aging = live && process.env.ORDILO_RETENTION === "1";
     const dataset = aging ? retention.map(probe => probe.story) : stories;
     const cases = live ? dataset.filter(row => !selected || selected.includes(row.id)) : [smoke];
@@ -70,7 +75,7 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1" && (live || process.env.ORDILO_STOR
     mkdirSync(dir, { recursive: true });
     const output = dir + "/stories-" + run + ".jsonl";
     writeFileSync(output, "");
-    const fingerprint = createHash("sha256").update(readFileSync(aging ? "src/lib/ai/evals/family-retention.ts" : "src/lib/ai/evals/family-stories.ts")).digest("hex");
+    const fingerprint = createHash("sha256").update(readFileSync(annual ? "src/lib/ai/evals/family-year.ts" : aging ? "src/lib/ai/evals/family-retention.ts" : "src/lib/ai/evals/family-stories.ts")).digest("hex");
     for (const key of ["APP_SECRET", "VERIFY_TOKEN", "ACCESS_TOKEN", "DATA_KEY"])
       vi.stubEnv("WHATSAPP_" + key, randomBytes(32).toString("hex"));
     vi.stubEnv("WHATSAPP_NUMBER", "49123456789");
@@ -123,7 +128,7 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1" && (live || process.env.ORDILO_STOR
         family_id: family, member_id: members[index+1].id, related_member_id: members[0].id, role,
       }))).throwOnError();
       await admin.from("family_memory").insert({ family_id: family,
-        sealed: seal(config, familyMemoryKey(family), { version: 1, notes: aging ? [] : householdNotes }) }).throwOnError();
+        sealed: seal(config, familyMemoryKey(family), { version: 1, notes: aging || annual ? [] : householdNotes }) }).throwOnError();
       responses.set(number, []);
       return { story, actor, number, family, binding };
     }
@@ -154,8 +159,130 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1" && (live || process.env.ORDILO_STOR
       const result = await POST(new Request(url, { method: "POST", body: payload, headers: { "x-hub-signature-256": signature } }));
       expect(result.status).toBe(200);
     }
+    async function runYear() {
+      const {actor,number,family,binding}=await setup({id:"year",group:"year",turns:[]},0);
+      const key=familyMemoryKey(family);
+      const read=async()=>{
+        const {data}=await db.from("family_memory").select("sealed").eq("family_id",family).single().throwOnError();
+        return sharedFamilyMemorySchema.parse(open(config,key,data!.sealed));
+      };
+      const save=async(memory:SharedFamilyMemory)=>{
+        const sealed=seal(config,key,sharedFamilyMemorySchema.parse(memory));
+        await db.from("family_memory").update({sealed,revision:randomUUID(),context_revision:randomUUID()})
+          .eq("family_id",family).select("family_id").single().throwOnError();
+      };
+      const replay=process.env.ORDILO_YEAR_REPLAY;
+      const cached=new Map<string,ReturnType<typeof householdObservation.parse>>();
+      if (replay) {
+        if (!/^[a-z0-9-]+$/.test(replay) || replay===run) throw Error("Invalid replay name");
+        for (const line of readFileSync(dir+"/stories-"+replay+".jsonl","utf8").trim().split("\n")) {
+          const row=JSON.parse(line);
+          if(row.kind==="fact" && row.raw?.intent==="add" && row.calls.includes(GENERAL_MODEL))
+            cached.set(row.message,householdObservation.parse(row.raw));
+        }
+      }
+      let day=0, failed=0;
+      const log=(row:object)=>appendFileSync(output,JSON.stringify({fingerprint,day,...row})+"\n");
+      const turns=async(list:Turn[])=>{
+        for(const turn of list){
+          await db.from("wa_jobs").update({agent_context:null}).eq("binding",binding).eq("phase","sent").throwOnError();
+          const trace:Trace={calls:[],errors:[],routes:[]};
+          traces.set(actor,trace);
+          await receive(number,turn[0]);
+          await drainWhatsApp(admin);
+          // A deferred lease can block subsequent turns. Poll the existing job, never resend.
+          const deadline=Date.now()+100_000;
+          while(!responses.get(number)!.length && Date.now()<deadline) {
+            const {data}=await db.from("wa_jobs").select("phase").eq("binding",binding)
+              .in("phase",["inbox","outbox"]).limit(1).throwOnError();
+            if(!data?.length) break;
+            await new Promise(resolve=>setTimeout(resolve,1000));
+            await drainWhatsApp(admin);
+          }
+          const replies=responses.get(number)!.splice(0);
+          const answer=replies[0]?.text??"";
+          const memory=await read();
+          const values=[...memory.notes,...(memory.details??[]).map(d=>d.value)];
+          const valid=yearEvidence(turn[0],answer,values,trace.routes);
+          const outcome=!valid?"evidence":trace.errors.length?"provider":replies.length>1?"multiple":gradeStoryTurn(turn,answer,replies[0]?.proposal??false);
+          if(outcome!=="pass") failed++;
+          log({kind:"turn",message:turn[0],answer,outcome,...trace,notes:memory.notes.length,
+            details:memory.details?.map(d=>[d.kind,d.value]),schools:memory.learning?.map(g=>g.fact?.value)});
+          expect(replies, "Stop before attributing a late delivery to the next turn").toHaveLength(1);
+          expect(JSON.stringify(memory)).not.toContain("Mondperle");
+          expect(replies[0]?.proposal).not.toBe(true);
+          if (/privat|nur für mich/i.test(turn[0])) expect(trace.calls).toHaveLength(0);
+          if(trace.errors.some(code=>code===401 || code===403)) throw Error("Provider unavailable");
+        }
+      };
+      for(const [month,segment] of familyYear.entries()){
+        // Age the synthetic family's usage ledger alongside its encrypted memory.
+        // UTC budget checks still run normally for every message on each simulated day.
+        if (month>0) {
+          const today=new Date().toISOString().slice(0,10);
+          const prior=new Date(Date.now()-day*86400000).toISOString().slice(0,10);
+          await db.from("chat_usage").update({usage_date:prior}).eq("family_id",family).eq("usage_date",today).throwOnError();
+        }
+        const memory=await read();
+        // These independent additions share a snapshot. Apply in order and never simulate a learned value.
+        let current=memory;
+        const bulk=segment.facts.slice(0,-1);
+        for(let i=0;i<bulk.length;i+=4){
+          const group=bulk.slice(i,i+4);
+          const results=await Promise.all(group.map(async(fact,n)=>{
+            const trace:Trace={calls:[],errors:[],routes:[]};
+            const scopeId=actor+"-"+n;
+            traces.set(scopeId,trace);
+            const raw=cached.get(fact.message) ?? await observeHouseholdNote(scopeId,fact.message,current.notes).catch(()=>undefined);
+            return {fact,trace,raw};
+          }));
+          for(const {fact,trace,raw} of results){
+            const next=raw && applyHouseholdNote(current,fact.message,raw);
+            if(next) current=next;
+            const found=current.notes.find(note=>note.toLowerCase().includes(fact.object.toLowerCase()) &&
+              note.toLowerCase().includes(fact.location.toLowerCase()));
+            if(!found || trace.errors.length) failed++;
+            log({kind:"fact",replayed:cached.has(fact.message),...fact,...trace,raw,outcome:found?"pass":"miss"});
+          }
+          if(results.every(r=>!r.raw)) throw Error("Provider unavailable");
+        }
+        await save(current);
+        const signed=segment.facts.at(-1)!;
+        await turns([[signed.message]]);
+        const stored=(await read()).notes.some(note=>note.toLowerCase().includes(signed.object.toLowerCase()) &&
+          note.toLowerCase().includes(signed.location.toLowerCase()));
+        if(!stored) failed++;
+        log({kind:"signedFact",...signed,stored});
+        await turns(segment.turns);
+        const snapshot=await read();
+        log({kind:"month",month:month+1,notes:snapshot.notes.length,details:snapshot.details?.length});
+        process.stdout.write("Completed month "+(month+1)+"\n");
+        if (month===2) {
+          await save(ageSnapshot(snapshot,segment.elapsed-1));
+          day+=segment.elapsed-1;
+          await turns([["Wann hat Tilda Fechten?",/14(?: Uhr|:00)[\s\S]*Gilt das noch/i,/15 Uhr/]]);
+          await save(ageSnapshot(await read(),1));
+          day++;
+        } else {
+          await save(ageSnapshot(snapshot,segment.elapsed));
+          day+=segment.elapsed;
+        }
+      }
+      await turns([["Wo finde ich die Luftpumpe?",/Fahrradkeller/i],["Wie heißt Tildas beste Freundin?",/Jonna/i],
+        ["Wo sind die Regenjacken?",/Windfang/i,/Schuppen/i],["Wo ist der Heizlüfter?",/Vorratsraum/i],["Wo sind unsere Schulranzen?",/Speisekammer/i]]);
+      const final=await read();
+      const lost=familyYear.flatMap(s=>s.facts).filter(f=>!final.notes.some(note=>
+        note.toLowerCase().includes(f.object.toLowerCase()) && note.toLowerCase().includes(f.location.toLowerCase())));
+      log({kind:"end",failed,notes:final.notes.length,lost:lost.map(f=>f.object)});
+      const writes=await admin.from("tasks").select("id",{count:"exact",head:true}).eq("family_id",family).throwOnError();
+      expect(writes.count).toBe(0);
+      expect(day).toBe(365);
+      expect(lost.map(f=>f.object)).toEqual([]);
+      expect(failed).toBe(0);
+    }
     let passed = 0, modeled = 0;
     try {
+      if (annual) return await runYear();
       for (let i=0; i<cases.length; i+=4) {
         const batch = await Promise.all(cases.slice(i,i+4).map((story,j) => setup(story,i+j)));
         const results = new Map<string, { outcome: string; calls: string[] }[]>();

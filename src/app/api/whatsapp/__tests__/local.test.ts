@@ -585,6 +585,16 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
       recallTool=undefined;
       expect(await ask("Automatisches Lernen")).toContain("bestätigten Transkript");
       vi.stubEnv("ORDILO_AGENT_VOICE_CONFIRM","");
+      expect(await ask("Privat: Geschenk im Dachboden")).toContain("Nur für diese WhatsApp-Verbindung");
+      expect(await ask("Meine privaten Notizen")).toContain("Geschenk im Dachboden");
+      expect(await ask("Was hast du dir gemerkt?")).not.toContain("Dachboden");
+      expect(await ask("Vergiss privat: Geschenk im Dachboden")).toContain("gelöscht");
+      expect(await ask("Meine privaten Notizen")).not.toContain("Dachboden");
+      for (const prefix of ["Merk dir bitte privat: ","Merk dir: Privat: ","Merk dir nur für mich: ","Merk dir als private Notiz: ","Privatnotiz: "]) {
+        expect(await ask(prefix+"Mondperle im Tresor")).toContain("Nur für diese WhatsApp-Verbindung");
+        expect(await ask("Was hast du dir gemerkt?")).not.toContain("Mondperle");
+        expect(await ask("Vergiss privat: Mondperle im Tresor")).toContain("gelöscht");
+      }
       expect(await ask("Vorlieben löschen für Arin")).toContain("gelöscht");
       await ask("Ich mag keine Pilze.");
       await ask("Unsere Schwimmkarten liegen im Flur.");
@@ -597,7 +607,14 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
       const moved=await ask("Was hast du dir gemerkt?");
       expect(moved).toContain("Schwimmkarten jetzt dauerhaft im Keller");
       expect(moved).not.toContain("Schwimmkarten liegen im Flur");
+      const storage="Wir bewahren Schulranzen immer in der Speisekammer auf.";
+      await ask(storage);
+      expect(householdChecks).toContain(storage);
+      expect(await ask("Was hast du dir gemerkt?")).toContain("Speisekammer");
       expect(await ask("Lernen aus")).toContain("Notizen bleiben");
+      const stopped="Wir bewahren Turnschuhe immer im Regal auf.";
+      await ask(stopped);
+      expect(householdChecks).not.toContain(stopped);
       expect(await ask(school)).not.toContain("Waldschule");
       await ask("Merk dir Vorliebe für Arin: Pistazieneis");
       recallTool="personalDetail";
