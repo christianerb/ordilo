@@ -610,6 +610,11 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
       const storage="Wir bewahren Schulranzen immer in der Speisekammer auf.";
       await ask(storage);
       expect(householdChecks).toContain(storage);
+      const fixed="Für Rodelseil haben wir jetzt einen festen Platz im Bastelschrank.";
+      await ask(fixed);
+      expect(householdChecks).toContain(fixed);
+      expect(await ask("Wo fnde ich Rodelseil?")).toContain("Bastelschrank");
+      expect(await ask("Ich brauch Rodelseil, wo muss ich gucken?")).toContain("Bastelschrank");
       expect(await ask("Was hast du dir gemerkt?")).toContain("Speisekammer");
       expect(await ask("Lernen aus")).toContain("Notizen bleiben");
       const stopped="Wir bewahren Turnschuhe immer im Regal auf.";
@@ -618,6 +623,7 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
       expect(await ask(school)).not.toContain("Waldschule");
       await ask("Merk dir Vorliebe für Arin: Pistazieneis");
       recallTool="personalDetail";
+      expect(await ask("Arin geht freitags um 14 Uhr zum Fechten.")).toContain("Danke für die Info");
       expect(await ask("¿Qué le gusta a Arin?")).toContain("Pistazieneis");
       recallTool="memorySource";
       expect(await ask("Come lo sai?")).toContain("gebeten");

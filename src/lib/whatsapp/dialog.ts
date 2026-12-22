@@ -1,3 +1,4 @@
+import { locationAnchor, reportedFact } from "@/lib/agent/household-location";
 import { localFamilyRead, routineContinuation } from "@/lib/agent/family-local";
 import { archiveEnabled, memberSearch, searchFamilyArchive } from "./selected-archive";
 import "server-only";
@@ -364,6 +365,13 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         const steps = job.research_parent ? researchSteps(msg.text) : [msg.text];
         const done = job.research_parent && msg.run ? msg.run.results : [];
         if (msg.run && (msg.run.revision !== currentProfile.revision || done.length >= steps.length)) return stale;
+        const anchor = currentProfile.allowRecall && !msg.context && !msg.run && !msg.afterFile &&
+          !msg.forwarded && !msg.part && !job.research_parent && profilesAllowed(job.binding, msg.to)
+          ? locationAnchor(msg.text) : undefined;
+        if (anchor) {
+          const answer = await memoryStore(client,config,job,auth).exactLocation(anchor,msg.text,msg.to,currentProfile.revision);
+          if (answer) return answer;
+        }
         const focusMatch = focus?.memory === currentProfile.contextRevision;
         const answer = await converse({
           allowFamilyDocuments: archiveEnabled(job.binding) && calendarReadEnabled(job.binding),
@@ -424,6 +432,10 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           return { private: true, text: "Zu deiner Recherche\n" + answer.text, conversational: true,
             memoryRevision: currentProfile.personalRevision ?? undefined, contextRevision: currentProfile.contextRevision ?? undefined };
         }
+        if ((answer?.privateQuery || answer?.personalDetail) && !msg.context && !msg.forwarded &&
+            !msg.run && !msg.afterFile && !msg.part && !job.research_parent && reportedFact(msg.text))
+          return { private:true, conversational:true, text:"Danke für die Info!",
+            memoryRevision:currentProfile.personalRevision ?? undefined, contextRevision:currentProfile.contextRevision ?? undefined };
         if (answer?.privateQuery) return memoryStore(client,config,job,auth).retrieve(
           answer.privateQuery,msg.text,msg.to,currentProfile.revision,
           quotedPlan ? { focus: quotedPlan, hints: false } :

@@ -302,8 +302,8 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
       "Wenn du direkt zu einem Plan für morgen nachfragst, sage ich dir auch, was noch offen ist. Mit „Planhinweise aus“ stoppst du das.":
       "Ich lasse die Zusatzhinweise zu Plänen weg.", next:{...current,planHints:command.enabled}};
     case "initiative": return {text:command.enabled?
-      "Bei neuen Aufgaben mit Uhrzeit achte ich auf andere Aufgaben, Routinen und freigegebene Termine. Der Hinweis steht direkt beim Vorschlag. Im aktiven Morgenbriefing frage ich auch nach älteren Routinen. Mit „Mitdenken aus“ stoppst du das.":
-      "Ich lasse die Hinweise bei neuen Aufgaben weg. Deine Erinnerungen und Tageschecks bleiben bestehen.",
+      "Bei neuen Aufgaben mit Uhrzeit achte ich auf andere Aufgaben, Routinen und freigegebene Termine. Der Hinweis steht direkt beim Vorschlag. Im aktiven Morgenbriefing erinnere ich an offene Aufgaben, Abholungen und die Vorbereitung für morgen. Ich frage auch nach älteren Routinen und bei freigegebenem Kalender nach regelmäßigen Terminen. Mit „Mitdenken aus“ stoppst du das.":
+      "Ich lasse die Hinweise bei neuen Aufgaben und die zusätzlichen Tipps im Morgenbriefing weg. Deine Erinnerungen und Tageschecks bleiben bestehen.",
       next:{...current,initiative:command.enabled}};
     case "tone": return {text:command.tone==="direct"?"Ich komme direkt zum Punkt.":command.tone==="warm"?"Klar, machen wir’s ein bisschen lockerer.":"Ich antworte wieder wie gewohnt.",
       next:{...current,tone:command.tone}};

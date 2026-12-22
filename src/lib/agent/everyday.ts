@@ -89,6 +89,18 @@ export function explicitFriend(graph:FamilyGraph,target:string,text:string) {
   return {intent:"assertion",field:"friend",person:member.name,speaker:false,value:match[2],previous:null} as const;
 }
 
+// Bind only known color words, never arbitrary content, to a unique possessive.
+export function explicitColor(graph:FamilyGraph,target:string,text:string) {
+  const match=/^([\p{Lu}][\p{L}-]+) Lieblingsfarbe ist (?:jetzt )?([\p{L}]+)(?: statt ([\p{L}]+))?[.!]?$/u.exec(text.trim());
+  const member=graph.members.find(m=>m.id===target);
+  const color=/^(?:rot|rosa|pink|orange|gelb|grün|türkis|blau|lila|violett|weiß|schwarz|braun|grau|beige|gold|silber)$/iu;
+  if (!member || !match || match[1]!==member.name+"s" || !color.test(match[2]) || (match[3] && !color.test(match[3])) ||
+      graph.members.filter(m=>key(m.name)===key(member.name)).length!==1 ||
+      graph.members.some(m=>match.slice(1).some(part=>part && key(m.name)===key(part)))) return;
+  return {intent:match[3]?"correction":"assertion",field:"preference",person:member.name,speaker:false,
+    value:match[2],previous:match[3]??null} as const;
+}
+
 // Model quotes may include the label ("Lieblingsfarbe ist Türkis") or only the value.
 // Strip only an explicit favorite label, never a negation or arbitrary sentence.
 function favoriteValue(value:string) {
