@@ -131,3 +131,11 @@ it("passes cancellation status through selection and verification to the final a
   expect(JSON.parse(responses.mock.calls[1][0].input).cancelled).toBe(true);
   expect(result).toMatchObject({ text: answer, watch: false });
 });
+
+it("prefers literal items over coincidental suffixes without resolving genuine ambiguity",()=>{
+  const notes=["Die Harke ist immer in der Garage","Rasentrimmer im Gartenhaus"];
+  expect(localEvidence({...memory,notes},"Wo ist der Rasentrimmer?","Rasentrimmer")).toEqual(notes.slice(1));
+  notes.push("Rasentrimmer im Schuppen");
+  expect(localEvidence({...memory,notes},"Wo ist der Rasentrimmer?","Rasentrimmer")).toEqual(notes.slice(1));
+  expect(localEvidence({...memory,notes},"Trimmer?","Trimmer")).toEqual(notes.slice(1));
+});

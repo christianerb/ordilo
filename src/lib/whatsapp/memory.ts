@@ -143,6 +143,19 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       refs: family ? focusFor(command,memory.notes,family,ctxRev,result.schoolMember) : undefined,
       familyRevision: family?.revision, conversational: true, ...snapshot(row) };
   }
+  async function exactLocation(anchor:string, text:string, to:string, expected:string|null):Promise<Reply|undefined> {
+    const row = await load();
+    if (row.learning_pending || !expected || (row.revision ?? row.family_revision) !== expected) return;
+    const family = await loadFamily(client,config,job.binding,to,auth);
+    if (!family) return;
+    const memory = decode(row);
+    const local = scopedLocalEvidence(memory,family.graph,text,{subject:"self",name:null,anchor,history:false});
+    if (local.length !== 1 || !memory.notes.includes(local[0])) return;
+    const tokens = normalize(local[0]).match(/[\p{L}-]+/gu);
+    const place = /\b(?:im|in der|auf dem|auf der|unter dem|hinter dem)\b|(?:schrank|keller|regal|truhe|kommode|kammer|garage|garderobe|dachboden|raum|schuppen|werkstatt|gartenhaus)\b/iu;
+    if (!tokens?.includes(normalize(anchor)) || !place.test(local[0])) return;
+    return { private:true, conversational:true, familyRevision:family.revision, ...snapshot(row), text:"„"+local[0]+"“" };
+  }
   async function hasSubject(name: string, to: string) {
     const row = await load();
     const family = await loadFamily(client,config,job.binding,to,auth);
@@ -517,5 +530,5 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       familyMemoryRevision: row.family_revision ?? undefined,
     };
   }
-  return { retrieve, planningRoutines, recall, reference, hasSubject, hasProfile, summary, path, about, preferences, handle, hamburg, profile, routines, weekContext, sharedContext };
+  return { exactLocation, retrieve, planningRoutines, recall, reference, hasSubject, hasProfile, summary, path, about, preferences, handle, hamburg, profile, routines, weekContext, sharedContext };
 }

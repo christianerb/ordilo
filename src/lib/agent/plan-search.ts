@@ -22,7 +22,7 @@ const words=(s:string):string[]=>key(s).match(/[\p{L}\p{M}\p{N}]+/gu)??[];
 const contains=(text:string,phrase:string)=>words(phrase).length>0 &&
   (" "+words(text).join(" ")+" ").includes(" "+words(phrase).join(" ")+" ");
 
-const stopWords = new Set(["der","die","das","den","dem","des","ein","eine","einen","einem","einer","und","oder","aber","ist","sind","war","hat","haben","wird","mit","von","für","auf","aus","bei","nach","vor","über","unter","noch","mal","uns","euch","ihr","wir","ich","sie","mein","meine","unser","unsere","the","and","for","with","from","that","this","have","was","are","our","your"]);
+const stopWords = new Set(["immer","der","die","das","den","dem","des","ein","eine","einen","einem","einer","und","oder","aber","ist","sind","war","hat","haben","wird","mit","von","für","auf","aus","bei","nach","vor","über","unter","noch","mal","uns","euch","ihr","wir","ich","sie","mein","meine","unser","unsere","the","and","for","with","from","that","this","have","was","are","our","your"]);
 
 export function hasLocalHit(memory:Memory,text:string) {
   const tokens=[...new Set(words(text))].filter(t=>t.length>=3 && !stopWords.has(t));
@@ -38,10 +38,13 @@ export function localEvidence(memory: Memory, text: string, anchor?:string|null)
   // A paraphrase may split a compound. Require an exact or compound-suffix shared token.
   const distinctive=clues.filter(t=>t.length>=4 && !stopWords.has(t));
   const notes=memory.notes.filter(n=>(distinctive.length>0 &&
-      distinctive.every(t=>words(n).some(w=>w===t || w.endsWith(t) || (w.length>=4 && t.endsWith(w))))) ||
+      distinctive.every(t=>words(n).some(w=>w===t || w.endsWith(t) || (w.length>=4 && !stopWords.has(w) && t.endsWith(w))))) ||
     (clues.length>1 && contains(n,clues.join(" "))) ||
     (clues.length===1 && clues[0].length>=3 && !stopWords.has(clues[0]) && words(n).includes(clues[0])));
-  return [...topics.map(t=>t.status),...notes];
+  // A full word beats compound suffixes (e.g. "Rasentrimmer" also ends in "immer").
+  // Keep all exact matches so conflicting locations still require clarification.
+  const exact = distinctive.length ? notes.filter(n=>distinctive.every(t=>words(n).includes(t))) : [];
+  return [...topics.map(t=>t.status),...(exact.length ? exact : notes)];
 }
 
 function resolveOwner(graph: FamilyGraph, text: string, query: PrivateQuery) {
