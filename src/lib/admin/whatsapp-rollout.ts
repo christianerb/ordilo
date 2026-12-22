@@ -1,7 +1,7 @@
 import "server-only";
 import { archiveEnabled } from "@/lib/whatsapp/selected-archive";
 import { proactiveTemplates, whatsappConfig } from "@/lib/whatsapp/config";
-import { conversationalPilot } from "@/lib/agent/capabilities";
+import { z } from "zod";
 import { getVerifiedAdmin } from "./access";
 
 // Report only fixed labels. Do not fetch account data or expose identifiers.
@@ -22,10 +22,11 @@ export async function pilotWarnings() {
   const restricted = env.ORDILO_AGENT_WHATSAPP_BINDINGS !== undefined &&
     !["1", "*"].includes(env.ORDILO_AGENT_WHATSAPP_BINDINGS.trim());
   const ids = env.ORDILO_AGENT_WHATSAPP_BINDINGS?.split(",").map(value => value.trim()).filter(Boolean) ?? [];
-  const recipient = env.ORDILO_WHATSAPP_PILOT_RECIPIENT ?? "";
+  const recipient = env.ORDILO_WHATSAPP_PILOT_RECIPIENT;
   if (env.ORDILO_AGENT_WHATSAPP === "0" || env.ORDILO_AGENT_LOOP === "0" ||
-      (restricted && (ids.length !== 1 || !conversationalPilot(ids[0],recipient)))) {
-    warnings.push("Der Gesprächspilot ist aus oder nicht auf genau eine Verbindung eingestellt.");
+      (recipient !== undefined && !/^[1-9]\d{6,14}$/.test(recipient.trim())) ||
+      (restricted && (ids.length === 0 || !ids.every(id => z.uuid().safeParse(id).success)))) {
+    warnings.push("Der Gesprächsagent ist aus oder die Pilotfreigabe ist ungültig.");
   }
   if (restricted || env.ORDILO_WHATSAPP_PILOT_RECIPIENT !== undefined) {
     warnings.push("Der Familienassistent ist auf bestimmte Verbindungen oder eine Testnummer begrenzt.");
@@ -57,9 +58,9 @@ export async function metaNumberStatus() {
       },
     );
     if (!response.ok) return unavailable;
-    const data = await response.json();
-    if (typeof data?.display_phone_number !== "string") return unavailable;
-    return data.display_phone_number.replace(/\D/g, "") === config.number
+    const result = z.object({ display_phone_number: z.string().min(1) }).safeParse(await response.json());
+    if (!result.success) return unavailable;
+    return result.data.display_phone_number.replace(/\D/g, "") === config.number
       ? "Die Nummer bei Meta stimmt mit Ordilo überein. Versand und Zustellung sind damit noch nicht geprüft."
       : "Die Nummer bei Meta weicht von der Nummer in Ordilo ab. Prüfe die Verknüpfung vor dem Start.";
   } catch {

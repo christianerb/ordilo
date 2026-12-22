@@ -45,7 +45,7 @@ import {
   deleteFamilyAccount,
   shareAccountDataExport,
 } from "@/src/lib/account";
-import { connectionListSchema, whatsappAccess, type Connection, type Scope } from "../../../packages/action-contract/src/connections";
+import { connectionListSchema, connectionPermission, whatsappAccess, type Connection, type Scope } from "../../../packages/action-contract/src/connections";
 import { apiJson, getApiUrl } from "@/src/lib/api";
 import { useAiConsent } from "@/src/lib/ai-consent-context";
 import { useAppLock } from "@/src/lib/app-lock";
@@ -689,10 +689,7 @@ function Permissions({ item, busy, save }: {
       {item.requested.map(scope => (
         <SettingsToggleRow key={scope} disabled={busy} value={checked.includes(scope)}
           icon={<ShieldCheck color={colors.harborBlue} size={20} />}
-          title={scope === "tasks.read" ? item.channel === "whatsapp" ? whatsappAccess.read : "Aufgaben lesen" : "Änderungen vorschlagen"}
-          description={scope === "tasks.read" ? item.channel === "whatsapp" ? whatsappAccess.details : "Titel, Fristen und Status eurer Aufgaben" : item.channel === "whatsapp"
-            ? whatsappAccess.propose
-            : "Aufgaben und Änderungen vorschlagen. Du bestätigst in Ordilo."}
+          {...connectionPermission(item.channel, scope)}
           onToggle={on => setChecked(on ? [...checked, scope] : checked.filter(s => s !== scope))}
         />
       ))}

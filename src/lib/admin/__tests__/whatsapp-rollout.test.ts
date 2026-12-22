@@ -78,3 +78,14 @@ it("checks the sending number only for admins without returning Graph data", asy
     expect(result).not.toContain(token);
   }
 });
+
+it("accepts a binding allowlist without a recipient filter", async () => {
+  verified.mockResolvedValue({ id: randomUUID() });
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", randomUUID());
+  vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", undefined);
+  const warnings = (await pilotWarnings())?.join(" ");
+  expect(warnings).toContain("begrenzt");
+  expect(warnings).not.toContain("ungültig");
+  vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", "");
+  expect((await pilotWarnings())?.join(" ")).toContain("ungültig");
+});

@@ -226,7 +226,7 @@ export default function DatenschutzPage() {
           WhatsApp (Meta) deine Nummer, die Nachricht und Angaben zum Versand.
           Ordilo nutzt die WhatsApp Cloud API, um deine Nummer zuzuordnen,
           Nachrichten zu empfangen und dir zu antworten. Für WhatsApp selbst
-          gelten die <a className="underline" href="https://www.whatsapp.com/legal/privacy-policy-eea">Datenschutzhinweise von WhatsApp</a>.
+          gelten die <a className="text-primary underline" href="https://www.whatsapp.com/legal/privacy-policy-eea">Datenschutzhinweise von WhatsApp</a>.
         </p>
         <p>
           Mit der Lesefreigabe kann Ordilo euch Aufgaben im Chat zeigen. Mit

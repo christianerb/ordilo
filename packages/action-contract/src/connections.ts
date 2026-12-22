@@ -26,3 +26,16 @@ export const whatsappAccess = {
   propose: "Aufgaben und Termine vorschlagen oder ändern. Du bestätigst direkt per Button in WhatsApp.",
   stop: "Schreib „Meine Freigaben“ für Details oder „Stopp“ zum Trennen. Bereits geteilte Infos bleiben in Ordilo.",
 };
+
+export function connectionPermission(channel: Connection["channel"], scope: Scope) {
+  if (scope === "tasks.read") {
+    return channel === "whatsapp"
+      ? { title: whatsappAccess.read, description: whatsappAccess.details }
+      : { title: "Aufgaben lesen", description: "Titel, Fristen und Status eurer Aufgaben lesen" };
+  }
+  return {
+    title: "Änderungen vorschlagen",
+    description: channel === "whatsapp" ? whatsappAccess.propose
+      : "Aufgaben und Änderungen vorschlagen. Du bestätigst in Ordilo.",
+  };
+}
