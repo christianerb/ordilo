@@ -1,5 +1,7 @@
 # WhatsApp Cloud API pilot
 
+> Für den aktuellen Betrieb gilt die [Startanleitung](whatsapp-launch.md). Die folgenden historischen Pilotschritte beschreiben frühere Freigaben und Tests. Fehlende Agentenfilter öffnen den Zugriff.
+
 Apply 0104 after 0103. Configure the following server variables in the target environment. Missing or invalid configuration disables linking and webhooks.
 
 - WHATSAPP_PHONE_NUMBER_ID and WHATSAPP_NUMBER are the Meta sending number ID and its international phone number (digits only).
@@ -7,7 +9,7 @@ Apply 0104 after 0103. Configure the following server variables in the target en
 - WHATSAPP_APP_SECRET, WHATSAPP_VERIFY_TOKEN and WHATSAPP_ACCESS_TOKEN are distinct server credentials. Use the Meta app secret for webhook signatures, a separate random verification value and a messaging token with access to the configured number.
 - WHATSAPP_DATA_KEY is a separate random 32-byte key encoded as 64 hex characters. Keep it stable. Rotation requires draining pending jobs and re-linking numbers.
 
-Register the HTTPS callback /api/whatsapp/webhook and subscribe to messages. Never log the webhook query, request body, recipient, credentials or message contents. Confirm a direct message from an allowed test recipient. Delivery status events do not trigger commands. Replies are sent only within the inbound 24-hour window. No templates, groups or proactive messages. Incoming files require the separate document pilot below.
+Register the HTTPS callback /api/whatsapp/webhook and subscribe to messages. Never log the webhook query, request body, recipient, credentials or message contents. Confirm a direct message from an allowed test recipient. Delivery status events do not trigger commands. Replies are sent only within the inbound 24-hour window. Recurring updates can use approved templates outside that window. Groups are unsupported. Incoming files require the separate document pilot below.
 
 In Verbindungen choose WhatsApp verbinden. Send the prepared message, return to Ordilo, refresh and check the last four digits before granting access. Send Offene Aufgaben to list the first eight open tasks. Stopp disconnects the number. A new link invalidates the previous unused link for this account and family.
 
@@ -32,7 +34,7 @@ Before rollout run the following with a Meta test device and synthetic data.
 
 ## Dokumente über WhatsApp
 
-Der Dokumentenpilot bleibt standardmäßig aus. Erst Migration 0109 nach 0108 anwenden. Ab 0110 gilt ausschließlich die zusätzliche Einzelfreigabe für Dokumente und Ferien über das Server-Secret `ORDILO_WHATSAPP_PILOT_RECIPIENT`. Beide Schalter des [Agentenpiloten](whatsapp-agent-pilot.md) müssen aktiv sein. Die Freigabe gilt pro Verbindung, die Bestätigung pro Datei. Für das bestehende Familienarchiv gibt es darüber keinen Zugriff.
+Für den Dokumententest den Agenten auf die Testverbindung begrenzen. Erst Migration 0109 nach 0108 anwenden. Ab 0110 gilt ausschließlich die zusätzliche Einzelfreigabe für Dokumente und Ferien über das Server-Secret `ORDILO_WHATSAPP_PILOT_RECIPIENT`. Beide Schalter des [Agentenpiloten](whatsapp-agent-pilot.md) müssen aktiv sein. Die Freigabe gilt pro Verbindung, die Bestätigung pro Datei. Für das bestehende Familienarchiv gibt es darüber keinen Zugriff.
 
 1. Im Einzelchat eine unkritische PDF-, JPG- oder PNG-Datei bis 4 MB senden. Ordilo bietet die Ablage an. Die Bildunterschrift löst keine Aktion aus.
 2. Abbrechen und prüfen, dass nichts abgelegt wurde. Erneut senden und „Ja, ablegen“ wählen. Erst jetzt lädt der Server die Datei und prüft Signatur, Größe und SHA-256. Der Upload geht in den Familienposteingang. Das Speichern und der OCR-Auftrag erfolgen in einer Datenbanktransaktion. Die Datei selbst liegt im privaten Storage. Der reguläre Hintergrunddienst übernimmt die Verarbeitung.

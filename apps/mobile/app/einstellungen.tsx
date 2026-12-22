@@ -45,7 +45,7 @@ import {
   deleteFamilyAccount,
   shareAccountDataExport,
 } from "@/src/lib/account";
-import { connectionListSchema, type Connection, type Scope } from "../../../packages/action-contract/src/connections";
+import { connectionListSchema, connectionPermission, whatsappAccess, type Connection, type Scope } from "../../../packages/action-contract/src/connections";
 import { apiJson, getApiUrl } from "@/src/lib/api";
 import { useAiConsent } from "@/src/lib/ai-consent-context";
 import { useAppLock } from "@/src/lib/app-lock";
@@ -656,13 +656,13 @@ function Connections({ familyId }: { familyId: string }) {
       <SettingsLinkRow
         icon={<ArrowLeftRight color={colors.harborBlue} size={20} />}
         title={items ? "Aktualisieren" : "Verbindungen anzeigen"}
-        description={items?.length === 0 ? "Du hast noch keine Verbindung." : "Zugriff auf eure Aufgaben verwalten"}
+        description={items?.length === 0 ? "Du hast noch keine Verbindung." : "Zugriff auf eure Familiendaten verwalten"}
         disabled={busy}
         onPress={() => void load()}
       />
       {enabled && <SettingsLinkRow icon={<ArrowLeftRight color={colors.harborBlue} size={20} />}
         title="WhatsApp verbinden" disabled={busy} onPress={() => void connect()}
-        description="Sende den Text innerhalb von 10 Minuten. Aktualisiere hier die Liste und prüfe deine Nummer. Teile den Code mit niemandem." />}
+        description={whatsappAccess.link} />}
       {items?.map(item => (
         <Permissions key={item.id + item.grants.join()} item={item} busy={busy} save={load} />
       ))}
@@ -689,13 +689,13 @@ function Permissions({ item, busy, save }: {
       {item.requested.map(scope => (
         <SettingsToggleRow key={scope} disabled={busy} value={checked.includes(scope)}
           icon={<ShieldCheck color={colors.harborBlue} size={20} />}
-          title={scope === "tasks.read" ? "Aufgaben lesen" : "Änderungen vorschlagen"}
-          description={scope === "tasks.read" ? "Titel, Fristen und Status eurer Aufgaben" : item.channel === "whatsapp"
-            ? "Aufgaben und Änderungen vorschlagen. Du bestätigst direkt per Button in WhatsApp."
-            : "Aufgaben und Änderungen vorschlagen. Du bestätigst in Ordilo."}
+          {...connectionPermission(item.channel, scope)}
           onToggle={on => setChecked(on ? [...checked, scope] : checked.filter(s => s !== scope))}
         />
       ))}
+      {item.channel === "whatsapp" && (
+        <Text style={[typography.timestamp, styles.rowDescription]}>{whatsappAccess.stop}</Text>
+      )}
       <SettingsLinkRow title={item.active ? "Speichern" : "Freigeben"}
         disabled={busy || !checked.length || unchanged} icon={<ShieldCheck color={colors.harborBlue} size={20} />}
         onPress={() => void save(item.id, checked)} />

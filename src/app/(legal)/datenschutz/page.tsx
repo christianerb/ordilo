@@ -220,6 +220,37 @@ export default function DatenschutzPage() {
         </p>
       </Section>
 
+      <Section title="5a. Wenn du WhatsApp verbindest">
+        <p>
+          WhatsApp ist freiwillig. Schon wenn du den Code schickst, verarbeitet
+          WhatsApp (Meta) deine Nummer, die Nachricht und Angaben zum Versand.
+          Ordilo nutzt die WhatsApp Cloud API, um deine Nummer zuzuordnen,
+          Nachrichten zu empfangen und dir zu antworten. Für WhatsApp selbst
+          gelten die <a className="text-primary underline" href="https://www.whatsapp.com/legal/privacy-policy-eea">Datenschutzhinweise von WhatsApp</a>.
+        </p>
+        <p>
+          Mit der Lesefreigabe kann Ordilo euch Aufgaben im Chat zeigen. Mit
+          deiner KI-Einwilligung kann Ordilo auch Familienprofile, Kalender
+          und bestätigte Dokumente für Antworten nutzen. Dabei können Inhalte
+          aus eurer Familie in WhatsApp erscheinen. Fragen, passende Auszüge
+          und Sprachnachrichten können an OpenAI gehen. Wenn du eine Datei
+          ablegst, kann Datalab den Text erkennen.
+        </p>
+        <p>
+          Ordilo kann sich Angaben aus Text und Sprache automatisch für eure
+          Familie merken. Persönliche Textnotizen mit „Privat:“ bleiben auf
+          diese Verbindung beschränkt. Schick keine Passwörter oder vertraulichen
+          Zugangsdaten. Wenn du Briefings oder Hinweise einschaltest, kann
+          Ordilo dir auch von sich aus schreiben.
+        </p>
+        <p>
+          Mit „Stopp“ im Chat oder „Trennen“ in den Einstellungen beendest du
+          die Verbindung. Bereits gesendete Nachrichten bleiben in WhatsApp.
+          Geteilte Familieninfos, gespeicherte Dokumente, Aufgaben und Termine
+          bleiben in Ordilo, bis ihr sie dort löscht.
+        </p>
+      </Section>
+
       <Section title="6. Deine Einwilligung zur KI-Verarbeitung">
         <p>
           Bevor Ordilo Inhalte zum ersten Mal an OpenAI oder Datalab
@@ -323,7 +354,7 @@ export default function DatenschutzPage() {
       </Section>
 
       <p className="text-xs text-muted-foreground">
-        Stand: Oktober 2026
+        Stand: Dezember 2026
       </p>
     </article>
   );

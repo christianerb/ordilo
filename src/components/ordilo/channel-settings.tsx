@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { connectionListSchema, type Connection, type Scope } from "@ordilo/action-contract";
+import { connectionListSchema, connectionPermission, whatsappAccess, type Connection, type Scope } from "@ordilo/action-contract";
 
 export function ChannelSettings({ familyId }: { familyId: string }) {
   const [enabled, setEnabled] = useState(false);
@@ -50,13 +50,13 @@ export function ChannelSettings({ familyId }: { familyId: string }) {
   return (
     <section className="space-y-3 rounded-ordilo-md border border-border bg-card p-4 shadow-card">
       <h2 className="text-base font-semibold">Verbindungen</h2>
-      <p className="text-sm text-muted-foreground">Hier bestimmst du, welche Dienste auf eure Aufgaben zugreifen dürfen.</p>
+      <p className="text-sm text-muted-foreground">Hier bestimmst du, welche Dienste auf eure Familiendaten zugreifen dürfen.</p>
       <Button variant="outline" disabled={busy} onClick={() => void load()}>
         {busy ? "Bitte warten …" : items ? "Aktualisieren" : "Verbindungen anzeigen"}
       </Button>
       {enabled && (
         <div className="space-y-2">
-          <p className="text-sm text-muted-foreground">Sende den vorbereiteten Text innerhalb von 10 Minuten. Aktualisiere danach hier die Liste und prüfe deine Nummer. Teile den Code mit niemandem.</p>
+          <p className="text-sm text-muted-foreground">{whatsappAccess.link} <a className="text-primary underline" href="/datenschutz">Datenschutz</a></p>
           <Button disabled={busy} onClick={() => void connect()}>WhatsApp verbinden</Button>
         </div>
       )}
@@ -82,11 +82,15 @@ function Permissions({ item, busy, save }: {
         <label key={scope} className="flex items-start gap-3 text-sm">
           <input type="checkbox" className="mt-0.5 size-4" checked={checked.includes(scope)}
             onChange={event => setChecked(event.target.checked ? [...checked, scope] : checked.filter(s => s !== scope))} />
-          {scope === "tasks.read" ? "Titel, Fristen und Status eurer Aufgaben lesen" : item.channel === "whatsapp"
-            ? "Aufgaben und Änderungen vorschlagen. Du bestätigst direkt per Button in WhatsApp."
-            : "Aufgaben und Änderungen vorschlagen. Du bestätigst in Ordilo."}
+          <span>
+            {item.channel === "whatsapp" && scope === "tasks.read" && (
+              <span className="block font-medium">{whatsappAccess.read}</span>
+            )}
+            {connectionPermission(item.channel, scope).description}
+          </span>
         </label>
       ))}
+      {item.channel === "whatsapp" && <p className="text-sm text-muted-foreground">{whatsappAccess.stop}</p>}
       <div className="flex flex-wrap gap-2">
         <Button disabled={!checked.length || unchanged} onClick={() => void save(item.id, checked)}>
           {item.active ? "Speichern" : "Freigeben"}
