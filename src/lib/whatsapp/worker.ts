@@ -51,7 +51,7 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
   if (/^(hilfe|support)[?!.]?$/i.test(msg.text)) return info("Schreib „Offene Aufgaben“ oder „Stopp“ zum Trennen. Hilfe bekommst du bei info@ordilo.de.");
   if (msg.command === "stop") return info("WhatsApp ist getrennt.");
   if (msg.command === "pair" && job.binding && !auth) {
-    return info("Öffne in Ordilo die Verbindungen und aktualisiere die Liste. Prüfe deine Nummer und gib den Zugriff frei.");
+    return info("Öffne in Ordilo die Verbindungen und aktualisiere die Liste. Prüfe deine Nummer. Mit Lesefreigabe und KI-Einwilligung kann Ordilo auch Familienprofile, Termine und Dokumente lesen und sich Infos für deine Familie merken. Gib den Zugriff nur frei, wenn du das möchtest. https://ordilo.de/datenschutz");
   }
   if (!auth || !job.binding) return info("Öffne in Ordilo die Einstellungen und verbinde WhatsApp unter „Verbindungen“.");
   const personal = msg.command==="text" && privateNoteCommand(msg.text);

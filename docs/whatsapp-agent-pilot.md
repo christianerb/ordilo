@@ -1,11 +1,13 @@
 # Ordilo-Agent auf WhatsApp
 
-Der Pilot bleibt standardmäßig aus. Zuerst Migrationen 0106 bis 0108 nach 0105 anwenden und die neue Serverversion bereitstellen. Erst danach für die ausgewählte Testverbindung beide Servervariablen setzen.
+> Für den aktuellen Betrieb gilt die [Startanleitung](whatsapp-launch.md). Die folgenden historischen Pilotschritte beschreiben frühere Freigaben und Tests. Fehlende Agentenfilter öffnen den Zugriff.
+
+Für einen begrenzten Test die Freigaben ausdrücklich einschränken. Zuerst Migrationen 0106 bis 0108 nach 0105 anwenden und die neue Serverversion bereitstellen. Erst danach für die ausgewählte Testverbindung beide Servervariablen setzen.
 
 - `ORDILO_AGENT_WHATSAPP=1`
 - `ORDILO_AGENT_WHATSAPP_BINDINGS` enthält die freigegebenen Verbindungs-UUIDs, durch Kommas getrennt. Keine Telefonnummern oder Platzhalter verwenden.
 
-Zum Abschalten den ersten Schalter entfernen und die Serverversion neu bereitstellen. Bestehende signierte Vorschläge behalten ihre normale Laufzeit. MCP und App verwenden weiterhin ihre bisherigen Dialoge.
+Zum Abschalten den ersten Schalter auf `0` setzen und die Serverversion neu bereitstellen. Bestehende signierte Vorschläge behalten ihre normale Laufzeit. MCP und App verwenden weiterhin ihre bisherigen Dialoge.
 
 ## Abnahme
 
@@ -66,7 +68,7 @@ Die Websuche bekommt nur geprüfte Stichwörter aus der aktuellen Nachricht und 
 3. „Erinnere mich in einer Stunde an Koffer packen.“ Datum und Uhrzeit prüfen und per Button bestätigen. Die Vorschau gilt höchstens 15 Minuten. Der Auftrag gilt für die nächsten 23 Stunden. Ab Migration 0113 startet der Versand in den letzten 30 Sekunden vor dem Ziel. Alle zehn Sekunden prüft der Scheduler die Warteschlange. Nach der Zielzeit wird kein neuer Versand gestartet. Die Zustellung auf dem Gerät hängt von Meta und dem Netz ab. Für zeitkritische Alarme ungeeignet.
 4. „Schau mal nach Familienhotels auf Mallorca.“ Aktuelle Quellen überprüfen. Bei fehlender Webfreigabe darf Ordilo keine Livepreise erfinden.
 
-Dateien werden minütlich geprüft. Erinnerungen müssen mehr als 30 Sekunden vorher bestätigt werden. Der Scheduler ruft für wartende Erinnerungen den geschützten Endpunkt `/api/whatsapp/reminders` auf. Das ursprüngliche 24-Stunden-Fenster verlängert sich dadurch nicht. Zum Abschalten `ORDILO_AGENT_LOOP` entfernen und neu bereitstellen. Bereits bestätigte normale Aufgaben- und Kalenderaktionen bleiben erhalten.
+Dateien werden minütlich geprüft. Erinnerungen müssen mehr als 30 Sekunden vorher bestätigt werden. Der Scheduler ruft für wartende Erinnerungen den geschützten Endpunkt `/api/whatsapp/reminders` auf. Das ursprüngliche 24-Stunden-Fenster verlängert sich dadurch nicht. Zum Abschalten `ORDILO_AGENT_LOOP=0` setzen und neu bereitstellen. Bereits bestätigte normale Aufgaben- und Kalenderaktionen bleiben erhalten.
 
 Die Tests `supabase/tests/whatsapp_documents.sql` und `supabase/tests/whatsapp_reminders.sql` brauchen eine isolierte, vollständig migrierte Datenbank. Der signierte lokale Test nutzt `ORDILO_WA_LOCAL=1` und simuliert externe Dienste. Der separate Test mit `ORDILO_BROWSER_LOCAL=1` benötigt lokal installiertes Chrome und verwendet Loopback und lokal simulierte HTML- und JavaScript-Antworten.
 

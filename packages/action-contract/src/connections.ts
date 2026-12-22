@@ -17,3 +17,12 @@ export const connectionChange = z.discriminatedUnion("operation", [
   z.strictObject({ familyId: z.uuid(), operation: z.literal("allow"), id: z.uuid(), scopes: scopesSchema }),
   z.strictObject({ familyId: z.uuid(), operation: z.literal("revoke"), id: z.uuid() }),
 ]);
+
+// Web and mobile grant the same bundled permissions.
+export const whatsappAccess = {
+  link: "Wenn du den Code sendest, sieht WhatsApp (Meta) deine Nummer und verarbeitet eure Nachrichten. Sende den Text innerhalb von 10 Minuten. Aktualisiere dann die Liste und prüfe deine Nummer. Teile den Code mit niemandem.",
+  read: "Aufgaben lesen und den Familienassistenten nutzen",
+  details: "Mit deiner KI-Einwilligung kann Ordilo auch Familienprofile, Termine und bestätigte Dokumente lesen. Ordilo kann sich Infos aus Text und Sprache automatisch merken und mit deiner Familie teilen. Schreib „Privat:“ vor eine persönliche Textnotiz.",
+  propose: "Aufgaben und Termine vorschlagen oder ändern. Du bestätigst direkt per Button in WhatsApp.",
+  stop: "Schreib „Meine Freigaben“ für Details oder „Stopp“ zum Trennen. Bereits geteilte Infos bleiben in Ordilo.",
+};

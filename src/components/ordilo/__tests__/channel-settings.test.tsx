@@ -32,3 +32,17 @@ it("discloses that WhatsApp buttons can confirm changes", async () => {
   fireEvent.click(screen.getByText("Verbindungen anzeigen"));
   expect(await screen.findByText(/direkt per Button in WhatsApp/)).toBeInTheDocument();
 });
+
+it("explains WhatsApp sharing before linking and before granting read access", async () => {
+  const id = "660e8400-e29b-41d4-a716-446655440001";
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ whatsappEnabled: true, connections: [{
+    id, channel: "whatsapp", label: "Test", requested: ["tasks.read"], active: false, grants: [],
+  }] })));
+  render(<ChannelSettings familyId={id} />);
+  fireEvent.click(screen.getByText("Verbindungen anzeigen"));
+  expect(await screen.findByText(/WhatsApp \(Meta\)/)).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Datenschutz" })).toHaveAttribute("href", "/datenschutz");
+  expect(screen.getByRole("checkbox", { name: /Familienprofile, Termine und bestätigte Dokumente.*automatisch merken/ })).not.toBeChecked();
+  expect(screen.getByText("Freigeben")).toBeDisabled();
+  expect(screen.getByText(/Stopp/)).toBeInTheDocument();
+});
