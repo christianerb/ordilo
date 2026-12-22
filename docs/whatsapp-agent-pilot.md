@@ -2,7 +2,7 @@
 
 > Für den aktuellen Betrieb gilt die [Startanleitung](whatsapp-launch.md). Die folgenden historischen Pilotschritte beschreiben frühere Freigaben und Tests. Fehlende Agentenfilter öffnen den Zugriff.
 
-Für einen begrenzten Test die Freigaben ausdrücklich einschränken. Zuerst Migrationen 0106 bis 0108 nach 0105 anwenden und die neue Serverversion bereitstellen. Erst danach für die ausgewählte Testverbindung beide Servervariablen setzen.
+Für einen begrenzten Test alle Migrationen in Reihenfolge anwenden und die folgenden beiden Servervariablen **vor der ersten Bereitstellung** setzen. Fehlt noch eine Verbindungs-ID, zunächst mit `ORDILO_AGENT_WHATSAPP=0` bereitstellen. Erst nach der Verknüpfung die ID eintragen und den Agenten zusammen mit dem Filter neu bereitstellen.
 
 - `ORDILO_AGENT_WHATSAPP=1`
 - `ORDILO_AGENT_WHATSAPP_BINDINGS` enthält die freigegebenen Verbindungs-UUIDs, durch Kommas getrennt. Keine Telefonnummern oder Platzhalter verwenden.
