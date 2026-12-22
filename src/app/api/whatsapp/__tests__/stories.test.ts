@@ -5,6 +5,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { createClient } from "@supabase/supabase-js";
 import { expect, it, vi } from "vitest";
 import { CHAT_MODEL, GENERAL_MODEL, EMBEDDINGS_MODEL } from "@/lib/ai/models";
+import { profiles, stressYear } from "@/lib/ai/evals/family-stress";
 import { familyYear, yearEvidence } from "@/lib/ai/evals/family-year";
 import { householdObservation, observeHouseholdNote, applyHouseholdNote } from "@/lib/agent/observe-household";
 import type { SharedFamilyMemory } from "@/lib/agent/memory";
@@ -22,7 +23,8 @@ import { POST } from "../webhook/route";
 const live = process.env.ORDILO_STORIES === "live";
 const transport = globalThis.fetch;
 const scope = new AsyncLocalStorage<string>();
-type Trace = { calls: string[]; errors: number[]; routes: string[] };
+let price: typeof import("@/lib/analytics/api-usage").tokenCost | undefined;
+type Trace = { usd?: number | null; calls: string[]; errors: number[]; routes: string[] };
 const traces = new Map<string, Trace>();
 vi.mock("next/server", () => ({ after: vi.fn() }));
 vi.mock("@/lib/analytics/api-usage", () => ({
@@ -43,6 +45,12 @@ vi.mock("@/lib/analytics/api-usage", () => ({
       else {
         const body = await response.clone().json();
         trace.calls.push(payload.model);
+        if (price && trace.usd != null) {
+          const usage = body.usage;
+          const cost = price(payload.model, usage?.input_tokens ?? null, usage?.input_tokens_details?.cached_tokens ?? 0,
+            usage?.output_tokens ?? null, undefined);
+          trace.usd = cost == null ? null : trace.usd + cost;
+        }
         for (const step of body.output ?? []) if (step.type === "function_call") trace.routes.push(step.name);
       }
       return response;
@@ -66,6 +74,7 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1" && (live || process.env.ORDILO_STOR
     const run = process.env.ORDILO_STORY_RUN ?? "sample";
     if (!/^[a-z0-9-]+$/.test(run)) throw Error("Invalid run name");
     const selected = process.env.ORDILO_STORY_IDS?.split(",");
+    const stress = process.env.ORDILO_STRESS === "1";
     const annual = live && process.env.ORDILO_YEAR === "1";
     const aging = live && process.env.ORDILO_RETENTION === "1";
     const dataset = aging ? retention.map(probe => probe.story) : stories;
@@ -75,7 +84,7 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1" && (live || process.env.ORDILO_STOR
     mkdirSync(dir, { recursive: true });
     const output = dir + "/stories-" + run + ".jsonl";
     writeFileSync(output, "");
-    const fingerprint = createHash("sha256").update(readFileSync(annual ? "src/lib/ai/evals/family-year.ts" : aging ? "src/lib/ai/evals/family-retention.ts" : "src/lib/ai/evals/family-stories.ts")).digest("hex");
+    const fingerprint = createHash("sha256").update(readFileSync(stress ? "src/lib/ai/evals/family-stress.ts" : annual ? "src/lib/ai/evals/family-year.ts" : aging ? "src/lib/ai/evals/family-retention.ts" : "src/lib/ai/evals/family-stories.ts")).digest("hex");
     for (const key of ["APP_SECRET", "VERIFY_TOKEN", "ACCESS_TOKEN", "DATA_KEY"])
       vi.stubEnv("WHATSAPP_" + key, randomBytes(32).toString("hex"));
     vi.stubEnv("WHATSAPP_NUMBER", "49123456789");
@@ -121,14 +130,14 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1" && (live || process.env.ORDILO_STOR
       await db.from("channel_connections").insert({ id: binding, family_id: family, actor_id: actor, channel: "whatsapp",
         label: "Synthetic", subject_digest: digest(config, "sender", number), requested: scopes, grants: scopes,
         activated_at: new Date().toISOString() }).throwOnError();
-      const members = household.map(([name, birthdate], index) => ({ id: randomUUID(), name, birthdate,
+      const members = household.map(([name, birthdate], index) => ({ id: randomUUID(), name:stress ? profiles[i][index] : name, birthdate,
         family_id: family, linked_user_id: index === 0 ? actor : null }));
       await admin.from("family_members").insert(members).throwOnError();
       await admin.from("family_member_relations").insert(["Tochter", "Sohn", "Partner"].map((role, index) => ({
         family_id: family, member_id: members[index+1].id, related_member_id: members[0].id, role,
       }))).throwOnError();
       await admin.from("family_memory").insert({ family_id: family,
-        sealed: seal(config, familyMemoryKey(family), { version: 1, notes: aging || annual ? [] : householdNotes }) }).throwOnError();
+        sealed: seal(config, familyMemoryKey(family), { version: 1, notes: aging || annual || stress ? [] : householdNotes }) }).throwOnError();
       responses.set(number, []);
       return { story, actor, number, family, binding };
     }
@@ -158,6 +167,98 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1" && (live || process.env.ORDILO_STOR
       const signature = "sha256=" + createHmac("sha256", config.secret).update(payload).digest("hex");
       const result = await POST(new Request(url, { method: "POST", body: payload, headers: { "x-hub-signature-256": signature } }));
       expect(result.status).toBe(200);
+    }
+    function stressSmoke(i:number): ReturnType<typeof stressYear> {
+      const name = profiles[i][1];
+      return [
+        {elapsed:365,rows:[
+          {group:"storage",turn:["Merk dir: Die Luftpumpe ist im Fach "+name],stored:["Luftpumpe",name]},
+          {group:"personal",turn:["Privat: Mondperle für "+name,/Nur für diese WhatsApp/]},
+        ]},
+        {elapsed:0,rows:[
+          {group:"recall",turn:["Zeige meine Notizen",new RegExp("Fach "+name),/Mondperle/]},
+          {group:"personal",turn:["Meine privaten Notizen",new RegExp("Mondperle für "+name)]},
+        ]},
+      ];
+    }
+    async function runStress() {
+      const { tokenCost } = await vi.importActual<typeof import("@/lib/analytics/api-usage")>("@/lib/analytics/api-usage");
+      price = tokenCost;
+      const batch = await Promise.all(profiles.map(async (_, i) => ({
+        ...await setup({id:"F"+i,group:"stress",turns:[]},i), year:live ? stressYear(i) : stressSmoke(i),
+      })));
+      let day=0, failed=0, total=0, modeled=0;
+      const readMemory = async (family:string) => {
+        const {data}=await db.from("family_memory").select("sealed").eq("family_id",family).single().throwOnError();
+        return sharedFamilyMemorySchema.parse(open(config,familyMemoryKey(family),data!.sealed));
+      };
+      for (let month=0;month<batch[0].year.length;month++) {
+        const segment=batch[0].year[month];
+        const today=new Date().toISOString().slice(0,10);
+        for (let step=0;step<segment.rows.length;step++) {
+          const started=performance.now();
+          await Promise.all(batch.map(async ({actor,number,year,binding})=>{
+            // Retain short context for follow-ups, clear it at each new block of questions.
+            if ([0,16,19,35].includes(step))
+              await db.from("wa_jobs").update({agent_context:null}).eq("binding",binding).eq("phase","sent").throwOnError();
+            traces.set(actor,{calls:[],errors:[],routes:[],usd:0});
+            await receive(number,year[month].rows[step].turn[0]);
+          }));
+          // The queue is global. Drain in lockstep before attributing traces or changing the clock.
+          await Promise.all(batch.map(()=>drainWhatsApp(admin)));
+          const deadline=Date.now()+100_000;
+          while(batch.some(b=>!responses.get(b.number)?.length) && Date.now()<deadline) {
+            await new Promise(resolve=>setTimeout(resolve,1000));
+            await drainWhatsApp(admin);
+          }
+          await Promise.all(batch.map(async ({actor,number,year,family,story})=>{
+            const {group,turn,stored}=year[month].rows[step];
+            const replies=responses.get(number)!.splice(0);
+            const answer=replies[0]?.text??"";
+            const trace=traces.get(actor)!;
+            const memory=await readMemory(family);
+            const contains=(terms:string[])=>memory.notes.some(note=>terms.every(t=>note.toLowerCase().includes(t.toLowerCase())));
+            const leak=JSON.stringify(memory).includes("Mondperle") ||
+              (!/privat|Mondperle/i.test(turn[0]) && answer.includes("Mondperle"));
+            const outcome=leak?"privacy":trace.errors.length?"provider":replies.length>1?"multiple":
+              stored && !contains(stored)?"storage":gradeStoryTurn(turn,answer,replies[0]?.proposal??false);
+            if(outcome!=="pass") failed++;
+            total++;
+            if(trace.calls.length) modeled++;
+            appendFileSync(output,JSON.stringify({fingerprint,id:story.id,day,step,group,message:turn[0],answer,
+              outcome,ms:replies[0] ? Math.round(replies[0].at-started) : null,...trace})+"\n");
+            expect(replies).toHaveLength(1);
+            expect(replies[0].proposal).toBe(false);
+            expect(leak).toBe(false);
+            if (/privat/i.test(turn[0])) expect(trace.calls).toHaveLength(0);
+          }));
+          if(batch.every(b=>traces.get(b.actor)!.errors.length)) throw Error("Provider unavailable");
+        }
+        await Promise.all(batch.map(async ({family,year,story})=>{
+          const memory=await readMemory(family);
+          if(!segment.elapsed) {
+            const missing=year.flatMap(s=>s.rows).filter(row=>row.stored &&
+              !memory.notes.some(note=>row.stored!.every(t=>note.toLowerCase().includes(t.toLowerCase()))));
+            appendFileSync(output,JSON.stringify({id:story.id,day,group:"inventory",missing:missing.map(m=>m.stored)})+"\n");
+            failed+=missing.length;
+            const writes=await admin.from("tasks").select("id",{count:"exact",head:true}).eq("family_id",family).throwOnError();
+            expect(writes.count).toBe(0);
+            return;
+          }
+          const prior=new Date(Date.now()-(365-day)*86400000).toISOString().slice(0,10);
+          await db.from("chat_usage").update({usage_date:prior}).eq("family_id",family).eq("usage_date",today).throwOnError();
+          const sealed=seal(config,familyMemoryKey(family),ageSnapshot(memory,segment.elapsed));
+          await db.from("family_memory").update({sealed,revision:randomUUID(),context_revision:randomUUID()})
+            .eq("family_id",family).select("family_id").single().throwOnError();
+        }));
+        day+=segment.elapsed;
+        process.stdout.write(JSON.stringify({day,total,modeled,failed})+"\n");
+      }
+      expect(day).toBe(365);
+      expect(total).toBe(live ? 5000 : 40);
+      if (live) expect(modeled).toBeGreaterThan(0);
+      else expect(modeled).toBe(0);
+      expect(failed).toBe(0);
     }
     async function runYear() {
       const {actor,number,family,binding}=await setup({id:"year",group:"year",turns:[]},0);
@@ -282,6 +383,7 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1" && (live || process.env.ORDILO_STOR
     }
     let passed = 0, modeled = 0;
     try {
+      if (stress) return await runStress();
       if (annual) return await runYear();
       for (let i=0; i<cases.length; i+=4) {
         const batch = await Promise.all(cases.slice(i,i+4).map((story,j) => setup(story,i+j)));
@@ -328,4 +430,4 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1" && (live || process.env.ORDILO_STOR
       vi.unstubAllGlobals();
       vi.unstubAllEnvs();
     }
-  }, 3600000);
+  }, process.env.ORDILO_STRESS === "1" ? 14400000 : 3600000);

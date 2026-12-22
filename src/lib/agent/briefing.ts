@@ -1,3 +1,4 @@
+import { collision, handoff } from "./coordination";
 import "server-only";
 import {replyStyle} from "./voice";
 import type {Preferences} from "./memory";
@@ -10,6 +11,7 @@ import { displayDate, displayTitle, taskTools, type TaskReads } from "./tasks";
 export type BriefingBirthday = { name: string; age?: number };
 export type BriefingPlan = { person?: string; statement: string };
 export type BriefingExtras = {
+  coordinate?: boolean;
   birthdays?: BriefingBirthday[];
   plans?: BriefingPlan[];
   resolveTaskAssignees?: (taskIds: readonly string[]) => Promise<ReadonlyMap<string, string>>;
@@ -159,6 +161,10 @@ export async function dailyBriefing(
       return (i + 1) + ". " + displayTitle(task.title) + (owner ? " · " + displayTitle(owner) : "");
     }));
     if (tasks.more) lines.push("Es gibt noch weitere Aufgaben.");
+    if (extras?.coordinate && taskAssignees) {
+      const pickup = handoff(tasks.visible, taskAssignees);
+      if (pickup) lines.push(pickup);
+    }
   }
   if (routines.length) lines.push("", "Deine gemerkten Routinen", ...routines.slice(0,6).map(note => "• " + displayTitle(note)));
   if (routines.length > 6) lines.push("Weitere Routinen findest du in deinen Notizen.");
@@ -182,8 +188,11 @@ export async function dailyBriefing(
   const clock = new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(now);
   const conflicts = conflictingTimes(events).filter(at => day > today || (day === today && at >= clock));
   if (conflicts.length) {
+    const detail = collision(conflicts[0], [...(tasks?.visible.map(t => t.title) ?? []), ...routines.slice(0, 6)], calendarEntries?.slice(0, 6) ?? []);
+    if (detail && conflicts.length > 1) lines.splice(1, 0, "Um " + conflicts[0] + " Uhr überschneiden sich " + detail + ".");
     const hint = "Um " + conflicts.join(" Uhr und um ") + " Uhr";
-    lines.splice(1, 0, hint + " stehen mehrere Dinge gleichzeitig an. " +
+    const summary = detail && conflicts.length === 1 ? hint + " stehen gleichzeitig " + detail + " an." : hint + " stehen mehrere Dinge gleichzeitig an.";
+    lines.splice(1, 0, summary + " " +
       (planning ? "Das würde ich zuerst klären." : style.direct?"Welche Uhrzeit ist flexibel?":"Was davon könnt ihr verschieben?"));
   }
   if (planning) {
