@@ -8,6 +8,7 @@
 - **Squash-Merge** als Standard, Branch nach Merge löschen.
 - Vor jedem Commit: `git diff --cached` prüfen, besonders auf Secrets oder `.env`-Dateien.
 - Commit-Message im Imperativ, englisch, mit `Co-authored-by` falls Droid.
+- **Fertig heißt gemergt:** Ohne Rückfrage PR öffnen, CI und Review beobachten und nach der Code-Review-Schleife (unten) mergen. Vorher nur nachfragen bei Migrationen mit Datenrisiko, bei Secrets oder bei Produktentscheidungen.
 
 ## Qualität & CI
 
@@ -17,6 +18,8 @@
   ```
 - CI muss grün sein vor Merge (Lint, Typecheck, Unit Tests, Build).
 - Neue Features brauchen Tests (Vitest, gleicher Stil wie bestehende Tests).
+- Vor dem PR den Skill `verify` nutzen (Web: `.claude/skills/verify`, App: `apps/mobile/.claude/skills/verify`).
+- Sicherheitsregeln und Bedrohungsmodell: `docs/SECURITY.md`.
 
 ## Code-Review-Schleife vor dem Merge
 
