@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { fingerprint, managePass } from "@/lib/week/links";
 import { berlinDay } from "@/lib/berlin-date";
 import { calendarReadEnabled, conversationalPilot } from "@/lib/agent/capabilities";
 import { type Db, readWeek, saveWeek, Conflict } from "@/lib/week/store";
@@ -53,15 +54,21 @@ export async function familyPlannerReply(
   voice = false,
 ): Promise<Reply | undefined> {
   const button = msg.command === "button" && msg.button?.startsWith("fw:");
+  const share =
+    msg.command === "text" &&
+    /^(?:einkaufsliste teilen|teile (?:unsere |die )?einkaufsliste|einkaufslink (?:erstellen|sperren|widerrufen)|einkaufsliste nicht mehr teilen)[.!]?$/iu.test(
+      msg.text.trim(),
+    );
   const importing = msg.command === "text" && draftRequest(msg.text);
   const correction = msg.command === "text" && draftCorrection(msg.text);
-  const kind = importing
-    ? "direct"
-    : correction
-      ? "follow"
-      : msg.command === "text"
-        ? candidate(msg.text)
-        : undefined;
+  const kind =
+    importing || share
+      ? "direct"
+      : correction
+        ? "follow"
+        : msg.command === "text"
+          ? candidate(msg.text)
+          : undefined;
   if (!button && !kind) return;
   if (
     msg.part ||
@@ -91,6 +98,39 @@ export async function familyPlannerReply(
       if (!choice) return stale;
     }
     const credentials = access(job, auth);
+    if (share) {
+      if (voice) return message("Für einen Gastlink schick „Einkaufsliste teilen“ als Text.");
+      if (/sperren|widerrufen|nicht mehr/iu.test(msg.text)) {
+        await managePass(db, credentials, "revoke");
+        return message("Alle Einkaufslinks eurer Familie sind gesperrt.");
+      }
+      if (!auth.scopes.includes("tasks.propose"))
+        return message("Die Freigabe für Änderungen fehlt. Ich habe keinen Link erstellt.");
+      const token = digest(config, "shopping-guest", job.binding + "." + job.event_key);
+      const hash = fingerprint(token);
+      const today = berlinDay(new Date(job.received_at));
+      const through = weekDays(prior?.day ?? today)[6];
+      const pass = await managePass(db, credentials, "issue", hash, through);
+      if (!pass.active || !pass.expires) return stale;
+      const until = new Date(pass.expires).toLocaleString("de-DE", {
+        timeZone: "Europe/Berlin",
+        day: "2-digit",
+        month: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+      return {
+        ...message(
+          "Eure Einkaufsliste zum Weitergeben\nhttps://ordilo.de/einkauf#" +
+            token +
+            "\n\nAlle mit dem Link können bis " +
+            until +
+            " Uhr offene Produkte sehen und abhaken. Dein vorheriger Link ist ungültig. „Einkaufslink sperren“ schließt alle Gastlinks.",
+        ),
+        weekPass: hash,
+        expires: new Date(Date.now() + 120000).toISOString(),
+      };
+    }
     const op = "wa:" + job.event_key;
     const snapshot = await readWeek(db, credentials, op);
     if (snapshot.duplicate) return duplicate;
@@ -171,7 +211,7 @@ export async function familyPlannerReply(
     });
     const buttons = out.choices.map(([title], i) => ({ id: token(config, job.event_key, i), title }));
     return {
-      ...message(out.text),
+      ...message(linkedText(out.text, out.card.view, out.card.day)),
       fileRef,
       buttons: buttons.length ? buttons : undefined,
       weekVersion: { ...scope, profiles },
@@ -220,4 +260,26 @@ export async function weekBriefing(db: Db, job: Job, auth: Auth, to: string, day
   if (calendar) lines.push(...eventLines(plan, ctx, day).filter((l) => l.includes("↳") || l.includes("⚠")));
   if (!lines.length) return;
   return { text: lines.join("\n").slice(0, 650), weekVersion: { revision, legacy, profiles } };
+}
+
+function linkedText(text: string, view: string, day: string) {
+  const area = (
+    {
+      home: "woche",
+      meals: "woche",
+      calendar: "woche",
+      shopping: "einkauf",
+      stock: "vorrat",
+      cookbook: "kochbuch",
+      money: "vorrat",
+    } as Record<string, string>
+  )[view];
+  if (!area) return text;
+  const suffix =
+    "\n\nLive öffnen · https://ordilo.de/aufgaben?tab=woche&bereich=" +
+    area +
+    "&datum=" +
+    day +
+    (view === "shopping" ? "\nFür Gäste schreib „Einkaufsliste teilen“." : "");
+  return text.length + suffix.length <= 1024 ? text + suffix : text;
 }

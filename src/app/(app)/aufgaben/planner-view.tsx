@@ -44,7 +44,9 @@ export function PlannerView({
   familyId: string | null;
 }) {
   const router = useRouter();
-  const routeView = getPlannerView(useSearchParams().get("tab"));
+  const query=useSearchParams();
+  const area=query.get("bereich"),date=query.get("datum");
+  const routeView = getPlannerView(query.get("tab"));
   const [view, setView] = useState<PlannerViewId>(routeView);
   const [renderedRouteView, setRenderedRouteView] = useState(routeView);
   // Switch the visible client view before the URL navigation reaches the
@@ -69,7 +71,7 @@ export function PlannerView({
         }}
       />
       {view === "woche" && familyId && actor ? (
-        <FamilyWeek key={familyId + actor} actor={actor} family={familyId} />
+        <FamilyWeek key={[familyId,actor,date,area].join("-")} date={date} area={area} actor={actor} family={familyId} />
       ) : showPlaner ? (
         calendar
       ) : (

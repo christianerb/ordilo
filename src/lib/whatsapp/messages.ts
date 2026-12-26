@@ -57,6 +57,7 @@ export const replySchema = z.object({
   deferred: z.boolean().optional(),
   permissionStatus: z.boolean().optional(),
   spokenId: z.string().regex(/^\d{1,32}$/).optional(),
+  weekPass:z.string().regex(/^[a-f0-9]{64}$/).optional(),
   weekVersion: z.strictObject({revision:z.uuid().nullable(),legacy:z.uuid().nullable(),profiles:z.boolean()}).optional(),
   monitorRevision: z.uuid().optional(),
   activityRead: z.boolean().optional(),

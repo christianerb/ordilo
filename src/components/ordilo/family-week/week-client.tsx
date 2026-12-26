@@ -26,10 +26,20 @@ const tabs = [
   ["Vorrat", Carrot],
 ] as const;
 
-export function FamilyWeek({ family, actor }: { family: string; actor: string }) {
+export function FamilyWeek({
+  family,
+  actor,
+  area,
+  date,
+}: {
+  family: string;
+  actor: string;
+  area?: string | null;
+  date?: string | null;
+}) {
   const ref = useRef<WeekClient<WeekView> | null>(null);
   const [state, set] = useState(initial<WeekView>);
-  const [tab, select] = useState<string>("Woche");
+  const [tab, select] = useState<string>(tabs.find(([name]) => name.toLowerCase() === area)?.[0] ?? "Woche");
   const { week, busy, notice, error, pending } = state;
   useMountEffect(() => {
     const db = createClient();
@@ -44,7 +54,7 @@ export function FamilyWeek({ family, actor }: { family: string; actor: string })
       render: set,
     });
     ref.current = client;
-    void client.start();
+    void client.start(date && /^20\d{2}-\d{2}-\d{2}$/.test(date) ? date : undefined);
     const refresh = () => {
       if (!document.hidden && navigator.onLine) void client.refresh();
     };
