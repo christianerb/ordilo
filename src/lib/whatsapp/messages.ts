@@ -54,7 +54,7 @@ export const replySchema = z.object({
   deferred: z.boolean().optional(),
   permissionStatus: z.boolean().optional(),
   personalLookup: z.boolean().optional(),
-  sourceRead: z.strictObject({ source: sourceId, revision: z.uuid() }).optional(),
+  sourceRead: z.strictObject({ source: sourceId.or(z.literal("apple-calendar")), revision: z.uuid() }).optional(),
   proposedSlot:z.strictObject({day:z.iso.date(),at:z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/)}).optional(),
   watch: z.boolean().optional(),
   learnedPlan: z.boolean().optional(),

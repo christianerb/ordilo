@@ -4,20 +4,20 @@ import { nextBerlinMidnight, startOfBerlinDay } from "@/lib/berlin-date";
 import { redactPII, redactSecretsForStorage } from "@/lib/ai/pii-redact";
 import { labels, type Source } from "./catalog";
 
-export function personalRequest(text: string): { source: Source; tomorrow: boolean } | undefined {
+export function personalRequest(text: string): { source: Source | "apple-calendar"; tomorrow: boolean } | undefined {
   const clean = text.trim().toLowerCase().replace(/\s+/gu, " ").replace(/[?!.]+$/u, "");
   const mail = /^(?:(?:zeig(?:e)? mir |habe ich |gibt es )?(?:(?:meine |neue |ungelesene )*(?:mails|e-mails|nachrichten) (?:in|bei|auf) )?|was (?:gibt es neues|ist neu) (?:in|bei) )(gmail|outlook)(?: (?:mail|posteingang|mails|e-mails))?$/u.exec(clean);
   if (mail) return { source: mail[1] === "gmail" ? "gmail" : "outlook", tomorrow: false };
-  const calendar = /^(?:(?:was steht |zeig(?:e)? mir )(?:(heute|morgen) )?(?:(?:in meinem |im |meinen ))?)?(google|outlook)[ -]?kalender(?: (heute|morgen))?(?: an)?$/u.exec(clean);
+  const calendar = /^(?:(?:was steht |zeig(?:e)? mir )(?:(heute|morgen) )?(?:(?:in meinem |im |meinen ))?)?(google|outlook|apple|iphone)[ -]?kalender(?: (heute|morgen))?(?: an)?$/u.exec(clean);
   if (calendar && !(calendar[1] && calendar[3])) return {
-    source: calendar[2] === "google" ? "google-calendar" : "outlook-calendar",
+    source: calendar[2] === "google" ? "google-calendar" : calendar[2] === "outlook" ? "outlook-calendar" : "apple-calendar",
     tomorrow: (calendar[1] ?? calendar[3]) === "morgen",
   };
 }
 
 const clock = new Intl.DateTimeFormat("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" });
 const date = new Intl.DateTimeFormat("de-DE", { day: "2-digit", month: "2-digit", timeZone: "Europe/Berlin" });
-const safe = (value: string | null | undefined) => {
+export const safeTitle = (value: string | null | undefined) => {
   if (!value || /(?:passwor[dt]|kennwort|code|\bpin\b|token|login|anmeldung|verifizierung|https?:|www\.|\d{5,})/iu.test(value))
     return "Titel ausgeblendet";
   return redactPII(redactSecretsForStorage(value)).replace(/[\p{Cf}\p{Cc}*_~`]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 100) || "Ohne Titel";
@@ -36,7 +36,7 @@ function timeLabel(value: string) {
   return Number.isFinite(time) ? clock.format(time) + " Uhr" : "Zeit fehlt";
 }
 function mailLine(subject: string | null | undefined, received: number) {
-  return (Number.isFinite(received) ? date.format(received) + " " : "") + safe(subject);
+  return (Number.isFinite(received) ? date.format(received) + " " : "") + safeTitle(subject);
 }
 
 // Provider URLs are fixed. No message bodies, attendee lists, links or
@@ -79,7 +79,7 @@ export async function readSource(source: Source, token: string, tomorrow: boolea
     }));
     lines = z.object({ items: z.array(googleEvent).default([]) }).parse(result).items.slice(0, 8).map(event =>
       (event.start.date ? "Ganztägig" : Date.parse(event.start.dateTime ?? "") < start ? "Läuft schon" :
-        timeLabel(event.start.dateTime ?? "")) + " · " + safe(event.summary));
+        timeLabel(event.start.dateTime ?? "")) + " · " + safeTitle(event.summary));
   } else {
     const result = await get(graph + "/calendarView", new URLSearchParams({
       startDateTime: from, endDateTime: until, $select: "subject,start,isAllDay,isCancelled", $orderby: "start/dateTime", $top: "8",
@@ -87,7 +87,7 @@ export async function readSource(source: Source, token: string, tomorrow: boolea
     lines = z.object({ value: z.array(graphEvent) }).parse(result).value.filter(row => !row.isCancelled).slice(0, 8).map(row => {
       if (row.start.timeZone !== "UTC") throw Error("Unknown provider time");
       const instant = row.start.dateTime.replace(/Z$/, "") + "Z";
-      return (row.isAllDay ? "Ganztägig" : Date.parse(instant) < start ? "Läuft schon" : timeLabel(instant)) + " · " + safe(row.subject);
+      return (row.isAllDay ? "Ganztägig" : Date.parse(instant) < start ? "Läuft schon" : timeLabel(instant)) + " · " + safeTitle(row.subject);
     });
   }
   const heading = labels[source] + (mail ? " · bis zu 5 ungelesene Mails" : " · " + (tomorrow ? "morgen" : "heute") + " · bis zu 8 Termine");
