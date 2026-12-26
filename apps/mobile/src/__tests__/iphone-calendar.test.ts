@@ -34,3 +34,14 @@ it("shares only the picked calendar's title and time, stops on permission loss",
     expect(SecureStore.deleteItemAsync).toHaveBeenCalled();
   } finally { Platform.OS = platform; }
 });
+
+it("marks the earliest omitted event in a busy calendar", async () => {
+  const events = Array.from({ length: 83 }, (_,i) => ({
+    calendarId: "one", title: "Test", startDate: new Date(Date.now() + i * 60000), endDate: new Date(Date.now() + (i + 1) * 60000),
+  }));
+  jest.mocked(listEvents).mockResolvedValueOnce([...events].reverse() as unknown as Awaited<ReturnType<typeof listEvents>>);
+  await connectPhone("user", "family", binding);
+  const { data } = JSON.parse(String(jest.mocked(apiJson).mock.calls.at(-1)?.[1]?.body));
+  expect(data.events).toHaveLength(80);
+  expect(data.incompleteFrom).toBe(events[80].startDate.toISOString());
+});

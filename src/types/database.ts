@@ -1973,6 +1973,7 @@ export type Database = {
         Returns: { revision?: string | null; sealed?: string | null; duplicate?: boolean;
           legacy?: string | null; legacy_revision?: string | null; conflict?: boolean } | null;
       };
+      wa_corrected_body: { Args: { doc: string }; Returns: string | null };
       wa_archive_year: {
         Args: { job: number; claim: string; target_year: number; sent_only: boolean; allowed: string[] | null };
         Returns: string[];

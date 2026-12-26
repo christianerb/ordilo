@@ -34,3 +34,9 @@ it("rejects extra fields, masks codes and binds snapshots to a single actor and 
   expect(() => open(config, phoneLabel("c", "b"), encrypted)).toThrow();
   expect(() => open(config, phoneLabel("a", "c"), encrypted)).toThrow();
 });
+
+it("never describes a truncated day as empty", () => {
+  const data = { ...base, events: [], incompleteFrom: event.start };
+  expect(phoneAgenda({ data, synced }, true, synced)).toContain("unvollständig");
+  expect(phoneAgenda({ data, synced }, false, synced)).toContain("Keine Termine");
+});

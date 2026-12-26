@@ -159,7 +159,7 @@ export function editCases(memory: Memory, cmd: NonNullable<ReturnType<typeof cas
       if (cmd.operation === "verwerfen") return { text: "Entwurf verworfen.", next: cleared };
       const accepted = editCases({ ...memory, cases: { ...book, preview: undefined, autonomy: 4 } },
         { kind: "cases", action: draft.goal ? "delegate" : "waiting", title: draft.title }, now);
-      if (!accepted.next?.cases) return { text: accepted.text, next: cleared };
+      if (!accepted.next?.cases) return { text: accepted.text };
       return { text: accepted.text, next: { ...memory, cases: { ...accepted.next.cases, autonomy: 3 } } };
     }
     case "goalHelp": return { text: goalHelp };
@@ -189,6 +189,12 @@ export function editCases(memory: Memory, cmd: NonNullable<ReturnType<typeof cas
         return { text: "Welche meinst du?\n" + candidates.map(i => "#" + i.id + " " + i.title).join("\n") +
           "\nSchreib zum Beispiel „Vorgang " + candidates[0].id + " erledigt“." };
       const [item] = candidates;
+      const title = waitingKey(item.title);
+      const suffix = title.slice(term.length);
+      const oneSource = [" von ", " vom "].some(prefix => suffix.startsWith(prefix)) &&
+        ![" und ", " oder ", ",", "&", "/"].some(separator => suffix.includes(separator));
+      if (title !== term && !oneSource)
+        return { text: "Ist „" + item.title + "“ vollständig erledigt? Bis dahin frage ich weiter nach." };
       const result = editCases(memory, { kind: "cases", action: "edit", id: item.id, goal: false, op: "erledigt" }, now);
       return { ...result, text: "Erledigt · " + item.title + ". Ich frage dazu nicht mehr nach. Mit „Vorgang " +
         item.id + " wieder öffnen“ holst du den Eintrag zurück." };
@@ -199,10 +205,7 @@ export function editCases(memory: Memory, cmd: NonNullable<ReturnType<typeof cas
       if (/^(?:das|es|das für mich|für mich)$/iu.test(cmd.title) || cmd.title.includes("?"))
         return { text: "Was genau soll ich für dich planen? Schreib zum Beispiel „Übernimm für mich den Sommerurlaub“." };
       const goal = cmd.action === "delegate";
-      const added = editCases(memory, goal
-        ? { kind: "cases", action: "create", title: cmd.title, goal: true }
-        : { kind: "cases", action: "create", title: cmd.title }, now);
-      if (!added.next?.cases) return added;
+      if (!cmd.title || cmd.title.length > 120 || unsafe.test(cmd.title)) return { text: help };
       if (mode === 2) return { text: "Vorschlag für " + summary(cmd.title, goal) + "\nIch habe keinen Auftrag angelegt." };
       if (mode === 3) {
         if (book.preview && Date.parse(book.preview.until) > now.getTime())
@@ -212,6 +215,10 @@ export function editCases(memory: Memory, cmd: NonNullable<ReturnType<typeof cas
           "\nMit „Plan übernehmen“ starten und im aktiven Morgenbriefing wöchentlich nachfassen. Oder „Plan verwerfen“.",
           next: { ...memory, cases: { ...book, preview } } };
       }
+      const added = editCases(memory, goal
+        ? { kind: "cases", action: "create", title: cmd.title, goal: true }
+        : { kind: "cases", action: "create", title: cmd.title }, now);
+      if (!added.next?.cases) return added;
       const { entries, last } = added.next.cases;
       const steps = goal ? delegationSteps(cmd.title).map(title => ({ title })) : undefined;
       const item = { ...entries[entries.length - 1], steps, waiting: goal ? undefined : true as const };

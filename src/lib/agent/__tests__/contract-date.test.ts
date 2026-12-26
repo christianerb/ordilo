@@ -24,3 +24,7 @@ it("parses explicit German dates but preserves the user's evidence and refuses p
   expect(documentDate([letter, { text: "Außerdem am 5. Juli" }], false)).toBeUndefined();
   expect(documentDate([{ text: "Termin am 2. Dezember 2027 um 9 Uhr." }], true)?.day).toBe("2027-12-02");
 });
+
+it("quotes a subscription end date", () => {
+  expect(contractAnswer([{ text: "Das Abo endet am 31. Mai 2028." }])).toContain("31. Mai 2028");
+});

@@ -20,10 +20,13 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.resetAllMocks(); });
 
 it("selects the Berlin day across DST, expires at midnight and only sends public coordinates", async () => {
-  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ daily: {
+  vi.mocked(fetch).mockImplementationOnce(async () => {
+    vi.setSystemTime(new Date("2026-03-28T23:00:01Z"));
+    return Response.json({ daily: {
     time:["2026-03-28","2026-03-29","2026-03-30"], temperature_2m_min:[1,3,7],
     temperature_2m_max:[12,10,16], precipitation_probability_max:[10,90,20], weather_code:[1,61,2],
-  } }));
+    } });
+  });
   const result = replySchema.parse(await ask("Wie wird das Wetter morgen in Koeln?"));
   expect(result.text).toContain("3 bis 10 °C");
   expect(result.text).toContain("Regenjacke");

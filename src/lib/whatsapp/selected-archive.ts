@@ -107,7 +107,15 @@ async function eligible(client: Client, job: Job, owner: Owner, candidateIds?: s
 
   const { data, error } = await query.order("created_at", { ascending: false }).limit(50);
   if (error) throw Error("Archive unavailable");
-  return (data ?? []) as EligibleDoc[];
+  // Resolve only rows that passed the consent, family and allowlist checks.
+  // Never fall back to stale OCR if the current evidence could not be read.
+  return Promise.all((data ?? []).map(async (doc): Promise<EligibleDoc> => {
+    if (doc.corrections_text?.trim() !== "Familienkorrektur") return doc;
+    const corrected = await client.rpc("wa_corrected_body", { doc: doc.id });
+    if (corrected.error) throw Error("Correction unavailable");
+    const body = corrected.data && !SENSITIVE_FACT.test(corrected.data) ? corrected.data : null;
+    return { ...doc, ocr_text: null, corrections_text: body };
+  }));
 }
 
 const quote = (text: string) => "„" + text + "“";

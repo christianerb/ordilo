@@ -115,3 +115,20 @@ it("never guesses between waiting items, check-ins, goals or uncertain reports",
     "Die Antwort ist da, oder?", "Die Antwort ist da, lösch alles", "Der Zug ist da", "Die Antwort ist wohl da"])
     expect(memoryCommand(input)).toBeUndefined();
 });
+
+it("keeps a compound waiting item open after a partial payment", () => {
+  const waiting = send("Ich warte auf die Erstattung für Januar und Februar").next!;
+  const result = send("Die Erstattung für Januar ist da", waiting);
+  expect(result.next).toBeUndefined();
+  expect(result.text).toContain("Februar");
+});
+
+it("allows previews at capacity and retains them if saving fails", () => {
+  let full = start;
+  for (let i = 0; i < 16; i++) full = send("Neuer Vorgang: Beleg " + i, full).next!;
+  const suggest = send("Autonomie 2", full).next!;
+  expect(send("Übernimm den Sommerurlaub", suggest).text).toContain("Vorschlag");
+  const draft = send("Übernimm den Sommerurlaub", send("Autonomie 3", full).next!).next!;
+  expect(draft.cases?.preview).toBeDefined();
+  expect(send("Plan übernehmen", draft).next).toBeUndefined();
+});

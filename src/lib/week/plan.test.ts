@@ -148,3 +148,16 @@ it("keeps a busy calendar evening short when only portions override the weekly d
   expect(logistics(p, [training], [], tu).limit).toBe(15);
   expect(logistics(p, [], [], tu).limit).toBe(45);
 });
+
+it.each(["1 Stück Brot", "1 l Saft", "1 Stück Milch"])("does not restore milk into %s after a partial checkout", replacement => {
+  const p = emptyPlan();
+  p.manual.push({ ...parseFood("2 l Milch"), id: "extra" });
+  receive(p, { id: "r", day: mo, store: "Markt", lines: [parseFood("1 l Milch"), parseFood("1 kg Reis")] }, mo);
+  Object.assign(p.manual[0], parseFood(replacement));
+  const before = structuredClone(p);
+  expect(() => reversePurchase(p, "r")).toThrow("ersetzt");
+  expect(p).toEqual(before);
+  Object.assign(p.manual[0], parseFood("1 l Milch"));
+  reversePurchase(p, "r");
+  expect(p.manual).toEqual([{ ...parseFood("2 l Milch"), id: "extra" }]);
+});

@@ -47,6 +47,10 @@ begin
   assert public.wa_archive_year(n,l,2018,true,null)='{}';
   assert public.wa_archive_year(n,l,2018,false,'{}')='{}';
   assert public.wa_archive_year(n,gen_random_uuid(),2020,true,null)='{}';
+  assert not has_function_privilege('authenticated','public.wa_corrected_body(uuid)','execute');
+  update public.documents set title='Brief',summary='Elternabend im Jahr 2016',corrections_text='Familienkorrektur' where id=other;
+  assert public.wa_archive_year(n,l,2016,false,array[other])=array[other];
+  assert public.wa_archive_year(n,l,2018,false,array[other])='{}';
   update public.documents set document_type='credentials' where id=other;
   assert public.wa_archive_year(n,l,2018,false,null)=array[v];
   update public.user_consents set ai_data_sharing='declined' where user_id=a;

@@ -43,6 +43,7 @@ function makeClient(opts: {
   lexical?: { document_id: string; score: number }[];
   consent?: boolean;
   period?: string[];
+  corrected?: string;
   vectors?: { document_id: string; score: number; excerpt: string }[];
 }) {
   const docs = opts.docs ?? [];
@@ -52,6 +53,7 @@ function makeClient(opts: {
 
   const rpc = vi.fn((name: string) => {
     const read = async () => {
+      if (name === "wa_corrected_body") return { data: opts.corrected ?? null, error: null };
       if (name === "wa_archive_year") return { data: opts.period ?? [], error: null };
       if (name === "wa_document_matches") return { data: opts.vectors ?? [], error: null };
       if (name === "wa_memory_read") {
@@ -294,6 +296,10 @@ describe("selected-archive default-on family document search", () => {
     const doc = { id: randomUUID(), family_id: family, status: "confirmed", document_type: "letter",
       title: "Schulpost", summary: null, secret: null, ocr_text: "Der Elternabend ist Dienstag.",
       corrections_text: "Der Elternabend ist Mittwoch." };
+    const marker = { ...doc, corrections_text: "Familienkorrektur" };
+    const corrected = makeClient({ docs: [marker], corrected: doc.corrections_text });
+    expect((await archiveSearch(corrected, job, owner, "Archiv, Elternabend"))?.text).toContain("Mittwoch");
+    expect(await archiveAllowed(makeClient({ docs: [marker] }), job, owner, doc.id, "„Der Elternabend ist Dienstag.“")).toBe(false);
     const client = makeClient({ docs: [doc] });
     expect(await archiveAllowed(client, job, owner, doc.id, "„Der Elternabend ist Dienstag.“")).toBe(false);
     expect((await archiveSearch(client, job, owner, "Archiv, Elternabend"))?.text).toContain("Mittwoch");

@@ -55,7 +55,7 @@ it("reports only a change near the keyword, never repeats page instructions or s
 it("does not mistake reader failure, truncated content or a concurrent stop for a change",async () => {
   await monitorReply(client,config,job,auth,msg);
   const old = state.revision;
-  read.mockResolvedValueOnce({ unavailable:true }).mockResolvedValueOnce(page("a".repeat(24000)));
+  read.mockResolvedValueOnce({ unavailable:true }).mockResolvedValueOnce(page("a".repeat(4000)));
   expect(await monitorHint(client,config,owner,new Date())).toBe("");
   expect(await monitorHint(client,config,owner,new Date())).toBe("");
   expect(state.revision).toBe(old);

@@ -98,12 +98,13 @@ export async function placesReply(client: Client, job: Job, msg: Inbound, scopes
   const info = (text: string): Reply => ({ private: true, personalLookup: true, text });
   if (!msg.messageId || msg.forwarded || !scopes.includes("tasks.read") || !await placesAllowed(client,job,msg.to))
     return info("Schreib mir die Frage bitte direkt und prüfe deine Freigaben in Ordilo.");
+  const started = Date.now();
   const answer = (text: string): Reply => ({ ...info(text), placeLookup: true,
-    expires: new Date(Math.min(Date.now()+300000,nextBerlinMidnight(Date.now()))).toISOString() });
+    expires: new Date(Math.min(started+300000,nextBerlinMidnight(started))).toISOString() });
   try {
     if (intent.kind === "forecast") {
       if (!intent.city || !intent.day) return info("Bitte nenne eine unterstützte Stadt und einen Tag, etwa „Wetter morgen in Köln“. Ich verarbeite hier keine Privatadressen.");
-      return answer(await forecast(intent.city, intent.day, Date.now()));
+      return answer(await forecast(intent.city, intent.day, started));
     }
     if (!intent.from || !intent.to || intent.from === intent.to)
       return info("Ich brauche zwei verschiedene unterstützte Städte, etwa „Fahrzeit von Köln nach Bonn“. Privatadressen lasse ich weg.");

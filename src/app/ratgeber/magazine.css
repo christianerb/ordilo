@@ -442,9 +442,7 @@
 }
 .journal-article > section:not(.journal-widget) h2 {
   font:
-    455 clamp(1.7rem, 3.8vw, 2.2rem) / 1.14 Fraunces,
-    Georgia,
-    serif;
+    650 clamp(1.7rem, 3.8vw, 2.2rem) / 1.14 var(--font-sans);
   letter-spacing: -0.04em;
   text-wrap: pretty;
   hyphens: auto;
@@ -461,9 +459,7 @@
 .check-counts strong {
   display: block;
   font:
-    455 2rem Fraunces,
-    Georgia,
-    serif;
+    650 2rem var(--font-sans);
 }
 .check-result li,
 .check-result button {

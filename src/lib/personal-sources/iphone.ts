@@ -12,7 +12,7 @@ const event = z.strictObject({
   start: z.iso.datetime(), end: z.iso.datetime(), title: z.string().max(100), allDay: z.boolean(),
 }).refine(row => row.start <= row.end);
 export const snapshot = z.strictObject({
-  from: z.iso.datetime(), until: z.iso.datetime(), events: event.array().max(80),
+  from: z.iso.datetime(), until: z.iso.datetime(), events: event.array().max(80), incompleteFrom: z.iso.datetime().optional(),
 }).refine(value => value.from < value.until &&
   Date.parse(value.until) - Date.parse(value.from) <= 9 * 86400000 &&
   value.events.every(e => e.start < value.until && e.end >= value.from));
@@ -25,6 +25,8 @@ export function phoneAgenda(payload: unknown, tomorrow: boolean, now: number) {
   const end = nextBerlinMidnight(start);
   if (now - synced >= 5 * 86400000 || start < Date.parse(data.from) || end > Date.parse(data.until))
     return "Öffne bitte Ordilo auf dem iPhone, um deinen Kalender zu aktualisieren.";
+  if (data.incompleteFrom && Date.parse(data.incompleteFrom) < end)
+    return "Für diesen Tag ist der Auszug unvollständig. Bitte schau direkt in deinen iPhone-Kalender.";
   const events = data.events.filter(e => Date.parse(e.start) < end &&
     (Date.parse(e.end) > start || Date.parse(e.start) >= start)).sort((a,b) => a.start.localeCompare(b.start));
   const label = "iPhone-Kalender " + (tomorrow ? "morgen" : "heute") + " · Stand " + stamp.format(synced);

@@ -571,3 +571,42 @@ it.each(["Milch ist alle", "Beim Frühstück haben wir die letzte Milch verbrauc
     } finally { run.mockRestore(); }
   },
 );
+
+it("routes a natural pickup request only to the named adult and stores the original clause", async () => {
+  enableConversationPilot();
+  const loop = await import("@/lib/agent/loop");
+  const excerpt = "ob er Freitag Mia abholen kann";
+  const request = { kind: "partnerRequest", input: { action: "ask", person: "Ben", excerpt } } as const;
+  const run = vi.spyOn(loop, "runLoop").mockResolvedValue(request);
+  const base = rpc.getMockImplementation()!;
+  const members = [
+    { id: randomUUID(), name: "Anna", linked_user_id: auth.actor },
+    { id: randomUUID(), name: "Ben", linked_user_id: randomUUID() },
+  ];
+  const db = { rpc, from(table: string) {
+    return {
+      select() { return this; }, order() { return this; }, eq() { return this; },
+      limit: () => ({ data: table === "family_members" ? members : [] }),
+      maybeSingle: () => ({ data: null }),
+    };
+  } } as unknown as typeof client;
+  rpc.mockImplementation((name,args) => name === "wa_memory_read" ?
+    { data: { revision: null, sealed: null, family_revision: null } } : base(name,args));
+  const msg = { command: "text" as const, to: config.number, text: "Frag mal Ben, " + excerpt, messageId: "m" };
+  try {
+    await dialog(db, config, job, auth, { ...msg, forwarded: true });
+    const denied = await dialog(db, config, job, { ...auth, scopes: ["tasks.read"] }, msg);
+    expect(denied?.text).toContain("Schreibfreigabe");
+    run.mockResolvedValueOnce({ ...request, input: { ...request.input, person: "Eva" } });
+    await dialog(db, config, job, auth, msg);
+    run.mockResolvedValueOnce({ ...request, input: { ...request.input, excerpt: "Mia morgen um 18 Uhr holen" } });
+    await dialog(db, config, job, auth, msg);
+    expect(calls()).not.toContain("wa_memory_save");
+    expect(await dialog(db, config, job, auth, msg)).toBeNull();
+    const writes = rpc.mock.calls.filter(([name]) => name === "wa_memory_save");
+    expect(writes).toHaveLength(1);
+    const { decodeMergedMemory } = await import("../memory");
+    const saved = decodeMergedMemory(config, "", auth.family, { sealed: null, family_sealed: writes[0][1].family_sealed });
+    expect(saved.requests).toMatchObject([{ text: excerpt, to: { actor: members[1].linked_user_id } }]);
+  } finally { run.mockRestore(); }
+});

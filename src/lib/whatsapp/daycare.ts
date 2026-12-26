@@ -50,15 +50,16 @@ export async function daycarePreview(client: Client, config: Config, job: Job, a
   const child = match.member.name;
   const body = "Guten Tag,\n\n" + child + " kommt am " + day.split("-").reverse().join(".") +
     " nicht in die Kita.\n\nVielen Dank und freundliche Grüße\nDie Familie von " + child;
+  const expires = new Date(Date.now() + 10 * 60000).toISOString();
+  const guard = { expires, conversational: true, memoryRevision: data.revision ?? undefined, familyRevision: family.revision };
   const dest = await recipient(client, auth.family);
   if (!dest || !process.env.RESEND_API_KEY || !process.env.DIGEST_FROM_EMAIL)
-    return reply("Zum Kopieren\n\n" + body + "\n\nNichts gesendet. " + (!dest
+    return { ...guard, ...reply("Zum Kopieren\n\n" + body + "\n\nNichts gesendet. " + (!dest
       ? "Bitte bestätige genau einen Kontakt mit der Rolle „Kita“ und E-Mail-Adresse in Ordilo."
-      : "Der Mailversand ist noch nicht eingerichtet."));
-  const expires = new Date(Date.now() + 10 * 60000).toISOString();
+      : "Der Mailversand ist noch nicht eingerichtet.")) };
   return {
     ...reply("Noch nicht gesendet. Soll ich diese E-Mail abschicken?\n\nAn " + dest.email + "\n" + subject + "\n\n" + body),
-    expires, conversational: true, memoryRevision: data.revision ?? undefined, familyRevision: family.revision,
+    ...guard,
     buttons: [{ id: token(config, job.event_key, true), title: "E-Mail senden" },
       { id: token(config, job.event_key, false), title: "Verwerfen" }],
     refs: { visible: [], more: false, filter: { match: null, from: null, through: null },

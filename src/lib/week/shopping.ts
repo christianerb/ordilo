@@ -152,6 +152,15 @@ export function reversePurchase(p: Planner, id: string) {
   p.pantry.filter((i) => ids.has(i.id)).forEach((i) => count(i, -1));
   if ([...expected.values()].some((n) => n !== 0))
     throw new WeekError("Der Vorrat wurde schon verändert. Bitte korrigiere ihn direkt.");
+  // An extra can be replaced while its stable ID is still reserved on a receipt.
+  // Validate all restorations before removing the receipt or touching stock.
+  const products = new Map(p.manual.map(entry => [entry.id, keyFor(entry)]));
+  for (const entry of bill.reserved ?? []) {
+    const product = keyFor(entry);
+    if (products.has(entry.id) && products.get(entry.id) !== product)
+      throw new WeekError("Ein Produkt auf der Liste wurde ersetzt. Der Einkauf bleibt unverändert.");
+    products.set(entry.id, product);
+  }
   p.pantry = p.pantry.filter((i) => !ids.has(i.id));
   p.receipts = p.receipts.filter((b) => b.id !== id);
   for (const entry of bill.reserved ?? []) {

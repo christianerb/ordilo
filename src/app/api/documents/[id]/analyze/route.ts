@@ -162,6 +162,7 @@ export async function POST(
       source: document.source,
       title: document.title,
       document_type: document.document_type,
+      upload_key: document.upload_key,
       wasConfirmed,
     });
   } catch (err) {

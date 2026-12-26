@@ -23,15 +23,16 @@ function permitted(url: string) {
 
 export async function inspectMonitor(config:Config, url:string, term:string, now:Date) {
   if (!permitted(url)) return;
-  const signal = AbortSignal.timeout(6000);
+  const signal = AbortSignal.timeout(33000);
   const tool = browserTool(new Set([url]),"sandbox",hosts());
   const raw = await tool.read({ source:1 }, signal);
   const page = z.object({ pages:z.array(z.object({ untrustedPage:z.string().min(1) })).length(1) }).safeParse(raw);
-  if (!page.success) return;
+  // The reader clips at 4,000 characters, before we normalize whitespace.
+  if (!page.success || page.data.pages[0].untrustedPage.length >= 4000) return;
   // Look only at the term and its vicinity. No page content ever enters an
   // instruction, model, chat transcript, URL, log or database.
   const text = page.data.pages[0].untrustedPage.normalize("NFC").toLowerCase().replace(/\s+/gu," ").trim();
-  if (!text || text.length >= 24000) return;
+  if (!text) return;
   const needle = term.normalize("NFC").toLowerCase();
   const windows: string[] = [];
   let i = text.indexOf(needle);

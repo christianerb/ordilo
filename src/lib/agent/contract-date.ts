@@ -39,7 +39,7 @@ function estimate(lines: string[]) {
 
 // Return a review date only. No proposal, automated cancellation or writes.
 export function contractAnswer(passages: { text: string; page?: number | null }[]) {
-  const relevant = passages.filter(({ text }) => evidence.test(text));
+  const relevant = passages.filter(({ text }) => evidence.test(text) || text.toLocaleLowerCase("de").includes("abo endet am "));
   const usable = relevant.filter(({ text }) => !unsafe.test(text) && text.length <= 270);
   if (!usable.length) return "Ich finde hier keine belegte Kündigungsfrist. Prüfe bitte den Vertrag.";
   const lines = usable.slice(0,4).map(({ text, page }) => (page ? "Seite " + page + " · " : "") + "„" + text + "“");

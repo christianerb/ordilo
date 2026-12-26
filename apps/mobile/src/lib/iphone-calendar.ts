@@ -30,7 +30,10 @@ async function push(link: Link, operation: "start" | "refresh") {
       start: new Date(e.startDate).toISOString(), end: new Date(e.endDate).toISOString(),
       title: (e.title ?? "").slice(0,100), allDay: !!e.allDay,
     }));
-  await send({ binding: link.binding, device: link.device, operation, data: { from, until, events } });
+  events.sort((a, b) => a.start.localeCompare(b.start));
+  const incompleteFrom = events[80]?.start;
+  await send({ binding: link.binding, device: link.device, operation,
+    data: { from, until, events: events.slice(0, 80), incompleteFrom } });
 }
 
 export async function connectPhone(user: string, family: string, binding: string) {
