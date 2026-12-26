@@ -15,7 +15,7 @@ const examples = [
     next: "Eine Woche später",
     laterMessage: "Wann hat Mia Schwimmen?",
     laterReply: (hour: number) => `Donnerstags um ${hour} Uhr.`,
-    note: "Frag Ordilo jederzeit, was es sich für euch gemerkt hat.",
+    note: "Mit deiner Freigabe merkt sich Ordilo die Trainingszeit von selbst. Eine normale Nachricht reicht.",
     guide: "familienwissen-whatsapp",
     link: "Was sich Ordilo merkt und wie du es änderst",
   },
@@ -167,7 +167,7 @@ export function AgentDemo() {
               <p className="max-w-[89%] self-end rounded-[19px] rounded-br-[5px] bg-[#ddf3ce] px-4 py-3">
                 {example.message ?? (
                   <>
-                    Merk dir: Mia hat donnerstags um{" "}
+                    Mia hat jetzt donnerstags um{" "}
                     <label className="relative inline-flex items-center gap-0.5 font-semibold underline decoration-[#153e35]/40 underline-offset-4 focus-within:ring-2">
                       {hour} Uhr{" "}
                       <ChevronDown aria-hidden="true" className="size-4" />

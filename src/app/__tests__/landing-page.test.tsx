@@ -32,7 +32,7 @@ describe("LandingPage", () => {
       "#whatsapp",
     );
     expect(
-      screen.getByText(/Merk dir: Mia hat donnerstags/, {
+      screen.getByText(/Mia hat jetzt donnerstags/, {
         selector: "#whatsapp p",
       }),
     ).toBeDefined();

@@ -24,16 +24,16 @@ export const agentGuides: Guide[] = [
       "Wo liegt die Schwimmbrille? Wann ist Training? So kannst du Familieninfos im Chat speichern, nachfragen, Fehler korrigieren und private Notizen abgrenzen.",
     updated: "2026-12-26",
     answer:
-      "Mit deiner Freigabe kann sich Ordilo zum Beispiel Trainingszeiten, Vorlieben oder Ablageorte aus euren WhatsApp-Nachrichten merken. Diese Angaben können auch anderen in eurer Familie helfen. Mit „Was hast du dir gemerkt?“ kannst du nachsehen, was Ordilo über euch weiß.",
+      "Mit deiner Freigabe merkt sich Ordilo Trainingszeiten, Vorlieben oder Ablageorte direkt aus euren WhatsApp-Nachrichten. Du schreibst oder sprichst ganz normal. Diese Angaben können auch anderen in eurer Familie helfen. Mit „Was hast du dir gemerkt?“ kannst du nachsehen, was Ordilo über euch weiß.",
     sections: [
       {
         id: "schwimmen",
         title: "Wie merkt sich Ordilo, wann mein Kind Schwimmen hat?",
         body: `Am Beckenrand kommt die Nachricht, dass sich die Trainingszeit ändert. Eine Woche später möchte jemand anders das Kind bringen. Statt den Hinweis im Chatverlauf zu suchen, könnt ihr Ordilo fragen. So sieht das am erfundenen Beispiel von Mia aus.
 
-1. Schreib „Merk dir: Mia hat donnerstags um 15 Uhr Schwimmen.“
-2. Warte auf die Bestätigung und frag „Wann hat Mia Schwimmen?“
-3. Wechselt der Kurs, schreib **Ändere Notiz „Mia hat donnerstags um 15 Uhr Schwimmen“ in „Mia hat mittwochs um 16 Uhr Schwimmen“**.
+1. Schreib „Mia hat jetzt donnerstags um 15 Uhr Schwimmen.“
+2. Ordilo merkt sich die Zeit von selbst. Eine Woche später fragst du „Wann hat Mia Schwimmen?“
+3. Wenn der Kurs wechselt, frag „Was hast du dir gemerkt?“ und korrigiere die alte Zeit.
 4. Frag noch einmal nach. So merkst du, ob noch eine alte Zeit im Umlauf ist.
 
 Eine Änderung in der Notiz verschiebt keinen bereits eingetragenen Termin. Prüft den Kalender separat und informiert alle, die Mia abholen.`,

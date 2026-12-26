@@ -41,7 +41,7 @@ const faqItems = [
   {
     question: "Was merkt sich Ordilo aus WhatsApp?",
     answer:
-      "Mit deiner Freigabe kann sich Ordilo Angaben aus Nachrichten für eure Familie merken, etwa Trainingszeiten oder wo die Schwimmbrille liegt. Frag „Was hast du dir gemerkt?“ und prüfe die Antwort. Eine persönliche Textnotiz mit „Privat:“ bleibt auf diese WhatsApp-Verbindung beschränkt.",
+      "Mit deiner Freigabe merkt sich Ordilo wichtige Infos aus euren Nachrichten von selbst, etwa Trainingszeiten oder wo die Schwimmbrille liegt. Frag „Was hast du dir gemerkt?“ und prüfe die Antwort. Eine persönliche Textnotiz mit „Privat:“ bleibt auf diese WhatsApp-Verbindung beschränkt.",
   },
   {
     question: "Kann Ordilo für mich im Internet suchen?",
@@ -739,11 +739,11 @@ export function LandingPage() {
               className="landing-mascot-static mx-auto text-[var(--petrol)]"
             />
             <h2 className="mx-auto mt-5 max-w-xl text-3xl font-semibold leading-tight tracking-[-0.03em] sm:text-5xl">
-              Was soll sich Ordilo für euch merken?
+              Euer Elefantengedächtnis in WhatsApp
             </h2>
             <p className="mx-auto mt-4 max-w-md text-base leading-relaxed text-[var(--mist-dark)]">
-              Probiert es im Chat mit „Merk dir: Mia hat donnerstags um 15 Uhr
-              Schwimmen.“
+              „Mia hat jetzt donnerstags um 15 Uhr Schwimmen.“ So eine
+              Nachricht reicht. Ordilo merkt sich die neue Zeit von selbst.
             </p>
             <a
               href="#verbinden"
