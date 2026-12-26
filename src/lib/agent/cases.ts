@@ -18,6 +18,10 @@ const entry = z.strictObject({
 });
 
 export const caseBook = z.strictObject({
+  autonomy: z.number().int().min(1).max(4).optional(),
+  preview: z.strictObject({
+    title: z.string().min(1).max(120), goal: z.boolean(), until: z.iso.datetime(),
+  }).optional(),
   last: z.number().int().nonnegative(),
   entries: z.array(entry).max(16),
 });
@@ -25,6 +29,10 @@ export const caseBook = z.strictObject({
 export function caseCommand(input: string) {
   const text = input.trim().replace(/^bitte\s+/iu, "");
   const kind = "cases" as const;
+  const mode = /^(?:meine |auftrags[ -]?)?autonomie(?: (?:stufe )?([1-4]))?[?!.]*$/iu.exec(text);
+  if (mode) return { kind, action: "mode", level: mode[1] ? Number(mode[1]) : undefined } as const;
+  const preview = /^(?:auftragsentwurf|plan) (zeigen|übernehmen|verwerfen)[.!]?$/iu.exec(text);
+  if (preview) return { kind, action: "preview", operation: preview[1].toLowerCase() } as const;
   const goal = /^(?:neues ziel|mein ziel|ziel)\s*:\s*([\s\S]*)$/iu.exec(text);
   if (goal) return { kind, action: "create", title: goal[1].trim().normalize("NFC"), goal: true } as const;
   if (/^(?:zeige? (?:mir )?)?meine ziele[?!.]*$/iu.test(text))
@@ -78,6 +86,7 @@ function due(item: Case, day: string) {
 // Repeat weekly from the requested date until the user snoozes, stops or closes.
 // Never put a case title into a template or lock-screen preview.
 export function caseCheckIn(memory: Memory, day: string) {
+  if (memory.cases?.autonomy === 1) return "";
   if (memory.cases?.entries.some(item => item.once && item.review === day && !item.closed))
     return "Du wolltest heute über etwas nachdenken. Mit „Fällige Vorgänge“ siehst du deine Rückfrage und weitere offene Punkte.\n\n";
   const match = memory.cases?.entries.some(item => !item.once && due(item, day) &&
@@ -102,12 +111,44 @@ function goalSummary(item: Case) {
 }
 
 export function editCases(memory: Memory, cmd: NonNullable<ReturnType<typeof caseCommand>>, now: Date): { text: string; next?: Memory } {
-  const book = memory.cases ?? { last: 0, entries: [] };
+  const book: z.infer<typeof caseBook> = memory.cases ?? { last: 0, entries: [] };
   const today = berlinDay(now);
   const next = (entries: typeof book.entries, last = book.last): Memory => ({
-    ...memory, cases: { last, entries },
+    ...memory, cases: { ...book, last, entries },
   });
+  const levels = [
+    "1 · Fragen beantworten, neue Aufträge und Rückfragen pausieren",
+    "2 · Schritte vorschlagen, ohne den Auftrag zu speichern",
+    "3 · Einen privaten Entwurf zur Übernahme vorbereiten",
+    "4 · Ausdrücklich übergebene Aufträge privat planen und im aktivierten Morgenbriefing nachfassen",
+  ];
+  const mode = book.autonomy ?? 4;
+  const summary = (title: string, goal: boolean) => {
+    const steps = goal ? delegationSteps(title) : [];
+    return [title, ...steps.map((step,i) => (i+1) + ". " + step),
+      ...(steps.length ? [] : [goal ? "Lege zuerst fest, woran du den Erfolg erkennst." : "Prüfe, wann du zuletzt nachgefragt hast."])].join("\n");
+  };
   switch (cmd.action) {
+    case "mode": {
+      const current = cmd.level ?? mode;
+      const text = ["Private Aufträge · Stufe " + current, ...levels, "Wechseln mit „Autonomie 2“. " +
+        "Das betrifft „Übernimm“ und „Ich warte auf“. Dokumentablage und Freigaben bleiben gleich. Ich buche und verschicke nichts für dich."].join("\n");
+      if (current === mode) return { text };
+      return { text: text + (book.preview ? "\nDer bisherige Entwurf wurde verworfen." : ""),
+        next: { ...memory, cases: { ...book, autonomy: current, preview: undefined } } };
+    }
+    case "preview": {
+      const draft = book.preview;
+      if (!draft || mode !== 3 || Date.parse(draft.until) <= now.getTime()) return { text: "Es gibt keinen aktuellen Entwurf.",
+        ...(draft ? { next: { ...memory, cases: { ...book, preview: undefined } } } : {}) };
+      if (cmd.operation === "zeigen") return { text: summary(draft.title,draft.goal) + "\n„Plan übernehmen“ oder „Plan verwerfen“." };
+      const cleared = { ...memory, cases: { ...book, preview: undefined } };
+      if (cmd.operation === "verwerfen") return { text: "Entwurf verworfen.", next: cleared };
+      const accepted = editCases({ ...memory, cases: { ...book, preview: undefined, autonomy: 4 } },
+        { kind: "cases", action: draft.goal ? "delegate" : "waiting", title: draft.title }, now);
+      if (!accepted.next?.cases) return { text: accepted.text, next: cleared };
+      return { text: accepted.text, next: { ...memory, cases: { ...accepted.next.cases, autonomy: 3 } } };
+    }
     case "goalHelp": return { text: goalHelp };
     case "checkHelp": return { text: checkHelp };
     case "namedStep":
@@ -125,6 +166,7 @@ export function editCases(memory: Memory, cmd: NonNullable<ReturnType<typeof cas
     }
     case "waiting":
     case "delegate": {
+      if (mode === 1) return { text: "Neue Aufträge sind pausiert. Mit „Autonomie“ siehst du deine Einstellungen." };
       if (/^(?:das|es|das für mich|für mich)$/iu.test(cmd.title) || cmd.title.includes("?"))
         return { text: "Was genau soll ich für dich planen? Schreib zum Beispiel „Übernimm für mich den Sommerurlaub“." };
       const goal = cmd.action === "delegate";
@@ -132,6 +174,15 @@ export function editCases(memory: Memory, cmd: NonNullable<ReturnType<typeof cas
         ? { kind: "cases", action: "create", title: cmd.title, goal: true }
         : { kind: "cases", action: "create", title: cmd.title }, now);
       if (!added.next?.cases) return added;
+      if (mode === 2) return { text: "Vorschlag für " + summary(cmd.title, goal) + "\nIch habe keinen Auftrag angelegt." };
+      if (mode === 3) {
+        if (book.preview && Date.parse(book.preview.until) > now.getTime())
+          return { text: "Du hast noch einen Entwurf. Schreib „Plan zeigen“, „Plan verwerfen“ oder „Plan übernehmen“." };
+        const preview = { title: cmd.title, goal, until: new Date(now.getTime() + 7 * 86400000).toISOString() };
+        return { text: "Privater Entwurf, 7 Tage gültig · " + summary(cmd.title,goal) +
+          "\nMit „Plan übernehmen“ starten und im aktiven Morgenbriefing wöchentlich nachfassen. Oder „Plan verwerfen“.",
+          next: { ...memory, cases: { ...book, preview } } };
+      }
       const { entries, last } = added.next.cases;
       const steps = goal ? delegationSteps(cmd.title).map(title => ({ title })) : undefined;
       const item = { ...entries[entries.length - 1], steps };
@@ -144,6 +195,7 @@ export function editCases(memory: Memory, cmd: NonNullable<ReturnType<typeof cas
       };
     }
     case "checkIn": {
+      if (mode === 1) return { text: "Rückfragen sind pausiert. Mit „Autonomie“ siehst du deine Einstellungen." };
       if (cmd.days > 365 || !cmd.title || cmd.title.length > 120 || unsafe.test(cmd.title)) return { text: checkHelp };
       const added = editCases(memory, { kind: "cases", action: "create", title: cmd.title }, now);
       if (!added.next?.cases) return added;
@@ -222,6 +274,7 @@ export function editCases(memory: Memory, cmd: NonNullable<ReturnType<typeof cas
         " erledigt“, sobald es so weit ist. Für eine Rückfrage im Morgenbriefing schreib „Vorgang " + id + " in 7 Tagen nachfragen“.", next: next([...book.entries, { id, title, opened: today }], id) };
     }
     case "review": {
+      if (mode === 1 && cmd.days) return { text: "Rückfragen sind pausiert. Mit „Autonomie“ siehst du deine Einstellungen." };
       const item = book.entries.find(i => i.id === cmd.id);
       if (!item || (cmd.goal && !item.steps) || item.closed) return { text: "Diesen offenen Vorgang finde ich nicht. Schreib „Offene Vorgänge“." };
       if (cmd.days > 365) return { text: "Wähle bitte höchstens 365 Tage." };
