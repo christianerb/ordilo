@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { berlinDay } from "@/lib/berlin-date";
-import { assignment, delegationSteps } from "./delegation";
 import type { Memory } from "./memory";
 import { goalTemplate, templateHelp } from "./goal-templates";
+import { assignment, delegationSteps } from "./delegation";
 
 const entry = z.strictObject({
   id: z.number().int().positive(),
