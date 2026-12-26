@@ -21,6 +21,8 @@ import { resolveFamilyIntent, resolveFollowUp } from "@/lib/agent/family-intent"
 import { aboutName } from "@/lib/agent/family-context";
 import { memoryCommand } from "@/lib/agent/memory";
 import { checkpoint, researchSteps, researchCommand, researchJob } from "./background";
+import { berlinDay } from "@/lib/berlin-date";
+import { firstStep, stepRequest } from "@/lib/agent/first-step";
 import { socialTurn, socialReply, socialDepth, correction } from "@/lib/agent/voice";
 import { memoryStore } from "./memory";
 import { directReply, missingTaskTime, timedTaskRequest } from "@/lib/agent/replies";
@@ -277,6 +279,20 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     const sources = pending?.data ?? [];
     if (history?.error || pending?.error) throw new PlanningError("Context unavailable");
     const context = history?.data ? readContext(config, job.binding, auth, history.data) : undefined;
+    const step = conversational && !msg.context && !msg.forwarded && !msg.run && !msg.part &&
+      !msg.afterFile && !job.research_parent && !unlinkedFileQuestion && stepRequest(msg.text);
+    const offered = context?.social?.firstStepDay;
+    if (step && (step === "today" || offered)) {
+      const now = new Date(job.received_at);
+      if (step !== "today") {
+        if (sources.length) return reply(buttonHint);
+        if (step === "decline") return reply("Alles gut.");
+        if (offered !== berlinDay(now)) return reply("Das war noch die Liste von gestern.");
+      }
+      const currentProfile = profile ?? await memoryStore(client, config, job, auth).profile();
+      return { private: true, conversational: true, memoryRevision: currentProfile.personalRevision ?? undefined,
+        contextRevision: currentProfile.contextRevision ?? undefined, ...await firstStep(reads, now) };
+    }
     if (shortAck && (sources.length > 0 || !context?.exchange)) return reply(buttonHint);
     if (conversational && !msg.part && !job.research_parent && /^(?:bitte )?(?:rückgängig|mach das rückgängig|undo)[.!]?$/iu.test(msg.text)) {
       if (!source.reply_to) return reply("Antworte mit „Rückgängig“ direkt auf meinen ursprünglichen Änderungsvorschlag.");
@@ -617,8 +633,13 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       const exchange = prior?.exchange;
       const age = exchange?.received ? Date.parse(job.received_at) - Date.parse(exchange.received) : Infinity;
       const depth=socialDepth(social,prior?.social);
-      return {...reply(socialReply(social,prefs,depth)),
-        refs:{...(age >= 0 && age < 30*60_000 && exchange && !exchange.holiday ? {exchange} : {}),social:{turn:social,depth},visible:[],more:false,filter:{from:null,through:null,match:null}}};
+      // Only a reserved follow-up can check live proposal state. Avoid a second question after a draft.
+      const offer = social === "overwhelmed" && depth === 1 && !unlinkedFileQuestion &&
+        !history.error && !prior?.draftTitle && !prior?.undo && !prior?.pending;
+      const firstStepDay = offer ? berlinDay(new Date(job.received_at)) : undefined;
+      const answer = offer ? "Soll ich dir eine Sache von der Liste für heute raussuchen?" : socialReply(social,prefs,depth);
+      return {...reply(answer),
+        refs:{...(age >= 0 && age < 30*60_000 && exchange && !exchange.holiday ? {exchange} : {}),social:{turn:social,depth,firstStepDay},visible:[],more:false,filter:{from:null,through:null,match:null}}};
     }
     const local = enabled && !conversational && directReply(msg.text);
     if (local) return reply(local);

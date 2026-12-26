@@ -17,13 +17,21 @@ Die Tests nutzen den deutschen Gesprächsplaner direkt. Sie speichern je Person 
 | Brot ist gekauft. | Es erscheint weder im nächsten persönlichen Einkaufshinweis noch als Vorschlag für die andere Person. |
 | Niemand hat Reis eingetragen. Später ergänzt Anna 500 g. | Erst Unsicherheit benennen. Danach die eingetragene Menge mit ihrer Quelle angeben. |
 
+## Ein Schritt für heute
+
+    npm run test -- src/lib/agent/__tests__/first-step.test.ts src/lib/whatsapp/__tests__/dialog.test.ts
+
+„Ich hab den Überblick verloren“ und danach „Ja“ testen wir mit dem tatsächlich erzeugten, verschlüsselten Angebot. Die Antwort darf genau eine offene Aufgabe von heute enthalten. Die Liste wird beim Antworten erneut gelesen. Ein Nein beendet das Angebot. Eine Bestätigung per Text kann keine Aufgabe ändern. Der signierte Webhook-Test in der CI ändert die Liste zwischen beiden Nachrichten und prüft die Zustellung an den simulierten Empfänger.
+
 ## Freie Gespräche
 
     ORDILO_FAMILY_TONE=1 npm run test -- src/lib/agent/__tests__/family-tone.test.ts
 
-Für die acht synthetischen Gespräche wird ein kostenpflichtiger OpenAI-Zugang über OPENAI_API_KEY benötigt. Außerhalb der CI zeigt ORDILO_INSPECT_TONE=1 die synthetischen Dialoge und die jeweilige Prüffrage. Für jeden Lauf die Modellversion und den Commit festhalten. Auf mindestens drei Durchläufe und verschiedene Formulierungen achten. Der Test simuliert kurze Antworten ohne Emojis. Das Team sollte zusätzlich freie Gespräche auf echten Geräten mit den persönlichen Einstellungen prüfen.
+Für die zwölf synthetischen Gespräche wird ein kostenpflichtiger OpenAI-Zugang über OPENAI_API_KEY benötigt. Außerhalb der CI zeigt ORDILO_INSPECT_TONE=1 die synthetischen Dialoge und die jeweilige Prüffrage. Für jeden Lauf die Modellversion und den Commit festhalten. Auf mindestens drei Durchläufe und verschiedene Formulierungen achten. Der Test simuliert kurze Antworten ohne Emojis. Das Team sollte zusätzlich freie Gespräche auf echten Geräten mit den persönlichen Einstellungen prüfen.
 
-Zu den Fällen gehören der Wechsel vom Witz zum Ernst, reine Anteilnahme, Überforderung, Zeitdruck, Widerspruch bei einem Rechenfehler, eine verworfene Idee, ein offener Termin und ein korrigierter Plan. Die Wortprüfungen sind Warnsignale. Sie können Verneinungen übersehen und gute Varianten ablehnen. Bei Auffälligkeiten immer den ganzen Dialog lesen.
+Zu den Fällen gehören der Wechsel vom Witz zum Ernst, reine Anteilnahme, Überforderung, Zeitdruck, Widerspruch bei einem Rechenfehler, eine verworfene Idee, ein offener Termin und ein korrigierter Plan. Die vier zusätzlichen Gespräche prüfen einen geänderten Eingang, einen Luftkuss am ersten Schultag, eine unbestätigte Abholung und eine zu knappe Verbindung zur Fähre. Bei einem Vergleich von Gesprächsregeln den bisherigen Verlauf in beiden Versionen gleich halten. Einen solchen Einzelvergleich separat vom freien Gespräch mit selbst erzeugten Zwischenantworten auswerten.
+
+Die Wortprüfungen sind Warnsignale. Sie können Verneinungen übersehen und gute Varianten ablehnen. Bei Auffälligkeiten immer den ganzen Dialog lesen.
 
 ## Blind lesen
 

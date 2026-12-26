@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { conversation, day, received, tomorrow } from "@/lib/ai/evals/agent-dialog";
+import { conversation, day, fixtureTask, received, tomorrow } from "@/lib/ai/evals/agent-dialog";
 import {storeContext} from "../context";
 import { dialog } from "../dialog";
 import { understand } from "../intent";
@@ -151,6 +151,86 @@ it("handles simple greetings locally without charging a planning turn", async ()
   expect((await text("Hey"))?.text).not.toBe(first?.text);
   expect(calls()).not.toContain("wa_reserve");
   expect(understand).not.toHaveBeenCalled();
+});
+
+async function offerStep(pending: string[] = []) {
+  enableConversationPilot();
+  const offer = await text("Ich hab gerade den Überblick verloren.");
+  expect(offer?.text).toBe("Soll ich dir eine Sache von der Liste für heute raussuchen?");
+  expect(calls()).not.toContain("channel_tasks");
+  const sealed = storeContext(config, job.binding, job.event_key, auth, offer!.refs!);
+  const revision = randomUUID();
+  rpc.mockClear().mockImplementation(async (name) => {
+    if (name === "wa_reserve") return { data: {} };
+    if (name === "wa_memory_read") return { data: { revision, sealed: null } };
+    if (name === "wa_agent_context") return { data: { source: job.event_key, sealed } };
+    if (name === "wa_revision_sources") return { data: pending };
+    if (name === "channel_tasks")
+      return {
+        data: {
+          tasks: [
+            fixtureTask(1, "Wäsche", "2026-12-16"),
+            fixtureTask(2, "Klavier um 12:45", "2026-12-16"),
+            fixtureTask(3, "Lina um 14 Uhr abholen", "2026-12-16"),
+          ],
+          nextOffset: null,
+        },
+      };
+    throw Error("Unexpected RPC " + name);
+  });
+  return revision;
+}
+
+it.each(["Ja", "Okay!", "Ja, bitte.", "Nur den ersten Schritt bitte."])(
+  "answers %s after the actual local offer with just one live task",
+  async (value) => {
+    const revision = await offerStep();
+    const result = await text(value);
+    expect(result).toMatchObject({
+      private: true,
+      conversational: true,
+      memoryRevision: revision,
+      text: "Lina um 14 Uhr abholen.",
+    });
+    expect(result?.refs?.visible).toEqual([fixtureTask(3, "Lina um 14 Uhr abholen", "2026-12-16")]);
+    expect(result?.refs?.more).toBe(true);
+    expect(rpc.mock.calls.filter(([name]) => name === "channel_tasks")).toEqual([
+      [
+        "channel_tasks",
+        expect.objectContaining({
+          operation: "tasks.list",
+          input: expect.objectContaining({ from: "2026-12-16", through: "2026-12-16", status: "open" }),
+        }),
+      ],
+    ]);
+    expect(understand).not.toHaveBeenCalled();
+  },
+);
+it.each(["Nein", "Lieber nicht", "Ich wollte das nur loswerden."])(
+  "respects %s without more work",
+  async (value) => {
+    await offerStep();
+    expect((await text(value))?.text).toBe("Alles gut.");
+    expect(calls()).not.toContain("channel_tasks");
+  },
+);
+it("never treats a new pending proposal as an acceptance", async () => {
+  await offerStep(["pending"]);
+  expect((await text("Ja"))?.text).toContain("Button");
+  expect(calls()).not.toContain("channel_tasks");
+});
+it("does not apply an offer to a different Berlin day or quoted message", async () => {
+  await offerStep();
+  const msg = { command: "text" as const, to: config.number, text: "Ja" };
+  const next = await dialog(client, config, { ...job, received_at: "2026-12-16T23:01:00Z" }, auth, msg);
+  expect(next?.text).toContain("gestern");
+  await dialog(client, config, job, auth, { ...msg, context: "quote" });
+  expect(calls()).not.toContain("channel_tasks");
+});
+it("answers a direct question without requiring an offer", async () => {
+  enableConversationPilot();
+  expect((await text("Welche Aufgabe soll ich heute zuerst machen?"))?.text).toContain("nichts mehr");
+  expect(calls()).toContain("channel_tasks");
 });
 
 it("passes short Ja/Ok replies to conversation when no button proposal is pending", async () => {

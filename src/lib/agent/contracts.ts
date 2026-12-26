@@ -31,7 +31,7 @@ export const references = z.strictObject({
   fileQuery: z.strictObject({
     term: z.string().min(3).max(160), seen: z.array(z.uuid()).max(20),
   }).optional(),
-  social:z.strictObject({turn:z.enum(["hello","thanks","overwhelmed"]),depth:z.number().int().min(1).max(5)}).optional(),
+  social:z.strictObject({turn:z.enum(["hello","thanks","overwhelmed"]),depth:z.number().int().min(1).max(5),firstStepDay:z.iso.date().optional()}).optional(),
   welcome:z.strictObject({graph:z.string().regex(/^[a-f0-9]{64}$/),memory:z.uuid().nullable(),
     members:z.array(z.uuid()).min(1).max(2)}).optional(),
   familyFocus: z.strictObject({

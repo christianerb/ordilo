@@ -56,9 +56,12 @@ export function taskTools(reads: TaskReads, allowed: boolean) {
   function search(filter:Pick<Intent,"from"|"through"|"match">,reserveGet=false) {
     return scan(filter,reserveGet);
   }
-  async function dayTitles(day:string) {
+  async function dayTasks(day:string) {
     const page=await scan({from:day,through:day,match:null},false,300);
-    return page?.visible.filter(task=>task.due_date===day).map(task=>task.title);
+    return page && { visible: page.visible.filter(task=>task.due_date===day), more: page.more };
   }
-  return { search, current, dayTitles };
+  async function dayTitles(day:string) {
+    return (await dayTasks(day))?.visible.map(task=>task.title);
+  }
+  return { search, current, dayTasks, dayTitles };
 }

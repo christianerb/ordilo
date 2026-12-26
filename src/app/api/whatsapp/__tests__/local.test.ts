@@ -756,6 +756,25 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
     await send({ type: "text", text: { body: "Offene Aufgaben" } });
     expect(replies.at(-1)?.text?.body).toBe("• Post · 01.01.2027\n• TÜV · 04.01.2027");
     flow.passed("Aufgaben anlegen", 2);
+
+    // Carry the actual encrypted offer through the signed webhook and outbox.
+    // The family changes today's list between the question and its answer.
+    vi.stubEnv("ORDILO_AGENT_WHATSAPP", "1");
+    vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", binding.data);
+    vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", number);
+    vi.stubEnv("ORDILO_AGENT_LOOP", "1");
+    await send({ type: "text", text: { body: "Ich hab den Überblick verloren" } });
+    expect(replies.at(-1)?.text?.body).toContain("eine Sache von der Liste");
+    await session.from("tasks").update({ title: "Wecker um 23:59 stellen", due_date: berlinDay() })
+      .eq("id", task.data.id).throwOnError();
+    await send({ type: "text", text: { body: "Ja" } });
+    expect(replies.at(-1)?.text?.body).toBe("Wecker um 23:59 stellen.");
+    expect(replies.at(-1)?.interactive).toBeUndefined();
+    await session.from("tasks").update({ title: "TÜV", due_date: "2027-01-04" })
+      .eq("id", task.data.id).throwOnError();
+    vi.stubEnv("ORDILO_AGENT_LOOP", "0");
+    vi.stubEnv("ORDILO_AGENT_WHATSAPP", "0");
+    vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", "");
     await admin.from("tasks").insert({ family_id: family, title: "TÜV", confirmed: true, due_date: "2027-02-02" }).throwOnError();
     for (const [index, body] of ["TÜV und Post", "Post und TÜV"].entries()) {
       const start = replies.length;
