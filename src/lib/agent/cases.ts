@@ -3,9 +3,9 @@ import { z } from "zod";
 import { calendarRule, changeRules, ruleSet } from "./calendar-rules";
 import { berlinDay } from "@/lib/berlin-date";
 import { subscriptionCommand, subscriptions, changeCosts } from "./subscription-costs";
-import { assignment, delegationSteps } from "./delegation";
 import type { Memory } from "./memory";
 import { goalTemplate, templateHelp } from "./goal-templates";
+import { assignment, delegationSteps } from "./delegation";
 
 const entry = z.strictObject({
   id: z.number().int().positive(),
