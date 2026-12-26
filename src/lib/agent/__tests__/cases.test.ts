@@ -61,3 +61,30 @@ it("snoozes by local calendar day across DST, stops and never revives a cancelle
   expect(send("Vorgang 1 in 2 Wochen nachfragen", closed).next).toBeUndefined();
   expect(send("Vorgang 1 wieder öffnen", closed).next?.cases?.entries[0].review).toBeUndefined();
 });
+
+it("tracks goals until explicit completion and never shares the steps", () => {
+  const opened = send("Neues Ziel: Umzug").next!;
+  const plan = send("Ziel 1 Schritte: Anrufen; Kartons besorgen", opened).next!;
+  expect(splitMemory(plan).shared).toEqual({ version: 1, notes: start.notes });
+  expect(send("Wie weit bin ich mit Ziel 1?", plan).text).toContain("Als Nächstes: Anrufen");
+  const called = send("Ziel 1 Schritt 1 erledigt", plan).next!;
+  expect(send("Meine Ziele", called).text).toContain("1/2");
+  expect(send("Vorgang 1 erledigt", called).next).toBeUndefined();
+  const ready = send("Ziel 1 Schritt 2 erledigt", called).next!;
+  expect(send("Ziel 1", ready).text).toContain("Ist das Ziel erreicht?");
+  const done = send("Ziel 1 erledigt", ready).next!;
+  expect(send("Ziel 1 Schritt 2 wieder öffnen", done).next).toBeUndefined();
+  const reopened = send("Ziel 1 wieder öffnen", done).next!;
+  const changed = send("Ziel 1 Schritt 2 wieder öffnen", reopened).next!;
+  expect(send("Was fehlt noch bei Ziel 1?", changed).text).toContain("Als Nächstes: Kartons");
+  expect(send("Ziel 1 löschen", changed).next?.cases?.entries).toEqual([]);
+});
+
+it("rejects ambiguous or unsafe step batches as a whole and checks the record type", () => {
+  const goal = send("Ziel: Urlaub").next!;
+  for (const titles of ["A; a", "Anruf; PIN 1234", "A;;B", "a;".repeat(12)])
+    expect(send("Ziel 1 Schritte: " + titles, goal).next).toBeUndefined();
+  const waiting = send("Warte auf: Kaution").next!;
+  expect(send("Ziel 1 löschen", waiting).next).toBeUndefined();
+  expect(send("Ziel 1 Schritt: Test", waiting).next).toBeUndefined();
+});
