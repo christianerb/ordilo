@@ -66,6 +66,7 @@ export const command = z.discriminatedUnion("type", [
   }),
   z.strictObject({ type: z.enum(["swap", "lock", "cook", "clear"]), ...position }),
   z.strictObject({ type: z.literal("recipe"), value: recipe.omit({ id: true }) }),
+  z.strictObject({ type: z.literal("checked"), id: label, diet: foodRules.shape.diet }),
   z.strictObject({ type: z.literal("review"), value: feedback }),
 ]);
 export type Command = z.infer<typeof command>;
@@ -201,6 +202,13 @@ export function apply(p: Planner, c: Command, ctx: Context): string {
     case "recipe":
       p.recipes.push({ ...c.value, id });
       return "Rezept im Familienkochbuch gespeichert.";
+    case "checked": {
+      const recipe = p.recipes.find((r) => r.id === c.id);
+      if (!recipe) throw new WeekError("Öffne erst dein eigenes Rezept.");
+      recipe.checked = true;
+      recipe.suitable = c.diet;
+      return "Deine Prüfung ist vermerkt. Bei Allergien auch die Produktetiketten prüfen.";
+    }
     case "review":
       if (!findRecipe(p, c.value.recipe)) throw new WeekError("Rezept nicht gefunden.");
       p.reviews = [...p.reviews.filter((f) => f.recipe !== c.value.recipe), c.value];
