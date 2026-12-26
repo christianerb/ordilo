@@ -10,6 +10,9 @@ import { whatsappSilence as silence } from "@/lib/whatsapp/__tests__/voice-fixtu
 import { berlinDay, nextBerlinMidnight } from "@/lib/berlin-date";
 import { POST } from "../webhook/route";
 import { digest, whatsappConfig } from "@/lib/whatsapp/config";
+import { runPendingJobs } from "@/lib/jobs";
+import { runOcr } from "@/lib/ai/ocr";
+import { runExtraction } from "@/lib/ai/extraction";
 import { drainWhatsApp } from "@/lib/whatsapp/worker";
 import { createClient as adminClient } from "@/lib/supabase/admin";
 import { appendFileSync } from "node:fs";
@@ -33,6 +36,12 @@ let followUp = false;
 let recallTool:"memorySource"|"personalDetail"|undefined;
 const householdChecks:string[]=[];
 let transcript = "Wann geht es los?";
+vi.mock("@/lib/ai/ocr", async importOriginal => ({
+  ...await importOriginal<typeof import("@/lib/ai/ocr")>(), runOcr: vi.fn(),
+}));
+vi.mock("@/lib/ai/extraction", async importOriginal => ({
+  ...await importOriginal<typeof import("@/lib/ai/extraction")>(), runExtraction: vi.fn(),
+}));
 vi.mock("next/server", () => ({ after: vi.fn() }));
 vi.mock("@/lib/analytics/api-usage", () => ({
   withUsageScope: (_scope: unknown, run: () => unknown) => run(),
@@ -51,12 +60,16 @@ vi.mock("@/lib/analytics/api-usage", () => ({
       return modelFetch(_url,{...init,redirect:"error"});
     }
     if (String(_url).endsWith("/embeddings")) {
-      const embedding = Array.from({ length: 1536 }, (_, index) =>
-        Number(index === (String(request.input).includes("Schulveranstaltung") ? 0 : 1)));
-      const value = request.encoding_format === "base64"
-        ? Buffer.from(Float32Array.from(embedding).buffer).toString("base64")
-        : embedding;
-      return Response.json({ object: "list", data: [{ object: "embedding", index: 0, embedding: value }] });
+      const inputs: string[] = Array.isArray(request.input) ? request.input : [request.input];
+      const data = inputs.map((text, index) => {
+        const axis = /Schulveranstaltung|Der Elternabend beginnt/.test(text) ? 0 : 1;
+        const vector = Array.from({ length: 1536 }, (_, i) => Number(i === axis));
+        const embedding = request.encoding_format === "base64"
+          ? Buffer.from(Float32Array.from(vector).buffer).toString("base64")
+          : vector;
+        return { object: "embedding", index, embedding };
+      });
+      return Response.json({ object: "list", data });
     }
     expect(request.store).toBe(false);
     if (measuring) {
@@ -226,6 +239,7 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
   let recordings = 0;
   const receipts: unknown[] = [];
   let downloads = 0;
+  let stored: { url: string; bytes: Buffer } | undefined;
   const replies: { interactive?: { action: { buttons: { reply: { id: string } }[] } }; text?: { body: string } }[] = [];
   let failWelcome=onboarding;
   vi.stubGlobal("fetch", (input: string, init?: RequestInit) => {
@@ -248,7 +262,15 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
       return new Response(bytes);
     }
     if (String(input).includes("/98765?phone_number_id=")) return Response.json({ ...media, url: download, file_size: bytes.length });
-    if (String(input).startsWith(url + "/storage/v1/object/documents/")) return Response.json({ Key: "test" });
+    if (String(input).startsWith(url + "/storage/v1/object/documents/")) {
+      if (init?.method === "POST") {
+        expect(init.body).toBeInstanceOf(Uint8Array);
+        stored = { url: String(input), bytes: Buffer.from(init.body as Uint8Array) };
+        return Response.json({ Key: "test" });
+      }
+      if (stored && String(input) === stored.url) return new Response(new Uint8Array(stored.bytes));
+      throw new Error("Missing test upload");
+    }
     if (String(input).startsWith(url + "/")) return local(input, init);
     if (!String(input).startsWith("https://graph.facebook.com/")) throw new Error("Unexpected request");
     const outgoing = JSON.parse(String(init?.body));
@@ -830,18 +852,36 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
     vi.stubEnv("ORDILO_AGENT_LOOP", "1");
     await ask("Wann geht es los?", saved);
     expect(replies.at(-1)?.text?.body).toContain("antworte ich dir");
-    await admin.from("documents").update({ status: "analyzing" }).eq("id", uploaded.data.id).throwOnError();
-    const indexed = await admin.from("documents").update({ status: "analyzed", ocr_text: "Der Elternabend beginnt um 19 Uhr." })
-      .eq("id", uploaded.data.id).select("status").single().throwOnError();
-    expect(indexed.data.status).toBe("confirmed");
-    expect((await admin.from("processing_jobs").select("id").eq("document_id", uploaded.data.id)
-      .eq("job_type", "reindex").throwOnError()).data).toHaveLength(1);
+    // Stub the providers, not the OCR, analysis or indexing jobs. This runs
+    // only against disposable local Supabase with an empty processing queue.
+    const markdown = "Der Elternabend beginnt um 19 Uhr.";
+    vi.mocked(runOcr).mockImplementationOnce(async (file, _name, documentId) => {
+      expect(documentId).toBe(uploaded.data.id);
+      expect(Buffer.from(await file.arrayBuffer())).toEqual(bytes);
+      return { pages: [{ page_number: 1, ocr_markdown: markdown, layout_json: null }],
+        page_count: 1, full_markdown: markdown, metadata: null };
+    });
+    vi.mocked(runExtraction).mockImplementationOnce(async text => {
+      expect(text).toBe(markdown);
+      return { title: "Schulbrief", document_type: "letter", summary: markdown, suggested_category: "Schule",
+        family_members: [], organizations: [], dates: [], amounts: [], tasks: [], facts: [], tags: [], needs_user_review: false };
+    });
+    for (const job_type of ["ocr", "analyze", "reindex"]) {
+      const queued = await admin.from("processing_jobs").select("document_id,job_type").eq("status", "pending").throwOnError();
+      expect(queued.data).toEqual([{ document_id: uploaded.data.id, job_type }]);
+      const run = await runPendingJobs(admin, 1);
+      expect(run.results).toEqual([expect.objectContaining({ document_id: uploaded.data.id, job_type, outcome: "done" })]);
+    }
+    const indexed = await admin.from("documents").select("status,title,ocr_text").eq("id", uploaded.data.id).single().throwOnError();
+    expect(indexed.data).toMatchObject({ status: "confirmed", title: "Schulbrief", ocr_text: markdown });
     const beforeAnalysis = replies.length;
     await admin.rpc("wa_release_files").throwOnError();
     await drainWhatsApp(admin);
     expect(replies).toHaveLength(beforeAnalysis + 1);
     expect(replies.at(-1)?.text?.body).toContain("19 Uhr");
     flow.passed("Dokumente befragen", 3);
+    // Subsequent tests temporarily replace the document text to exercise planning.
+    await admin.from("document_pages").delete().eq("document_id", uploaded.data.id).throwOnError();
     await admin.from("documents").update({ ocr_text: "Bitte bis zum 11.01.2027 unterschreiben." })
       .eq("family_id", family).throwOnError();
     await ask("Was muss ich laut dem Brief tun?");
@@ -1040,15 +1080,15 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
     vi.stubEnv("ORDILO_AGENT_ARCHIVE_IDS", file.data.id);
     await admin.from("documents").update({ status: "confirmed", document_type: "letter",
       ocr_text: "Der Elternabend beginnt um 19 Uhr." }).eq("id", file.data.id).throwOnError();
-    await admin.from("document_embeddings").insert({
-      document_id: file.data.id, family_id: family, chunk_text: "Der Elternabend beginnt um 19 Uhr.",
-      embedding: JSON.stringify(Array.from({ length: 1536 }, (_, index) => Number(index === 0))),
-    }).throwOnError();
     // The receipt and original job may have aged out years ago.
     const removed = await db.from("wa_jobs").delete().eq("binding",binding.data)
       .eq("event_key",digest(config,"inbound",uploadEvent)).select("id").single().throwOnError();
     expect(removed.data.id).toBeGreaterThan(0);
     await db.from("documents").update({ created_at:"2019-03-31T12:00:00Z" }).eq("id",file.data.id).throwOnError();
+    const app = await session.rpc("semantic_search", {
+      p_family_id: family, p_query_embedding: JSON.stringify(Array.from({ length: 1536 }, (_, i) => Number(i === 0))),
+    }).throwOnError();
+    expect(app.data).toContainEqual(expect.objectContaining({ document_id: file.data.id, chunk_text: markdown }));
     await ask("Was steht da drin?",saved);
     expect(replies.at(-1)?.text?.body).toContain("19 Uhr");
     await ask("Suche in meinen Dateien nach Schulveranstaltung");
