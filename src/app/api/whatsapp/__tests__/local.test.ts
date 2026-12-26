@@ -1156,6 +1156,47 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
     const sharedWeek=await admin.rpc("family_week",{p_actor:actor,p_family:family}).throwOnError();
     expect(sharedWeek.data?.sealed).toBeTruthy();
     expect(sharedWeek.data?.sealed).not.toContain("Milch");
+    // Real leases, encrypted state and an unregistered shopper in the isolated
+    // Supabase environment. The transport above never contacts WhatsApp.
+    const { guestCart } = await import("@/lib/week/links");
+    const { readWeek, saveWeek, Denied, Conflict } = await import("@/lib/week/store");
+    const { apply } = await import("@/lib/week/actions");
+    const { parseFood } = await import("@/lib/week/food");
+    const adult = await admin.auth.admin.createUser({ email: randomUUID()+"@example.com", email_confirm:true });
+    expect(adult.error).toBeNull();
+    const partner = { family, actor:adult.data.user!.id };
+    try {
+      await admin.from("family_memberships").insert({family_id:family,user_id:partner.actor,role:"adult"}).throwOnError();
+      const before = await readWeek(admin,partner);
+      const today=berlinDay();
+      const context={...partner,today,start:today,id:randomUUID(),events:[],members:[]};
+      apply(before.plan,{type:"add",items:[parseFood("Koriander")]},context);
+      await ask("Familieneinkauf: Zimt");
+      await expect(saveWeek(admin,partner,before,"web:"+context.id)).rejects.toBeInstanceOf(Conflict);
+      const fresh=await readWeek(admin,partner);
+      expect(fresh.plan.manual.some(i=>i.name==="Zimt")).toBe(true);
+      apply(fresh.plan,{type:"add",items:[parseFood("Koriander")]},context);
+      await saveWeek(admin,partner,fresh,"web:"+context.id);
+      await ask("Ich übernehme beim Einkauf Zimt");
+      await ask("Einkaufsliste teilen");
+      const key=replies.at(-1)?.text?.body.match(/einkauf#([a-f0-9]{64})/u)?.[1];
+      expect(key).toBeTruthy();
+      const guest=await guestCart(admin,key!);
+      expect(guest.items.some(i=>i.label==="Zimt")).toBe(false);
+      const item=guest.items.find(i=>i.label==="Koriander")!;
+      const command={item:item.ticket,id:randomUUID()};
+      await guestCart(admin,key!,command);
+      await guestCart(admin,key!,command);
+      const bought=await readWeek(admin,partner);
+      expect(bought.plan.receipts.filter(r=>r.id==="guest-"+command.id)).toHaveLength(1);
+      expect(bought.plan.manual.some(i=>i.name==="Zimt")).toBe(true);
+      await ask("Einkaufslink sperren");
+      await expect(guestCart(admin,key!)).rejects.toBeInstanceOf(Denied);
+      await admin.from("family_memberships").delete().eq("family_id",family).eq("user_id",partner.actor).throwOnError();
+      await expect(readWeek(admin,partner)).rejects.toBeInstanceOf(Denied);
+    } finally {
+      await admin.auth.admin.deleteUser(partner.actor);
+    }
     await session.rpc("manage_channels", { family, operation: "allow", connection_id: binding.data, scopes: ["tasks.propose"] }).throwOnError();
     await ask("Was darfst du?");
     expect(replies.at(-1)?.text?.body).toContain("Aufgaben lesen ist gesperrt");

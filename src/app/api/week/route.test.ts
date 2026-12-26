@@ -135,3 +135,56 @@ it("replays an offline checkout exactly once and rejects mismatched basket token
   expect((await (await post(payload)).json()).revision).toBe(saved.revision);
   expect((await post({ ...payload, id: randomUUID() })).status).toBe(409);
 });
+
+it("keeps a second shopper's offline tap from completing a newly changed quantity", async () => {
+  const { WeekClient, initial } = await import("../../../../packages/week-client/src");
+  type Week = import("@/lib/week/view").WeekView;
+  let webState = initial<Week>(),
+    nativeState = initial<Week>();
+  const pending = new Map<string, string>();
+  function device(mobile: boolean) {
+    return new WeekClient<Week>({
+      actor,
+      family,
+      uuid: randomUUID,
+      request: async (path, init) => {
+        bearer.mockResolvedValue(mobile ? "mobile" : null);
+        const req = new Request(origin + path, {
+          ...init,
+          headers: mobile ? { authorization: "Bearer mobile" } : { origin },
+        });
+        return init?.method === "POST" ? POST(req) : GET(req);
+      },
+      load: async (k) => pending.get(k) ?? null,
+      persist: async (k, v) => {
+        if (v) pending.set(k, v);
+        else pending.delete(k);
+      },
+      render: (s) => {
+        if (mobile) nativeState = s;
+        else webState = s;
+      },
+    });
+  }
+  const web = device(false),
+    mobile = device(true);
+  await web.start();
+  expect(await web.change({ type: "add", items: [parseFood("1 l Milch")] })).toBe(true);
+  await mobile.start();
+  const old = nativeState.week!.cart.list[0];
+  await mobile.check(old.ticket, false);
+  expect(pending.size).toBe(1);
+  expect(await web.change({ type: "add", items: [parseFood("500 ml Milch")] })).toBe(true);
+  expect(webState.week?.cart.list[0].amount).toBe(1500);
+  await mobile.refresh();
+  await vi.waitFor(() => expect(nativeState.week?.cart.list[0].amount).toBe(1500));
+  expect(nativeState.notice).toContain("geändert");
+  expect(pending.size).toBe(0);
+  await mobile.check(nativeState.week!.cart.list[0].ticket, true);
+  await web.refresh();
+  expect(webState.week?.cart.list).toHaveLength(0);
+  expect(webState.week?.receipts).toHaveLength(1);
+  expect(webState.week?.revision).toBe(nativeState.week?.revision);
+  web.dispose();
+  mobile.dispose();
+});
