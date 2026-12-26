@@ -1,0 +1,87 @@
+import { type Planner, planner, WeekError } from "./model";
+import { type Focus, type Choice, clean, targetSlot, targetDay } from "./talk";
+import { type Context, apply, command } from "./actions";
+import { groceries, type Intent } from "./groceries";
+import { meals, ride } from "./meals";
+import { type Card, display } from "./cards";
+import { mealAt } from "./plan";
+
+export function begin(raw: string, today: string, prior?: Focus, button?: string): Card {
+  const text = clean(raw);
+  return {
+    day: targetDay(text, today, prior),
+    slot: targetSlot(text, prior),
+    view: prior?.view ?? "home",
+    offset: 0,
+    ...(button && prior ? { day: prior.day, slot: prior.slot } : {}),
+  };
+}
+// Store only changed top-level fields in the short-lived encrypted response
+// context. Undo also requires the precise revision created by that response.
+function inverse(before: Planner, after: Planner) {
+  const fields = Object.entries(before).filter(
+    ([k, v]) => JSON.stringify(v) !== JSON.stringify(after[k as keyof Planner]),
+  );
+  const undo = JSON.stringify(Object.fromEntries(fields));
+  return fields.length && new TextEncoder().encode(undo).length < 32000 ? undo : undefined;
+}
+export function converse(
+  original: Planner,
+  c: Context,
+  raw: string,
+  calendar: boolean,
+  prior?: Focus,
+  button?: string,
+  voice = false,
+  provided?: Intent,
+) {
+  const p = structuredClone(original);
+  const text = clean(raw);
+  const card = begin(raw, c.today, prior, button);
+  const undoing = button === "undo" || (prior && /^(?:mach das )?rückgängig$/iu.test(text));
+  let intent: Intent | undefined;
+  let changed = false;
+  if (undoing) {
+    if (!prior?.undo) throw new WeekError("Für diese Nachricht ist kein Rückgängig mehr verfügbar.");
+    Object.assign(p, planner.parse({ ...p, ...JSON.parse(prior.undo) }));
+    intent = {
+      view: prior.view === "step" || prior.view === "feedback" ? "day" : prior.view,
+      note: "Letzte Änderung zurückgenommen.",
+    };
+    changed = true;
+  } else
+    intent =
+      provided ??
+      groceries(p, c, text, button, prior) ??
+      ride(p, c, text, card.day) ??
+      meals(p, c, card, text, button, prior);
+  if (!intent) return;
+  if (
+    voice &&
+    (undoing ||
+      (intent.cmd && ["settings", "remove", "undoBuy", "adjust", "clear"].includes(intent.cmd.type)))
+  )
+    throw new WeekError("Schreib mir diese Änderung bitte direkt als Text.");
+  card.view = intent.view;
+  card.recipe = intent.recipe;
+  card.offset = intent.offset ?? 0;
+  let note = intent.note;
+  if (intent.cmd) {
+    const valid = command.safeParse(intent.cmd);
+    if (!valid.success) throw new WeekError("Bitte prüfe Mengen, Datum und Namen. Ich habe nichts geändert.");
+    const result = apply(p, valid.data, c);
+    note ??= result;
+    changed = true;
+  }
+  if ((card.view === "recipe" || card.view === "step") && !card.recipe)
+    card.recipe = mealAt(p, card.day, card.slot)?.recipe;
+  const body = intent.only ? { text: "", choices: intent.choices ?? [] } : display(p, c, card, calendar);
+  const choices: Choice[] = body.choices.slice(0, 3);
+  const undo = changed && !undoing ? inverse(original, p) : undefined;
+  if (undo) choices.splice(2, 1, ["Rückgängig", "undo"]);
+  if (card.view === "meals" && !calendar)
+    note = [note, "Kalenderzugriff fehlt. Termine bleiben unberücksichtigt."].filter(Boolean).join("\n");
+  const content = [note, body.text].filter(Boolean).join("\n\n").trim();
+  const cut = content.length > 1000 ? content.slice(0, 956) + "…\nFrag nach einem einzelnen Tag." : content;
+  return { text: cut, choices, card, undo, changed, plan: p };
+}

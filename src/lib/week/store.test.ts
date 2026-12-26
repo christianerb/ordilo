@@ -17,7 +17,7 @@ it("imports a prior list once, preserving unusual free text", () => {
     shopping: ["1,5 l Milch", "Eier", "0 g Zucker"],
   });
   const snap = decode("f", { legacy, revision: null, sealed: null });
-  expect(snap.plan.manual.map(quantity)).toEqual(["1,5 l Milch", "1 Eier", "1 0 g Zucker"]);
+  expect(snap.plan.manual.map(quantity)).toEqual(["1,5 l Milch", "Eier", "0 g Zucker"]);
   snap.plan.manual = [];
   expect(decode("f", { legacy, revision: "r", sealed: encode("f", snap.plan) }).plan.manual).toEqual([]);
 });

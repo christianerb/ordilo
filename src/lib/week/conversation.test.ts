@@ -1,0 +1,121 @@
+// @vitest-environment node
+import { describe, expect, it } from "vitest";
+import { randomUUID } from "node:crypto";
+import { converse, begin } from "./conversation";
+import { candidate, type Focus } from "./talk";
+import { emptyPlan, planner, type PlanEvent } from "./model";
+import { mealAt } from "./plan";
+import { shopping } from "./shopping";
+
+const today = "2026-03-23";
+const training: PlanEvent = {
+  id: randomUUID(),
+  title: "Training",
+  start: "16:00",
+  end: "19:00",
+  day: "2026-03-24",
+  attendees: [],
+  owner: null,
+  location: "Halle",
+  document: null,
+};
+function chat() {
+  const members = ["Anna", "Max"].map((name) => ({ name, id: randomUUID() }));
+  let prior: Focus | undefined,
+    plan = emptyPlan();
+  function send(text: string, button?: string, voice = false) {
+    if (!button) expect(candidate(text), text).toBeTruthy();
+    const day = begin(text, today, prior, button).day;
+    const answer = converse(
+      plan,
+      { id: randomUUID(), actor: "m", events: [training], members, start: day, today },
+      text,
+      true,
+      prior,
+      button,
+      voice,
+    );
+    if (!answer) throw new Error("Missing answer for " + text);
+    expect(answer.choices.length).toBeLessThanOrEqual(3);
+    expect(answer.text.length).toBeLessThanOrEqual(1024);
+    for (const [title] of answer.choices) expect(title.length).toBeLessThanOrEqual(20);
+    plan = planner.parse(answer.plan);
+    prior = {
+      ...answer.card,
+      revision: null,
+      legacy: null,
+      choices: answer.choices.map((a) => a[1]),
+      undo: answer.undo,
+    };
+    return answer.text;
+  }
+  return { send, press: (n: number) => send("", prior!.choices[n]), plan: () => plan };
+}
+describe("family chat", () => {
+  it("takes a German sequence from calendar through extra portions, swap and pantry", () => {
+    const { send, plan } = chat();
+    expect(send("Plane unser Essen für diese Woche")).toContain("Reste");
+    send("Dienstag sind wir sechs");
+    expect(mealAt(plan(), today, "Abend")?.extra).toBe(6);
+    expect(send("Doch lieber Pasta")).toContain("Pasta mit Erbsen");
+    expect(mealAt(plan(), today, "Abend")?.extra).toBe(0);
+    expect(mealAt(plan(), training.day, "Abend")?.people).toBe(6);
+    expect(send("Rezept für Dienstag")).toContain("600 g Nudeln");
+    send("Vorrat + 500 g Nudeln");
+    expect(shopping(plan(), today, training.day).list.find((i) => i.name === "Nudeln")?.amount).toBe(100);
+  });
+  it("preserves extras, shows provenance and rolls back a purchase", () => {
+    const { send, press, plan } = chat();
+    send("Brot und Milch auf die Liste");
+    expect(send("Warum Milch?")).toContain("Extra");
+    expect(press(1)).toContain("Brot");
+    expect(plan().manual).toHaveLength(1);
+    press(2);
+    expect(plan().manual).toHaveLength(2);
+    expect(send("Milch hab ich schon")).toContain("Brot");
+    expect(send("1")).toContain("Alles besorgt");
+  });
+  it("supports shopping by voice while refusing destructive or ambiguous changes", () => {
+    const { send, plan } = chat();
+    send("Setz zwei Eier und 1,5 l Milch auf die Einkaufsliste.", undefined, true);
+    expect(plan().manual).toHaveLength(2);
+    expect(() => send("Essensregeln vegan", undefined, true)).toThrow();
+    expect(() => send("Eingekauft: Brot, Milch")).toThrow();
+    expect(plan().manual).toHaveLength(2);
+  });
+  it("maintains family rules and filters the cookbook", () => {
+    const { send, plan } = chat();
+    send("Essensregeln vegan, 4 Personen, ohne Sesam und Ei");
+    expect(() => send("Dienstag lieber Wraps")).toThrow();
+    expect(plan().meals).toHaveLength(0);
+    send("Mahlzeiten Brotdose und Abend");
+    send("Plane unser Essen für nächste Woche");
+    expect(plan().meals[0].day).toBe("2026-03-30");
+    expect(send("Dienstag")).toContain("31.03.");
+  });
+  it("guides cooking and remembers the verdict", () => {
+    const { send, press, plan } = chat();
+    send("Heute lieber Pasta");
+    expect(press(0)).toContain("400 g Nudeln");
+    expect(press(0)).toContain("Schritt 1");
+    expect(press(0)).toContain("Schritt 2");
+    expect(press(0)).toContain("Wie war");
+    press(0);
+    expect(plan().reviews[0]).toMatchObject({ recipe: "pasta", rating: "gern" });
+  });
+  it("assigns both rides, keeps the packing list and shows departure", () => {
+    const { send } = chat();
+    const answer = send(
+      "Fahrdienst Dienstag Training, Anna bringt, Max holt, 15 Min, mit Sportsachen und Wasser",
+    );
+    for (const label of ["15:45", "Anna", "Max", "Sportsachen", "Wasser"]) expect(answer).toContain(label);
+  });
+  it("compares whole offers and corrects stock", () => {
+    const { send } = chat();
+    send("Wochenbudget 100 Euro");
+    send("Angebot Markt, 1 l Milch, 1,29 €, bis 30.12.");
+    expect(send("Familieneinkauf: 1,5 l Milch")).toContain("2,58");
+    send("Vorrat + 1 kg Reis bis 26.03.");
+    expect(send("Vorrat 1 auf 0")).toContain("Noch kein Bestand");
+  });
+});
