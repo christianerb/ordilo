@@ -216,3 +216,20 @@ it("combines near-expiry stock with personal commitments and unassigned trips", 
   expect(send("Familiencheck morgen")).toContain("Abholung offen");
   expect(send("Was fehlt für heute?")).toContain("Milch");
 });
+
+it("corrects a shared extra without inventing a purchase or dropping its quantity", () => {
+  const { send, plan } = chat();
+  send("2 l Milch auf die Liste");
+  expect(send("Lieber Haferdrink statt Milch")).toContain("2 l Haferdrink");
+  send("Streich Haferdrink");
+  expect(plan().manual).toEqual([]);
+  expect(plan().receipts).toHaveLength(0);
+  send("Rückgängig");
+  expect(plan().manual[0]).toMatchObject({ name: "Haferdrink", unit: "ml", amount: 2000 });
+});
+it("handles an explicit ingredient replacement as a new recipe and keeps it out of automatic planning", () => {
+  const { send, plan } = chat();
+  send("Rezept Reis-Pfanne");
+  expect(send("Variante: Brokkoli statt Erbsen")).toContain("Zutaten geprüft");
+  expect(plan().recipes[0].checked).toBe(false);
+});

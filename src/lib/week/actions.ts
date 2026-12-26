@@ -44,6 +44,7 @@ export const command = z.discriminatedUnion("type", [
     items: z.array(ingredient).min(1).max(50),
     reason: label.optional(),
   }),
+  z.strictObject({ type: z.literal("replace"), id: label, item: ingredient }),
   z.strictObject({ type: z.literal("remove"), id: label }),
   z.strictObject({ type: z.literal("buy"), items: z.array(ingredient).min(1).max(60) }),
   z.strictObject({
@@ -123,6 +124,18 @@ function applyEdit(p: Planner, c: Command, ctx: Context): string {
         ...c.items.map((item, k) => ({ ...item, id: id + "-" + k, by: actor, reason: c.reason })),
       );
       return "Auf eurer gemeinsamen Liste.";
+    case "replace": {
+      const row = p.manual.find((i) => i.id === c.id);
+      if (!row) throw new WeekError("Dieser Zusatz ist nicht mehr auf der Liste.");
+      for (const item of [row, c.item]) {
+        const owner = claim(p, today, keyFor(item));
+        if (owner && owner.actor !== actor)
+          throw new WeekError("Eine andere Person hat den Einkauf übernommen. Bitte stimmt euch vorher ab.");
+      }
+      const before = quantity(row);
+      Object.assign(row, c.item, { by: actor });
+      return quantity(row) + " ersetzt " + before + ".";
+    }
     case "remove":
       p.manual = p.manual.filter((i) => i.id !== c.id);
       return "Von der Liste gestrichen.";
@@ -312,6 +325,7 @@ export function apply(p: Planner, c: Command, ctx: Context): string {
   const names: Record<Exclude<Command["type"], "briefing">, string> = {
     add: "Ergänzt",
     buy: "Gekauft",
+    replace: "Extra korrigiert",
     remove: "Extra gestrichen",
     claim: c.type === "claim" && c.release ? "Einkauf freigegeben" : "Einkauf übernommen",
     stock: "Vorrat ergänzt",

@@ -107,6 +107,10 @@ const follow =
   /^(?:doch |lieber |dann |und |dafür |noch |dazu |weniger |mehr |nur |ohne |mit |für |[0-9]+(?:$| )|das (?:erste|zweite|dritte)|geköchelt|gekocht|hat geschmeckt|war lecker|nie wieder|weitere?|weiter|zurück|nächster schritt|anderes|tauschen|fixieren|rückgängig|mach das rückgängig|alles gekauft|alles abgehakt|zutaten|anleitung|schritte|was brauche ich|wie geht das|kosten|reste|alternativen?|heute|morgen|übermorgen|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)/iu;
 export function candidate(text: string) {
   const t = clean(text);
+  if (/^(?:streich(?:e)? |entferne? |ersetze? |tausch(?:e)? .+ gegen |.+ statt .+)/iu.test(t))
+    return "follow";
+  if (/^(?:variante[: ]|unter \d+ minuten|höchstens \d+ minuten|maximal \d+ minuten)/iu.test(t))
+    return "follow";
   if (
     /^(?:familiencheck|wochencheck|was fehlt (?:noch )?(?:für )?(?:heute|morgen|übermorgen)|was brauchen wir (?:noch )?(?:für )?(?:heute|morgen|übermorgen))/iu.test(
       t,

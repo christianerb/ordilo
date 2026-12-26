@@ -89,6 +89,35 @@ export function groceries(
     });
     return { view: "shopping", cmd: { type: "claim", keys, release: norm(assign[1]) === "gebe" } };
   }
+  if (prior?.view === "shopping") {
+    const instead = /^(?:(?:doch )?lieber |doch )?(.+?) statt (.+)$/iu.exec(text);
+    const change = /^(?:ersetze?|tausch(?:e)?) (.+?) (?:durch|gegen) (.+)$/iu.exec(text);
+    if (instead || change) {
+      const name = instead?.[2] ?? change![1];
+      const choices = p.manual.filter((i) => product(i.name) === product(name));
+      const replacement = foods(instead?.[1] ?? change![2]);
+      if (choices.length !== 1 || replacement.length !== 1)
+        throw new WeekError(
+          "Das geht nur für einen eindeutigen Zusatz. Zutaten aus Rezepten änderst du über die Mahlzeit.",
+        );
+      const row = choices[0];
+      const item = replacement[0];
+      const explicit = norm(item.name) !== norm(instead?.[1] ?? change![2]);
+      return {
+        view: "shopping",
+        cmd: { type: "replace", id: row.id, item: explicit ? item : { ...plain(row), name: item.name } },
+      };
+    }
+    const drop = /^(?:streich(?:e)?|entferne?) (.+?)(?: von der liste)?$/iu.exec(text);
+    if (drop) {
+      const matches = p.manual.filter((i) => product(i.name) === product(drop[1]));
+      if (matches.length !== 1)
+        throw new WeekError(
+          "Ich kann nur einen eindeutigen Zusatz streichen. Ein Rezept änderst du über den Tag.",
+        );
+      return { view: "shopping", cmd: { type: "remove", id: matches[0].id } };
+    }
+  }
   if (button === "numbers")
     return {
       view: "shopping",

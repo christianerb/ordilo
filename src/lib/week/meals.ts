@@ -1,9 +1,9 @@
 import { settingsFor } from "./model";
 import { WeekError, norm, type Planner, slot, shift } from "./model";
-import { cookbook, exclusion, findRecipe } from "./catalog";
+import { cookbook, findRecipe } from "./catalog";
 import { logistics, mealAt } from "./plan";
-import { keyFor } from "./food";
-import { dayWord, peopleWord, numberOf, page, type Focus, type Choice } from "./talk";
+import { options, variant } from "./alternatives";
+import { dayWord, peopleWord, numberOf, page, type Focus } from "./talk";
 import { split, type Intent } from "./groceries";
 import type { Context } from "./actions";
 import type { Card } from "./cards";
@@ -106,53 +106,19 @@ export function meals(
     )
   )
     return { view: "meals", cmd: { type: "fill" } };
+  if (!button && prior?.view === "recipe") {
+    const copy = variant(p, c.id, prior.recipe, text);
+    if (copy) return copy;
+  }
   if (
     button === "suggest" ||
-    /^(?:was (?:kann ich|können wir) (?:heute |morgen |damit |mit den resten )?kochen|reste|alternativen|was passt dazu)$/u.test(
+    /^(?:was (?:kann ich|können wir|sollen wir|kochen wir) (?:.* )?(?:kochen|essen|heute|morgen|ohne einkauf|in \d+ minuten)|reste|alternativen|was passt dazu|was koche ich (?:heute|morgen))$/u.test(
       t,
-    )
+    ) ||
+    (prior?.view === "day" &&
+      /^(?:nur (?:aus dem )?vorrat|ohne .+|(?:unter|maximal|höchstens) \d+ minuten)$/iu.test(t))
   ) {
-    const candidates = cookbook(p)
-      .filter(
-        (r) =>
-          r.slots.includes(s) &&
-          !exclusion(r, p, day) &&
-          r.minutes <= value.minutes &&
-          p.reviews.find((f) => f.recipe === r.id)?.rating !== "meiden",
-      )
-      .map((r) => ({
-        r,
-        n: r.ingredients.filter((i) =>
-          p.pantry.some((l) => keyFor(i) === keyFor(l) && (!l.expires || l.expires >= day)),
-        ).length,
-      }))
-      .sort((a, b) => b.n - a.n || a.r.minutes - b.r.minutes)
-      .slice(0, 3);
-    if (!candidates.length) throw new WeekError("Dafür passt gerade kein Rezept zu euren Regeln.");
-    return {
-      view: "day",
-      note:
-        "*Was zu eurem Vorrat passt*\n" +
-        candidates
-          .map(
-            ({ r, n }, k) =>
-              k +
-              1 +
-              ". " +
-              r.title +
-              " · " +
-              r.minutes +
-              " Min. · " +
-              n +
-              " von " +
-              r.ingredients.length +
-              " Zutaten da",
-          )
-          .join("\n") +
-        "\nWelches darf ich einplanen?",
-      only: true,
-      choices: candidates.map(({ r }, k): Choice => [k + 1 + ". " + r.title.slice(0, 16), "put " + r.id]),
-    };
+    return options(p, c, day, s, value.people, value.minutes, text);
   }
   if (
     button === "next" ||

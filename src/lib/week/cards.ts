@@ -408,7 +408,12 @@ export function display(p: Planner, c: Context, card: Card, calendar: boolean): 
       return pages(
         scaled(r, count).map(quantity),
         6,
-        title + "\n" + r.minutes + " Min. · " + (r.allergens.join(", ") || "Etiketten prüfen") + "\n",
+        title +
+          "\n" +
+          r.minutes +
+          " Min. · " +
+          (r.allergens.join(", ") || "Etiketten prüfen") +
+          "\n„Variante: Brokkoli statt Erbsen“ legt eine Kopie an.\n",
         "",
         ["Schritt für Schritt", "step"],
         m?.recipe !== r.id ? ["Einplanen", "put"] : ["Bewerten", "feedback"],
