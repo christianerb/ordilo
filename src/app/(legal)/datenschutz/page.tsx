@@ -238,8 +238,10 @@ export default function DatenschutzPage() {
           deiner KI-Einwilligung kann Ordilo auch Familienprofile, Kalender
           und bestätigte Dokumente für Antworten nutzen. Dabei können Inhalte
           aus eurer Familie in WhatsApp erscheinen. Fragen, passende Auszüge
-          und Sprachnachrichten können an OpenAI gehen. Wenn du eine Datei
-          ablegst, kann Datalab den Text erkennen.
+          und Sprachnachrichten können an OpenAI gehen. Wenn du mit diesen Freigaben ein
+          unterstütztes Foto oder PDF schickst, speichert Ordilo es automatisch
+          für eure Familie. Datalab kann den Text erkennen. Ordilo nutzt ihn für
+          die Suche, bis ihr die Datei in Ordilo löscht.
         </p>
         <p>
           Ordilo kann sich Angaben aus Text und Sprache automatisch für eure

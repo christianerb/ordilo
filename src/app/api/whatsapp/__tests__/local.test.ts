@@ -801,20 +801,21 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
     expect(replies.at(-1)?.text?.body).toContain("noch nichts");
 
     vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", number);
-    await send({ type: "document", document: { ...media, caption: "Leg das mal an" } });
-    const offer = replies.length;
-    expect(downloads).toBe(0);
-    await ask("Leg das mal an");
-    expect(replies.at(-1)?.text?.body).toContain("Ja, ablegen");
-    flow.passed("Datei senden", 1);
-    await clickProposal(offer);
+    const uploadEvent = randomUUID();
+    const upload = { type: "document", document: { ...media, caption: "Leg das mal an" } };
+    await send(upload, uploadEvent);
     const saved = "sent-" + replies.length;
+    expect(replies.at(-1)?.interactive).toBeUndefined();
     expect(replies.at(-1)?.text?.body).toContain("angekommen");
     expect(downloads).toBe(1);
-    expect((await admin.from("documents").select("id").eq("family_id", family).throwOnError()).data).toHaveLength(1);
+    flow.passed("Datei senden", 1);
+    const uploaded = await admin.from("documents").select("id").eq("family_id", family).single().throwOnError();
+    expect((await admin.from("processing_jobs").select("job_type").eq("document_id", uploaded.data.id)
+      .throwOnError()).data).toEqual([{ job_type: "ocr" }]);
     flow.passed("Datei senden", 2);
-    await clickProposal(offer);
+    await send(upload, uploadEvent);
     expect(downloads).toBe(1);
+    expect("sent-" + replies.length).toBe(saved);
     flow.passed("Datei senden", 3);
     await ask("Wann geht es los?", saved);
     expect(replies.at(-1)?.text?.body).toContain("noch ein");
