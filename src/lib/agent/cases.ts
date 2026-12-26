@@ -2,6 +2,7 @@ import { caseReview } from "./forgotten";
 import { z } from "zod";
 import { calendarRule, changeRules, ruleSet } from "./calendar-rules";
 import { berlinDay } from "@/lib/berlin-date";
+import { subscriptionCommand, subscriptions, changeCosts } from "./subscription-costs";
 import type { Memory } from "./memory";
 import { goalTemplate, templateHelp } from "./goal-templates";
 
@@ -20,6 +21,7 @@ const entry = z.strictObject({
 
 export const caseBook = z.strictObject({
   rules: ruleSet.optional(),
+  costs: subscriptions.optional(),
   last: z.number().int().nonnegative(),
   entries: z.array(entry).max(16),
 });
@@ -52,6 +54,8 @@ export function caseCommand(input: string) {
   if (update) return { kind, action: "step", id: Number(update[1]), number: Number(update[2]), done: /^erledigt$/iu.test(update[3]) } as const;
   const list = /^(?:zeige? (?:mir )?)?(meine|offene|erledigte) vorgänge[?!.]*$/iu.exec(text);
   if (list) return { kind, action: "list", filter: list[1].toLowerCase() } as const;
+  const costs = subscriptionCommand(text);
+  if (costs) return { kind, action: "costs", costs } as const;
   const rule = calendarRule(text);
   if (rule) return { kind, action: "rule", rule } as const;
   if (/^worauf warte ich[?!.]*$/iu.test(text)) return { kind, action: "list", filter: "offene" } as const;
@@ -165,6 +169,10 @@ export function editCases(memory: Memory, cmd: NonNullable<ReturnType<typeof cas
       return editCases(memory, { kind: "cases", action: "append", id: item.id, titles: missing }, now);
     }
     case "help": return { text: help };
+    case "costs": {
+      const result = changeCosts(book.costs, cmd.costs);
+      return result.updated ? { text: result.text, next: { ...memory, cases: { ...book, costs: result.updated } } } : { text: result.text };
+    }
     case "rule": {
       const result = changeRules(book.rules, cmd.rule);
       return result.updated ? { text: result.text, next: { ...memory, cases: { ...book, rules: result.updated } } } : { text: result.text };
