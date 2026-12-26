@@ -176,3 +176,33 @@ it("keeps unsafe titles out of results and skips seen files before ranking", asy
   expect(hits).toHaveLength(2);
   for (const [, args] of hits) expect(args.seen).toEqual(["seen"]);
 });
+
+it.each([
+  ["Hast du noch den alten Mietvertrag von 2016?", "Mietvertrag von 2016"],
+  ["Wo finde ich nochmal unsere Rechnung vom Zahnarzt?", "Rechnung vom Zahnarzt"],
+  ["Ich suche das PDF von vor zehn Jahren", "PDF von vor zehn Jahren"],
+  ["Kannst du mir mal das Foto von der Schulfahrt raussuchen?", "Foto von der Schulfahrt"],
+  ["Ich brauche noch mal den Steuerbescheid aus dem Jahr 2019.", "Steuerbescheid aus dem Jahr 2019"],
+  ["Weißt du noch, wo der Kaufvertrag von 2020 liegt?", "Kaufvertrag von 2020"],
+])("recognizes a casual request for an old upload: %s", (text, term) => {
+  expect(fileSearchTerm(text)).toBe(term);
+});
+
+it.each([
+  "Hast du die Rechnung bezahlt?", "Hast du noch die Rechnung überwiesen?",
+  "Kannst du mir den Vertrag kündigen?", "Wo ist mein Kind?", "Schick mir den Mietvertrag",
+  "Ich brauche deine Hilfe", "Ist mein Steuerbescheid da?", "Lösch die Datei",
+])("does not mistake an action or unrelated question for a search: %s", text => {
+  expect(fileSearchTerm(text)).toBeUndefined();
+});
+
+it("resolves long relative periods and distinguishes an upload year from a date in the document", () => {
+  const now = new Date("2026-03-01T10:00:00Z");
+  expect(yearClue("Brief von vor einem Jahr", now)?.year).toBe(2025);
+  expect(yearClue("Foto von vor zehn Jahren", now)?.year).toBe(2016);
+  const query = fileSearchTerm("Hast du noch das Foto, das ich dir vor sechs Jahren weitergeleitet hab?");
+  expect(yearClue(query!, now)).toEqual({ term: "Foto", year: 2020, sentOnly: true });
+  const corrected = refineQuery({ term: "Brief von 2019", seen: [] }, "Nein, von vor einem Jahr");
+  expect(yearClue(corrected!.term, now)?.year).toBe(2025);
+  expect(refineQuery({ term: "Brief", seen: [] }, "Der Urlaub 2024")).toBeUndefined();
+});
