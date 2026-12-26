@@ -38,9 +38,14 @@ it("separates the personal follow-up and briefing from public commitments and sh
   send(ben, "Essensbriefing an");
   expect(plan.briefings).toEqual([ben]);
   expect(recent(plan, members, anna)).not.toContain("Briefing");
+  for (const question of ["Und Dienstag?", "Und wer kauft Milch?", "Und haben wir Reis?"]) {
+    const answer = converse(plan, ctx(anna), question, true, threads.get(anna));
+    expect(answer?.changed).toBeFalsy();
+  }
   send(anna, "Ich übernehme Milch und Brot");
   expect(send(ben, "Wer kauft was?")).toContain("Anna · Milch");
   expect(() => send(ben, "Ich übernehme Milch")).toThrow(/vergeben/);
+  expect(() => send(ben, "Streich Milch")).toThrow(/übernommen/);
   expect(send(ben, "Was ist noch frei?")).toContain("Birnen");
   const state = weekView({ plan, revision: null, legacy: null, duplicate: false }, ctx(anna));
   expect(state.cart.list.filter((r) => r.mine)).toHaveLength(2);

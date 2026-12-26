@@ -221,6 +221,14 @@ export async function familyPlannerReply(
     const context = { ...events, start: card.day, today, actor: auth.actor, id: job.event_key };
     const out = converse(snapshot.plan, context, msg.text, allowed, prior, choice, voice, intent);
     if (!out) return;
+    // The projected rows can change at Berlin midnight even without a write.
+    // Never re-interpret an old checkout against today's list.
+    if (
+      out.action === "buy" &&
+      prior?.view === "shopping" &&
+      (prior.asOf !== today || !same(prior, snapshot))
+    )
+      return stale;
     if (out.changed && !auth.scopes.includes("tasks.propose"))
       return message("Für Änderungen fehlt die Freigabe. Ich habe nichts gespeichert.");
     const result = out.changed
@@ -230,6 +238,7 @@ export async function familyPlannerReply(
     const scope = { revision: result.revision, legacy: result.legacy };
     const week = focus.parse({
       ...out.card,
+      asOf: today,
       ...scope,
       undo: out.undo,
       choices: out.choices.map(([, request]) => request),

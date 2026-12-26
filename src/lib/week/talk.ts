@@ -23,6 +23,7 @@ export const page = z.enum([
 export type Page = z.infer<typeof page>;
 export const focus = z.strictObject({
   day: z.iso.date(),
+  asOf: z.iso.date().optional(),
   slot,
   view: page,
   offset: z.number().int().min(0).max(5000),

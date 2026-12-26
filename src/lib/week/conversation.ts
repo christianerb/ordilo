@@ -1,7 +1,7 @@
 import { schoolChat } from "./school-chat";
 import { planRequest, rideRequest } from "./requests";
 import { type Planner, planner, WeekError } from "./model";
-import { type Focus, type Choice, clean, targetSlot, targetDay } from "./talk";
+import { type Focus, type Choice, clean, dayWord, targetSlot, targetDay } from "./talk";
 import { type Context, apply, command } from "./actions";
 import { groceries, type Intent } from "./groceries";
 import { meals, ride } from "./meals";
@@ -41,6 +41,18 @@ export function converse(
   const text = clean(raw);
   if (!button && prior && !provided) {
     const t = text.toLowerCase();
+    if (
+      prior.view === "shopping" &&
+      /^(?:und|noch|dazu) /u.test(t) &&
+      (raw.trim().endsWith("?") ||
+        new RegExp(
+          "^(?:und|noch|dazu) (?:wer|was|wo|wann|wie|warum|wofür|soll|kann|haben|brauchen|ist|sind|am|" +
+            dayWord +
+            ")(?: |$)",
+          "iu",
+        ).test(t))
+    )
+      return;
     if (/^(?:weiter|weitere|zurück)$/u.test(t) && prior.view !== "step") {
       button = prior.choices.find(
         (v) =>
@@ -109,5 +121,5 @@ export function converse(
     note = [note, "Kalenderzugriff fehlt. Termine bleiben unberücksichtigt."].filter(Boolean).join("\n");
   const content = [note, body.text].filter(Boolean).join("\n\n").trim();
   const cut = content.length > 1000 ? content.slice(0, 956) + "…\nFrag nach einem einzelnen Tag." : content;
-  return { text: cut, choices, card, undo, changed, plan: p };
+  return { action: intent.cmd?.type, text: cut, choices, card, undo, changed, plan: p };
 }

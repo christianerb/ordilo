@@ -136,9 +136,15 @@ function applyEdit(p: Planner, c: Command, ctx: Context): string {
       Object.assign(row, c.item, { by: actor });
       return quantity(row) + " ersetzt " + before + ".";
     }
-    case "remove":
+    case "remove": {
+      const row = p.manual.find((i) => i.id === c.id);
+      if (!row) throw new WeekError("Dieser Zusatz ist nicht mehr auf der Liste.");
+      const owner = claim(p, today, keyFor(row));
+      if (owner && owner.actor !== actor)
+        throw new WeekError("Eine andere Person hat den Einkauf übernommen. Bitte stimmt euch vorher ab.");
       p.manual = p.manual.filter((i) => i.id !== c.id);
       return "Von der Liste gestrichen.";
+    }
     case "buy": {
       const cart = shopping(p, today, days[6]);
       const keys = new Set<string>();

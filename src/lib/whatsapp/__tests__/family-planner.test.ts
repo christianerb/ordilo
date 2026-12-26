@@ -167,3 +167,12 @@ it("keeps a read-only channel useful without issuing any family writes", async (
   expect(reply?.text).toContain("nichts gespeichert");
   expect(rpc.mock.calls.some(([name, params]) => name === "family_week" && params.p_sealed)).toBe(false);
 });
+it("does not apply yesterday's shopping positions after midnight in Berlin", async () => {
+  const tap = await list();
+  const tomorrow = { ...job, received_at: "2026-03-23T23:10:00Z", event_key: digest(cfg, "inbound", "b") };
+  for (const msg of [tap, text("1 und 2")])
+    expect((await familyPlannerReply(db, cfg, tomorrow, auth, msg))?.text).toContain("nicht mehr aktuell");
+  revision = randomUUID();
+  expect((await turn(text("Milch hab ich schon")))?.text).toContain("nicht mehr aktuell");
+  expect(decode(family, { sealed, revision }).plan.manual).toHaveLength(2);
+});
