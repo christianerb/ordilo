@@ -1,0 +1,129 @@
+// @vitest-environment node
+import { it, vi, expect, afterEach, beforeEach } from "vitest";
+import { randomUUID, randomBytes } from "node:crypto";
+import { familyPlannerReply, currentWeek, weekBriefing } from "../family-planner";
+import { readContext, storeContext } from "../context";
+import { digest } from "../config";
+import type { Inbound } from "../messages";
+import { encode, decode } from "@/lib/week/store";
+import { emptyPlan } from "@/lib/week/model";
+
+const cfg = {
+  phoneId: "123",
+  number: "49123456789",
+  version: "v27.0",
+  access: "",
+  verify: "",
+  secret: "",
+  key: randomBytes(32).toString("hex"),
+};
+const actor = randomUUID(),
+  family = randomUUID();
+const auth = { actor, family, scopes: ["tasks.read", "tasks.propose"] };
+const job = {
+  id: 1,
+  lease: randomUUID(),
+  binding: randomUUID(),
+  received_at: "2026-03-23T12:00:00Z",
+  event_key: digest(cfg, "inbound", "a"),
+};
+const rpc = vi.fn();
+const db = { rpc } as unknown as Parameters<typeof familyPlannerReply>[0];
+const text = (text: string): Inbound => ({ to: cfg.number, command: "text", text, messageId: "a" });
+let revision: string | null, sealed: string | null;
+let prior: { source: string; sealed: string } | null;
+beforeEach(() => {
+  vi.stubEnv("FAMILY_MEMORY_KEY", cfg.key);
+  vi.stubEnv("ORDILO_AGENT_CALENDAR_BINDING", "0");
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP", "1");
+  vi.stubEnv("ORDILO_AGENT_LOOP", "1");
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", "1");
+  vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", cfg.number);
+  prior = null;
+  revision = null;
+  sealed = null;
+  rpc.mockReset();
+  rpc.mockImplementation(async (name, args) => {
+    if (name === "wa_agent_context") return { data: prior };
+    expect(name).toBe("family_week");
+    expect(args).toMatchObject({ p_actor: actor, p_family: family, p_job: job.id, p_claim: job.lease });
+    if (args.p_sealed) {
+      expect(args.p_expected ?? null).toBe(revision);
+      revision = randomUUID();
+      sealed = args.p_sealed;
+      return { data: { revision } };
+    }
+    return { data: { revision, sealed, legacy: null, duplicate: false } };
+  });
+});
+afterEach(() => vi.unstubAllEnvs());
+const turn = (msg: Inbound, event_key = job.event_key) =>
+  familyPlannerReply(db, cfg, { ...job, event_key }, auth, msg);
+async function list() {
+  const first = await turn(text("Familieneinkauf: Eier, Milch"));
+  expect(first?.text).toContain("Eier");
+  expect(first?.private).toBe(true);
+  expect(first?.buttons?.length).toBe(3);
+  prior = {
+    source: job.event_key,
+    sealed: storeContext(cfg, job.binding, job.event_key, auth, first!.refs!),
+  };
+  expect(readContext(cfg, job.binding, auth, prior)).toBeUndefined();
+  expect(prior.sealed).not.toContain("Milch");
+  return {
+    command: "button" as const,
+    button: first!.buttons![0].id,
+    to: cfg.number,
+    text: "",
+    context: "sent",
+  };
+}
+it("binds a checkout to the actual encrypted reply and rejects taps after a second edit", async () => {
+  const tap = await list();
+  expect((await turn({ ...tap, button: tap.button + "x" }))?.text).toContain("nicht mehr aktuell");
+  const next = await turn(tap, digest(cfg, "inbound", "b"));
+  expect(next?.text).toContain("abgehakt");
+  expect(
+    rpc.mock.calls.find(([name, args]) => name === "wa_agent_context" && args.reply_to)?.[1].reply_to,
+  ).toBe(digest(cfg, "sent", "sent"));
+  expect(decode(family, { sealed, revision }).plan.manual).toHaveLength(1);
+  expect((await turn(tap))?.text).toContain("nicht mehr aktuell");
+  expect(await currentWeek(db, job, auth, { ...next!, to: cfg.number })).toBe(true);
+  revision = randomUUID();
+  expect(await currentWeek(db, job, auth, { ...next!, to: cfg.number })).toBe(false);
+  rpc.mockResolvedValueOnce({ data: null });
+  expect(await currentWeek(db, job, auth, { ...next!, to: cfg.number })).toBe(false);
+});
+it("never guesses a reply source or follows a forwarded or untrusted action", async () => {
+  const tap = await list();
+  rpc.mockClear();
+  for (const input of [
+    { ...tap, forwarded: true },
+    { ...tap, context: undefined },
+    { ...text("Eingekauft: Eier"), forwarded: true },
+    { ...text("Eingekauft: Eier"), afterFile: randomUUID() },
+  ])
+    await turn(input);
+  expect(rpc).not.toHaveBeenCalled();
+  prior = null;
+  expect((await turn(tap))?.text).toContain("nicht mehr aktuell");
+  expect(await turn(text("Doch lieber Pasta"))).toBeUndefined();
+  expect(await turn(text("Offene Aufgaben"))).toBeUndefined();
+});
+it("only adds the kitchen to an opted-in briefing", async () => {
+  expect(await weekBriefing(db, job, auth, cfg.number, "2026-03-23", false)).toBeUndefined();
+  const p = emptyPlan();
+  p.settings.briefing = true;
+  p.meals.push({
+    day: "2026-03-23",
+    recipe: "rice",
+    slot: "Abend",
+    people: 3,
+    extra: 0,
+    fixed: true,
+    cooked: false,
+  });
+  sealed = encode(family, p);
+  revision = randomUUID();
+  expect((await weekBriefing(db, job, auth, cfg.number, "2026-03-23", false))?.text).toContain("Reis-Pfanne");
+});

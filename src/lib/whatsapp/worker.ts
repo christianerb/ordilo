@@ -147,6 +147,7 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
   if (monitor) return monitor;
   const activity = await activityReply(client, job, msg, auth.scopes);
   if (activity) return activity;
+  const spokenWeek=!!msg.voice;
   if (msg.voice || msg.unsupported === "audio") {
     const privateReply = (text: string) => ({ private: true, text });
     if (!conversationalPilot(job.binding, msg.to) || !auth.scopes.includes("tasks.read")) {
@@ -167,6 +168,11 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
     if (spoken !== undefined) return sortThoughts(spoken);
     capture(result.text);
     msg = { command: "text", text: result.text, to: msg.to, context: msg.context, forwarded:msg.forwarded };
+  }
+  if (msg.command === "text" || msg.button?.startsWith("fw:")) {
+    const { familyPlannerReply } = await import("./family-planner");
+    const result = await familyPlannerReply(client,config,{...job,binding:job.binding},auth,msg,spokenWeek);
+    if (result) return result;
   }
   const place = await placesReply(client, job, msg, auth.scopes);
   if (place) return place;
@@ -405,8 +411,9 @@ async function processJob(client: Backend, config: Config, job: Job) {
       await measurement;
       if (!response) return; // A split or memory edit already checkpointed the job.
       if (spoken && auth) {
-        const spokenId = await spokenMedia(client, config, job, auth, msg.to, response);
-        if (spokenId) response = { ...response, spokenId, expires: new Date(Math.min(
+        const audioReply = response.weekVersion ? { ...response, buttons: undefined } : response;
+        const spokenId = await spokenMedia(client, config, job, auth, msg.to, audioReply);
+        if (spokenId) response = { ...audioReply, spokenId, expires: new Date(Math.min(
           response.expires ? Date.parse(response.expires) : Infinity, Date.now()+120000)).toISOString() };
       }
       if (!spoken && auth && job.binding && shouldStageLearning(job, msg, response, transcript)) {
@@ -519,6 +526,14 @@ async function processJob(client: Backend, config: Config, job: Job) {
           { birthdays: routines.birthdays, plans: routines.plans, resolveTaskAssignees: taskIds => loadTaskAssignees(client, current.family, taskIds) },
         );
         output.text=briefing.text;
+        try {
+          const {weekBriefing}=await import("./family-planner");
+          const extra=await weekBriefing(client,{...job,binding:job.binding},current,output.to,output.briefing,calendarRead);
+          if(extra && output.text.length+extra.text.length<4000){
+            output.text+="\n\n"+extra.text;
+            output.weekVersion=extra.weekVersion;
+          }
+        } catch { /* Optional family meals must not block an existing briefing. */ }
       }
       output.conversational = true;
       output.calendarRead = calendarRead;
@@ -531,6 +546,11 @@ async function processJob(client: Backend, config: Config, job: Job) {
         !webSearchEnabled())) return drop("research_disabled");
     if (output.spokenId && (!recipient?.scopes.includes("tasks.read") || !output.expires ||
         !await speechAllowed(client, job, output.to))) return drop("authorization");
+    if (output.weekVersion) {
+      const {currentWeek}=await import("./family-planner");
+      if (!recipient || !job.binding || !await currentWeek(client,{...job,binding:job.binding},recipient,output))
+        return drop("authorization");
+    }
     if (output.monitorRevision) {
       if (!job.binding || !recipient || !output.personalLookup || !output.expires ||
           !conversationalPilot(job.binding,output.to)) return drop("authorization");

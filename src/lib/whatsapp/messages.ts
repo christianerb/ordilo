@@ -57,6 +57,7 @@ export const replySchema = z.object({
   deferred: z.boolean().optional(),
   permissionStatus: z.boolean().optional(),
   spokenId: z.string().regex(/^\d{1,32}$/).optional(),
+  weekVersion: z.strictObject({revision:z.uuid().nullable(),legacy:z.uuid().nullable(),profiles:z.boolean()}).optional(),
   monitorRevision: z.uuid().optional(),
   activityRead: z.boolean().optional(),
   personalLookup: z.boolean().optional(),
@@ -74,7 +75,7 @@ export const replySchema = z.object({
   familyMemoryRevision: z.uuid().optional(),
   expires: z.string().optional(),
 });
-export type Reply = z.infer<typeof replySchema> & { refs?: import("@/lib/agent/context").Context };
+export type Reply = z.infer<typeof replySchema> & { refs?: import("@/lib/agent/context").Context & {week?:import("@/lib/week/talk").Focus} };
 
 export function parseMessages(config: Config, body: unknown) {
   const data = envelope.safeParse(body);

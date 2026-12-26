@@ -2,9 +2,15 @@ import "server-only";
 import { archiveEnabled } from "./selected-archive";
 
 export function whatsappHelp(input: string, binding: string) {
-  const match = /^(?:hilfe|support)(?: (dateien|dokumente|aufträge|gedächtnis))?[?!.]?$/iu.exec(input.trim());
+  const match = /^(?:hilfe|support)(?: (dateien|dokumente|aufträge|gedächtnis|essen|einkauf|familienwoche))?[?!.]?$/iu.exec(input.trim());
   if (!match) return;
   const topic = match[1]?.toLowerCase();
+  if (topic === "essen" || topic === "einkauf" || topic === "familienwoche") return [
+    "„Familienwoche“ zeigt Termine und Essen. „Plane unser Essen für nächste Woche“ nutzt euren Kalender, wenn er freigegeben ist. Mit „Dienstag sind wir sechs“ oder „Doch lieber Pasta“ passt du Plan und Einkauf an.",
+    "„Brot und Milch auf die Liste“ ergänzt den gemeinsamen Einkauf. „Einkaufsliste“ zeigt offene Mengen. Antippen oder „Milch hab ich schon“ hakt ab. Die Änderungen sehen auch die anderen Erwachsenen in eurer Familie.",
+    "„Kochbuch“ führt durch die Rezepte. „Essensregeln“ zeigt eure Vorgaben. Bei Allergien bitte Zutaten und mögliche Spuren prüfen.",
+    "„Vorrat“ und „Ausgaben“ zeigen eure gespeicherten Angaben. „Essensbriefing an“ ergänzt das aktive Morgenbriefing.",
+  ].join("\n\n");
   if (topic === "dateien" || topic === "dokumente") return [
     "Schick mir im Einzelchat ein PDF, JPG oder PNG bis 4 MB. Mit deiner KI-Einwilligung lege ich es automatisch für eure Familie ab. Schreib deine Frage direkt unter das Foto. „Privat:“ oder „Nicht speichern“ als Bildunterschrift verhindert die Ablage.",
     "Auch Jahre später kannst du fragen „Zeig mir nochmal den Vertrag von 2022“. Oder schreib „Suche in meinen Dateien nach Schulfahrt“. Mit „Die von 2021“ oder „Nächster Treffer“ suchst du weiter.",
@@ -27,6 +33,7 @@ export function whatsappHelp(input: string, binding: string) {
     "Schreib oder sprich einfach ganz normal mit mir. Probier „Offene Aufgaben“, „Was steht morgen an?“ oder „Was habe ich vergessen?“",
     "Schick mir ein Foto oder PDF bis 4 MB. Mit deiner KI-Einwilligung lege ich es automatisch für eure Familie ab. Frag später „Zeig mir nochmal den Vertrag von 2022“. „Hilfe Dateien“ zeigt dir mehr.",
     "„Mach meinen Kopf frei“ sortiert deine Gedanken. „Hilfe Aufträge“ zeigt, wie ich dranbleibe. Änderungen an Aufgaben und Terminen bestätigst du über einen Button.",
+    "„Hilfe Essen“ zeigt, wie ihr Termine, Mahlzeiten und Einkauf zusammen plant.",
     "„Hilfe Gedächtnis“ erklärt persönliche und geteilte Infos. Mit „Stopp“ trennst du WhatsApp. Hilfe bekommst du bei info@ordilo.de.",
   ].join("\n\n");
 }
