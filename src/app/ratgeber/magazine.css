@@ -140,7 +140,7 @@
 .journal-tools,
 .journal-prints {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
   margin-top: 30px;
 }
@@ -194,8 +194,9 @@
   font-size: 0.94rem;
 }
 .journal-prints {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 24px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  hyphens: auto;
+  overflow-wrap: anywhere;
 }
 .journal-prints a {
   display: block;
@@ -323,11 +324,9 @@
   }
 }
 @media (max-width: 980px) {
-  .journal-tools {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+  .journal-tools,
   .journal-prints {
-    gap: 16px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .journal-stories {
     grid-template-columns: minmax(0, 1fr);
@@ -507,6 +506,7 @@
   .journal-widget:is([data-kind="week"], [data-kind="archive"]) {
     --tone: var(--butter);
   }
+  .journal-widget[data-kind="departure"],
   .journal-widget:is([data-kind="cleaning"], [data-kind="fees"]) {
     --tone: var(--sky);
   }
@@ -548,6 +548,12 @@
     padding: 16px;
     border-radius: 14px;
     background: var(--tone);
+  }
+  .journal-widget .widget-body .pickup-result[role="status"] {
+    background: var(--ink);
+    color: var(--paper);
+    padding: clamp(16px, 4vw, 24px);
+    font-size: 0.95rem;
   }
   .widget-actions {
     background: #f8f8f3;
@@ -655,6 +661,9 @@
     .widget-heading {
       padding-block: 20px;
     }
+    [data-kind="departure"] .widget-heading h2 {
+      font-size: clamp(1.45rem, 7.5vw, 1.85rem);
+    }
     .widget-heading .journal-label {
       font-size: 0.65rem;
       letter-spacing: 0.08em;
@@ -689,5 +698,31 @@
     .check-result li {
       font-size: 0.92rem;
     }
+  }
+}
+
+.pickup-times {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: clamp(0.8rem, 2vw, 1rem);
+  margin-bottom: 12px;
+}
+.pickup-times strong {
+  display: block;
+  font-size: clamp(1.32rem, 4vw, 2.25rem);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+@media (max-width: 370px) {
+  .pickup-times svg {
+    display: none;
+  }
+}
+@media (min-width: 371px) and (max-width: 980px) {
+  .journal-tools li:last-child:nth-child(odd) {
+    grid-column: span 2;
   }
 }

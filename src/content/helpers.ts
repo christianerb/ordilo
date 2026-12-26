@@ -1,6 +1,7 @@
 export const helpers = {
   mental: "Mental-Load-Check",
   week: "Familien-Wochenplaner",
+  departure: "Kita-Abfahrtsrechner",
   cleaning: "Putzplan-Generator",
   emergency: "Notfallmappe zum Ausdrucken",
   fees: "Abo-Kosten-Rechner",

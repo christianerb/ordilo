@@ -51,3 +51,34 @@ test("the fillable shift workbook is available without signing in", async ({
     "https://ordilo.de" + path,
   );
 });
+
+test("families can check the train and print their plan on a narrow phone", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto("/ratgeber");
+  await page.getByRole("link", { name: "Kita-Abfahrtsrechner" }).click();
+  const url = /wochenplanung-berufstaetige-eltern#helfer$/;
+  await expect(page).toHaveURL(url);
+  const planner = page.locator("#helfer");
+  await expect(
+    planner.getByRole("heading", { name: "Kita-Abfahrtsrechner" }),
+  ).toBeInViewport();
+  await planner
+    .getByRole("checkbox", { name: "Mit Bus oder Bahn planen" })
+    .check();
+  await expect(planner.getByRole("status")).toContainText("15:26 Uhr");
+  await planner.getByLabel(/Feierabend/).fill("1532");
+  await expect(planner.getByRole("status")).toContainText("6 Minuten zu spät");
+  await expect(page).toHaveURL(url);
+  expect(
+    await planner.evaluate((el) => el.scrollWidth - el.clientWidth),
+  ).toBeLessThanOrEqual(1);
+  await page.emulateMedia({ media: "print" });
+  await expect(page.locator("h1")).toBeHidden();
+  await expect(planner.getByText("15:32 Uhr", { exact: true })).toBeVisible();
+  await expect(planner.getByRole("status")).toContainText("15:26 Uhr");
+  await page.emulateMedia({ media: "screen" });
+  await planner.getByText("Zurücksetzen").click();
+  await expect(planner.getByRole("status")).toContainText("15:30 Uhr");
+});

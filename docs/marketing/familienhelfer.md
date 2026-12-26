@@ -67,6 +67,12 @@ Prüft die Druckansicht jeder Seite, die Anzahl der Seiten und die Linkziele. Pr
 
 Das [Arbeitsheft für zwei Schichtwochen](../../public/ratgeber/vorlagen/schichtplan-eltern.pdf) gehört zum Ratgeber `wochenplanung-berufstaetige-eltern`. Seite 1 führt durch die Rechnung mit dem Fahrplan. Die Wochen A und B auf den Seiten 2 und 3 sind unabhängig voneinander ausfüllbar. Seite 4 hilft beim Schichttausch. Die Felder enthalten keine Berechnungen und senden keine Daten.
 
+Der Kita-Abfahrtsrechner unter `/ratgeber/wochenplanung-berufstaetige-eltern#helfer` rechnet am selben Tag zurück. Die [Tests](../../src/content/__tests__/departure-planner.test.tsx) verwenden das Beispiel aus dem Heft.
+
+- Von 16:30 Uhr gehen 10 Minuten in der Kita, 10 Minuten Puffer und 40 Minuten Weg ab. Aufbruch um 15:30 Uhr.
+- Die Bahn um 15:34 Uhr erfordert mit 8 Minuten zur Haltestelle einen Aufbruch um 15:26 Uhr. Nach 22 Minuten Fahrt und 10 Minuten Fußweg ist die Ankunft um 16:06 Uhr.
+- Wer bis 16 Uhr arbeitet, braucht für diese Verbindung eine Lösung für 34 Minuten. In diesem Fall entfällt der Erinnerungstext. Der Rechner lädt keine Fahrpläne, speichert keine Angaben und verschickt keine Nachrichten. Den Text für eine passende Fahrt können Eltern selbst im verbundenen Ordilo-Chat senden und bestätigen.
+
 Für diese Vorlage erzeugt `python3 scripts/render-shift-workbook.py` aus dem Projektverzeichnis das PDF und eine gleichnamige WebP-Vorschau. Dafür werden ReportLab, Pillow, pypdf und Poppler mit `pdftoppm` benötigt. Die anderen PDFs bleiben unverändert.
 
 Öffnet eine Kopie in einem PDF-Programm mit Formularunterstützung. Tragt am Mittwoch in Woche A „Jo 16:10“ und in Woche B „Sam 16:20“ ein. Hakt nur in Woche A den Mittwoch ab. Prüft nach Speichern und erneutem Öffnen die beiden Zeilen, die Druckvorschau und die vier Links. Verteilt nur die leere Datei.

@@ -1,4 +1,5 @@
 import {
+  AlarmClock,
   ArrowRight,
   ArrowUpRight,
   BookOpen,
@@ -42,6 +43,7 @@ export const metadata = publicMetadata(
 const toolDetails = {
   mental: [HeartHandshake, "Unsichtbare Arbeit aufteilen"],
   week: [CalendarDays, "Termine und Wege planen"],
+  departure: [AlarmClock, "Mit Puffer zur Kita"],
   cleaning: [Sparkles, "Putzdienste verteilen"],
   emergency: [FolderHeart, "Eine Vertretung vorbereiten"],
   fees: [ReceiptEuro, "Monats- und Jahreskosten prüfen"],
@@ -139,7 +141,7 @@ export default function GuidesPage() {
           Was steht <em>heute</em> an?
         </h2>
         <p className="journal-deck">
-          Acht kostenlose Helfer. Alle ohne Anmeldung.
+          {tools.length} kostenlose Helfer. Alle ohne Anmeldung.
         </p>
         <ul className="journal-tools">
           {tools.map((helper) => {
@@ -179,7 +181,7 @@ export default function GuidesPage() {
           Für den <em>Küchentisch</em>
         </h2>
         <p className="journal-deck">
-          Drei Vorlagen zum Herunterladen, Ausdrucken und Ausfüllen.
+          {printables.length} Vorlagen zum Herunterladen, Ausdrucken und Ausfüllen.
         </p>
         <ul className="journal-prints">
           {printables.map((item) => (

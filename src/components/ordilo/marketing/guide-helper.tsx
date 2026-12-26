@@ -8,8 +8,10 @@ import { Button } from "@/components/ui/button";
 import { helpers, type Helper } from "@/content/helpers";
 import { MentalLoad, Week, Emergency, Cleaning } from "./family-planners";
 import { Archive, Fees, Letter, Notice } from "./document-helpers";
+import { DeparturePlanner } from "./departure-planner";
 
 const widgets = {
+  departure: DeparturePlanner,
   mental: MentalLoad,
   week: Week,
   cleaning: Cleaning,
@@ -21,6 +23,7 @@ const widgets = {
 };
 
 const artwork = {
+  departure: "erinnerung",
   mental: "erinnerung",
   week: "kalender",
   cleaning: "regen",

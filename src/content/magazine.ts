@@ -131,11 +131,12 @@ Fragt euch danach, ob die zweite Person die Antwort selbst finden konnte. Falls 
   },
   {
     slug: "wochenplanung-berufstaetige-eltern",
+    helper: "departure",
     title: "Schichtarbeit mit Kindern – wer bringt, wer holt ab?",
     topic: "Wochenplanung für berufstätige Eltern",
     description:
-      "Plant die Kinderbetreuung bei Früh- und Spätdienst. Zwei Beispielwochen zeigen, wann ihr losmüsst, wer einspringt und wie ihr einen Schichttausch klärt.",
-    updated: "2026-12-26",
+      "Wann musst du zur Kita los? Berechne die Abfahrtszeit mit Puffer und Fahrplan. Zwei Schichtwochen und ein ausfüllbares PDF helfen bei der Übergabe.",
+    updated: "2026-12-27",
     answer:
       "Prüft bei jedem Schichtwechsel zwei Wege. Wer kann das Kind nach Öffnung der Kita bringen und pünktlich zur Arbeit kommen? Wer schafft die Abholung inklusive Fahrt und Puffer? Tragt für jede Lücke ein, wer bis wann eine Vertretung klärt. Erst wenn jemand zugesagt hat und abholen darf, steht der Plan.",
     sections: [
