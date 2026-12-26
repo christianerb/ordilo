@@ -1,3 +1,5 @@
+import { buttonDecision, notifyPartner, removeButton, requestButtons } from "./partner";
+import { visibleRequests } from "@/lib/agent/family-requests";
 import { searchTerms } from "@/lib/family-memory/semantic";
 import { maxFamilyCipher } from "@/lib/family-memory/limits";
 import {hasLocalHit,scopedLocalEvidence,scopedPlans,searchPlans,type PrivateQuery} from "@/lib/agent/plan-search";
@@ -143,6 +145,19 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       refs: family ? focusFor(command,memory.notes,family,ctxRev,result.schoolMember) : undefined,
       familyRevision: family?.revision, conversational: true, ...snapshot(row) };
   }
+  async function exactLocation(anchor:string, text:string, to:string, expected:string|null):Promise<Reply|undefined> {
+    const row = await load();
+    if (row.learning_pending || !expected || (row.revision ?? row.family_revision) !== expected) return;
+    const family = await loadFamily(client,config,job.binding,to,auth);
+    if (!family) return;
+    const memory = decode(row);
+    const local = scopedLocalEvidence(memory,family.graph,text,{subject:"self",name:null,anchor,history:false});
+    if (local.length !== 1 || !memory.notes.includes(local[0])) return;
+    const tokens = normalize(local[0]).match(/[\p{L}-]+/gu);
+    const place = /\b(?:im|in der|auf dem|auf der|unter dem|hinter dem)\b|(?:schrank|keller|regal|truhe|kommode|kammer|garage|garderobe|dachboden|raum|schuppen|werkstatt|gartenhaus)\b/iu;
+    if (!tokens?.includes(normalize(anchor)) || !place.test(local[0])) return;
+    return { private:true, conversational:true, familyRevision:family.revision, ...snapshot(row), text:"„"+local[0]+"“" };
+  }
   async function hasSubject(name: string, to: string) {
     const row = await load();
     const family = await loadFamily(client,config,job.binding,to,auth);
@@ -224,14 +239,20 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       refs: focusFor(command,memory.notes,family,ctxRev,result.schoolMember),
       familyRevision: family.revision, ...snapshot(row) };
   }
-  async function handle(command: MemoryCommand, to: string, continuation?: { focus: Focus; current: string }, current = "", offer?:{graph:string;memory:string|null}): Promise<Reply | null> {
+  async function handle(command: MemoryCommand | { kind: "familyRequest"; action: "button"; button: string }, to: string, continuation?: { focus: Focus; current: string }, current = "", offer?:{graph:string;memory:string|null}): Promise<Reply | null> {
     const row = await load();
     const { revision } = row;
+    if (command.kind === "familyRequest" && command.action === "ask" && !auth.scopes.includes("tasks.propose"))
+      return { private: true, text: "Zum Fragen brauche ich deine Schreibfreigabe. Ich habe niemanden benachrichtigt." };
+    if (command.kind === "familyRequest" && row.family_revision === undefined)
+      return { private: true, text: "Die gemeinsame Ablage ist noch nicht verfügbar." };
     const ctxRev = contextRev(row);
     // An explicit reset also works after a key rotation.
-    const control = !!offer || command.kind==="planPermission" || command.kind==="everydayPermission" || command.kind==="detail" || command.kind==="show" || command.kind === "learningStatus" || command.kind === "educationPermission";
+    const control = !!offer || command.kind === "familyRequest" || command.kind==="planPermission" || command.kind==="everydayPermission" || command.kind==="detail" || command.kind==="show" || command.kind === "learningStatus" || command.kind === "educationPermission";
     const family = control || command.kind === "profiles" || command.kind === "family" || command.kind === "lookup"
       ? await loadFamily(client,config,job.binding,to,auth) : undefined;
+    if (command.kind === "shopping" && row.family_revision === undefined)
+      return { private: true, text: "Die gemeinsame Einkaufsliste ist noch nicht verfügbar." };
     // Never persist the filtered read view when editing unrelated preferences.
     const memory = command.kind === "clear" ? { version: 1 as const, notes: [] }
       : command.kind === "show" ? decode(row) : decodeMergedMemory(config, key, auth.family, row);
@@ -241,6 +262,11 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       return {private:true,text:"Alles klar, deine bisherigen Freigaben bleiben unverändert."};
     if (continuation && !validContinuation(continuation.focus, continuation.current, family, ctxRev, memory.notes))
       return { private: true, text: "Wen genau meinst du?" };
+    if (command.kind === "familyRequest" && command.action === "button") {
+      const decision = buttonDecision(config, job.binding, memory, auth.actor, command.button);
+      if (!decision) return { private: true, text: "Diese Anfrage ist nicht mehr offen." };
+      command = decision;
+    }
     const now = new Date();
     const learningDisabled = !learningFeatureEnabled(job.binding);
     const visible = command.kind === "show" && learningDisabled
@@ -275,6 +301,18 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
         refs:focusFor(command,memory.notes,family,ctxRev,result.schoolMember),
         text:result.text + " " + evidence.occupancy };
     }
+    if (family && command.kind === "familyRequest" && command.action === "list") {
+      const rows = visibleRequests(memory, family.graph, now);
+      const incoming = rows.find(r => !r.answer && r.to.actor === auth.actor);
+      const own = rows.find(r => r.from.actor === auth.actor);
+      const prompt = incoming ? "Kannst du „" + incoming.text + "“ übernehmen?"
+        : own ? "Möchtest du „" + own.text + "“ entfernen?" : "";
+      const text = rows.length > 1 && prompt ? result.text + "\n\n" + prompt : result.text;
+      return { private: true, text: text.length > 950 && prompt ? prompt : text,
+        buttons: incoming ? requestButtons(config, job.binding, incoming)
+          : own ? [removeButton(config, job.binding, own)] : undefined,
+        familyRevision: family.revision, conversational: true, ...snapshot(row) };
+    }
     if (family && result.next === undefined) return { private: true, text: command.kind === "show" ? fitText(result.text) : (result.text.length > 3900 ? "Das sind viele Angaben. Nach wem suchst du?" : result.text),
       refs: focusFor(command,memory.notes,family,ctxRev,result.schoolMember),
       familyRevision: family.revision, conversational: true, ...snapshot(row) };
@@ -283,12 +321,12 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     if (result.next === undefined) return { ...response, ...snapshot(row) };
     const supportsShared = row.family_revision !== undefined;
     const content = seal(config, "outbox:" + job.event_key, { ...response, to });
-    if (command.kind==="privateNotes" && result.next) {
+    if ((command.kind==="privateNotes" || command.kind==="cases") && result.next) {
       // Preserve any legacy unsplit record until a regular shared write migrates it.
       const prior=decodePersonalBlob(config,key,row.sealed);
-      const value=prior && "notes" in prior ? {...prior,privateNotes:result.next.privateNotes} : splitMemory(result.next).personal;
+      const value=prior && "notes" in prior ? {...prior,privateNotes:result.next.privateNotes,cases:result.next.cases} : splitMemory(result.next).personal;
       const cipher=seal(config,key,value);
-      if (cipher.length>8192) return {private:true,text:"Dein privater Speicher ist voll. Bitte lösche zuerst eine private Notiz."};
+      if (cipher.length>8192) return {private:true,text:"Dein privater Speicher ist voll. Bitte lösche zuerst eine private Notiz oder einen Vorgang."};
       const {data,error}=await client.rpc("wa_memory_save",{...lease,expected:revision,sealed_value:cipher,content,update_family:false});
       if (error || !data) throw Error("Private checkpoint failed");
       return null;
@@ -309,6 +347,13 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
         update_family: true,
       });
       if (error || !data) throw new Error("Memory checkpoint failed");
+      if (command.kind === "familyRequest" && split?.familyCipher && result.next) {
+        const cmd = command;
+        const changed = cmd.action === "ask" ? result.next.requests?.at(-1)
+          : cmd.action === "decide" ? result.next.requests?.find(r => r.id === cmd.id && r.answer) : undefined;
+        if (changed) await notifyPartner(client, config, auth.family, changed, split.familyCipher)
+          .catch(() => console.warn("whatsapp.request_notification_failed"));
+      }
       return null;
     }
     const encrypted = result.next ? sealFitting(result.next, now) : null;
@@ -517,5 +562,5 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       familyMemoryRevision: row.family_revision ?? undefined,
     };
   }
-  return { retrieve, planningRoutines, recall, reference, hasSubject, hasProfile, summary, path, about, preferences, handle, hamburg, profile, routines, weekContext, sharedContext };
+  return { exactLocation, retrieve, planningRoutines, recall, reference, hasSubject, hasProfile, summary, path, about, preferences, handle, hamburg, profile, routines, weekContext, sharedContext };
 }

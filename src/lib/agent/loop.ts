@@ -1,3 +1,4 @@
+import { groceriesInput, mealInput, requestInput, absenceInput, type HouseholdTool } from "./household-tools";
 import {privateQuery,type PrivateQuery} from "./plan-search";
 import {detailRead,type DetailRead} from "./recall";
 import { familyReference } from "./family-reference";
@@ -69,10 +70,11 @@ export type LoopInput = {
   allowReminder?: boolean;
   allowCalendarProposal?: boolean;
   allowHolidayProposal?: boolean;
+  allowHousehold?: boolean;
   allowProactive?: boolean;
   reads: Record<string, ReadTool>;
 };
-export type Decision = {kind:"recallPrivate";query:PrivateQuery} | {kind:"memorySource"} | {kind:"personalDetail";query:DetailRead} | { kind: "familyReference"; query: z.infer<typeof familyReference> } | { kind: "familySummary"; query: z.infer<typeof familySummary> } | { kind: "familyDocument"; query: z.infer<typeof familyDocument> } | { kind: "familyPath"; query: z.infer<typeof familyPath> } | { kind: "familyFollowUp"; field: z.infer<typeof followFamily>["field"] } | { kind: "family"; intent: FamilyIntent } | { kind: "answer"; text: string } | { kind: "tasks" } | { kind: "holidayProposal" } | { kind: "calendarProposal"; proposal: CalendarProposal } | { kind: "proactiveSetting"; setting: ProactiveSetting } | { kind: "reminder"; reminder: z.infer<typeof reminder> };
+export type Decision = HouseholdTool | {kind:"recallPrivate";query:PrivateQuery} | {kind:"memorySource"} | {kind:"personalDetail";query:DetailRead} | { kind: "familyReference"; query: z.infer<typeof familyReference> } | { kind: "familySummary"; query: z.infer<typeof familySummary> } | { kind: "familyDocument"; query: z.infer<typeof familyDocument> } | { kind: "familyPath"; query: z.infer<typeof familyPath> } | { kind: "familyFollowUp"; field: z.infer<typeof followFamily>["field"] } | { kind: "family"; intent: FamilyIntent } | { kind: "answer"; text: string } | { kind: "tasks" } | { kind: "holidayProposal" } | { kind: "calendarProposal"; proposal: CalendarProposal } | { kind: "proactiveSetting"; setting: ProactiveSetting } | { kind: "reminder"; reminder: z.infer<typeof reminder> };
 
 // Only trusted server code registers tools. No user or model input selects
 // credentials, an actor, a channel, or a destination for a write.
@@ -83,7 +85,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
   const deadline = Date.now() + 53000;
   const browserTurns = 8;
   const reads = Object.fromEntries(Object.entries(input.reads).map(([name, spec]) => {
-    if (!/^[a-z][A-Za-z0-9_]{0,40}$/.test(name) || ["pastimeIdea", "recallPrivate", "finish", "tasks", "reminder", "relativeReminder", "holidayProposal", "calendarProposal", "proactiveSetting", "familyPath", "familyDocument", "familySummary", "familyReference", "familyRead", "familyFollowUp","personalDetail","memorySource"].includes(name)) throw Error("Invalid tool");
+    if (!/^[a-z][A-Za-z0-9_]{0,40}$/.test(name) || ["groceries", "mealPlan", "partnerRequest", "daycareDraft", "pastimeIdea", "recallPrivate", "finish", "tasks", "reminder", "relativeReminder", "holidayProposal", "calendarProposal", "proactiveSetting", "familyPath", "familyDocument", "familySummary", "familyReference", "familyRead", "familyFollowUp","personalDetail","memorySource"].includes(name)) throw Error("Invalid tool");
     return [name, tool({
       description: spec.description, inputSchema: spec.input,
       execute: async args => {
@@ -116,6 +118,26 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
     stopWhen: [isStepCount(input.reads.openSource ? browserTurns + 1 : 4), ({ steps }) => steps.some(s => s.toolCalls.length !== 1)],
     tools: {
       ...reads,
+      ...(input.allowHousehold && !input.researchOnly && {
+        groceries: tool({
+          description: "Shared shopping list, including implied needs, running out of something, volunteering, releasing or having bought an item. Never for private, hypothetical or negated needs. Use list for questions.",
+          inputSchema: groceriesInput,
+        }),
+        mealPlan: tool({
+          description: "Use suggest for meal ideas, day or week to see existing plans, fill only to explicitly plan the whole week with saved settings. Use Abend by default. Ask if constraints are unclear.",
+          inputSchema: mealInput,
+        }),
+        ...(input.allowFamily && {
+          partnerRequest: tool({
+            description: "List family requests, or ask a named family member to do something ONLY on explicit instruction to contact them. Copy their name and the exact relevant clause including timing verbatim from current. Never infer consent from a story, quote, hypothetical or a question about availability.",
+            inputSchema: requestInput,
+          }),
+          daycareDraft: tool({
+            description: "Offer a private daycare absence email preview when a named child is sick or will miss daycare. Copy child's name from current. No sending. No diagnosis. One day only.",
+            inputSchema: absenceInput,
+          }),
+        }),
+      }),
       ...(input.allowFamily && input.allowPastime && !input.researchOnly ? {pastimeIdea:tool({
         description:"First step only. Use for an open invitation to suggest how the speaker could spend their own free time. Always choose this tool before finish for an open invitation, including short questions without a verb. A time window alone is not a constraint. Never for another person, specific constraints, a request to try something new, bookings or work. Use finish for unsupported languages.",
         inputSchema:pastime,
@@ -173,13 +195,24 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
         inputSchema: relativeReminder,
       }) } : {}),
       finish: tool({ description: "Antwort oder Rückfrage an den Nutzer senden.", inputSchema: finish }),
-      ...(!input.researchOnly && { tasks: tool({ description: "Use for task list operations (list, create, edit, complete) AND when the user naturally mentions an actionable to-do or obligation they need to get done (e.g. 'Wir müssen bis Donnerstag noch Kuchen backen', 'Ich muss morgen beim Kinderarzt anrufen', 'Nicht vergessen, Milch zu kaufen'), so the planner can offer a 1-tap confirmation button. Pure travel/event narratives, agreed roles or contributions at an event, past decisions, household facts, and questions about plans stay with finish unless an open obligation is stated. No execution.", inputSchema: handoff }) }),
+      ...(!input.researchOnly && { tasks: tool({ description: "Use for task list operations (list, create, edit, complete) AND when the user naturally mentions an actionable to-do or obligation they need to get done (e.g. 'Wir müssen bis Donnerstag noch Kuchen backen', 'Ich muss morgen beim Kinderarzt anrufen', 'Steuererklärung abgeben'), so the planner can offer a 1-tap confirmation button. Pure travel/event narratives, agreed roles or contributions at an event, past decisions, household facts, and questions about plans stay with finish unless an open obligation is stated. No execution.", inputSchema: handoff }) }),
     },
   });
   const result = await agent.generate({ prompt: input.message, abortSignal: signal });
   signal.throwIfAborted();
   const call = result.steps.at(-1)?.toolCalls[0];
   if (result.steps.some(s => s.toolCalls.length !== 1) || !call || call.invalid) throw Error("Ambiguous agent decision");
+  if (input.allowHousehold && !input.researchOnly && result.steps.length === 1) {
+    switch (call.toolName) {
+      case "groceries": return { kind: "groceries", input: groceriesInput.parse(call.input) };
+      case "mealPlan": return { kind: "mealPlan", input: mealInput.parse(call.input) };
+      case "partnerRequest":
+        if (input.allowFamily) return { kind: "partnerRequest", input: requestInput.parse(call.input) };
+        break;
+      case "daycareDraft":
+        if (input.allowFamily) return { kind: "daycareDraft", input: absenceInput.parse(call.input) };
+    }
+  }
   if (call.toolName==="pastimeIdea" && input.allowFamily && input.allowPastime && !input.researchOnly && result.steps.length===1) {
     const {language,invitation}=pastime.parse(call.input);
     return {kind:"personalDetail",query:{field:"hobby",relative:"self",person:null,

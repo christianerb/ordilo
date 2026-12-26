@@ -20,6 +20,7 @@ import {
   UserPlus,
   UsersRound,
 } from "lucide-react";
+import { useMountEffect } from "@/lib/hooks/use-mount-effect";
 import { createClient } from "@/lib/supabase/client";
 import { EMAIL_OTP_RESEND_COOLDOWN_SECONDS } from "@/lib/auth/constants";
 import { validateLoginEmail } from "@/lib/auth/validation";
@@ -116,6 +117,16 @@ export function InviteLanding({
   const resendRequestInFlightRef = useRef(false);
   const cooldownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
+  const mounted = useRef(false);
+  useMountEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      if (cooldownTimerRef.current !== null) clearInterval(cooldownTimerRef.current);
+      cooldownTimerRef.current = null;
+    };
+  });
+
   function notifyInviter(notificationId?: string) {
     if (!notificationId) return;
     void fetch("/api/family-invites/notifications", {
@@ -134,6 +145,7 @@ export function InviteLanding({
   }
 
   const startCooldown = useCallback(() => {
+    if (!mounted.current) return;
     setResendCooldown(EMAIL_OTP_RESEND_COOLDOWN_SECONDS);
     if (cooldownTimerRef.current) clearInterval(cooldownTimerRef.current);
     cooldownTimerRef.current = setInterval(() => {

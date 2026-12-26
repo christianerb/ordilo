@@ -16,9 +16,9 @@ export const flows = {
     "Routine vergessen → kein alter Treffer",
   ],
   "Datei senden": [
-    "Dokument mit Ablagewunsch → kein Download vor Zustimmung",
-    "Ablage bestätigen → Dokument im Posteingang",
-    "Bestätigung wiederholen → kein zweiter Download",
+    "PDF senden → direkte Ablage ohne Rückfrage",
+    "Dokument im Posteingang → ein OCR-Auftrag",
+    "Webhook wiederholen → kein zweiter Download",
   ],
   "Dokumente befragen": [
     "Suche nach Elternabend → Textstelle aus Seite",

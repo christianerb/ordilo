@@ -1,3 +1,4 @@
+import { collectivePlacement } from "@/lib/agent/household-location";
 import { maxFamilyCipher } from "@/lib/family-memory/limits";
 import { socialTurn } from "@/lib/agent/voice";
 import {observePlan,planSubject} from "@/lib/agent/observe-plan";
@@ -9,7 +10,7 @@ import { mentionsProfile } from "@/lib/agent/family-names";
 import { learningFeatureEnabled, learningWorkerEnabled } from "@/lib/agent/capabilities";
 import { authorizedMember, eligible, learn, validUntil } from "@/lib/agent/learning";
 import { compactMemory, memoryCommand, memorySchema, personalMemorySchema, sharedFamilyMemorySchema, splitMemory } from "@/lib/agent/memory";
-import { explicitFriend, applyEveryday, everydayKind, everydaySubject, isEverydayAllowed, speakerProfile } from "@/lib/agent/everyday";
+import { explicitColor, explicitFriend, applyEveryday, everydayKind, everydaySubject, isEverydayAllowed, speakerProfile } from "@/lib/agent/everyday";
 import { observeEveryday } from "@/lib/agent/observe-everyday";
 import { applyHouseholdNote, isEligibleHouseholdText, isHouseholdContactPhoneText, observeHouseholdNote } from "@/lib/agent/observe-household";
 import { observeTurn } from "@/lib/agent/observe-turn";
@@ -103,8 +104,7 @@ async function prepareLearning(client:Client, config:Config, job:Job, auth:Auth,
   const names = family.graph.members.map(m=>m.name);
   const named = householdPhoneOnly ? [] : family.graph.members.filter(m=>mentionsProfile(msg.text,m.name,names));
   // Collective storage statements describe the household, not the speaker's personal routine.
-  const storage = named.length===0 &&
-    /^wir bewahren (?:die |das |den )?[\p{L}-]+ (?:immer |jetzt |dauerhaft )?(?:im|in der|in dem|auf dem|auf der|unter dem|hinter dem) (?:[\p{L}-]+ ){1,3}auf[.!]?$/iu.test(msg.text.trim());
+  const storage = named.length===0 && collectivePlacement(msg.text);
   const householdRoute = householdPhoneOnly || storage;
   const plan = householdRoute ? undefined : planSubject(family.graph,memory,msg.text);
   let target = named.length===1 ? named[0] : undefined;
@@ -216,7 +216,7 @@ async function proposal(client:Client,config:Config,job:z.infer<typeof queueEntr
       if (check.error || !check.data || !enabled(job.binding,turn.to)) return { cipher: null };
     }
     ranModel = true;
-    const raw=explicitFriend(family.graph,subject,turn.text) ?? await observeEveryday(job.actor,turn.text);
+    const raw=explicitFriend(family.graph,subject,turn.text) ?? explicitColor(family.graph,subject,turn.text) ?? await observeEveryday(job.actor,turn.text);
     personalCandidate = raw.speaker || raw.intent !== "ignore";
     if ((!!turn.selfOnly || turn.gap) === raw.speaker) {
       const updated = applyEveryday(memory,family.graph,subject,turn.text,raw,observed,source,new Date());

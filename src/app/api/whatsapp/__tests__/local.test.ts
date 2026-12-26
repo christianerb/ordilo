@@ -10,6 +10,9 @@ import { whatsappSilence as silence } from "@/lib/whatsapp/__tests__/voice-fixtu
 import { berlinDay, nextBerlinMidnight } from "@/lib/berlin-date";
 import { POST } from "../webhook/route";
 import { digest, whatsappConfig } from "@/lib/whatsapp/config";
+import { runPendingJobs } from "@/lib/jobs";
+import { runOcr } from "@/lib/ai/ocr";
+import { runExtraction } from "@/lib/ai/extraction";
 import { drainWhatsApp } from "@/lib/whatsapp/worker";
 import { createClient as adminClient } from "@/lib/supabase/admin";
 import { appendFileSync } from "node:fs";
@@ -29,26 +32,54 @@ let benchmarking = false;
 let docRead = false;
 let pathRead: boolean | "school" = false;
 let plannedRead = false;
+let weekCall: [string, object] | undefined;
 let followUp = false;
 let recallTool:"memorySource"|"personalDetail"|undefined;
 const householdChecks:string[]=[];
 let transcript = "Wann geht es los?";
+let uncertainWord: string | undefined;
+vi.mock("@/lib/ai/ocr", async importOriginal => ({
+  ...await importOriginal<typeof import("@/lib/ai/ocr")>(), runOcr: vi.fn(),
+}));
+vi.mock("@/lib/ai/extraction", async importOriginal => ({
+  ...await importOriginal<typeof import("@/lib/ai/extraction")>(), runExtraction: vi.fn(),
+}));
 vi.mock("next/server", () => ({ after: vi.fn() }));
 vi.mock("@/lib/analytics/api-usage", () => ({
   withUsageScope: (_scope: unknown, run: () => unknown) => run(),
   meteredOpenAIFetch: async (_url: string, init: RequestInit) => {
     if (init.body instanceof FormData) {
       expect(_url).toBe("https://api.openai.com/v1/audio/transcriptions");
-      expect(init.body.get("model")).toBe("gpt-transcribe");
+      expect(init.body.get("model")).toBe("gpt-4o-mini-transcribe");
+      expect(init.body.get("language")).toBe("de");
       expect(init.body.get("file")).toMatchObject({ type: "audio/ogg", name: "voice.ogg" });
-      return Response.json({ text: transcript });
+      expect(init.body.get("include[]")).toBe("logprobs");
+      return Response.json({ text: transcript,
+        logprobs: uncertainWord ? [{ token: uncertainWord, logprob: -6 }] : undefined });
     }
     const request = JSON.parse(String(init.body));
+    if (_url === "https://api.openai.com/v1/audio/speech") {
+      expect(request.input).toContain("Zimt");
+      expect(request.input).not.toMatch(/https:|Einkaufsliste teilen/u);
+      return new Response(new Uint8Array(300),{headers:{"Content-Type":"audio/mpeg"}});
+    }
     if (realRecall) {
       if (!realFamily || !["https://api.openai.com/v1/responses","https://api.openai.com/v1/embeddings"].includes(String(_url)))
         throw Error("Unexpected recall test destination");
       if (String(_url).endsWith("/responses")) expect(request.store).toBe(false);
       return modelFetch(_url,{...init,redirect:"error"});
+    }
+    if (String(_url).endsWith("/embeddings")) {
+      const inputs: string[] = Array.isArray(request.input) ? request.input : [request.input];
+      const data = inputs.map((text, index) => {
+        const axis = /Schulveranstaltung|Der Elternabend beginnt/.test(text) ? 0 : 1;
+        const vector = Array.from({ length: 1536 }, (_, i) => Number(i === axis));
+        const embedding = request.encoding_format === "base64"
+          ? Buffer.from(Float32Array.from(vector).buffer).toString("base64")
+          : vector;
+        return { object: "embedding", index, embedding };
+      });
+      return Response.json({ object: "list", data });
     }
     expect(request.store).toBe(false);
     if (measuring) {
@@ -113,7 +144,8 @@ vi.mock("@/lib/analytics/api-usage", () => ({
         expect(request.tools.map((tool:{name:string})=>tool.name)).toContain(recallTool);
         expect(JSON.stringify(request.input)).not.toMatch(/Sternschule|Waldschule|Birkenschule|Pistazieneis/);
       }
-      const [name, args] = recallTool ? [recallTool,recallTool==="memorySource"?{}:{field:"preference",language:"es",activity:null,weekday:null,person:"Arin",relative:null}]
+      if (weekCall) expect(request.tools.map((tool: { name: string }) => tool.name)).toContain(weekCall[0]);
+      const [name, args] = weekCall ?? (recallTool ? [recallTool,recallTool==="memorySource"?{}:{field:"preference",language:"es",activity:null,weekday:null,person:"Arin",relative:null}]
         : docRead ? ["familyDocument", { anchor: null, steps: ["mother"], terms: ["Wandertag"] }]
         : pathRead ? ["familyPath", { field: pathRead === "school" ? "school" : "names", anchor: null, steps: ["mother","father"] }]
         : followUp ? ["familyFollowUp", { field: "school" }]
@@ -124,7 +156,7 @@ vi.mock("@/lib/analytics/api-usage", () => ({
         : reminder ? ["reminder", { text: "Koffer packen", at: new Date(Date.now() + 3600000).toISOString() }]
         : completed === 0 ? ["hamburgSchoolBreak", { name: "Herbstferien", year: 2027 }]
         : completed === 1 ? ["busyDays", { from: "2027-10-11", through: "2027-10-22" }]
-        : ["finish", { text: "Am 13. Oktober steht schon etwas an." }];
+        : ["finish", { text: "Am 13. Oktober steht schon etwas an." }]);
       return Response.json({ object: "response", id: "resp_test", created_at: 1700000000, model: request.model, status: "completed",
         output: [{ type: "function_call", id: "fc_" + completed, call_id: "call_" + completed, name, arguments: JSON.stringify(args), status: "completed" }],
         usage: { input_tokens: 10, output_tokens: 20, total_tokens: 30 } });
@@ -218,9 +250,15 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
   let recordings = 0;
   const receipts: unknown[] = [];
   let downloads = 0;
+  let stored: { url: string; bytes: Buffer } | undefined;
   const replies: { interactive?: { action: { buttons: { reply: { id: string } }[] } }; text?: { body: string } }[] = [];
+  const daycareMail: { to: string; text: string }[] = [];
   let failWelcome=onboarding;
   vi.stubGlobal("fetch", (input: string, init?: RequestInit) => {
+    if (String(input) === "https://api.resend.com/emails") {
+      daycareMail.push(JSON.parse(String(init?.body)));
+      return Promise.resolve(Response.json({ id: randomUUID() }));
+    }
     if (failWelcome && String(input).includes("/rpc/wa_welcome_outbox")) {
       failWelcome=false;
       return Response.json({message:"unavailable"},{status:400});
@@ -240,9 +278,21 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
       return new Response(bytes);
     }
     if (String(input).includes("/98765?phone_number_id=")) return Response.json({ ...media, url: download, file_size: bytes.length });
-    if (String(input).startsWith(url + "/storage/v1/object/documents/")) return Response.json({ Key: "test" });
+    if (String(input).startsWith(url + "/storage/v1/object/documents/")) {
+      if (init?.method === "POST") {
+        expect(init.body).toBeInstanceOf(Uint8Array);
+        stored = { url: String(input), bytes: Buffer.from(init.body as Uint8Array) };
+        return Response.json({ Key: "test" });
+      }
+      if (stored && String(input) === stored.url) return new Response(new Uint8Array(stored.bytes));
+      throw new Error("Missing test upload");
+    }
     if (String(input).startsWith(url + "/")) return local(input, init);
     if (!String(input).startsWith("https://graph.facebook.com/")) throw new Error("Unexpected request");
+    if (String(input).endsWith("/123/media") && init?.body instanceof FormData) {
+      expect(init.body.get("type")).toBe("audio/mpeg");
+      return Response.json({id:"4747"});
+    }
     const outgoing = JSON.parse(String(init?.body));
     if (outgoing.status === "read") {
       receipts.push(outgoing);
@@ -610,6 +660,11 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
       const storage="Wir bewahren Schulranzen immer in der Speisekammer auf.";
       await ask(storage);
       expect(householdChecks).toContain(storage);
+      const fixed="Für Rodelseil haben wir jetzt einen festen Platz im Bastelschrank.";
+      await ask(fixed);
+      expect(householdChecks).toContain(fixed);
+      expect(await ask("Wo fnde ich Rodelseil?")).toContain("Bastelschrank");
+      expect(await ask("Ich brauch Rodelseil, wo muss ich gucken?")).toContain("Bastelschrank");
       expect(await ask("Was hast du dir gemerkt?")).toContain("Speisekammer");
       expect(await ask("Lernen aus")).toContain("Notizen bleiben");
       const stopped="Wir bewahren Turnschuhe immer im Regal auf.";
@@ -618,6 +673,7 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
       expect(await ask(school)).not.toContain("Waldschule");
       await ask("Merk dir Vorliebe für Arin: Pistazieneis");
       recallTool="personalDetail";
+      expect(await ask("Arin geht freitags um 14 Uhr zum Fechten.")).toContain("Danke für die Info");
       expect(await ask("¿Qué le gusta a Arin?")).toContain("Pistazieneis");
       recallTool="memorySource";
       expect(await ask("Come lo sai?")).toContain("gebeten");
@@ -713,6 +769,25 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
     await send({ type: "text", text: { body: "Offene Aufgaben" } });
     expect(replies.at(-1)?.text?.body).toBe("• Post · 01.01.2027\n• TÜV · 04.01.2027");
     flow.passed("Aufgaben anlegen", 2);
+
+    // Carry the actual encrypted offer through the signed webhook and outbox.
+    // The family changes today's list between the question and its answer.
+    vi.stubEnv("ORDILO_AGENT_WHATSAPP", "1");
+    vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", binding.data);
+    vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", number);
+    vi.stubEnv("ORDILO_AGENT_LOOP", "1");
+    await send({ type: "text", text: { body: "Ich hab den Überblick verloren" } });
+    expect(replies.at(-1)?.text?.body).toContain("eine Sache von der Liste");
+    await session.from("tasks").update({ title: "Wecker um 23:59 stellen", due_date: berlinDay() })
+      .eq("id", task.data.id).throwOnError();
+    await send({ type: "text", text: { body: "Ja" } });
+    expect(replies.at(-1)?.text?.body).toBe("Wecker um 23:59 stellen.");
+    expect(replies.at(-1)?.interactive).toBeUndefined();
+    await session.from("tasks").update({ title: "TÜV", due_date: "2027-01-04" })
+      .eq("id", task.data.id).throwOnError();
+    vi.stubEnv("ORDILO_AGENT_LOOP", "0");
+    vi.stubEnv("ORDILO_AGENT_WHATSAPP", "0");
+    vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", "");
     await admin.from("tasks").insert({ family_id: family, title: "TÜV", confirmed: true, due_date: "2027-02-02" }).throwOnError();
     for (const [index, body] of ["TÜV und Post", "Post und TÜV"].entries()) {
       const start = replies.length;
@@ -801,38 +876,62 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
     expect(replies.at(-1)?.text?.body).toContain("noch nichts");
 
     vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", number);
-    await send({ type: "document", document: { ...media, caption: "Leg das mal an" } });
-    const offer = replies.length;
-    expect(downloads).toBe(0);
-    await ask("Leg das mal an");
-    expect(replies.at(-1)?.text?.body).toContain("Ja, ablegen");
-    flow.passed("Datei senden", 1);
-    await clickProposal(offer);
+    const uploadEvent = randomUUID();
+    const upload = { type: "document", document: { ...media, caption: "Leg das mal an" } };
+    await send(upload, uploadEvent);
     const saved = "sent-" + replies.length;
+    expect(replies.at(-1)?.interactive).toBeUndefined();
     expect(replies.at(-1)?.text?.body).toContain("angekommen");
     expect(downloads).toBe(1);
-    expect((await admin.from("documents").select("id").eq("family_id", family).throwOnError()).data).toHaveLength(1);
+    flow.passed("Datei senden", 1);
+    const uploaded = await admin.from("documents").select("id").eq("family_id", family).single().throwOnError();
+    expect((await admin.from("processing_jobs").select("job_type").eq("document_id", uploaded.data.id)
+      .throwOnError()).data).toEqual([{ job_type: "ocr" }]);
     flow.passed("Datei senden", 2);
-    await clickProposal(offer);
+    await send(upload, uploadEvent);
     expect(downloads).toBe(1);
+    expect("sent-" + replies.length).toBe(saved);
     flow.passed("Datei senden", 3);
     await ask("Wann geht es los?", saved);
     expect(replies.at(-1)?.text?.body).toContain("noch ein");
     vi.stubEnv("ORDILO_AGENT_LOOP", "1");
     await ask("Wann geht es los?", saved);
     expect(replies.at(-1)?.text?.body).toContain("antworte ich dir");
-    await admin.from("documents").update({ status: "analyzed", ocr_text: "Der Elternabend beginnt um 19 Uhr." })
-      .eq("family_id", family).select("id").single().throwOnError();
+    // Stub the providers, not the OCR, analysis or indexing jobs. This runs
+    // only against disposable local Supabase with an empty processing queue.
+    const markdown = "Der Elternabend beginnt um 19 Uhr.";
+    vi.mocked(runOcr).mockImplementationOnce(async (file, _name, documentId) => {
+      expect(documentId).toBe(uploaded.data.id);
+      expect(Buffer.from(await file.arrayBuffer())).toEqual(bytes);
+      return { pages: [{ page_number: 1, ocr_markdown: markdown, layout_json: null }],
+        page_count: 1, full_markdown: markdown, metadata: null };
+    });
+    vi.mocked(runExtraction).mockImplementationOnce(async text => {
+      expect(text).toBe(markdown);
+      return { title: "Schulbrief", document_type: "letter", summary: markdown, suggested_category: "Schule",
+        family_members: [], organizations: [], dates: [], amounts: [], tasks: [], facts: [], tags: [], needs_user_review: false };
+    });
+    for (const job_type of ["ocr", "analyze", "reindex"]) {
+      const queued = await admin.from("processing_jobs").select("document_id,job_type").eq("status", "pending").throwOnError();
+      expect(queued.data).toEqual([{ document_id: uploaded.data.id, job_type }]);
+      const run = await runPendingJobs(admin, 1);
+      expect(run.results).toEqual([expect.objectContaining({ document_id: uploaded.data.id, job_type, outcome: "done" })]);
+    }
+    const indexed = await admin.from("documents").select("status,title,ocr_text").eq("id", uploaded.data.id).single().throwOnError();
+    expect(indexed.data).toMatchObject({ status: "confirmed", title: "Schulbrief", ocr_text: markdown });
     const beforeAnalysis = replies.length;
     await admin.rpc("wa_release_files").throwOnError();
     await drainWhatsApp(admin);
     expect(replies).toHaveLength(beforeAnalysis + 1);
     expect(replies.at(-1)?.text?.body).toContain("19 Uhr");
     flow.passed("Dokumente befragen", 3);
+    // Subsequent tests temporarily replace the document text to exercise planning.
+    await admin.from("document_pages").delete().eq("document_id", uploaded.data.id).throwOnError();
     await admin.from("documents").update({ ocr_text: "Bitte bis zum 11.01.2027 unterschreiben." })
       .eq("family_id", family).throwOnError();
     await ask("Was muss ich laut dem Brief tun?");
-    expect(replies.at(-1)?.text?.body).toContain("direkt auf die Ablagebestätigung");
+    expect(replies.at(-1)?.text?.body).toContain("11.01.2027 unterschreiben");
+    expect(replies.at(-1)?.interactive).toBeUndefined();
     await ask("Was muss ich laut dem Brief tun?", saved);
     expect(replies.at(-1)?.text?.body).toContain("11.01.2027 unterschreiben");
     expect(replies.at(-1)?.interactive).toBeUndefined();
@@ -1027,6 +1126,34 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
     vi.stubEnv("ORDILO_AGENT_ARCHIVE_IDS", file.data.id);
     await admin.from("documents").update({ status: "confirmed", document_type: "letter",
       ocr_text: "Der Elternabend beginnt um 19 Uhr." }).eq("id", file.data.id).throwOnError();
+    // The receipt and original job may have aged out years ago.
+    const removed = await db.from("wa_jobs").delete().eq("binding",binding.data)
+      .eq("event_key",digest(config,"inbound",uploadEvent)).select("id").single().throwOnError();
+    expect(removed.data.id).toBeGreaterThan(0);
+    await db.from("documents").update({ created_at:"2019-03-31T12:00:00Z" }).eq("id",file.data.id).throwOnError();
+    const app = await session.rpc("semantic_search", {
+      p_family_id: family, p_query_embedding: JSON.stringify(Array.from({ length: 1536 }, (_, i) => Number(i === 0))),
+    }).throwOnError();
+    expect(app.data).toContainEqual(expect.objectContaining({ document_id: file.data.id, chunk_text: markdown }));
+    await ask("Was steht da drin?",saved);
+    expect(replies.at(-1)?.text?.body).toContain("19 Uhr");
+    await ask("Suche in meinen Dateien nach Schulveranstaltung");
+    expect(replies.at(-1)?.text?.body).toContain("19 Uhr");
+    expect(replies.at(-1)?.text?.body).toContain("abgelegt am 31.03.2019");
+    expect(replies.at(-1)?.text?.body).toContain("https://ordilo.de/dokumente?doc=" + file.data.id);
+    await ask("Aus 2018");
+    expect(replies.at(-1)?.text?.body).toContain("keine Datei");
+    await ask("Nein, die von 2019");
+    expect(replies.at(-1)?.text?.body).toContain("19 Uhr");
+    await ask("Nächster Treffer");
+    expect(replies.at(-1)?.text?.body).toContain("keinen weiteren");
+    await ask("Suche im Archiv nach Schulveranstaltung");
+    expect(replies.at(-1)?.text?.body).toContain("19 Uhr");
+    expect(replies.at(-1)?.text?.body).toContain("https://ordilo.de/dokumente?doc=" + file.data.id);
+    await ask("Suche im Archiv nach Schulveranstaltung von 2018");
+    expect(replies.at(-1)?.text?.body).toContain("kein freigegebenes Dokument");
+    await ask("Suche im Archiv nach Schulveranstaltung von 2019");
+    expect(replies.at(-1)?.text?.body).toContain("19 Uhr");
     await ask("Archiv, wann beginnt der Elternabend?");
     expect(replies.at(-1)?.text?.body).toContain("19 Uhr");
     const secondDoc = await admin.from("documents").insert({ family_id: family, uploaded_by: actor,
@@ -1060,6 +1187,114 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
     await ask("Lösche Termin Zahnarzt morgen");
     await clickProposal(replies.length);
     expect(replies.at(-1)?.text?.body).toContain("gelöscht");
+    await ask("Familieneinkauf: 1,5 l Milch, 6 Eier");
+    expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("1,5 l Milch");
+    const shoppingButton=replies.at(-1)?.interactive?.action.buttons[0].reply;
+    expect(shoppingButton?.id).toMatch(/^fw:/);
+    const tap={type:"interactive",context:{id:"sent-"+replies.length},
+      interactive:{type:"button_reply",button_reply:shoppingButton}};
+    await send(tap);
+    expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("abgehakt");
+    await send(tap);
+    expect(replies.at(-1)?.text?.body).toContain("nicht mehr aktuell");
+    await ask("Einkaufsliste");
+    const sharedWeek=await admin.rpc("family_week",{p_actor:actor,p_family:family}).throwOnError();
+    expect(sharedWeek.data?.sealed).toBeTruthy();
+    expect(sharedWeek.data?.sealed).not.toContain("Milch");
+    // Real leases, encrypted state and an unregistered shopper in the isolated
+    // Supabase environment. The transport above never contacts WhatsApp.
+    const { guestCart } = await import("@/lib/week/links");
+    const { readWeek, saveWeek, Denied, Conflict } = await import("@/lib/week/store");
+    const { apply } = await import("@/lib/week/actions");
+    const { parseFood } = await import("@/lib/week/food");
+    const adult = await admin.auth.admin.createUser({ email: randomUUID()+"@example.com", email_confirm:true });
+    expect(adult.error).toBeNull();
+    const partner = { family, actor:adult.data.user!.id };
+    try {
+      await admin.from("family_memberships").insert({family_id:family,user_id:partner.actor,role:"adult"}).throwOnError();
+      const before = await readWeek(admin,partner);
+      const today=berlinDay();
+      const context={...partner,today,start:today,id:randomUUID(),events:[],members:[]};
+      apply(before.plan,{type:"add",items:[parseFood("Koriander")]},context);
+      await ask("Familieneinkauf: Zimt");
+      await expect(saveWeek(admin,partner,before,"web:"+context.id)).rejects.toBeInstanceOf(Conflict);
+      const fresh=await readWeek(admin,partner);
+      expect(fresh.plan.manual.some(i=>i.name==="Zimt")).toBe(true);
+      apply(fresh.plan,{type:"add",items:[parseFood("Koriander")]},context);
+      await saveWeek(admin,partner,fresh,"web:"+context.id);
+      await ask("Ich übernehme beim Einkauf Zimt");
+      await ask("Einkaufsliste teilen");
+      const key=replies.at(-1)?.text?.body.match(/einkauf#([a-f0-9]{64})/u)?.[1];
+      expect(key).toBeTruthy();
+      const guest=await guestCart(admin,key!);
+      expect(guest.items.some(i=>i.label==="Zimt")).toBe(false);
+      const item=guest.items.find(i=>i.label==="Koriander")!;
+      const command={item:item.ticket,id:randomUUID()};
+      await guestCart(admin,key!,command);
+      await guestCart(admin,key!,command);
+      const bought=await readWeek(admin,partner);
+      expect(bought.plan.receipts.filter(r=>r.id==="guest-"+command.id)).toHaveLength(1);
+      expect(bought.plan.manual.some(i=>i.name==="Zimt")).toBe(true);
+      vi.stubEnv("ORDILO_WHATSAPP_SPEECH","1");
+      transcript = "Setzt bitte Zucker auf die Einkaufsliste.";
+      uncertainWord = " Zucker";
+      try {
+        await send({type:"audio",audio});
+        expect(replies.at(-1)?.text?.body).toContain("unsicher");
+        expect((await readWeek(admin,partner)).plan).toEqual(bought.plan);
+      } finally { uncertainWord = undefined; }
+      transcript = "Ließ mir bitte die Einkaufsliste vor.";
+      await send({type:"audio",audio});
+      expect(replies.at(-1)).toMatchObject({type:"audio",audio:{id:"4747"}});
+      vi.stubEnv("ORDILO_WHATSAPP_SPEECH","0");
+      await ask("Lies mir die Einkaufsliste vor.");
+      expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("Live öffnen");
+      await ask("Einkaufslink sperren");
+      await expect(guestCart(admin,key!)).rejects.toBeInstanceOf(Denied);
+      try {
+        weekCall = ["groceries", { action: "add", items: [{ name: "Haferdrink", amount: 1, unit: "Stück" }] }];
+        await ask("Gerade ging beim Frühstück der letzte Haferdrink drauf.");
+        expect((await readWeek(admin,partner)).plan.manual.some(i => i.name === "Haferdrink")).toBe(true);
+        weekCall = ["mealPlan", { action: "suggest", day: null, slot: "Abend", diet: null,
+          minutes: null, onlyStock: false, exclude: [] }];
+        await ask("Hast du ne Idee fürs Abendessen?");
+        expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("Portionen");
+
+        vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", binding.data);
+        await admin.from("family_members").insert([
+          { id: randomUUID(), family_id: family, name: "Anna", linked_user_id: actor },
+          { id: randomUUID(), family_id: family, name: "Ben", linked_user_id: partner.actor },
+          { id: randomUUID(), family_id: family, name: "Mia" },
+        ]).throwOnError();
+        weekCall = ["partnerRequest", { action: "ask", person: "Ben", excerpt: "ob er Freitag Mia abholen kann" }];
+        await ask("Frag mal Ben, ob er Freitag Mia abholen kann");
+        expect(replies.at(-1)?.text?.body).toContain("Anfrage an Ben");
+        vi.stubEnv("RESEND_API_KEY", randomUUID());
+        vi.stubEnv("DIGEST_FROM_EMAIL", "ordilo@example.org");
+        await admin.from("contacts").insert({ family_id: family, name: "Sonnenhaus",
+          email: "kita@example.org", role: "Kita", status: "confirmed" }).throwOnError();
+        weekCall = ["daycareDraft", { child: "Mia", day: null }];
+        await ask("Mia ist krank");
+        const preview = replies.at(-1)?.interactive;
+        expect(JSON.stringify(preview)).toContain("kita@example.org");
+        expect(daycareMail).toHaveLength(0);
+        const confirm = { type: "interactive", context: { id: "sent-" + replies.length },
+          interactive: { type: "button_reply", button_reply: preview!.action.buttons[0].reply } };
+        await send(confirm);
+        expect(daycareMail).toHaveLength(1);
+        expect(replies.at(-1)?.text?.body).toContain("Maildienst hat die Abmeldung angenommen");
+        expect(daycareMail[0].to).toBe("kita@example.org");
+        expect(daycareMail[0].text).toContain("Mia");
+        expect(daycareMail[0].text).not.toContain("krank");
+        await send(confirm);
+        expect(daycareMail).toHaveLength(1);
+        expect(replies.at(-1)?.text?.body).toContain("nicht mehr gültig");
+      } finally { weekCall = undefined; }
+      await admin.from("family_memberships").delete().eq("family_id",family).eq("user_id",partner.actor).throwOnError();
+      await expect(readWeek(admin,partner)).rejects.toBeInstanceOf(Denied);
+    } finally {
+      await admin.auth.admin.deleteUser(partner.actor);
+    }
     await session.rpc("manage_channels", { family, operation: "allow", connection_id: binding.data, scopes: ["tasks.propose"] }).throwOnError();
     await ask("Was darfst du?");
     expect(replies.at(-1)?.text?.body).toContain("Aufgaben lesen ist gesperrt");

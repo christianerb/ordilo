@@ -20,6 +20,8 @@
           "de"
         ],
         "CADisableMinimumFrameDurationOnPhone": true,
+        "NSCalendarsUsageDescription": "Ordilo liest Termine aus deinem ausgewählten Kalender für private WhatsApp-Antworten.",
+        "NSCalendarsFullAccessUsageDescription": "Ordilo liest nur Titel und Zeiten aus dem gewählten Kalender, um deine Fragen per WhatsApp zu beantworten.",
         "NSCameraUsageDescription": "Ordilo braucht die Kamera, um Dokumente zu scannen.",
         "NSFaceIDUsageDescription": "Ordilo sperrt die App auf Wunsch mit Face ID, damit nur du die Dokumente deiner Familie siehst.",
         "NSLocationWhenInUseUsageDescription": "Ordilo verwendet deinen Standort nicht. Diese Beschreibung ist f\u00fcr die Scanner-Bibliothek erforderlich.",
@@ -35,6 +37,8 @@
     "android": {
       "package": "com.ordilo.app",
       "blockedPermissions": [
+        "android.permission.READ_CALENDAR",
+        "android.permission.WRITE_CALENDAR",
         "android.permission.ACCESS_FINE_LOCATION",
         "android.permission.ACCESS_COARSE_LOCATION"
       ],

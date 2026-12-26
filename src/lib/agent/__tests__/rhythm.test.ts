@@ -38,7 +38,7 @@ it("responds to another greeting without restarting the conversation",()=>{
     });
     expect(new Set(replies.slice(0,5)).size).toBe(5);
     expect(replies.every((answer,i)=>answer!==replies[i-1])).toBe(true);
-    if (turn==="overwhelmed") expect(replies[4]).toContain("Plan meinen Tag");
+    if (turn==="overwhelmed") expect(replies.join(" ")).not.toMatch(/Plan meinen Tag|sag einfach/i);
   }
   expect(memoryCommand("Antworte direkt und schick mir die Datei")).toBeUndefined();
 });

@@ -1,3 +1,4 @@
+import { caseCheckIn } from "@/lib/agent/cases";
 import "server-only";
 import { z } from "zod";
 import {
@@ -9,11 +10,14 @@ import {
   type BriefingPlan,
 } from "@/lib/agent/briefing";
 import { briefingCalendar, weeklyCalendarEntries } from "@/lib/agent/availability";
+import { remindersFor } from "@/lib/agent/calendar-rules";
 import { calendarReadEnabled, learningFeatureEnabled, proactiveFeatureEnabled } from "@/lib/agent/capabilities";
+import { followUp, preparation, weeklyPattern } from "@/lib/agent/coordination";
 import { plansAt } from "@/lib/agent/plan-history";
 import { currentDetails } from "@/lib/agent/personal-details";
 import { days, reviewRoutine } from "@/lib/agent/recall";
 import { key as normalize, type FamilyGraph } from "@/lib/agent/family-graph";
+import { requestHint } from "@/lib/agent/family-requests";
 import { watchHint } from "@/lib/agent/watch";
 import { channelTaskReads } from "@/lib/channels/tasks";
 import { isPushQuietTime } from "@/lib/push";
@@ -22,6 +26,7 @@ import { digest, open, proactiveTemplates, seal, whatsappConfig, type Config } f
 import { loadFamily, loadTaskAssignees } from "./family";
 import { decodeMergedMemory, memoryKey } from "./memory";
 import type { Reply } from "./messages";
+import { monitorHint } from "./web-monitor";
 import { deliverWhatsAppMessage } from "./worker";
 
 type Client = ReturnType<typeof createClient>;
@@ -261,7 +266,7 @@ export async function handleProactiveCommand(
   } else {
     base.nudges_enabled = command.enabled;
     confirmation = command.enabled
-      ? "Alles klar! Ich melde mich höchstens einmal am Tag außerhalb eurer Ruhezeiten, wenn sich Termine überschneiden oder am Nachmittag noch Aufgaben für heute offen sind."
+      ? "Ich melde mich außerhalb der Ruhezeiten direkt bei Familienanfragen und Antworten. Bei Terminkonflikten oder offenen Aufgaben gebe ich dir höchstens einmal am Tag Bescheid."
       : "Alles klar, proaktive Familienhinweise sind aus.";
   }
 
@@ -483,11 +488,15 @@ export async function runProactiveWhatsApp(
     }
 
     if (raw.morning_due) await attempt(async () => {
+      const rules = calEnabled && raw.grants.includes("tasks.read") ? memory.cases?.rules : undefined;
+      const nextTitles = rules?.entries.some(r => r.tomorrow && !r.paused)
+        ? await briefingCalendar(client, raw.family_id, addDays(day, 1)).then(result => result.entries.map(e => e.title)).catch(() => [])
+        : [];
       const items = mergeRoutinesForDay(memory, day, family, now);
       const birthdays: BriefingBirthday[] = family ? birthdaysOnDay(family.graph.members, day) : [];
       const resolveTaskAssignees = (taskIds: readonly string[]) =>
         loadTaskAssignees(client, raw.family_id, taskIds, family?.graph.members);
-      const result = await dailyBriefing(
+      const briefing = await dailyBriefing(
         day,
         reads,
         items,
@@ -495,12 +504,38 @@ export async function runProactiveWhatsApp(
         false,
         now,
         prefs,
-        { birthdays, plans: activePlans, resolveTaskAssignees },
+        { birthdays, plans: activePlans, resolveTaskAssignees, coordinate: memory.initiative,
+          calendarReminders: titles => remindersFor(rules, titles, nextTitles) },
       );
+      const hint = family ? requestHint(memory, family.graph, now) : "";
+      const result = hint && briefing.text.length + hint.length <= 3800
+        ? { ...briefing, text: hint + briefing.text } : briefing;
       const review=family && learningFeatureEnabled(raw.binding)
         ? routineCheckIn(memory,family.graph,now,day,raw.timezone) : "";
-      const text=result.text.length+review.length<=3800 ? result.text+review : result.text;
-      const outcome = await sendProactiveItem(client, config, raw, to, "morning", day, text, now, sender);
+      const tomorrow = addDays(day, 1);
+      const learn = memory.initiative && calEnabled && family && learningFeatureEnabled(raw.binding)
+        && !memory.learningOff && !memory.disabledEveryday?.some(rule => rule.field === "routine");
+      const [history, pending] = await Promise.all([
+        memory.initiative && calEnabled
+          ? weeklyCalendarEntries(client, raw.family_id, learn ? addDays(day, -21) : tomorrow, tomorrow)
+              .catch(() => undefined) : undefined,
+        memory.initiative ? followUp(addDays(day, -1), reads) : "",
+      ]);
+      const prep = memory.initiative ? preparation([
+        ...mergeRoutinesForDay(memory, tomorrow, family, new Date(now.getTime()+86400000)),
+        ...(history?.[tomorrow] ?? []).map(entry => entry.title),
+      ]) : "";
+      let text = result.text;
+      const pattern = learn && history ? weeklyPattern([0, -7, -14, -21].map(n => history[addDays(day, n)] ?? []),
+        WEEKDAY_NAMES[weekday], items) : "";
+      for (const hint of [review, prep, pending, pattern]) {
+        if (hint && text.length + hint.length + 2 <= 3800) text += "\n\n" + hint.trim();
+      }
+      const checkIn = raw.grants.includes("tasks.read") ? caseCheckIn(memory, day) : "";
+      if (checkIn.length + text.length <= 4000) text = checkIn + text;
+      const notice = text.length <= 3850 && raw.grants.includes("tasks.read")
+        ? await monitorHint(client,config,{ binding:raw.binding,actor:auth.actor },now) : "";
+      const outcome = await sendProactiveItem(client, config, raw, to, "morning", day, notice + text, now, sender);
       if (outcome !== "skipped") {
         summary.morning++;
         if (outcome === "whatsapp_template") summary.templates++;

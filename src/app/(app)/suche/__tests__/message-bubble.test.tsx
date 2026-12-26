@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 
 import { MessageBubble, type ChatMessage } from "@/app/(app)/suche/message-bubble";
 import type { ChatSource } from "@/lib/schemas/chat";
@@ -40,6 +40,7 @@ describe("MessageBubble — Markdown rendering", () => {
         onSourceCardClick={vi.fn()}
       />,
     );
+    await act(() => vi.dynamicImportSettled());
     await waitFor(() => {
       expect(screen.getByText("12. Juli 2026").tagName).toBe("STRONG");
     });

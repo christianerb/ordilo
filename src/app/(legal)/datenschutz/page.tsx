@@ -238,8 +238,14 @@ export default function DatenschutzPage() {
           deiner KI-Einwilligung kann Ordilo auch Familienprofile, Kalender
           und bestätigte Dokumente für Antworten nutzen. Dabei können Inhalte
           aus eurer Familie in WhatsApp erscheinen. Fragen, passende Auszüge
-          und Sprachnachrichten können an OpenAI gehen. Wenn du eine Datei
-          ablegst, kann Datalab den Text erkennen.
+          und Sprachnachrichten können an OpenAI gehen. Wenn du mit diesen Freigaben ein
+          unterstütztes Foto oder PDF schickst, speichert Ordilo es automatisch
+          für eure Familie. Datalab kann den Text erkennen. Ordilo nutzt ihn für
+          die Suche, bis ihr die Datei in Ordilo löscht. Wenn du „Privat:“ oder
+          „Nicht speichern“ als Bildunterschrift schreibst, lädt Ordilo die Datei
+          nicht herunter. WhatsApp erhält deine Nachricht trotzdem. Damit du
+          später die Originalnachricht zitieren kannst, speichert Ordilo einen
+          geschützten Prüfwert zur Datei. Die Zuordnung zum Chat endet bei Widerruf.
         </p>
         <p>
           Ordilo kann sich Angaben aus Text und Sprache automatisch für eure
@@ -247,6 +253,32 @@ export default function DatenschutzPage() {
           diese Verbindung beschränkt. Schick keine Passwörter oder vertraulichen
           Zugangsdaten. Wenn du Briefings oder Hinweise einschaltest, kann
           Ordilo dir auch von sich aus schreiben.
+        </p>
+        <p>
+          Für private Aufträge und Notizen nutzt Ordilo einen verschlüsselten
+          Speicher je Verbindung. Der Aktionsverlauf enthält für bis zu 90 Tage
+          die Art und den Zeitpunkt ausgewählter Rückmeldungen. Du kannst ihn
+          mit „Aktionsverlauf löschen“ leeren. Bei einer Webwache speichert
+          Ordilo die Adresse einer öffentlichen Seite, den Suchbegriff, Prüfzeiten
+          und einen Vergleichswert verschlüsselt für bis zu 90 Tage. „Webwache
+          aus“ beendet die Beobachtung.
+        </p>
+        <p>
+          Wenn du ein persönliches Google- oder Microsoft-Konto gesondert verbindest,
+          speichert Ordilo die Zugangsberechtigung verschlüsselt. Bei einer Abfrage
+          liest Ordilo Betreff und Empfangszeit ungelesener E-Mails oder Titel und
+          Zeiten von Kalendereinträgen. Wenn du auf dem iPhone einen Kalender auswählst,
+          überträgt die App beim Öffnen Titel und Zeiten für den aktuellen Tag und
+          die kommende Woche. Ordilo speichert diese Kopie verschlüsselt und entfernt
+          sie nach fünf Tagen ohne Aktualisierung beim nächsten Bereinigungslauf.
+          Die Antworten bleiben im persönlichen Chat. Du kannst die Quellen in
+          den Einstellungen trennen.
+        </p>
+        <p>
+          Bei einer angeforderten Sprachantwort kann Ordilo den Antworttext zur
+          Spracherzeugung an OpenAI und die Audiodatei an WhatsApp senden.
+          Wetter und Fahrzeit verwenden, sofern aktiviert, öffentliche
+          Stadtkoordinaten für Open-Meteo und den Routenplaner.
         </p>
         <p>
           Mit „Stopp“ im Chat oder „Trennen“ in den Einstellungen beendest du

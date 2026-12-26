@@ -1,0 +1,241 @@
+// @vitest-environment node
+import { it, vi, expect, afterEach, beforeEach } from "vitest";
+import { randomUUID, randomBytes } from "node:crypto";
+import { familyPlannerReply, currentWeek, weekBriefing } from "../family-planner";
+import { readContext, storeContext } from "../context";
+import { digest } from "../config";
+import type { Inbound } from "../messages";
+import { encode, decode } from "@/lib/week/store";
+import { emptyPlan } from "@/lib/week/model";
+
+const cfg = {
+  phoneId: "123",
+  number: "49123456789",
+  version: "v27.0",
+  access: "",
+  verify: "",
+  secret: "",
+  key: randomBytes(32).toString("hex"),
+};
+const actor = randomUUID(),
+  family = randomUUID();
+const auth = { actor, family, scopes: ["tasks.read", "tasks.propose"] };
+const job = {
+  id: 1,
+  lease: randomUUID(),
+  binding: randomUUID(),
+  received_at: "2026-03-23T12:00:00Z",
+  event_key: digest(cfg, "inbound", "a"),
+};
+const rpc = vi.fn();
+const db = { rpc } as unknown as Parameters<typeof familyPlannerReply>[0];
+const text = (text: string): Inbound => ({ to: cfg.number, command: "text", text, messageId: "a" });
+let revision: string | null, sealed: string | null;
+let prior: { source: string; sealed: string } | null;
+beforeEach(() => {
+  vi.stubEnv("FAMILY_MEMORY_KEY", cfg.key);
+  vi.stubEnv("ORDILO_AGENT_CALENDAR_BINDING", "0");
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP", "1");
+  vi.stubEnv("ORDILO_AGENT_LOOP", "1");
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", "1");
+  vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", cfg.number);
+  prior = null;
+  revision = null;
+  sealed = null;
+  rpc.mockReset();
+  rpc.mockImplementation(async (name, args) => {
+    if (name === "wa_agent_context") return { data: prior };
+    expect(name).toBe("family_week");
+    expect(args).toMatchObject({ p_actor: actor, p_family: family, p_job: job.id, p_claim: job.lease });
+    if (args.p_sealed) {
+      expect(args.p_expected ?? null).toBe(revision);
+      revision = randomUUID();
+      sealed = args.p_sealed;
+      return { data: { revision } };
+    }
+    return { data: { revision, sealed, legacy: null, duplicate: false } };
+  });
+});
+afterEach(() => vi.unstubAllEnvs());
+const turn = (msg: Inbound, event_key = job.event_key) =>
+  familyPlannerReply(db, cfg, { ...job, event_key }, auth, msg);
+async function list() {
+  const first = await turn(text("Familieneinkauf: Eier, Milch"));
+  expect(first?.text).toContain("Eier");
+  expect(first?.private).toBe(true);
+  expect(first?.buttons?.length).toBe(3);
+  prior = {
+    source: job.event_key,
+    sealed: storeContext(cfg, job.binding, job.event_key, auth, first!.refs!),
+  };
+  expect(readContext(cfg, job.binding, auth, prior)).toBeUndefined();
+  expect(prior.sealed).not.toContain("Milch");
+  return {
+    command: "button" as const,
+    button: first!.buttons![0].id,
+    to: cfg.number,
+    text: "",
+    context: "sent",
+  };
+}
+it("binds a checkout to the actual encrypted reply and rejects taps after a second edit", async () => {
+  const tap = await list();
+  expect((await turn({ ...tap, button: tap.button + "x" }))?.text).toContain("nicht mehr aktuell");
+  const next = await turn(tap, digest(cfg, "inbound", "b"));
+  expect(next?.text).toContain("abgehakt");
+  expect(
+    rpc.mock.calls.find(([name, args]) => name === "wa_agent_context" && args.reply_to)?.[1].reply_to,
+  ).toBe(digest(cfg, "sent", "sent"));
+  expect(decode(family, { sealed, revision }).plan.manual).toHaveLength(1);
+  expect((await turn(tap))?.text).toContain("nicht mehr aktuell");
+  expect(await currentWeek(db, job, auth, { ...next!, to: cfg.number })).toBe(true);
+  revision = randomUUID();
+  expect(await currentWeek(db, job, auth, { ...next!, to: cfg.number })).toBe(false);
+  rpc.mockResolvedValueOnce({ data: null });
+  expect(await currentWeek(db, job, auth, { ...next!, to: cfg.number })).toBe(false);
+});
+it("never guesses a reply source or follows a forwarded or untrusted action", async () => {
+  const tap = await list();
+  rpc.mockClear();
+  for (const input of [
+    { ...tap, forwarded: true },
+    { ...tap, context: undefined },
+    { ...text("Eingekauft: Eier"), forwarded: true },
+    { ...text("Eingekauft: Eier"), afterFile: randomUUID() },
+  ])
+    await turn(input);
+  expect(rpc).not.toHaveBeenCalled();
+  prior = null;
+  expect((await turn(tap))?.text).toContain("nicht mehr aktuell");
+  expect(await turn(text("Doch lieber Pasta"))).toBeUndefined();
+  expect(await turn(text("Offene Aufgaben"))).toBeUndefined();
+});
+it("only adds the kitchen to an opted-in briefing", async () => {
+  expect(await weekBriefing(db, job, auth, cfg.number, "2026-03-23", false)).toBeUndefined();
+  const p = emptyPlan();
+  p.briefings.push(actor);
+  p.meals.push({
+    day: "2026-03-23",
+    recipe: "rice",
+    slot: "Abend",
+    people: 3,
+    extra: 0,
+    fixed: true,
+    cooked: false,
+  });
+  sealed = encode(family, p);
+  revision = randomUUID();
+  expect((await weekBriefing(db, job, auth, cfg.number, "2026-03-23", false))?.text).toContain("Reis-Pfanne");
+});
+it("requires a deliberate share request and sends only a revocable guest link", async () => {
+  const reply = await turn(text("Einkaufsliste"));
+  expect(reply?.text).toContain("bereich=einkauf");
+  expect(reply?.text).not.toContain("/einkauf#");
+  rpc
+    .mockResolvedValueOnce({ data: null })
+    .mockResolvedValueOnce({ data: { active: true, expires: "2026-03-23T18:00:00Z" } });
+  const guest = await turn(text("Einkaufsliste teilen"));
+  expect(guest?.text).toContain("/einkauf#");
+  expect(guest?.weekPass).toHaveLength(64);
+  expect(guest?.text).not.toContain(guest!.weekPass!);
+  expect(guest?.text).not.toContain(family);
+  expect(guest?.text).not.toContain(actor);
+  expect(rpc.mock.lastCall?.[1].p_action).toBe("issue");
+  rpc.mockResolvedValueOnce({ data: null }).mockResolvedValueOnce({ data: { active: false } });
+  expect((await turn(text("Einkaufslink sperren")))?.text).toContain("gesperrt");
+  expect(rpc.mock.lastCall?.[1].p_action).toBe("revoke");
+  rpc.mockClear();
+  await turn({ ...text("Einkaufsliste teilen"), forwarded: true });
+  expect(rpc).not.toHaveBeenCalled();
+});
+it("does not promote private qualifiers or another person's reply to a household action", async () => {
+  const privateRequest = await turn(text("Familieneinkauf: Überraschung nur für mich"));
+  expect(privateRequest?.text).toContain("nichts mit der Familie geteilt");
+  expect(rpc).not.toHaveBeenCalled();
+  const tap = await list();
+  const other = { ...auth, actor: randomUUID() };
+  const response = await familyPlannerReply(db, cfg, job, other, tap);
+  expect(response?.text).toContain("nicht mehr aktuell");
+  expect(decode(family, { sealed, revision }).plan.manual).toHaveLength(2);
+});
+
+it("keeps a read-only channel useful without issuing any family writes", async () => {
+  const reader = { ...auth, scopes: ["tasks.read"] };
+  const display = await familyPlannerReply(db, cfg, job, reader, text("Einkaufsliste"));
+  expect(display?.text).toContain("Einkaufsliste");
+  const reply = await familyPlannerReply(db, cfg, job, reader, text("Familieneinkauf: Reis"));
+  expect(reply?.text).toContain("nichts gespeichert");
+  expect(rpc.mock.calls.some(([name, params]) => name === "family_week" && params.p_sealed)).toBe(false);
+});
+it("does not apply yesterday's shopping positions after midnight in Berlin", async () => {
+  const tap = await list();
+  const tomorrow = { ...job, received_at: "2026-03-23T23:10:00Z", event_key: digest(cfg, "inbound", "b") };
+  for (const msg of [tap, text("1 und 2")])
+    expect((await familyPlannerReply(db, cfg, tomorrow, auth, msg))?.text).toContain("nicht mehr aktuell");
+  revision = randomUUID();
+  expect((await turn(text("Milch hab ich schon")))?.text).toContain("nicht mehr aktuell");
+  expect(decode(family, { sealed, revision }).plan.manual).toHaveLength(2);
+});
+it("routes familiar shopping phrases to the same shared snapshot", async () => {
+  await list();
+  for (const phrase of [
+    "Unsere Einkaufsliste",
+    "Die Einkaufsliste",
+    "Was steht auf unserer Einkaufsliste?",
+    "Was müssen wir noch einkaufen?",
+  ]) {
+    expect((await turn(text(phrase)))?.text).toContain("Eier");
+  }
+  await turn(text("Eingekauft: Eier"));
+  const next = await turn(text("Unsere Einkaufsliste"));
+  expect(next?.text).toContain("Milch");
+  expect(next?.text).not.toContain("Eier");
+});
+it("loads the actual calendar before displaying a ride undo", async () => {
+  const tap = await list();
+  const day = "2026-03-23";
+  vi.stubEnv("ORDILO_AGENT_CALENDAR_BINDING", "1");
+  const calendar = await import("@/lib/week/schedule");
+  const schedule = vi.spyOn(calendar, "schedule").mockResolvedValue({
+    members: [],
+    events: [
+      {
+        id: randomUUID(),
+        title: "Training",
+        start: "17:00",
+        end: "18:00",
+        day,
+        owner: null,
+        location: null,
+        attendees: [],
+        document: null,
+      },
+    ],
+  });
+  prior = {
+    source: job.event_key,
+    sealed: storeContext(cfg, job.binding, job.event_key, auth, {
+      visible: [],
+      more: false,
+      filter: { match: null, from: null, through: null },
+      week: {
+        day,
+        slot: "Abend",
+        view: "calendar",
+        offset: 0,
+        revision,
+        legacy: null,
+        choices: ["undo"],
+        undo: JSON.stringify({ rides: [] }),
+      },
+    }),
+  };
+  try {
+    const reply = await turn(tap, digest(cfg, "inbound", "undo"));
+    expect(reply?.text).toContain("17:00 Training");
+    expect(reply?.text).not.toContain("Keine Termine");
+    expect(reply?.calendarRead).toBe(true);
+  } finally {
+    schedule.mockRestore();
+  }
+});

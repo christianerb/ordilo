@@ -1,3 +1,5 @@
+import { mentionsName } from "@/lib/agent/family-names";
+import { locationAnchor, reportedFact } from "@/lib/agent/household-location";
 import { localFamilyRead, routineContinuation } from "@/lib/agent/family-local";
 import { archiveEnabled, memberSearch, searchFamilyArchive } from "./selected-archive";
 import "server-only";
@@ -21,6 +23,8 @@ import { resolveFamilyIntent, resolveFollowUp } from "@/lib/agent/family-intent"
 import { aboutName } from "@/lib/agent/family-context";
 import { memoryCommand } from "@/lib/agent/memory";
 import { checkpoint, researchSteps, researchCommand, researchJob } from "./background";
+import { berlinDay } from "@/lib/berlin-date";
+import { firstStep, stepRequest } from "@/lib/agent/first-step";
 import { socialTurn, socialReply, socialDepth, correction } from "@/lib/agent/voice";
 import { memoryStore } from "./memory";
 import { directReply, missingTaskTime, timedTaskRequest } from "@/lib/agent/replies";
@@ -68,7 +72,7 @@ function briefingDelivery(snapshot: Pick<BriefingSnapshot,
 
 export async function dialog(client: ReturnType<typeof createClient>, config: Config, job: Job,
   auth: { actor: string; family: string; scopes: string[] }, msg: Inbound,
-  fileTask?: { title: string; due_date: string }, unlinkedFileQuestion = false): Promise<Reply | null> {
+  fileTask?: { title: string; due_date: string }, unlinkedFileQuestion = false, transcribed = false): Promise<Reply | null> {
   const reads = channelTaskReads(client, { provider: "whatsapp", binding: job.binding, digest: job.subject });
   const enabled = whatsappPilot(job.binding);
   const conversational = conversationalPilot(job.binding, msg.to) && auth.scopes.includes("tasks.read");
@@ -277,6 +281,20 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     const sources = pending?.data ?? [];
     if (history?.error || pending?.error) throw new PlanningError("Context unavailable");
     const context = history?.data ? readContext(config, job.binding, auth, history.data) : undefined;
+    const step = conversational && !msg.context && !msg.forwarded && !msg.run && !msg.part &&
+      !msg.afterFile && !job.research_parent && !unlinkedFileQuestion && stepRequest(msg.text);
+    const offered = context?.social?.firstStepDay;
+    if (step && (step === "today" || offered)) {
+      const now = new Date(job.received_at);
+      if (step !== "today") {
+        if (sources.length) return reply(buttonHint);
+        if (step === "decline") return reply("Alles gut.");
+        if (offered !== berlinDay(now)) return reply("Das war noch die Liste von gestern.");
+      }
+      const currentProfile = profile ?? await memoryStore(client, config, job, auth).profile();
+      return { private: true, conversational: true, memoryRevision: currentProfile.personalRevision ?? undefined,
+        contextRevision: currentProfile.contextRevision ?? undefined, ...await firstStep(reads, now) };
+    }
     if (shortAck && (sources.length > 0 || !context?.exchange)) return reply(buttonHint);
     if (conversational && !msg.part && !job.research_parent && /^(?:bitte )?(?:rückgängig|mach das rückgängig|undo)[.!]?$/iu.test(msg.text)) {
       if (!source.reply_to) return reply("Antworte mit „Rückgängig“ direkt auf meinen ursprünglichen Änderungsvorschlag.");
@@ -364,8 +382,19 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         const steps = job.research_parent ? researchSteps(msg.text) : [msg.text];
         const done = job.research_parent && msg.run ? msg.run.results : [];
         if (msg.run && (msg.run.revision !== currentProfile.revision || done.length >= steps.length)) return stale;
+        const anchor = currentProfile.allowRecall && !msg.context && !msg.run && !msg.afterFile &&
+          !msg.forwarded && !msg.part && !job.research_parent && profilesAllowed(job.binding, msg.to)
+          ? locationAnchor(msg.text) : undefined;
+        if (anchor) {
+          const answer = await memoryStore(client,config,job,auth).exactLocation(anchor,msg.text,msg.to,currentProfile.revision);
+          if (answer) return answer;
+        }
         const focusMatch = focus?.memory === currentProfile.contextRevision;
+        const allowHousehold = conversational && msg.command === "text" && (!!msg.messageId || transcribed) &&
+          !msg.context && !msg.forwarded && !msg.afterFile && !msg.part && !msg.run &&
+          !job.research_parent && !fileTask && !unlinkedFileQuestion;
         const answer = await converse({
+          allowHousehold,
           allowFamilyDocuments: archiveEnabled(job.binding) && calendarReadEnabled(job.binding),
           allowRecall:currentProfile.allowRecall,
           previousPlan:!!quotedPlan || !!context && !msg.context && (context.planFocus
@@ -424,6 +453,10 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           return { private: true, text: "Zu deiner Recherche\n" + answer.text, conversational: true,
             memoryRevision: currentProfile.personalRevision ?? undefined, contextRevision: currentProfile.contextRevision ?? undefined };
         }
+        if ((answer?.privateQuery || answer?.personalDetail) && !msg.context && !msg.forwarded &&
+            !msg.run && !msg.afterFile && !msg.part && !job.research_parent && reportedFact(msg.text))
+          return { private:true, conversational:true, text:"Danke für die Info!",
+            memoryRevision:currentProfile.personalRevision ?? undefined, contextRevision:currentProfile.contextRevision ?? undefined };
         if (answer?.privateQuery) return memoryStore(client,config,job,auth).retrieve(
           answer.privateQuery,msg.text,msg.to,currentProfile.revision,
           quotedPlan ? { focus: quotedPlan, hints: false } :
@@ -476,6 +509,26 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
             responsibleMemberId,
             responsibleName,
           });
+        }
+        if (answer?.household) {
+          if (!allowHousehold) return stale;
+          const tool = answer.household;
+          if (tool.kind === "groceries" || tool.kind === "mealPlan") {
+            const { familyPlannerReply } = await import("./family-planner");
+            return await familyPlannerReply(client, config, job, auth, msg, transcribed, tool) ?? stale;
+          }
+          if (!profilesAllowed(job.binding, msg.to)) return stale;
+          if (transcribed) return reply("Bitte schick mir die Anfrage oder die Abmeldung als Text, damit ich keine Namen verwechsle.");
+          if (tool.kind === "daycareDraft") {
+            const { daycarePreview } = await import("./daycare");
+            return daycarePreview(client, config, job, auth, msg, tool.input);
+          }
+          const store = memoryStore(client, config, job, auth);
+          const { action, person, excerpt } = tool.input;
+          if (action === "list") return store.handle({ kind: "familyRequest", action }, msg.to);
+          if (!person || !mentionsName(msg.text, person) || !excerpt || !msg.text.includes(excerpt))
+            return reply("Wen soll ich was fragen? Nenn mir bitte den Namen und deine Frage.");
+          return store.handle({ kind: "familyRequest", action, name: person, text: excerpt }, msg.to);
         }
         if (answer?.proactiveCommand) {
           const { handleProactiveCommand } = await import("./proactive");
@@ -553,8 +606,13 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     }
     const memory = enabled && memoryCommand(msg.text);
     if (memory) {
+      if (memory.kind === "familyRequest" && (!conversational || !profilesAllowed(job.binding, msg.to) ||
+          !msg.messageId || msg.context || msg.part || msg.forwarded || msg.run || msg.afterFile || job.research_parent))
+        return reply("Bitte schick Familienanfragen direkt als Text im verbundenen Chat mit freigegebenen Familienprofilen.");
       if (memory.kind==="detail" && memory.renew && (msg.part || msg.run || msg.afterFile || job.research_parent || !learningFeatureEnabled(job.binding)))
         return reply("Bitte bestätige die Routine direkt im verbundenen Chat mit aktivem Lernen.");
+      if (memory.kind === "shopping" && (!conversational || !msg.messageId || msg.context || msg.run || msg.part || msg.afterFile || job.research_parent || msg.forwarded))
+        return reply("Bitte schick mir die Einkaufsliste direkt als eigenen Text im verbundenen Chat.");
       if (memory.kind==="initiative" || memory.kind==="planHints") {
         if (!msg.messageId || msg.context || msg.run || msg.part || msg.afterFile || job.research_parent || msg.forwarded)
           return reply("Schick mir deine Entscheidung bitte direkt als Text.");
@@ -612,8 +670,13 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       const exchange = prior?.exchange;
       const age = exchange?.received ? Date.parse(job.received_at) - Date.parse(exchange.received) : Infinity;
       const depth=socialDepth(social,prior?.social);
-      return {...reply(socialReply(social,prefs,depth)),
-        refs:{...(age >= 0 && age < 30*60_000 && exchange && !exchange.holiday ? {exchange} : {}),social:{turn:social,depth},visible:[],more:false,filter:{from:null,through:null,match:null}}};
+      // Only a reserved follow-up can check live proposal state. Avoid a second question after a draft.
+      const offer = social === "overwhelmed" && depth === 1 && !unlinkedFileQuestion &&
+        !history.error && !prior?.draftTitle && !prior?.undo && !prior?.pending;
+      const firstStepDay = offer ? berlinDay(new Date(job.received_at)) : undefined;
+      const answer = offer ? "Soll ich dir eine Sache von der Liste für heute raussuchen?" : socialReply(social,prefs,depth);
+      return {...reply(answer),
+        refs:{...(age >= 0 && age < 30*60_000 && exchange && !exchange.holiday ? {exchange} : {}),social:{turn:social,depth,firstStepDay},visible:[],more:false,filter:{from:null,through:null,match:null}}};
     }
     const local = enabled && !conversational && directReply(msg.text);
     if (local) return reply(local);

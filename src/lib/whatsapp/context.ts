@@ -1,20 +1,64 @@
 import "server-only";
+import { focus } from "@/lib/week/talk";
 import { references } from "@/lib/agent/contracts";
 import type { Context } from "@/lib/agent/context";
 import { open, seal, type Config } from "./config";
+const weekContext = () => references.extend({ week: focus });
 
 type Access = { actor: string; family: string; scopes: string[] };
 function label(binding: string, event: string, auth: Access) {
   return JSON.stringify(["whatsapp-agent-v1", binding, event, auth.actor, auth.family, auth.scopes]);
 }
 
-export function storeContext(config: Config, binding: string, event: string, auth: Access, refs: Context) {
-  return seal(config, label(binding, event, auth), references.parse(refs));
+export function storeContext(
+  config: Config,
+  binding: string,
+  event: string,
+  auth: Access,
+  refs: Context & { week?: import("@/lib/week/talk").Focus },
+) {
+  return seal(
+    config,
+    label(binding, event, auth),
+    refs.week ? weekContext().parse(refs) : references.parse(refs),
+  );
 }
 
-export function readContext(config: Config, binding: string, auth: Access, data: { source: string; sealed: string }) {
+function decodeContext(
+  config: Config,
+  binding: string,
+  auth: Access,
+  data: { source: string; sealed: string },
+) {
   try {
     return references.parse(open(config, label(binding, data.source, auth), data.sealed));
+  } catch {
+    return undefined;
+  }
+}
+
+// A quoted thought preview is not a conversation turn or a pending task.
+export function readContext(...args: Parameters<typeof decodeContext>) {
+  const refs = decodeContext(...args);
+  return refs?.capture || refs?.absence ? undefined : refs;
+}
+
+export function readAbsence(...args: Parameters<typeof decodeContext>) {
+  return decodeContext(...args)?.absence;
+}
+
+export function readCapture(...args: Parameters<typeof decodeContext>) {
+  return decodeContext(...args)?.capture;
+}
+
+export function readWeekFocus(
+  config: Config,
+  binding: string,
+  auth: Access,
+  data: { source: string; sealed: string },
+) {
+  try {
+    return weekContext().parse(open(config, label(binding, data.source, auth), data.sealed)).week;
   } catch {
     return undefined;
   }

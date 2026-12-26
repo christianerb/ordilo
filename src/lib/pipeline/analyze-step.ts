@@ -102,6 +102,7 @@ export interface AnalyzeStepDocument {
   document_type?: string | null;
   /** Whether the document was previously confirmed (re-analyze support). */
   wasConfirmed: boolean;
+  upload_key?: string | null;
 }
 
 /** Error thrown when a document has no OCR text to analyze. */
@@ -342,6 +343,9 @@ async function performMeteredAnalyzeStep(client: Client, document: AnalyzeStepDo
   // Override the LLM's self-assessment with the deterministic threshold.
   analysis.needs_user_review = computeNeedsUserReview(analysis);
 
+  // Filing a WhatsApp source confirms the document, never its AI suggestions.
+  // The upload key survives revocation of the short-lived channel link.
+  const confirmRows = document.wasConfirmed && !document.upload_key?.startsWith("wa_");
   try {
     await storeExtractionResults(
       client,
@@ -349,6 +353,7 @@ async function performMeteredAnalyzeStep(client: Client, document: AnalyzeStepDo
       document.family_id,
       analysis,
       document.wasConfirmed,
+      confirmRows,
     );
   } catch (err) {
     const message =
@@ -390,7 +395,7 @@ async function performMeteredAnalyzeStep(client: Client, document: AnalyzeStepDo
     // storeExtractionResults removed the document's edges; without a
     // rebuild the document stays confirmed but drops out of graph search.
     try {
-      await rebuildDocumentGraph(client, document.id, document.family_id, analysis);
+      if (confirmRows) await rebuildDocumentGraph(client, document.id, document.family_id, analysis);
     } catch (err) {
       const message =
         err instanceof Error
@@ -493,7 +498,7 @@ export async function rebuildDocumentGraph(
  * cleared here — they are replaced atomically by performAnalyzeStep
  * after generating new ones with the updated metadata.
  *
- * Every replace carries `confirmed: wasConfirmed`. On a re-analysis no
+ * Every replace carries `confirmed: confirmRows`. On a re-analysis no
  * review step follows — the replacement rows ARE the live family book —
  * so they must keep the confirmed flag the first confirm set. Tasks and
  * facts default to `confirmed = false`, and the task list, the home
@@ -508,6 +513,7 @@ export async function storeExtractionResults(
   familyId: string,
   analysis: DocumentAnalysis,
   wasConfirmed: boolean,
+  confirmRows = wasConfirmed,
 ): Promise<void> {
   // 1. Clear prior results (re-analyze support) ----------------------------
   const { error: entitiesDeleteError } = await client
@@ -560,7 +566,7 @@ export async function storeExtractionResults(
       ...entity,
       document_id: documentId,
       family_id: familyId,
-      confirmed: wasConfirmed,
+      confirmed: confirmRows,
     }),
   );
 
@@ -582,7 +588,7 @@ export async function storeExtractionResults(
     title: task.title,
     due_date: sanitizeDate(task.due_date),
     status: "open",
-    confirmed: wasConfirmed,
+    confirmed: confirmRows,
     confidence: task.confidence,
   }));
 
@@ -605,7 +611,7 @@ export async function storeExtractionResults(
     label: fact.label,
     value: fact.value,
     normalized_value: normalizeFactValue(fact.value),
-    confirmed: wasConfirmed,
+    confirmed: confirmRows,
     confidence: fact.confidence,
   }));
 

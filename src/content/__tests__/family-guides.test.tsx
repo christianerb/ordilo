@@ -1,4 +1,4 @@
-import { render, within } from "@testing-library/react";
+import { render, within, fireEvent } from "@testing-library/react";
 import { expect, it } from "vitest";
 import GuidesPage from "@/app/ratgeber/page";
 import GuidePage from "@/app/ratgeber/[slug]/page";
@@ -36,10 +36,16 @@ it("links each tool once to its canonical guide and renders the advertised works
     const matches = guides.filter((guide) => guide.helper === kind);
     expect(matches).toHaveLength(1);
     const { slug } = matches[0];
+    const cardTitle =
+      kind === "archive"
+        ? "Was muss bleiben?"
+        : kind === "notice"
+          ? "Wann kündigen?"
+          : label;
     expect(
       within(index.container.querySelector<HTMLElement>("#helfer")!).getByRole(
         "link",
-        { name: label },
+        { name: cardTitle === label ? label : cardTitle + " · " + label },
       ),
     ).toHaveAttribute("href", "/ratgeber/" + slug + "#helfer");
     const page = render(await GuidePage({ params: Promise.resolve({ slug }) }));
@@ -49,4 +55,22 @@ it("links each tool once to its canonical guide and renders the advertised works
     page.unmount();
   }
   index.unmount();
+});
+
+it("keeps all guides available until a reader filters by topic", () => {
+  const page = render(<GuidesPage />);
+  const library = within(
+    page.container.querySelector<HTMLElement>("#artikel")!,
+  );
+  const search = library.getByRole("searchbox");
+  expect(library.getAllByRole("article")).toHaveLength(guides.length);
+  fireEvent.change(search, { target: { value: "LOAD mental" } });
+  expect(library.getAllByRole("article").length).toBeLessThan(guides.length);
+  expect(
+    library.getByRole("link", { name: getGuide("mental-load-familie")!.title }),
+  ).toBeInTheDocument();
+  fireEvent.change(search, { target: { value: "zzzz9876" } });
+  expect(library.getByRole("status")).toHaveTextContent("Kein Treffer");
+  fireEvent.change(search, { target: { value: "" } });
+  expect(library.getAllByRole("article")).toHaveLength(guides.length);
 });

@@ -24,6 +24,7 @@ import {
 import { useCallback, useState, type ReactNode } from "react";
 import {
   ActivityIndicator,
+  Platform,
   Alert,
   ScrollView,
   StyleSheet,
@@ -51,6 +52,7 @@ import { useAiConsent } from "@/src/lib/ai-consent-context";
 import { useAppLock } from "@/src/lib/app-lock";
 import { useBilling } from "@/src/lib/billing";
 import { ACCOUNT_DELETION_SUBSCRIPTION_NOTICE } from "@/src/lib/subscription-disclosure";
+import { connectPhone, disconnectPhone } from "@/src/lib/iphone-calendar";
 import { useFamily } from "@/src/lib/family-context";
 import { haptics } from "@/src/lib/haptics";
 import {
@@ -696,6 +698,8 @@ function Permissions({ item, busy, save }: {
       {item.channel === "whatsapp" && (
         <Text style={[typography.timestamp, styles.rowDescription]}>{whatsappAccess.stop}</Text>
       )}
+      {Platform.OS === "ios" && item.active && item.channel === "whatsapp" && item.grants.includes("tasks.read") &&
+        <PhoneSettings binding={item.id} disabled={busy} />}
       <SettingsLinkRow title={item.active ? "Speichern" : "Freigeben"}
         disabled={busy || !checked.length || unchanged} icon={<ShieldCheck color={colors.harborBlue} size={20} />}
         onPress={() => void save(item.id, checked)} />
@@ -704,6 +708,34 @@ function Permissions({ item, busy, save }: {
         onPress={() => void save(item.id)} />
     </View>
   );
+}
+
+function PhoneSettings({ binding, disabled }: { binding: string; disabled: boolean }) {
+  const { session } = useSession();
+  const { family } = useFamily();
+  const [busy, setBusy] = useState(false);
+  async function change(share: boolean) {
+    if (!session || !family || busy) return;
+    setBusy(true);
+    try {
+      if (share) {
+        if (await connectPhone(session.user.id, family.id, binding))
+          Alert.alert("Kalender verbunden", "Frag in WhatsApp zum Beispiel „Was steht morgen im iPhone-Kalender?“");
+      } else {
+        await disconnectPhone(session.user.id, family.id, binding);
+        Alert.alert("Kalender getrennt", "Die Kalenderkopie in Ordilo ist gelöscht.");
+      }
+    } catch {
+      Alert.alert("Änderung fehlgeschlagen", "Prüfe deine Verbindung und die Kalenderfreigabe. Die bisherige Freigabe kann noch aktiv sein.");
+    } finally { setBusy(false); }
+  }
+  return <>
+    <SettingsLinkRow title="iPhone-Kalender auswählen" disabled={disabled || busy}
+      description="Nur Titel und Zeiten aus einem Kalender für private WhatsApp-Antworten. Ordilo aktualisiert beim Öffnen die nächsten 7 Tage und löscht die Kopie nach 5 Tagen ohne Aktualisierung."
+      icon={<AlarmClock color={colors.harborBlue} size={20} />} onPress={() => void change(true)} />
+    <SettingsLinkRow title="Kalenderkopie löschen und Teilen beenden" disabled={disabled || busy}
+      icon={<Trash2 color={colors.harborBlue} size={20} />} onPress={() => void change(false)} />
+  </>;
 }
 
 function SettingsSection({

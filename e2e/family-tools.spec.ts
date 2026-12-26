@@ -11,8 +11,11 @@ test("families can use and print a worksheet from the mobile guide index", async
   await expect(page).toHaveURL(/mental-load-familie#helfer$/);
   const check = page.locator("section#helfer");
   await expect(check).toBeInViewport();
-  await check.getByRole("combobox").first().selectOption("Offen");
+  await check.getByRole("button", { name: "Offen", exact: true }).click();
   await expect(check.getByRole("status")).toContainText("1 von 8");
+  for (let i = 1; i < 8; i++)
+    await check.getByRole("button", { name: "Ich", exact: true }).click();
+  await expect(check.getByText(/Klärt zuerst „Elternpost/)).toBeVisible();
   await check.getByRole("textbox").fill("Sam prüft die Post");
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
@@ -57,4 +60,21 @@ test("all family PDFs work without login and match the guide's structured data",
     (item: Record<string, string>) => item["@type"] === "BlogPosting",
   );
   expect(article.hasPart.url).toBe("https://ordilo.de" + href);
+});
+
+test("filters the complete article list and clears an empty search", async ({
+  page,
+}) => {
+  await page.goto("/ratgeber#artikel");
+  const search = page.getByRole("searchbox", { name: "Ratgeber durchsuchen" });
+  const articles = page.locator("#artikel article");
+  const total = await articles.count();
+  expect(total).toBeGreaterThan(0);
+  await search.fill("Mental LOAD");
+  await expect(articles.first()).toBeVisible();
+  expect(await articles.count()).toBeLessThan(total);
+  await search.fill("xyzw9876");
+  await expect(page.getByText(/Kein Treffer/)).toBeVisible();
+  await search.clear();
+  await expect(articles).toHaveCount(total);
 });

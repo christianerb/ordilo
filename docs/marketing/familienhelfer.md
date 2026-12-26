@@ -46,7 +46,7 @@ order by 2 desc;
 
 ## Downloads und Veröffentlichungsentwürfe
 
-Die drei Vorlagen stehen in `public/ratgeber/vorlagen/`. Der Pfad unter `/ratgeber` bleibt ohne Sitzung erreichbar. Die Liste in `src/content/printables.ts` verbindet die Downloads mit Artikel, Ratgeberübersicht und `llms.txt`. Ein neuer Eintrag braucht eine passende Ratgeber-URL. Die Links in den PDFs führen auf die Produktionsdomain und funktionieren nach Veröffentlichung der jeweiligen Artikel.
+Die Vorlagen stehen in `public/ratgeber/vorlagen/`. Der Pfad unter `/ratgeber` bleibt ohne Sitzung erreichbar. Die Liste in `src/content/printables.ts` verbindet die Downloads mit Artikel, Ratgeberübersicht und `llms.txt`. Ein neuer Eintrag braucht eine passende Ratgeber-URL. Die Links in den PDFs führen auf die Produktionsdomain und funktionieren nach Veröffentlichung der jeweiligen Artikel.
 
 | Thema | PDF | Instagram-Entwurf |
 | --- | --- | --- |
@@ -58,16 +58,23 @@ Zum erneuten Erzeugen aus dem Projektverzeichnis mit installiertem Playwright Ch
 
 ```sh
 node scripts/render-family-pdfs.mjs
-node scripts/render-marketing-carousels.cjs "$PWD/docs/marketing/familienhelfer-social" docs/marketing/familienhelfer-carousels.json
+node scripts/render-family-social.mjs
 ```
 
 Prüft die Druckansicht jeder Seite, die Anzahl der Seiten und die Linkziele. Prüft die [Vorschau der 15 Motive](familienhelfer-social/uebersicht.png) vor dem Teilen. Jeder Ordner enthält die Bilder in der vorgesehenen Reihenfolge, die Bildbeschreibungen und einen Textentwurf. Die Entwürfe sind für die Zeit nach dem Deployment gedacht.
+
+### Schichtplan für Eltern
+
+Das [Arbeitsheft für zwei Schichtwochen](../../public/ratgeber/vorlagen/schichtplan-eltern.pdf) gehört zum Ratgeber `wochenplanung-berufstaetige-eltern`. Seite 1 führt durch die Rechnung mit dem Fahrplan. Die Wochen A und B auf den Seiten 2 und 3 sind unabhängig voneinander ausfüllbar. Seite 4 hilft beim Schichttausch. Die Felder enthalten keine Berechnungen und senden keine Daten.
+
+Für diese Vorlage erzeugt `python3 scripts/render-shift-workbook.py` aus dem Projektverzeichnis das PDF und eine gleichnamige WebP-Vorschau. Dafür werden ReportLab, Pillow, pypdf und Poppler mit `pdftoppm` benötigt. Die anderen PDFs bleiben unverändert.
+
+Öffnet eine Kopie in einem PDF-Programm mit Formularunterstützung. Tragt am Mittwoch in Woche A „Jo 16:10“ und in Woche B „Sam 16:20“ ein. Hakt nur in Woche A den Mittwoch ab. Prüft nach Speichern und erneutem Öffnen die beiden Zeilen, die Druckvorschau und die vier Links. Verteilt nur die leere Datei.
 
 ## Themen für die nächsten Pakete
 
 | Frage der Familie | Ergänzung | Vorhandener Einstieg |
 | --- | --- | --- |
-| Wie teilen wir die Woche bei wechselnden Schichten? | Zwei ausfüllbare Wochen für Früh- und Spätdienst mit überlappenden Abholzeiten | Haushaltsplan |
 | Was fällt aus, wenn die Betreuung schließt? | Telefonkette, Entscheidung bis zum Vorabend und Nachricht an die Vertretung | Mental Load als Alleinerziehende |
 | Wer bereitet den Schulstart vor? | Rücklaufzettel für Material, Betreuungszeiten und Abholerlaubnis | Checkliste zum Schulanfang |
 | Wie halten wir Absprachen mit Großeltern aktuell? | Ein Blatt für den ersten Betreuungsnachmittag mit Platz für Ausnahmen und Änderungsdatum | Notfallordner |

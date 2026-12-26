@@ -1,7 +1,9 @@
+import { documentFollowup } from "@/lib/agent/document-followup";
 import { archiveEnabled } from "./selected-archive";
 import "server-only";
+import { contractAnswer, contractQuestion } from "@/lib/agent/contract-date";
 import { conversationalPilot } from "@/lib/agent/capabilities";
-import { filePassages, fileSearchTerm, searchFiles } from "./file-search";
+import { filePassages, fileSearchTerm, refineFiles, searchFiles } from "./file-search";
 import { memoryCommand } from "@/lib/agent/memory";
 import { calendarWrites } from "./permissions";
 import { documentDate, documentRequest, documentPlan, wantsPlan } from "@/lib/agent/document-plan";
@@ -23,12 +25,13 @@ const reply = (text: string): Reply => ({ private: true, text });
 const expired = reply("Diese Auswahl ist abgelaufen. Schick mir die Datei bitte noch einmal.");
 const consent = reply("Für die Texterkennung brauche ich deine KI-Einwilligung in Ordilo.");
 const saved = (fileRef: string, searchable: boolean) => ({
-  ...reply("Die Datei ist im Familienposteingang angekommen. Ich lese sie jetzt ein. Antworte hier, wenn du eine Frage hast." +
-    (searchable ? " Frag mich zum Beispiel „Was muss ich tun?“ Du kannst auch 24 Stunden lang suchen, etwa mit „Suche in meinen Dateien nach Elternabend“." : "")),
+  ...reply("Die Datei ist im Familienposteingang angekommen. Ich lese sie ein und lege sie für eure Familie ab." +
+    (searchable ? " Antworte hier mit deiner Frage. Später geht auch „Suche in meinen Dateien nach Elternabend“." : "")),
   fileRef,
 });
 
-async function save(client: Client, config: Config, auth: Access, lease: Lease, source: string, context: string, media: Attachment, searchable: boolean) {
+async function save(client: Client, config: Config, auth: Access, lease: Lease, source: string, context: string | null, media: Attachment, searchable: boolean) {
+  const prefix = context === null ? "direct_" : "";
   const operationKey = "wa_" + source;
   const doc = documentIdForUploadKey(auth.family, auth.actor, operationKey);
   const bytes = await downloadMedia(config, media);
@@ -37,7 +40,7 @@ async function save(client: Client, config: Config, auth: Access, lease: Lease, 
   // remove the object selected by a new worker after lease expiry.
   const path = buildStoragePath(auth.family, doc, crypto.randomUUID(), "WhatsApp." + extension[media.mime_type]);
   const stage = await client.rpc("wa_file_edit", {
-    ...lease, kind: "stage", source_key: source, reply_to: context, doc, path, mime: media.mime_type, sealed: null,
+    ...lease, kind: prefix + "stage", source_key: source, reply_to: context, doc, path, mime: media.mime_type, sealed: null,
   });
   if (stage.error) throw new Error("Cannot stage file");
   if (!stage.data) return expired;
@@ -45,7 +48,7 @@ async function save(client: Client, config: Config, auth: Access, lease: Lease, 
   const upload = await bucket.upload(path, bytes, { contentType: media.mime_type, upsert: false });
   if (upload.error) throw new Error("Document upload failed");
   const { data, error } = await client.rpc("wa_file_edit", {
-    ...lease, kind: billingEntitlementsEnabled() ? "save_metered" : "save", source_key: source, reply_to: context, doc, path, mime: media.mime_type, sealed: null,
+    ...lease, kind: prefix + (billingEntitlementsEnabled() ? "save_metered" : "save"), source_key: source, reply_to: context, doc, path, mime: media.mime_type, sealed: null,
   });
   // An ambiguous transport failure may have committed. Never remove a committed object.
   if (error) throw new Error("Document checkpoint failed");
@@ -60,7 +63,11 @@ export async function waitForFile(client: Client, config: Config, job: Job, msg:
   const { data, error } = await client.rpc("wa_wait_for_file", {
     job: job.id, claim: job.lease, doc, next_key: next,
     sealed: seal(config, "inbox:" + next, { command: "other", text: msg.text, to: msg.to, afterFile: doc }),
-    acknowledgement: seal(config, "outbox:" + job.event_key, { ...reply(notice), to: msg.to, deferred: true, statusFile: doc }),
+    acknowledgement: seal(config, "outbox:" + job.event_key, {
+      ...reply(notice), to: msg.to, deferred: true,
+      // A caption belongs to this upload itself. A separate question has a previous source.
+      ...(msg.media ? { fileRef: doc } : { statusFile: doc }),
+    }),
   });
   if (error) throw Error("File follow-up checkpoint failed");
   return data ? null : expired;
@@ -79,6 +86,7 @@ async function question(client: Client, auth: Access, lease: Lease, event: strin
   const choices = await filePassages(client, doc, data.ocr_text, text, AbortSignal.timeout(15000));
   if (!choices.length) return reply("Ich finde in dieser Datei keine lesbare Textstelle.");
   if (draft) return draft(choices);
+  if (contractQuestion(text)) return { ...reply(contractAnswer(choices)), fileRef: doc };
   if (wantsPlan(text)) return { ...reply(documentPlan(choices)), fileRef: doc };
   const budget = await client.rpc("wa_reserve", { ...lease, budget: DAILY_MESSAGE_LIMIT });
   if (budget.error || !budget.data || budget.data.limited) return reply("Ich kann gerade keine weitere Frage beantworten.");
@@ -108,45 +116,61 @@ export async function fileDialog(client: Client, config: Config, job: Job, auth:
   if (term) return searchable
     ? searchFiles(client, job, auth, term)
     : reply("Die Dateisuche ist hier noch nicht aktiv. Antworte direkt auf die Ablagebestätigung.");
+  if (searchable) {
+    const followup = await refineFiles(client, config, job, auth, msg);
+    if (followup) return followup;
+  }
   const button = (action: string, source: string) => action + ":" + source + ":" + digest(config, "file", action + ":" + source);
   const label = (source: string) => JSON.stringify(["file", job.binding, auth.actor, auth.family, source]);
   if (msg.media) {
+    if (msg.caption && "skip" in msg.caption) return reply("Ich habe diese Datei nicht in Ordilo gespeichert.");
+    if (!auth.scopes?.includes("tasks.read")) return reply("Bitte erlaube in Ordilo zuerst den Familienassistenten.");
     if (!await hasAiDataSharingConsent(auth.actor, client)) return consent;
-    const { data, error } = await client.rpc("wa_file_edit", {
-      ...lease, kind: "offer", source_key: null, reply_to: null, doc: null, path: null, mime: null,
-      sealed: seal(config, label(job.event_key), msg.media),
-    });
-    if (error) throw new Error("Cannot prepare file");
-    if (!data) return expired;
-    return {
-      ...reply("Soll ich " + (msg.media.mime_type === "application/pdf" ? "das PDF" : "das Bild") +
-        " für deine Familie in Ordilo ablegen und mit KI auslesen? Danach kannst du mir hier Fragen dazu stellen."),
-      buttons: [{ id: button("store", job.event_key), title: "Ja, ablegen" },
-        { id: button("discard", job.event_key), title: "Abbrechen" }],
-    };
+    // A worker can lose its lease after committing but before sending the receipt.
+    const { data, error } = await client.rpc("wa_file_context", lease);
+    if (error) throw new Error("Cannot check upload checkpoint");
+    const receipt = data?.source === job.event_key && data.document
+      ? saved(data.document, searchable)
+      : await save(client, config, auth, lease, job.event_key, null, msg.media, searchable);
+    if (!searchable || !receipt.fileRef || !msg.caption || msg.forwarded) return receipt;
+    const pending = await waitForFile(client, config, job, { ...msg, text: msg.caption.question }, receipt.fileRef,
+      "Die Datei ist im Familienposteingang angekommen. Sobald ich sie gelesen habe, antworte ich auf deine Frage.");
+    return pending === null ? null : receipt;
   }
+  // Old signed offers can still be answered during the rollout.
   const action = msg.command === "button" && /^(store|discard):/.exec(msg.button ?? "")?.[1];
   const wants = msg.command === "text" && /^(leg(e)? (das|es) (mal )?(an|ab)|speicher(e)? (das|es))[.!]?$/i.test(msg.text);
-  if (msg.command === "text" && !msg.context && wantsPlan(msg.text) && /brief|dokument/iu.test(msg.text)) {
-    return reply("Antworte bitte direkt auf die Ablagebestätigung, damit ich den richtigen Brief prüfe.");
-  }
+  const continuation = searchable && !msg.forwarded && !msg.context && msg.command === "text" &&
+    (documentFollowup(msg.text) || wantsPlan(msg.text));
   const asksAboutFile = /\b(dokument|datei|brief|pdf|schreiben|darin|da drin)\b/iu.test(msg.text) &&
     /^(wer|was|wieso|wann|wo|wie|bis|ab|welch|steht|ist|gibt)|\?$/iu.test(msg.text);
-  if (!action && (msg.command !== "text" || (!msg.context && !wants && !asksAboutFile))) return;
+  if (!action && (msg.command !== "text" || (!msg.context && !wants && !asksAboutFile && !continuation))) return;
   if (action && !msg.context) return expired;
   const context = msg.context ? digest(config, "sent", msg.context) : undefined;
   const { data, error } = await client.rpc("wa_file_context", { ...lease, reply_to: context });
   if (error) throw new Error("Cannot load file context");
+  if (searchable && msg.context && context && !msg.forwarded && !action && !request && !wants &&
+      auth.scopes?.includes("tasks.read") && (!data || data.source === job.event_key)) {
+    const old = await client.rpc("wa_quoted_upload", {
+      ...lease, inbound_key: digest(config, "inbound", msg.context), receipt_key: context,
+    });
+    if (old.error) throw Error("Cannot check quoted upload");
+    if (old.data) {
+      const result = await question(client, auth, lease, job.event_key, old.data, msg.text);
+      return result && { ...result, fileSearch: true };
+    }
+  }
   if (!data) {
     if (action) return expired;
     if (request) return quote;
+    if (continuation && wantsPlan(msg.text) && /brief|dokument/iu.test(msg.text)) return quote;
     if (asksAboutFile && !wants && !msg.context && job.subject && auth.scopes?.includes("tasks.read") &&
         archiveEnabled(job.binding)) {
       // Keep consent and quota checks in the normal dialog, without opening web research.
       const { dialog } = await import("./dialog");
       return dialog(client,config,{ ...job, subject: job.subject },{ ...auth, scopes: auth.scopes },msg,undefined,true);
     }
-    if (wants || asksAboutFile) return reply("Schick mir die Datei oder antworte direkt auf meine Ablagebestätigung aus den letzten 24 Stunden.");
+    if (wants || asksAboutFile) return reply("Schick mir die Datei oder suche danach, etwa mit „Suche in meinen Dateien nach Elternabend“.");
     return;
   }
   if (action === "store" && data.source === job.event_key && data.document) return saved(data.document, searchable);

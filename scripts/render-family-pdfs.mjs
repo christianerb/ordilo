@@ -6,48 +6,13 @@ import { readFileSync } from "node:fs";
 
 const dir = "public/ratgeber/vorlagen";
 
-const style = `
-@page{size:A4;margin:0}
-@font-face{font-family:Fraunces;src:url(public/fonts/fraunces-normal.woff2);font-weight:100 900}
-@font-face{font-family:Fig;src:url(src/assets/fonts/Figtree.ttf)}
-*{box-sizing:border-box}
-body{margin:0;color:#193e35;font:12pt/1.43 Fig,sans-serif;print-color-adjust:exact}
-section{position:relative;width:210mm;height:296.8mm;padding:14mm 16mm 13mm;break-after:page}
-section:last-of-type{break-after:auto}
-header,footer{display:flex;align-items:center;justify-content:space-between}
-header{height:13mm;border-bottom:1pt solid #193e35;margin-bottom:10mm}
-header b{font:550 22pt Fraunces;letter-spacing:-1.6px}
-footer{position:absolute;bottom:11mm;left:16mm;right:16mm;border-top:0.6pt solid #95ab9f;padding-top:3mm;font-size:10pt}
-a{color:inherit;text-underline-offset:2pt}
-small,header span{font-size:9.5pt;letter-spacing:1.2pt;text-transform:uppercase}
-small{color:#995221}
-h1,h2,h3,p{margin:0;font-weight:normal}
-h1,h2,h3{font-family:Fraunces;letter-spacing:-.04em;font-weight:460;line-height:1.06}
-h1{font-size:48pt;line-height:1.01;margin:4mm 0 5mm}
-h2{font-size:32pt;margin:2.5mm 0 4mm}
-h3{font-size:19pt;margin:7mm 0 2mm}
-p{max-width:164mm}
-.hero{background:#f8f6ec}
-.hero img{width:128mm;height:116mm;object-fit:contain;display:block;margin:4mm auto;mix-blend-mode:multiply}
-.hero p{font-size:15pt;max-width:150mm}
-.art{float:right;width:38mm;margin:-5mm 0 1mm 5mm;mix-blend-mode:multiply}
-aside{background:#e8f1e7;border-radius:4mm;padding:5mm 6mm;margin:6mm 0 0;clear:both}
-aside h3{margin:0 0 2mm}
-.accent{background:#fce7d7}
-.entry{margin-top:5mm;break-inside:avoid}
-.line{height:10mm;border-bottom:.65pt solid #879d95}
-table{width:100%;border-collapse:collapse;table-layout:fixed;margin:6mm 0 0;clear:both}
-td,th{text-align:left;padding:2mm 3mm;border-bottom:.6pt solid #9db1a6}
-th{font-size:10.5pt;background:#e8f1e7}
-td{height:14mm;font-size:11pt}
-td+td,th+th{border-left:.5pt solid #c8d6cd}
-th:first-child{width:39%}
-.week th:first-child{width:21%}
-.week td{height:15mm}.handover td{height:12mm}.handover+.entry~.entry{margin-top:3mm}
-.note{font-size:10pt;line-height:1.35;margin-top:5mm;color:#445953}
-.steps{display:grid;grid-template-columns:9mm auto;gap:4mm 3mm;align-items:baseline;margin:6mm 0 0}
-.steps b{font:18pt Fraunces;color:#995221}
-`;
+const style = readFileSync(
+  new URL("./family-print.css", import.meta.url),
+  "utf8",
+);
+const intro = (image, tag, title) =>
+  `<div class="intro">${art(image)}<small>${tag}</small><h2>${title}</h2></div>`;
+const box = '<i class="box"></i>';
 const art = (name) =>
   `<img class="art" src="public/ordilo-${name}.webp" alt="">`;
 const entry = (name, count = 1) =>
@@ -60,123 +25,127 @@ const sheets = [
     title: "Mental Load in der Familie",
     guide: "mental-load-familie",
     pages: [
-      `<small>Arbeitsheft für Familien · 7 Tage</small>
-      <h1>Wer denkt<br>eigentlich an alles?</h1>
-      <p>Findet heraus, was in euren Köpfen hängen bleibt. Gebt eine Aufgabe samt Planung ab und schaut nach einer Woche, was leichter geworden ist.</p>
+      [
+        "hero",
+        `<h1>Wer denkt hier<br>an <em>alles?<svg viewBox="0 0 220 14" aria-hidden="true"><path d="M3 11Q83 0 217 7Q109 4 25 13" fill="#e27b3e"/></svg></em></h1>
+      <p>Ein Arbeitsheft für weniger Mental Load.<br>In 15 Minuten anfangen und eine Woche ausprobieren.</p>
       <img src="public/ordilo-familie.webp" alt="">
-      <aside><h3>Für den Start reichen 15 Minuten.</h3>Druckt Seite 2 für jede Person aus. Legt die Blätter erst nebeneinander, wenn alle fertig sind. Auf Seite 4 findet ihr einen Weg für Eltern, die allein planen.</aside>`,
-      `${art("erinnerung")}<small>01 &nbsp; Für dich · 5 Minuten</small>
-      <h2>Wer denkt zuerst daran?</h2>
-      <p>Denk an die letzten zwei Wochen. Trag pro Feld einen Namen oder ein Kürzel ein. „Offen“ und „gemeinsam“ sind auch Antworten. Streiche, was euch nicht betrifft.</p>
+      <div class="seal"><b>7 Tage</b>für euch</div>`,
+      ],
+      [
+        "",
+        `${intro("erinnerung", "01  /  Für dich · 5 Min.", "Wer hat es<br><em>im Kopf?</em>")}
+      <p>Druckt diese Seite für jede Person aus. Denk an die letzten zwei Wochen. Wessen Name passt ins jeweilige Feld? Auch „gemeinsam“ und „offen“ zählen.</p>
       ${table(
-        ["Was steht an?", "Bemerkt es", "Plant es", "Prüft am Ende"],
+        ["Aufgabe", "Bemerkt es", "Plant es", "Hakt nach"],
         [
-          ["Post aus Kita oder Schule"],
-          ["Betreuung bei Ausfällen"],
-          ["Essen und Vorräte"],
-          ["Arzttermine und Wege"],
-          ["Sport und Ausrüstung"],
-          ["Kleidung und Wäsche"],
-          ["Rechnungen und Fristen"],
-          ["Pausen und freie Zeit"],
-          ["Eigener Punkt"],
-        ],
+          "Post aus Kita oder Schule",
+          "Betreuung bei Ausfällen",
+          "Essen und Vorräte",
+          "Arzttermine und Wege",
+          "Sport und Ausrüstung",
+          "Kleidung und Wäsche",
+          "Rechnungen und Fristen",
+          "Pausen und freie Zeit",
+          "Eigener Punkt",
+        ].map((label) => [label]),
       )}
-      ${entry("Was hat dich diese Woche im Kopf am meisten beschäftigt?", 2)}
-      <p class="note">Ein Eintrag sagt wenig über Zeitdruck und Aufwand aus. Die Liste ist eine Gesprächshilfe. Es gibt keinen Punktwert und keine medizinische Auswertung.</p>`,
-      `${art("schulbrief")}<small>02 &nbsp; Zusammen · 5 Minuten</small>
-      <h2>Hinter einer Unterschrift</h2>
-      <p>Ein Ausflug steht an. Beide Eltern haben bei „Schulpost“ ihren eigenen Namen eingetragen. Beim Erzählen fällt ihnen auf, dass sie an verschiedene Schritte gedacht haben.</p>
-      ${table(
-        ["Beispiel aus dem Alltag", "Was im Kopf passiert"],
-        [
-          [
-            "Montag · Kim liest den Brief",
-            "Bis Donnerstag muss der Abschnitt zurück. Fehlt noch eine Unterschrift?",
-          ],
-          [
-            "Dienstag · Jo unterschreibt",
-            "Ist der Treffpunkt diesmal das Schultor oder die Bushaltestelle?",
-          ],
-          [
-            "Mittwoch · Kim fragt nach",
-            "Liegt der Abschnitt noch im Ranzen oder hat die Schule ihn schon?",
-          ],
-        ],
-      )}
-      <h3>Und wie lief es bei euch?</h3>
-      <p>Nehmt eine Zeile von Seite 2. Erzählt euch den letzten konkreten Fall. Wer hat woran gedacht, bevor etwas zu sehen war?</p>
-      ${entry("Diese Arbeit war für die anderen unsichtbar", 2)}
+      ${entry("Was hat dich diese Woche besonders beschäftigt?", 2)}
+      <p class="note">Vergleicht eure Blätter erst, wenn alle fertig sind. Eine Zeile sagt wenig über den Aufwand aus. Diese Liste ist eine Gesprächshilfe ohne Punktwertung oder medizinische Auswertung.</p>`,
+      ],
+      [
+        "peach",
+        `${intro("schulbrief", "02  /  Zusammen · 5 Min.", "Ein Zettel,<br><em>drei Gedanken.</em>")}
+      <p>Kim und Jo haben bei der Schulpost beide ihren eigenen Namen eingetragen. Beim Erzählen merken sie, dass sie an verschiedene Momente gedacht haben.</p>
+      <div class="story">
+        <div><h3>Montag · Kim liest den Brief</h3>Der Ausflug ist erst nächste Woche. Aber bis Donnerstag muss der Abschnitt zurück. Wo liegt er bis dahin sicher?</div>
+        <div><h3>Dienstag · Jo unterschreibt</h3>Ist der Treffpunkt diesmal das Schultor oder die Bushaltestelle? Jo schreibt der Lehrerin.</div>
+        <div><h3>Mittwoch · Kim fragt nach</h3>Liegt der Abschnitt noch im Ranzen oder hat die Schule ihn schon?</div>
+      </div>
+      <h3>Wie war das bei euch?</h3>
+      <p>Erzählt euch den letzten konkreten Fall aus einer Zeile von Seite 2.</p>
+      ${entry("Das haben die anderen von meiner Arbeit gar nicht gesehen", 2)}
       ${entry("Das haben wir doppelt gemacht oder vergessen")}
-      <aside class="accent"><h3>Ein Satz für den Einstieg</h3>„Als ich gestern die Brotdose gepackt habe, war ich im Kopf schon bei der Abholung. Was ging dir in dem Moment durch den Kopf?“</aside>`,
-      `${art("regen")}<small>03 &nbsp; Vereinbarung · 5 Minuten</small>
-      <h2>Ein ganzer Vorgang</h2>
-      <p>Wählt eine Sache, die ihr für sieben Tage anders verteilt. Wer sie übernimmt, braucht die nötigen Informationen und Spielraum für eigene Entscheidungen.</p>
-      <aside><h3>So konkret kann es sein</h3>„Jo übernimmt bis Freitag die Schulpost. Nach dem Abendessen schaut Jo in die Mappe und klärt Rückfragen direkt mit der Schule. Bei Kosten über 20 Euro sprechen wir vorher miteinander.“</aside>
-      ${entry("Was übernimmt wer und bis wann?")}
+      <aside><blockquote>„Beim Brotdosenpacken war ich im Kopf schon bei der Abholung. Was ging dir da durch den Kopf?“</blockquote><small>Ein Satz für den Einstieg</small></aside>`,
+      ],
+      [
+        "blue",
+        `${intro("regen", "03  /  Vereinbarung · 5 Min.", "Eine Sache<br><em>ganz abgeben.</em>")}
+      <p>Wählt eine Aufgabe für sieben Tage. Wer sie übernimmt, braucht die passenden Informationen und Spielraum für eigene Entscheidungen.</p>
+      <aside><h3>Zum Beispiel</h3>Jo übernimmt bis Freitag die Schulpost, sieht nach dem Essen in der Mappe nach und klärt Rückfragen direkt mit der Schule. Bei Kosten über 20 Euro sprechen wir vorher miteinander.</aside>
+      ${entry("Was übernimmt wer und bis wann?", 1)}
       ${entry("Woran erkennt die Person, dass es losgeht?")}
-      ${entry("Wo findet sie Informationen und wer hilft bei einem Ausfall?")}
-      ${entry("Was darf sie selbst entscheiden und wann braucht es Rücksprache?")}
+      ${entry("Wo sind die Informationen und wer springt bei einem Ausfall ein?")}
+      ${entry("Was entscheidet die Person allein und wann sprechen wir darüber?")}
       ${entry("Woran merken wir, dass alles erledigt ist?")}
-      <aside class="accent"><h3>Wenn du allein planst</h3>Such dir einen einzigen Engpass. Bitte um eine konkrete Zusage wie „Kannst du am Dienstag um 16 Uhr abholen?“ Falls niemand einspringt, streiche bewusst eine Entscheidung, etwa durch ein festes Abendessen am langen Tag.</aside>`,
-      `${art("schlaf")}<small>04 &nbsp; Nach einer Woche</small>
-      <h2>Was wurde leichter?</h2>
-      <p>Wer musste erinnern? Wer konnte abschalten? War der Aufwand für alle tragbar?</p>
-      ${entry("Diesen Gedanken konnte ich tatsächlich abgeben", 1)}
+      <aside><h3>Wenn du allein planst</h3>Such dir einen einzigen Engpass. Frag konkret „Kannst du am Dienstag um 16 Uhr abholen?“ Falls niemand einspringt, spare eine Entscheidung, etwa durch ein festes Abendessen am langen Tag.</aside>`,
+      ],
+      [
+        "butter",
+        `${intro("schlaf", "04  /  Nach sieben Tagen", "Was ist jetzt<br><em>leichter?</em>")}
+      <p>Wer musste erinnern? Wer konnte abschalten? War der Aufwand für alle tragbar? Schaut noch einmal auf eure Vereinbarung und vergleicht eure Erfahrungen.</p>
+      ${entry("Diesen Gedanken konnte ich abgeben", 2)}
       ${entry("Hier musste ich weiter nachfragen oder einspringen", 2)}
       ${entry("Beim nächsten Mal lassen wir diesen Schritt weg")}
-      <h3>Unsere Entscheidung für die nächste Woche</h3>
-      <div class="steps"><b>01</b><div>Behalten, wenn alle wissen, wie es ohne Nachfragen weitergeht.</div><b>02</b><div>Anpassen, wenn etwa ein Zugang oder eine Telefonnummer fehlt.</div><b>03</b><div>Beenden, wenn die Absprache mehr Arbeit macht als vorher.</div></div>
-      ${entry("Unser nächster Versuch und das Datum für den Rückblick")}
-      <aside>Ihr möchtet lieber am Handy starten? <a href="https://ordilo.de/ratgeber/mental-load-familie#helfer">Zum kostenlosen Mental-Load-Check von Ordilo</a></aside>
-      <p class="note">Hintergrund zum Begriff Mental Load · <a href="https://www.bpb.de/kurz-knapp/zahlen-und-fakten/sozialbericht-2024/553159/wer-macht-was-die-verteilung-der-tatsaechlichen-und-mentalen-sorgearbeit/">bpb, Sozialbericht 2024, „Wer macht was?“</a><br>Das Beispiel und die Arbeitsblätter stammen von Ordilo.</p>`,
+      <h3>Wie machen wir weiter?</h3>
+      <div class="choice">
+        <div><h3>${box}Behalten</h3>Alle wissen, wie es ohne Nachfragen weitergeht.</div>
+        <div><h3>${box}Anpassen</h3>Es fehlt noch etwas, etwa ein Zugang zur Schulpost.</div>
+        <div><h3>${box}Beenden</h3>Die Absprache kostet mehr Kraft, als sie spart.</div>
+      </div>
+      ${entry("Unser nächster Versuch und das Datum für den Rückblick", 1)}
+      <aside>Geht auch am Handy · <a href="https://ordilo.de/ratgeber/mental-load-familie#helfer">Zum kostenlosen Mental-Load-Check</a></aside>
+      <p class="note">Hintergrund · <a href="https://www.bpb.de/kurz-knapp/zahlen-und-fakten/sozialbericht-2024/553159/wer-macht-was-die-verteilung-der-tatsaechlichen-und-mentalen-sorgearbeit/">bpb, Sozialbericht 2024, „Wer macht was?“</a><br>Das Beispiel und die Arbeitsblätter stammen von Ordilo.</p>`,
+      ],
     ],
   },
   {
     id: "familienwochenplan",
-    title: "Unser Familienwochenplan",
+    title: "Familienwochenplan",
     guide: "wochenplan-familie",
     pages: [
-      `${art("kalender")}<small>Woche vom ______________ bis ______________</small>
-      <h2>Unsere Woche</h2>
-      <p>Erst die festen Zeiten. Wer gibt Bescheid, wenn sich der Plan ändert?</p>
-      ${table(
-        ["Tag", "Uhrzeit und Ort", "Wer übernimmt?", "Plan B"],
-        [
-          "Montag",
-          "Dienstag",
-          "Mittwoch",
-          "Donnerstag",
-          "Freitag",
-          "Samstag",
-          "Sonntag",
-        ].map((day) => [day]),
-        "week",
-      )}
-      ${entry("Das muss vorher fertig sein · Aufgabe, Name und Termin")}
-      ${entry("Diese Pause halten wir frei")}
-      <aside>Wenn die Woche voll wird, darf das hier ausfallen<div class="line"></div></aside>`,
+      [
+        "week butter",
+        `${intro("kalender", "Woche vom __________ bis __________", "Unsere <em>Woche</em>")}
+    ${table(
+      ["Tag", "Uhrzeit und Ort", "Wer übernimmt?", "Plan B"],
+      [
+        "Montag",
+        "Dienstag",
+        "Mittwoch",
+        "Donnerstag",
+        "Freitag",
+        "Samstag",
+        "Sonntag",
+      ].map((day) => [day]),
+    )}
+    <div class="row">${entry("Das muss vorher fertig sein", 2)}${entry("Diese Zeit halten wir uns frei", 2)}</div>
+    <aside>Wenn die Woche voll wird, darf das hier ausfallen<div class="line"></div></aside>`,
+      ],
     ],
   },
   {
     id: "uebergabe-zwei-haushalte",
-    title: "Übergabe zwischen zwei Haushalten",
+    title: "Übergabe im Wechselmodell",
     guide: "wechselmodell-uebergabe",
     pages: [
-      `${art("erinnerung")}<small>Wechselmodell · Für die Erwachsenen</small>
-      <h2>Was reist mit?</h2>
-      <p>Klärt offene Fragen direkt unter Erwachsenen.</p>
-      ${entry("Tag, Uhrzeit und Treffpunkt")}
-      ${table(["Was wird gebraucht?", "Liegt bereit", "Fehlt noch", "Wer klärt es?"], [["Schulsachen und Hefte"], ["Sportzeug und Schuhe"], ["Brille und Alltagshilfen"], ["Lieblingssachen"], ["Rückgabe und Originale"]], "handover")}
-      ${entry("Neuer Termin oder geänderter Weg · wer ist schon informiert?")}
-      ${entry("Offene Rückmeldung · wer antwortet bis wann?")}
-      ${entry("Das ist schon erledigt")}
-      <aside class="accent">„Das Training beginnt am Mittwoch um 17 Uhr. Kannst du die Fahrt bis heute Abend bestätigen?“</aside>
-      <p class="note">Bewahrt das Blatt geschützt auf. Lasst vertrauliche Gesundheitsdaten weg.</p>`,
+      [
+        "handover blue",
+        `${intro("erinnerung", "Von einem Zuhause ins andere", "Was reist <em>mit?</em>")}
+    <div class="row">${entry("Datum und Uhrzeit")}${entry("Treffpunkt und Abholung")}</div>
+    <div class="pair">
+      <div><h3>Schon gepackt?</h3>${["Schulsachen und Hefte", "Sportzeug und Schuhe", "Brille und Alltagshilfen", "Lieblingssachen", "Rückgaben und Originale"].map((x) => "<p>" + box + x + "</p>").join("")}<div class="line"></div></div>
+      <div><h3>Was fehlt noch?</h3>${entry("Das brauchen wir noch", 2)}${entry("Wer bringt es bis wann mit?", 2)}</div>
+    </div>
+    ${entry("Was hat sich geändert? Neuer Ort, andere Zeit oder ein Termin weniger", 2)}
+    ${entry("Wer braucht noch eine Antwort und wer kümmert sich bis wann?", 1)}
+    ${entry("Das ist schon erledigt")}
+    <aside><h3>Direkt unter Erwachsenen klären</h3>„Das Training beginnt am Mittwoch um 17 Uhr. Kannst du die Fahrt bis heute Abend bestätigen?“</aside>
+    <p class="note">Bewahrt das Blatt geschützt auf. Lasst vertrauliche Gesundheitsdaten weg.</p>`,
+      ],
     ],
   },
 ];
-
 await mkdir(dir, { recursive: true });
 const browser = await chromium.launch({
   executablePath: process.env.PW_CHROMIUM_PATH,
@@ -187,10 +156,7 @@ try {
   for (const sheet of sheets) {
     const pages = sheet.pages
       .map(
-        (
-          content,
-          i,
-        ) => `<section class="${sheet.pages.length > 1 && !i ? "hero" : ""}">
+        ([theme, content], i) => `<section class="${theme}">
     <header><b>Ordilo</b><span>${sheet.title}</span></header>
     <main>${content}</main>
     <footer><a href="https://ordilo.de/ratgeber/${sheet.guide}">ordilo.de · Zum Ratgeber</a><span>${i + 1} / ${sheet.pages.length}</span></footer></section>`,
@@ -202,7 +168,7 @@ try {
     for (const [path] of html.matchAll(/public\/ordilo-[a-z]+\.webp/g)) {
       const buffer = await sharp(path)
         .resize({
-          width: path.endsWith("familie.webp") ? 950 : 355,
+          width: path.endsWith("familie.webp") ? 1200 : 490,
           withoutEnlargement: true,
         })
         .flatten({ background: "#ffffff" })
@@ -235,6 +201,12 @@ try {
     console.log(sheet.id, gaps);
     if (gaps.some((gap) => gap < 10))
       throw Error("Page content overlaps footer");
+    const first = page.locator("section").first();
+    const cover = await first.screenshot({ animations: "disabled" });
+    await sharp(cover)
+      .resize(600)
+      .webp({ quality: 90 })
+      .toFile(dir + "/" + sheet.id + ".webp");
     await page.pdf({
       path: dir + "/" + sheet.id + ".pdf",
       preferCSSPageSize: true,

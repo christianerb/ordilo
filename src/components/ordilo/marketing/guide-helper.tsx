@@ -1,4 +1,6 @@
 "use client";
+import Image from "next/image";
+import { Printer, RotateCcw, ArrowLeft } from "lucide-react";
 
 import { useState } from "react";
 import Link from "next/link";
@@ -18,6 +20,17 @@ const widgets = {
   letter: Letter,
 };
 
+const artwork = {
+  mental: "erinnerung",
+  week: "kalender",
+  cleaning: "regen",
+  fees: "schulbrief",
+  letter: "schulbrief",
+  notice: "kalender",
+  archive: "familie",
+  emergency: "schlaf",
+};
+
 export function GuideHelper({ kind }: { kind: Helper }) {
   const [version, reset] = useState(0);
   const Widget = widgets[kind];
@@ -25,24 +38,35 @@ export function GuideHelper({ kind }: { kind: Helper }) {
     <section
       id="helfer"
       aria-labelledby="helper-heading"
-      className="my-8 scroll-mt-4 rounded-ordilo-md bg-muted p-4 sm:p-7"
+      className="journal-widget"
+      data-kind={kind}
     >
-      <p className="text-sm font-medium text-primary">
-        Ordilo · Kostenlos ohne Konto
-      </p>
-      <h2 className="family-display mt-2 text-3xl" id="helper-heading">
-        {helpers[kind]}
-      </h2>
-      <div className="mt-4 space-y-4 leading-relaxed">
+      <div className="widget-heading">
+        <div>
+          <p className="journal-label">Ordilo · Ohne Anmeldung</p>
+          <h2 className="family-display" id="helper-heading">
+            {helpers[kind]}
+          </h2>
+        </div>
+        <Image
+          alt=""
+          width={148}
+          height={148}
+          src={`/ordilo-${artwork[kind]}.webp`}
+          className="print:hidden"
+        />
+      </div>
+      <div className="widget-body space-y-4 leading-relaxed">
         <Widget key={version} />
       </div>
-      <div className="mt-5 space-y-3 print:hidden">
+      <div className="widget-actions space-y-3 print:hidden">
         <p className="text-sm text-muted-foreground">
           Deine Auswahl bleibt auf dieser Seite. Speichere sie vor dem Schließen
           über die Druckfunktion als PDF.
         </p>
         <div className="flex flex-wrap gap-2">
           <Button size="lg" onClick={() => window.print()}>
+            <Printer size={16} aria-hidden="true" />
             Drucken oder PDF sichern
           </Button>
           <Button
@@ -50,13 +74,15 @@ export function GuideHelper({ kind }: { kind: Helper }) {
             variant="outline"
             onClick={() => reset(version + 1)}
           >
+            <RotateCcw size={16} aria-hidden="true" />
             Zurücksetzen
           </Button>
         </div>
         <Link
           href="/ratgeber#helfer"
-          className="focus-ring inline-block text-primary underline underline-offset-4"
+          className="focus-ring inline-flex items-center gap-2 text-primary"
         >
+          <ArrowLeft size={16} aria-hidden="true" />
           Alle kostenlosen Helfer
         </Link>
       </div>

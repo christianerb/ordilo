@@ -1,3 +1,5 @@
+import { Download, ArrowDown } from "lucide-react";
+import { helpers } from "@/content/helpers";
 import { printables } from "@/content/printables";
 import { GuideHelper } from "@/components/ordilo/marketing/guide-helper";
 import Image from "next/image";
@@ -116,7 +118,7 @@ export default async function GuidePage({ params }: Props) {
       />
       <nav
         aria-label="Brotkrumennavigation"
-        className="mb-8 text-sm text-muted-foreground"
+        className="my-6 text-sm text-muted-foreground"
       >
         <Link className="focus-ring underline underline-offset-4" href="/">
           Ordilo
@@ -129,7 +131,7 @@ export default async function GuidePage({ params }: Props) {
           Ratgeber
         </Link>
       </nav>
-      <article className="mx-auto max-w-3xl [overflow-wrap:anywhere]">
+      <article className="journal-article mx-auto max-w-3xl [overflow-wrap:anywhere]">
         {covers[guide.slug] && (
           <Image
             src={`/ordilo-${covers[guide.slug]}.webp`}
@@ -143,6 +145,11 @@ export default async function GuidePage({ params }: Props) {
         <h1 className="family-display mt-3 text-4xl sm:text-5xl">
           {guide.title}
         </h1>
+        {guide.helper && (
+          <a className="journal-button mt-5 print:hidden" href="#helfer">
+            {helpers[guide.helper]} <ArrowDown size={18} aria-hidden="true" />
+          </a>
+        )}
         <p className="mt-5 text-sm leading-relaxed text-muted-foreground">
           Von{" "}
           <Link className="underline underline-offset-4" href="/impressum">
@@ -166,18 +173,31 @@ export default async function GuidePage({ params }: Props) {
         {printable && (
           <aside
             aria-label="PDF zum Ausdrucken"
-            className="mt-7 border-y border-border py-5 print:hidden"
+            className="journal-download print:hidden"
           >
-            <h2 className="family-display text-2xl">{printable.name}</h2>
-            <p className="mt-2 leading-relaxed">{printable.description}</p>
-            <a
-              href={printable.href}
-              download
-              className="focus-ring mt-3 inline-block rounded-ordilo-sm bg-primary px-4 py-3 font-medium text-primary-foreground"
-            >
-              PDF herunterladen ·{" "}
-              {printable.pages === 1 ? "1 Seite" : `${printable.pages} Seiten`}
-            </a>
+            <div>
+              <Image
+                alt=""
+                src={printable.href.replace(".pdf", ".webp")}
+                width={600}
+                height={848}
+                unoptimized
+              />
+            </div>
+            <div>
+              <h2 className="family-display text-3xl">{printable.name}</h2>
+              <p className="mt-2 leading-relaxed">{printable.description}</p>
+              <a
+                href={printable.href}
+                download
+                className="focus-ring mt-4 inline-flex items-center gap-2 font-semibold underline underline-offset-4"
+              >
+                <Download size={18} aria-hidden="true" /> PDF herunterladen ·{" "}
+                {printable.pages === 1
+                  ? "1 Seite"
+                  : `${printable.pages} Seiten`}
+              </a>
+            </div>
           </aside>
         )}
         {guide.helper && <GuideHelper key={guide.slug} kind={guide.helper} />}
@@ -214,7 +234,7 @@ export default async function GuidePage({ params }: Props) {
                 components={{
                   table: ({ children }) => (
                     <div className="overflow-x-auto rounded-ordilo-sm border border-border">
-                      <table className="w-full min-w-[32rem] text-left text-sm [&_td]:border-t [&_td]:border-border [&_td]:p-3 [&_th]:bg-muted [&_th]:p-3">
+                      <table className="w-full text-left text-sm has-[thead_th:nth-child(4)]:min-w-[32rem] max-sm:[&_:is(th,td)]:p-2 [&_td]:border-t [&_td]:border-border [&_td]:p-3 [&_th]:bg-muted [&_th]:p-3">
                         {children}
                       </table>
                     </div>
@@ -248,6 +268,7 @@ export default async function GuidePage({ params }: Props) {
               </li>
             ))}
           </ul>
+
           <p className="mt-5 text-sm text-muted-foreground">
             Fragen oder eine Korrektur?{" "}
             <a

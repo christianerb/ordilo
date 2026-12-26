@@ -81,7 +81,7 @@ Kontrolliert am Abend, ob nur der heutige Termin oder die ganze Serie geändert 
 | Frühdienst | Jo holt ab | Kim plant den Einkauf | Jo liest die Kita-Post |
 | Spätdienst | Kim holt ab | Jo kocht vor | Kim liest die Kita-Post |
 
-Besprecht beim Dienstplanwechsel auch die freie Zeit. Wer nach dem Abholen noch die komplette Abendroutine trägt, hat einen anderen Spielraum als jemand mit einem freien Nachmittag.`,
+Besprecht beim Dienstplanwechsel auch die freie Zeit. Wer nach dem Abholen noch die komplette Abendroutine trägt, hat einen anderen Spielraum als jemand mit einem freien Nachmittag. [Zwei Beispielwochen mit Früh- und Spätdienst](/ratgeber/wochenplanung-berufstaetige-eltern#uebergabe) zeigen, wann ihr eine Vertretung braucht.`,
       },
       {
         id: "umfang",

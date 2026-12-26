@@ -383,7 +383,7 @@ async function executeAnalyzeJob(
     .from("documents")
     // `source`, `title` and `document_type` let the analyze step keep what
     // the user typed and picked on a manual note.
-    .select("id, family_id, status, ocr_text, category, source, title, document_type")
+    .select("id, family_id, status, ocr_text, category, source, title, document_type, upload_key")
     .eq("id", documentId)
     .maybeSingle();
 
@@ -419,6 +419,7 @@ async function executeAnalyzeJob(
       source: document.source,
       title: document.title,
       document_type: document.document_type,
+      upload_key: document.upload_key,
       wasConfirmed,
     });
   } catch (err) {

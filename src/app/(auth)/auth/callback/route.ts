@@ -1,3 +1,4 @@
+import { documentLink } from "@/lib/auth/document-link";
 import { after, NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getPostAuthDestination } from "@/lib/auth/routing";
@@ -100,9 +101,13 @@ export async function GET(request: NextRequest) {
   const destinationUrl = new URL(requestUrl);
   destinationUrl.pathname = destination;
   destinationUrl.search = "";
+  const doc = documentLink(requestUrl.searchParams.get("doc"));
   if (!inviteToken && requestUrl.searchParams.get("whatsapp") === "1") {
     destinationUrl.pathname = isFirstTime ? "/onboarding" : "/familie/einstellungen";
     destinationUrl.search = "?whatsapp=1";
+  } else if (!inviteToken && destination === "/home" && doc) {
+    destinationUrl.pathname = "/dokumente";
+    destinationUrl.search = doc.query;
   }
 
   const response = NextResponse.redirect(destinationUrl);
