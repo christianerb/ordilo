@@ -10,7 +10,7 @@ import { useMountEffect } from "@/lib/hooks/use-mount-effect";
  */
 export function FirstTouchCapture() {
   useMountEffect(() => {
-    captureFirstTouch();
+    if(window.location.pathname!=="/einkauf") captureFirstTouch();
   });
   return null;
 }

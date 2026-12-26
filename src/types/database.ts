@@ -1948,6 +1948,16 @@ export type Database = {
       wa_wait_for_file: { Args: { job: number; claim: string; doc: string; next_key: string; sealed: string; acknowledgement: string }; Returns: boolean };
       wa_release_files: { Args: Record<string, never>; Returns: undefined };
       wa_file_status_allowed: { Args: { job: number; claim: string; doc: string }; Returns: boolean };
+      manage_week_pass: {
+        Args: { p_family: string; p_actor: string; p_action: "issue"|"revoke"|"status";
+          p_hash?: string; p_day?: string; p_job?: number; p_claim?: string };
+        Returns: {active:boolean;expires?:string|null}|null;
+      };
+      week_pass_state: {
+        Args: {p_hash:string;p_operation?:string;p_sealed?:string;p_expected?:string;p_legacy?:string};
+        Returns: { family:string;through:string;expires:string;revision?:string|null;sealed?:string|null;
+          duplicate?:boolean;legacy?:string|null;legacy_revision?:string|null;conflict?:boolean }|null;
+      };
       family_week: {
         Args: { p_family: string; p_actor: string; p_operation?: string; p_expected?: string;
           p_sealed?: string; p_job?: number; p_claim?: string; p_legacy?: string };

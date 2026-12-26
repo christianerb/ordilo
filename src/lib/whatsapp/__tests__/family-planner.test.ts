@@ -127,3 +127,24 @@ it("only adds the kitchen to an opted-in briefing", async () => {
   revision = randomUUID();
   expect((await weekBriefing(db, job, auth, cfg.number, "2026-03-23", false))?.text).toContain("Reis-Pfanne");
 });
+it("requires a deliberate share request and sends only a revocable guest link", async () => {
+  const reply = await turn(text("Einkaufsliste"));
+  expect(reply?.text).toContain("bereich=einkauf");
+  expect(reply?.text).not.toContain("/einkauf#");
+  rpc
+    .mockResolvedValueOnce({ data: null })
+    .mockResolvedValueOnce({ data: { active: true, expires: "2026-03-23T18:00:00Z" } });
+  const guest = await turn(text("Einkaufsliste teilen"));
+  expect(guest?.text).toContain("/einkauf#");
+  expect(guest?.weekPass).toHaveLength(64);
+  expect(guest?.text).not.toContain(guest!.weekPass!);
+  expect(guest?.text).not.toContain(family);
+  expect(guest?.text).not.toContain(actor);
+  expect(rpc.mock.lastCall?.[1].p_action).toBe("issue");
+  rpc.mockResolvedValueOnce({ data: null }).mockResolvedValueOnce({ data: { active: false } });
+  expect((await turn(text("Einkaufslink sperren")))?.text).toContain("gesperrt");
+  expect(rpc.mock.lastCall?.[1].p_action).toBe("revoke");
+  rpc.mockClear();
+  await turn({ ...text("Einkaufsliste teilen"), forwarded: true });
+  expect(rpc).not.toHaveBeenCalled();
+});

@@ -546,6 +546,13 @@ async function processJob(client: Backend, config: Config, job: Job) {
         !webSearchEnabled())) return drop("research_disabled");
     if (output.spokenId && (!recipient?.scopes.includes("tasks.read") || !output.expires ||
         !await speechAllowed(client, job, output.to))) return drop("authorization");
+    if (output.weekPass) {
+      if(!job.binding||!recipient?.scopes.includes("tasks.propose")||!output.personalLookup||!output.expires||
+        !conversationalPilot(job.binding,output.to))return drop("authorization");
+      const {managePass}=await import("@/lib/week/links");
+      const status=await managePass(client,{family:recipient.family,actor:recipient.actor,channel:{job:job.id,claim:job.lease}},"status",output.weekPass).catch(()=>null);
+      if(!status?.active)return drop("authorization");
+    }
     if (output.weekVersion) {
       const {currentWeek}=await import("./family-planner");
       if (!recipient || !job.binding || !await currentWeek(client,{...job,binding:job.binding},recipient,output))

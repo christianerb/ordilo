@@ -61,7 +61,8 @@ export class WeekClient<T extends Snapshot> {
       return false;
     }
   }
-  async start() {
+  async start(date?:string) {
+    this.selected=date;
     try {
       const stored = await this.io.load(this.key);
       if (stored) {
