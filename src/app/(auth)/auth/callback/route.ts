@@ -100,6 +100,10 @@ export async function GET(request: NextRequest) {
   const destinationUrl = new URL(requestUrl);
   destinationUrl.pathname = destination;
   destinationUrl.search = "";
+  if (!inviteToken && requestUrl.searchParams.get("whatsapp") === "1") {
+    destinationUrl.pathname = isFirstTime ? "/onboarding" : "/familie/einstellungen";
+    destinationUrl.search = "?whatsapp=1";
+  }
 
   const response = NextResponse.redirect(destinationUrl);
   if (inviteToken) {
