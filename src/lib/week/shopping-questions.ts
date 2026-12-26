@@ -28,11 +28,8 @@ export function shoppingQuestion(
   if (/^(?:was kaufe ich|was soll ich (?:noch )?einkaufen)$/u.test(t)) return { kind: "mine" };
   const owner = /^(?:und )?wer (?:kauft|besorgt|übernimmt) (?:den |die |das )?(.{1,55})$/iu.exec(text);
   if (owner) return { kind: "owner", name: owner[1] };
-  const stock = /^(?:und )?haben wir (?:noch )?(.{1,55})(?: (?:im vorrat|zu hause|da))?$/iu.exec(text);
-  if (
-    stock &&
-    (view === "stock" || view === "shopping" || / im vorrat$/u.test(t) || foods.has(product(stock[1])))
-  )
+  const stock = /^(?:und )?haben wir (?:noch )?(.{1,55}?)(?: (im vorrat|zu ?hause|da))?$/iu.exec(text);
+  if (stock && (view === "stock" || view === "shopping" || stock[2] || foods.has(product(stock[1]))))
     return { kind: "pantry", name: stock[1] };
   const short = view === "shopping" && questionMark && /^und (?:der |die |das )?(.{1,55})$/iu.exec(text);
   if (short) return { kind: "short", name: short[1] };

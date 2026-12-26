@@ -119,6 +119,19 @@ describe("two private chats, one family cart", () => {
     send(anna, "Vorrat + 500 g Reis");
     expect(send(ben, "Haben wir noch Reis?").text).toBe("Laut eurer Vorratsliste habt ihr noch 500 g Reis.");
   });
+  it.each(["Haben wir Reis im Vorrat?", "Haben wir Reis zu Hause?", "Haben wir noch Reis da?"])(
+    "separates the product from the location in %s",
+    (question) => {
+      const { send, threads } = family();
+      send(anna, "Vorrat + 500 g Reis");
+      threads.delete(ben);
+      expect(candidate(question)).toBe("direct");
+      expect(send(ben, question)).toMatchObject({
+        changed: false,
+        text: "Laut eurer Vorratsliste habt ihr noch 500 g Reis.",
+      });
+    },
+  );
   it.each([
     "Ich kaufe Milch?",
     "Ich übernehme Brot?",
