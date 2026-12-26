@@ -25,10 +25,10 @@ describe("LandingPage", () => {
 
   it("introduces the agent and shows interactive WhatsApp examples", () => {
     const { container } = render(<LandingPage />);
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain(
-      "nicht an alles",
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(
+      /nicht\s*an alles/,
     );
-    expect(screen.getByText("Beispiele ansehen").getAttribute("href")).toBe(
+    expect(screen.getByText("Demo starten").getAttribute("href")).toBe(
       "#whatsapp",
     );
     expect(
@@ -38,30 +38,51 @@ describe("LandingPage", () => {
     ).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "Eine Woche später" }));
     expect(screen.getByText("Donnerstags um 15 Uhr.")).toBeDefined();
-    fireEvent.click(screen.getByRole("button", { name: "Mitdenken" }));
+    fireEvent.click(screen.getByRole("button", { name: "Nächstes Beispiel" }));
     fireEvent.click(
       screen.getByRole("button", { name: "Später am Nachmittag" }),
     );
-    expect(
-      screen.getByText(/Für heute ist noch eine Aufgabe offen/),
-    ).toBeDefined();
-    fireEvent.click(screen.getByRole("button", { name: "Ideen finden" }));
+    expect(screen.getByText(/Hast du schon unterschrieben/)).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Nächstes Beispiel" }));
     expect(screen.getByText(/Miniatur Wunderland/)).toBeDefined();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Eine Alternative suchen" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Noch eine Idee?" }));
     expect(screen.getByText(/Planetarium im Stadtpark/)).toBeDefined();
-    fireEvent.click(screen.getByRole("button", { name: "Tagesplan" }));
+    fireEvent.click(screen.getByRole("button", { name: "Nächstes Beispiel" }));
     expect(screen.getByText("Morgenbriefing an um 7:30")).toBeDefined();
-    fireEvent.click(screen.getByRole("button", { name: "Schulbrief" }));
+    fireEvent.click(screen.getByRole("button", { name: "Nächstes Beispiel" }));
     expect(screen.getByText(/vor der Turnhalle/)).toBeDefined();
-    fireEvent.click(screen.getByRole("button", { name: "Erinnerung" }));
+    fireEvent.click(screen.getByRole("button", { name: "Nächstes Beispiel" }));
     expect(screen.getByText(/Soll ich dich heute um 14:30/)).toBeDefined();
     expect(
       screen.getByText("Erinnerungen richtig einstellen").getAttribute("href"),
     ).toBe("/ratgeber/whatsapp-erinnerung-einstellen");
     expect(container.querySelectorAll("#dokumente img")).toHaveLength(3);
     expect(container.querySelector(".landing-wordmark")).not.toBeNull();
+  });
+
+  it("carries the chosen swim time into the follow-up and the morning summary", () => {
+    render(<LandingPage />);
+    const click = (name: string) =>
+      fireEvent.click(screen.getByRole("button", { name }));
+    fireEvent.change(screen.getByLabelText("Uhrzeit fürs Schwimmen"), {
+      target: { value: "17" },
+    });
+    expect(
+      screen.getByLabelText("Uhrzeit fürs Schwimmen").closest("p")?.textContent,
+    ).toContain("donnerstags um 17 Uhr");
+    click("Eine Woche später");
+    expect(screen.getByText("Donnerstags um 17 Uhr.")).toBeDefined();
+    fireEvent.change(screen.getByLabelText("Uhrzeit fürs Schwimmen"), {
+      target: { value: "16" },
+    });
+    expect(screen.queryByText("Donnerstags um 17 Uhr.")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Chatbeispiel auswählen"), {
+      target: { value: "3" },
+    });
+    click("Am nächsten Morgen");
+    expect(screen.getByText(/Heute um 16 Uhr hat Mia Schwimmen/)).toBeDefined();
+    click("Nochmal ansehen");
+    expect(screen.queryByText(/Heute um 16 Uhr/)).toBeNull();
   });
 
   it("keeps visible FAQs consistent with their structured answers", () => {

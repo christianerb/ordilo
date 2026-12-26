@@ -7,11 +7,11 @@ import {
   Check,
   ChevronDown,
   MessageCircle,
-  CheckCheck,
+  ArrowUpRight,
   ShieldCheck,
 } from "lucide-react";
 import { OrdiloMascot } from "@/components/ordilo/mascot";
-import { OrdiloMark } from "@/components/ordilo/ordilo-mark";
+
 import { OrdiloWordmark } from "@/components/ordilo/ordilo-wordmark";
 
 import {
@@ -150,7 +150,7 @@ const structuredData = {
 
 export function LandingPage() {
   return (
-    <main className="relative isolate min-h-dvh overflow-hidden bg-[var(--warm-white)] text-[var(--graphite)]">
+    <main className="family-page relative isolate min-h-dvh overflow-hidden bg-[#fffdf8] text-[var(--graphite)]">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(structuredData) }}
@@ -159,9 +159,9 @@ export function LandingPage() {
       <div className="mx-auto w-full max-w-[1220px] px-5 sm:px-10">
         <header className="flex items-center justify-between py-4 sm:py-6">
           <OrdiloWordmark
-            mascotSize={40}
+            mascotSize={34}
             className="landing-wordmark"
-            labelClassName="text-2xl font-semibold tracking-[-0.03em] text-[var(--petrol-darker)]"
+            labelClassName="text-[1.65rem] font-bold tracking-[-0.045em] text-[var(--petrol-darker)]"
           />
           <nav
             aria-label="Hauptnavigation"
@@ -183,55 +183,37 @@ export function LandingPage() {
               FAQ
             </a>
           </nav>
-          <SignupLink className="focus-ring inline-flex min-h-11 items-center gap-2 rounded-ordilo-sm border border-[var(--mist-light)] px-5 text-sm font-semibold hover:bg-[var(--sand)]">
+          <SignupLink className="focus-ring inline-flex min-h-11 items-center gap-1 text-[15px] font-medium hover:underline">
             Anmelden
-            <ArrowRight className="size-4" aria-hidden="true" />
+            <ArrowUpRight className="size-4" aria-hidden="true" />
           </SignupLink>
         </header>
 
-        <section className="grid items-center gap-4 pb-12 pt-2 sm:pb-16 lg:grid-cols-[1fr_1.04fr] lg:gap-0 lg:pb-20 lg:pt-12">
-          <div className="relative z-10 mx-auto max-w-xl lg:mx-0">
-            <a
-              href="#whatsapp"
-              className="focus-ring inline-flex items-center gap-2 rounded-full bg-[var(--auth-sage-wash)] px-3 py-2 text-xs min-[360px]:text-sm font-semibold text-[var(--petrol-darker)] hover:underline"
-            >
-              <MessageCircle className="size-4" aria-hidden="true" />
-              Eure Familienhilfe in WhatsApp
-              <ArrowRight className="size-4" aria-hidden="true" />
-            </a>
-            <h1 className="mt-5 text-[clamp(2.8rem,11vw,5.25rem)] font-semibold leading-[1.01] tracking-[-0.045em] text-[var(--petrol-darker)] lg:text-[clamp(4rem,6.6vw,5.25rem)]">
-              Du musst <br />
-              nicht an alles <br />
-              <span className="relative inline-block">
-                denken.
-                <svg
-                  aria-hidden="true"
-                  viewBox="0 0 270 16"
-                  className="landing-underline absolute -bottom-[0.13em] left-0 w-full fill-[var(--apricot)]"
-                >
-                  <path d="M3 11Q100 -6 218 4Q252 6 267 12Q268 15 261 14Q159 2 7 16Q-2 16 3 11Z" />
-                </svg>
-              </span>
+        <section className="grid items-center gap-8 pb-12 pt-6 sm:pb-20 lg:grid-cols-[1.06fr_1fr] lg:gap-10 lg:pt-8">
+          <div className="mx-auto max-w-xl text-center lg:mx-0 lg:text-left">
+            <h1 className="family-display text-[min(11.9vw,4.6rem)] lg:text-[min(6.25vw,4.9rem)]">
+              Du musst nicht <br />
+              an alles <em>denken.</em>
             </h1>
-            <p className="mt-5 max-w-[28rem] sm:mt-7 text-lg leading-relaxed text-[var(--mist-dark)] sm:text-xl">
-              Sag’s Ordilo. Mit deinem Okay merkt sich euer Elefantengedächtnis,
-              wann Training ist und wo die Schwimmbrille liegt. Auf Wunsch
-              meldet sich Ordilo von selbst.
+            <p className="mx-auto mt-5 max-w-[26rem] text-pretty text-[17px] leading-[1.46] text-[#3d504c] sm:text-xl lg:mx-0 lg:mt-7">
+              Ordilo ist eure Familienhilfe in WhatsApp. Sie merkt sich Termine,
+              erinnert euch und findet Ideen fürs Wochenende.
             </p>
-            <div className="mt-4 flex flex-wrap items-center sm:mt-7 gap-x-4 sm:gap-x-6 gap-y-1">
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-x-5 gap-y-1 lg:mt-8 lg:justify-start">
               <a
                 href="#verbinden"
-                className="focus-ring press-scale inline-flex min-h-12 items-center justify-center gap-2 rounded-ordilo-sm bg-[var(--petrol)] px-4 text-sm font-semibold text-[var(--warm-white)] transition-colors hover:bg-[var(--petrol-dark)] sm:min-h-14 sm:gap-3 sm:px-6 sm:text-base"
                 data-testid="landing-cta-hero"
+                className="focus-ring press-scale inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-[#153e35] px-5 text-[15px] font-semibold text-white hover:bg-[#275749] sm:min-h-14 sm:px-7 sm:text-base"
               >
                 <MessageCircle className="size-5" aria-hidden="true" />
                 WhatsApp einrichten
               </a>
               <a
                 href="#whatsapp"
-                className="focus-ring inline-flex min-h-11 items-center text-sm font-semibold text-[var(--petrol)] underline underline-offset-4 sm:text-base"
+                className="focus-ring inline-flex min-h-11 items-center gap-1 text-[15px] font-semibold text-[#153e35] hover:underline sm:text-base"
               >
-                Beispiele ansehen
+                Demo starten
+                <ArrowRight aria-hidden="true" className="size-4 rotate-45" />
               </a>
             </div>
           </div>
@@ -241,12 +223,12 @@ export function LandingPage() {
         <section
           id="whatsapp"
           aria-labelledby="whatsapp-heading"
-          className="scroll-mt-6 rounded-ordilo-md bg-[var(--auth-sage-wash)] p-6 sm:p-10 lg:p-14"
+          className="scroll-mt-4"
         >
           <AgentDemo />
           <div
             id="verbinden"
-            className="mt-6 scroll-mt-8 border-t border-[var(--petrol)]/20 pt-6"
+            className="mx-auto mt-14 max-w-2xl scroll-mt-8 border-t border-[var(--petrol)]/20 pt-9"
           >
             <h3 className="text-2xl font-semibold tracking-tight">
               So verbindest du WhatsApp mit Ordilo
@@ -276,7 +258,7 @@ export function LandingPage() {
               Anleitung und Freigaben
             </Link>
           </div>
-          <p className="mt-3 flex items-start gap-2 border-t border-[var(--petrol)]/20 pt-5 text-sm leading-relaxed">
+          <p className="mx-auto mt-5 flex max-w-2xl items-start gap-2 border-t border-[var(--petrol)]/20 pt-5 text-sm leading-relaxed">
             <ShieldCheck className="size-5 shrink-0" aria-hidden="true" />
             <span>
               WhatsApp ist freiwillig. Meta verarbeitet schon beim Senden des
@@ -290,7 +272,7 @@ export function LandingPage() {
         </section>
 
         <section id="dokumente" className="py-16 text-center lg:py-24">
-          <h2 className="text-3xl font-semibold leading-tight tracking-[-0.03em] text-[var(--petrol-darker)] sm:text-5xl">
+          <h2 className="family-display mx-auto max-w-xl text-4xl sm:text-5xl">
             Der Zettel ganz unten im Schulranzen.
           </h2>
           <p className="mx-auto mt-4 max-w-xl text-lg text-muted-foreground">
@@ -302,19 +284,19 @@ export function LandingPage() {
               {
                 image: "schulbrief",
                 title: "Montag · Foto schicken",
-                text: "Du schickst Ordilo den Elternbrief per WhatsApp und fragst „Bis wann braucht die Schule den Zettel?“",
+                text: "Du schickst ein Foto per WhatsApp. „Bis wann muss der Zettel zurück?“",
                 alt: "Ordilo hält den Schulbrief neben dem Ranzen hoch.",
               },
               {
                 image: "kalender",
                 title: "Montag · Frist prüfen",
-                text: "Du prüfst das Datum im Brief und schreibst „Leg für Donnerstag die Aufgabe Schulbrief unterschreiben an.“ Dann bestätigst du den Vorschlag.",
+                text: "Du prüfst das Datum im Brief und bestätigst die Aufgabe für Donnerstag.",
                 alt: "Ordilo kreist einen Tag im Kalender ein.",
               },
               {
                 image: "erinnerung",
                 title: "Donnerstag · Unterschreiben",
-                text: "Am Donnerstagmorgen erinnert dich Ordilo in eurer Tagesübersicht. Unterschrift drauf, Zettel in die Mappe und ab zur Schule.",
+                text: "Die Aufgabe steht in eurer Morgenübersicht. Unterschrift drauf, Zettel in die Mappe und ab zur Schule.",
                 alt: "Ordilo läutet die Erinnerungsglocke.",
               },
             ].map(({ image, title, text, alt }, index) => (
@@ -352,6 +334,27 @@ export function LandingPage() {
                 <p className="mx-auto mt-2 max-w-[19rem] leading-relaxed text-muted-foreground">
                   {text}
                 </p>
+                {index < 2 && (
+                  <svg
+                    className="mx-auto mt-4 -mb-5 h-14 md:hidden"
+                    viewBox="0 0 64 72"
+                    aria-hidden="true"
+                  >
+                    <path
+                      className="landing-trail"
+                      d={
+                        index === 0
+                          ? "M16 5C63 10 54 46 22 64l3-14m-3 14 15 1"
+                          : "M48 5C1 10 10 46 42 64l-3-14m3 14-15 1"
+                      }
+                      pathLength="1"
+                      stroke="var(--petrol)"
+                      strokeWidth="2.5"
+                      strokeLinecap="round"
+                      fill="none"
+                    />
+                  </svg>
+                )}
               </li>
             ))}
           </ol>
@@ -754,7 +757,7 @@ export function LandingPage() {
         </section>
 
         <footer className="flex flex-col items-center gap-3 px-5 py-6 text-center text-xs text-muted-foreground sm:flex-row sm:justify-between">
-          <p>© {new Date().getFullYear()} Ordilo · Dein Familiengedächtnis</p>
+          <p>© {new Date().getFullYear()} Ordilo · Euer Elefantengedächtnis</p>
           <nav
             className="flex flex-wrap items-center justify-center gap-1"
             aria-label="Kontakt und Rechtliches"
@@ -810,43 +813,37 @@ export function LandingPage() {
 
 function AgentPreview() {
   return (
-    <figure
-      aria-label="Beispiel für einen WhatsApp-Chat mit Ordilo"
-      className="relative mx-auto w-full max-w-xl pt-20 min-[375px]:pt-16 sm:pt-0"
-    >
+    <figure className="relative -mx-5 aspect-[1/1.03] sm:mx-auto sm:aspect-[1/1.1] sm:w-full sm:max-w-xl">
       <Image
-        src="/ordilo-familie.webp"
-        alt=""
-        width={1254}
-        height={1254}
+        src="/ordilo-huckepack.webp"
+        alt="Ein Vater trägt seine lachende Tochter mit gelbem Rucksack huckepack."
+        fill
         priority
-        sizes="(min-width: 1200px) 576px, (min-width: 1024px) 48vw, (min-width: 640px) 576px, 100vw"
-        className="w-full"
+        sizes="(min-width: 1200px) 556px, (min-width: 1024px) 48vw, (min-width: 640px) 576px, 100vw"
+        className="object-cover object-[50%_57%] sm:rounded-[2rem]"
       />
-      <div className="absolute inset-x-0 top-0 flex flex-col gap-3 text-sm text-[var(--graphite)] sm:top-[2%] sm:text-lg">
-        <p className="landing-app-reveal landing-app-reveal--question mr-[4%] flex items-end gap-2 self-end rounded-ordilo-md rounded-tr-sm bg-[#dcf8cf] px-4 py-3 shadow-card sm:px-5">
-          Wo ist Mias Schwimmbrille?
-          <span className="flex items-center gap-1 text-xs text-[var(--mist-dark)]">
-            07:02{" "}
-            <CheckCheck
-              aria-hidden="true"
-              className="size-4 text-[var(--petrol)]"
+      <figcaption className="landing-app-reveal landing-app-reveal--answer absolute inset-x-5 bottom-5 mx-auto flex max-w-[25rem] items-center gap-3 rounded-[22px] bg-white/90 p-3.5 text-[#152823] shadow-[0_8px_30px_#122c3020] backdrop-blur-xl sm:bottom-8 sm:p-4">
+        <span className="flex size-11 shrink-0 items-center justify-center rounded-[12px] bg-[#20bb61]">
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 32 32"
+            className="size-9 fill-white"
+          >
+            <path
+              fillRule="evenodd"
+              d="M16 3a13 13 0 1 1-6.3 24.36L3 29l1.84-6.55A13 13 0 0 1 16 3Zm0 2.2a10.8 10.8 0 0 0-9.16 16.53l.35.53-1.08 3.75 3.93-1 .43.25A10.8 10.8 0 1 0 16 5.2Z"
             />
+            <path d="M11 9.8c.3-.3.7-.4 1.1-.4h.8c.3 0 .5.1.7.6l1.15 2.85c.25.65-.67 1.44-1.1 1.93-.3.31-.23.55-.05.85 1.05 1.79 2.33 2.8 4.07 3.6.25.12.51.12.72-.11l1.32-1.55c.2-.24.48-.3.85-.15l2.86 1.4c.32.2.25.8.13 1.5-.3 1.65-2.25 2.58-3.66 2.33-4.4-.8-8.52-4.43-9.93-8.1-.59-1.52-.26-3.53 1.04-4.75Z" />
+          </svg>
+        </span>
+        <span className="flex-1 text-[15px] leading-snug sm:text-base">
+          <span className="flex items-center justify-between">
+            <strong>Ordilo</strong>
+            <span className="text-xs text-[#52615e]">jetzt</span>
           </span>
-        </p>
-        <div className="landing-app-reveal landing-app-reveal--answer ml-[3%] max-w-[85%] self-start rounded-ordilo-md rounded-bl-sm border border-[var(--sand-light)] bg-white px-4 py-3 shadow-[0_8px_24px_rgba(25,50,50,0.10)] sm:max-w-[72%] sm:px-5">
-          <div className="mb-1 flex items-center gap-1.5 font-semibold text-[var(--petrol)]">
-            <OrdiloMark size={24} animate={false} /> Ordilo
-          </div>
-          <p className="leading-snug">
-            Im <strong>roten Rucksack</strong>, vorne im kleinen Fach. Das hast
-            du mir gestern erzählt.{" "}
-            <span className="ml-1 inline-block text-xs text-[var(--mist-dark)]">
-              07:02
-            </span>
-          </p>
-        </div>
-      </div>
+          Heute um 15 Uhr ist Schwimmen. Die Brille liegt im gelben Rucksack.
+        </span>
+      </figcaption>
     </figure>
   );
 }

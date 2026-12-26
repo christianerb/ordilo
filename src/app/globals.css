@@ -1329,3 +1329,57 @@
     }
   }
 }
+
+.demo-typing {
+  visibility: hidden;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .demo-typing {
+    animation: demo-writing 480ms 180ms;
+  }
+  .demo-typing i {
+    width: 5px;
+    height: 5px;
+    background: currentColor;
+    border-radius: 50%;
+    animation: demo-dot 320ms 180ms;
+  }
+  .demo-typing i:nth-child(2) { animation-delay: 260ms; }
+  .demo-typing i:nth-child(3) { animation-delay: 340ms; }
+  .demo-reply { animation-delay: 660ms; }
+
+  @keyframes demo-writing {
+    from, to { visibility: visible; }
+  }
+  @keyframes demo-dot {
+    50% { transform: translateY(-4px); }
+  }
+}
+
+@font-face {
+  font-family: "Fraunces";
+  src: url("/fonts/fraunces-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Fraunces";
+  src: url("/fonts/fraunces-italic.woff2") format("woff2");
+  font-style: italic;
+  font-weight: 100 900;
+  font-display: swap;
+}
+.family-display {
+  font-family: "Fraunces", Georgia, serif;
+  font-weight: 455;
+  line-height: 1.04;
+  letter-spacing: -0.052em;
+  color: #153e35;
+  text-wrap: balance;
+}
+.family-display em { font-weight: 415; }
+.family-page .landing-wordmark::before,
+.family-page .landing-wordmark .ordilo-wordmark__sparkles {
+  display: none;
+}

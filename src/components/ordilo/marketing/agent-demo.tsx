@@ -1,56 +1,50 @@
 "use client";
 
 import { useState } from "react";
-import {
-  ArrowRight,
-  BellRing,
-  FileText,
-  CalendarClock,
-  Search,
-  Sunrise,
-  Backpack,
-  RotateCcw,
-} from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, RotateCcw } from "lucide-react";
 import Link from "next/link";
-import { OrdiloMark } from "../ordilo-mark";
+import Image from "next/image";
 
 const examples = [
   {
     label: "Merken",
-    icon: Backpack,
-    message: "Merk dir: Mia hat donnerstags um 15 Uhr Schwimmen.",
+    title: "Wann war noch mal Schwimmen?",
+    art: "kalender",
+    message: null,
     reply: "Hab ich mir gemerkt.",
     next: "Eine Woche später",
     laterMessage: "Wann hat Mia Schwimmen?",
-    laterReply: "Donnerstags um 15 Uhr.",
-    note: "Mit deiner Freigabe kann sich Ordilo solche Infos für eure Familie merken. Frag im Chat „Was hast du dir gemerkt?“",
+    laterReply: (hour: number) => `Donnerstags um ${hour} Uhr.`,
+    note: "Frag Ordilo jederzeit, was es sich für euch gemerkt hat.",
     guide: "familienwissen-whatsapp",
     link: "Was sich Ordilo merkt und wie du es änderst",
   },
   {
     label: "Mitdenken",
-    icon: CalendarClock,
+    title: "Der Zettel für morgen",
+    art: "schulbrief",
     message: "Hinweise an",
     reply:
-      "Alles klar! Ich melde mich, falls sich Termine überschneiden oder am Nachmittag noch Aufgaben für heute offen sind.",
+      "Ich melde mich, wenn sich Termine überschneiden oder am Nachmittag noch etwas offen ist.",
     next: "Später am Nachmittag",
     laterReply:
-      "Für heute ist noch eine Aufgabe offen. Denk an die Unterschrift für Mias Klassenfahrt.",
+      "Morgen muss der Zettel für die Klassenfahrt zurück. Hast du schon unterschrieben?",
     note: "Ordilo schickt dir höchstens einen solchen Hinweis am Tag und hält eure Ruhezeiten ein. Mit „Hinweise aus“ beendest du sie.",
     guide: "mental-load-familie",
     link: "So teilt ihr die Denkarbeit in der Familie",
   },
   {
     label: "Ideen finden",
-    icon: Search,
+    title: "Samstag im Regen",
+    art: "familie",
     message:
-      "Such mal im Internet. Was können wir Samstag bei Regen in Hamburg mit Kindern machen?",
+      "Samstag regnet’s in Hamburg. Such uns was für die Kinder, am liebsten mit Zügen.",
     reply:
-      "Ich würde ins Miniatur Wunderland gehen. Da könnt ihr in eurem Tempo durch die kleinen Welten laufen. Schaut vorher nach freien Zeitfenstern.",
-    next: "Eine Alternative suchen",
-    laterMessage: "Welche Idee hast du noch für Hamburg bei Regen?",
+      "Wie wär’s mit dem Miniatur Wunderland? Da fahren die Züge von Hamburg bis in die Alpen.",
+    next: "Noch eine Idee?",
+    laterMessage: "Leider ausgebucht. Was geht noch?",
     laterReply:
-      "Wie wäre es mit dem Planetarium im Stadtpark? Schaut, welche Vorstellung zum Alter der Kinder passt.",
+      "Im Planetarium im Stadtpark gibt’s auch Kinderprogramme. Soll ich nach dem Spielplan schauen?",
     note: "Ordilo kann im Internet für euch nachsehen und Vorschläge machen. Prüft Preise und freie Plätze direkt beim Anbieter.",
     guide: "ausflug-mit-kindern-whatsapp",
     link: "So plant ihr einen Ausflug im Chat",
@@ -58,9 +52,10 @@ const examples = [
   {
     label: "Tagesplan",
     next: "Am nächsten Morgen",
-    laterReply:
-      "Guten Morgen! Heute um 15 Uhr hat Mia Schwimmen. Denk auch an die Unterschrift für die Klassenfahrt.",
-    icon: Sunrise,
+    laterReply: (hour: number) =>
+      `Guten Morgen! Heute um ${hour} Uhr hat Mia Schwimmen. Denk auch an die Unterschrift für die Klassenfahrt.`,
+    title: "Was steht heute an?",
+    art: "erinnerung",
     message: "Morgenbriefing an um 7:30",
     reply:
       "Alles klar! Ich schicke dir dein Morgenbriefing täglich gegen 07:30 Uhr.",
@@ -74,7 +69,8 @@ const examples = [
     laterMessage: "Und wann kommt der Bus zurück?",
     laterReply:
       "Im Elternbrief steht Freitag gegen 16 Uhr. Der Bus hält wieder vor der Turnhalle.",
-    icon: FileText,
+    title: "Wo hält der Bus?",
+    art: "schulbrief",
     message: "Wo fährt der Bus zur Klassenfahrt ab?",
     reply:
       "Laut Elternbrief trifft sich Mias Klasse um 8 Uhr vor der Turnhalle. Der Bus fährt um 8:15 Uhr ab.",
@@ -86,7 +82,8 @@ const examples = [
     label: "Erinnerung",
     next: "Ja, erinner mich",
     laterReply: "14:30 Uhr · Denk an die Sporttasche!",
-    icon: BellRing,
+    title: "Bloß die Tasche nicht vergessen",
+    art: "erinnerung",
     message: "Erinnere mich in 30 Minuten an die Sporttasche.",
     reply: "Soll ich dich heute um 14:30 Uhr hier an „Sporttasche“ erinnern?",
     note: "Prüfe die Uhrzeit und tippe im Chat auf „Ja, erinner mich“. Einzelne Erinnerungen gehen bis zu 23 Stunden im Voraus.",
@@ -97,92 +94,173 @@ const examples = [
 
 export function AgentDemo() {
   const [selected, setSelected] = useState(0);
+  const [hour, setHour] = useState(15);
   const [later, setLater] = useState(false);
   const example = examples[selected];
-  const message = later ? example.laterMessage : example.message;
+  const followUp =
+    typeof example.laterReply === "function"
+      ? example.laterReply(hour)
+      : example.laterReply;
+
+  function choose(index: number) {
+    setSelected((index + examples.length) % examples.length);
+    setLater(false);
+  }
+
   return (
-    <div className="grid items-start gap-8 lg:min-h-[25rem] lg:grid-cols-[1fr_1.1fr] lg:gap-16">
-      <div>
-        <h2
-          id="whatsapp-heading"
-          className="text-3xl font-semibold leading-tight tracking-[-0.03em] text-[var(--petrol-darker)] sm:text-5xl"
-        >
-          Weniger im Kopf behalten.
-        </h2>
-        <p className="mt-4 max-w-md text-lg leading-relaxed">
-          Ein Foto vom Schulbrief, eine PDF oder eine Sprachnachricht reichen.
-          Ordilo hilft im Chat weiter und sucht für euch auch im Internet.
-          Probier die Beispiele aus.
-        </p>
-        <div
-          role="group"
-          aria-label="Chatbeispiel auswählen"
-          className="mt-6 flex flex-wrap gap-2"
-        >
-          {examples.map(({ label, icon: Icon }, index) => (
-            <button
-              type="button"
-              key={label}
-              aria-pressed={selected === index}
-              onClick={() => {
-                setSelected(index);
-                setLater(false);
-              }}
-              className="focus-ring press-scale flex min-h-11 cursor-pointer items-center gap-2 rounded-full bg-white px-4 text-sm font-semibold text-[var(--petrol)] transition-colors hover:bg-[var(--sand)] aria-pressed:bg-[var(--petrol)] aria-pressed:text-white"
-            >
-              <Icon className="size-4" aria-hidden="true" />
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
-      <div aria-live="polite" aria-atomic="true">
-        <p className="mb-3 text-sm text-[var(--mist-dark)]">
-          Beispielchat · erfundene Daten
-        </p>
-        <div key={example.label + later} className="flex flex-col gap-3">
-          {message && (
-            <p className="landing-app-reveal landing-app-reveal--question max-w-[90%] self-end rounded-ordilo-md rounded-tr-sm bg-[var(--petrol)] px-5 py-3 text-white">
-              {message}
-            </p>
-          )}
-          <div className="landing-app-reveal landing-app-reveal--answer max-w-[92%] self-start rounded-ordilo-md rounded-bl-sm bg-white px-5 py-4 shadow-card">
-            <div className="mb-1 flex items-center gap-1 font-semibold text-[var(--petrol)]">
-              <OrdiloMark size={24} animate={false} /> Ordilo
-            </div>
-            {later ? example.laterReply : example.reply}
-          </div>
-        </div>
+    <div className="mx-auto max-w-[54rem] text-[#153e35]">
+      <div className="mx-auto flex max-w-[26rem] items-center justify-between border-b border-[#153e35]/15 pb-2">
         <button
           type="button"
-          className="focus-ring mt-3 inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-ordilo-sm border border-[var(--petrol)]/30 px-4 text-sm font-semibold text-[var(--petrol)] hover:bg-white"
-          onClick={() => setLater(!later)}
+          className="focus-ring flex size-11 cursor-pointer items-center justify-center"
+          onClick={() => choose(selected - 1)}
+          aria-label="Vorheriges Beispiel"
         >
-          {later ? (
-            <>
-              <RotateCcw className="size-4" aria-hidden="true" /> Nochmal
-              ansehen
-            </>
-          ) : (
-            <>
-              {example.next}{" "}
-              <ArrowRight className="size-4" aria-hidden="true" />
-            </>
-          )}
+          <ArrowLeft aria-hidden="true" className="size-5" />
         </button>
-        <div className="mt-4 space-y-3">
-          <p className="text-sm leading-relaxed text-[var(--mist-dark)]">
-            {example.note}
-          </p>
-          <Link
-            className="focus-ring inline-flex items-center gap-2 self-start text-sm font-semibold text-[var(--petrol)] hover:underline"
-            href={`/ratgeber/${example.guide}`}
+        <label className="relative flex min-h-11 items-center gap-1 text-[15px] font-medium focus-within:ring-2">
+          Beispiel {selected + 1} von {examples.length}
+          <ChevronDown className="size-4" aria-hidden="true" />
+          <select
+            aria-label="Chatbeispiel auswählen"
+            className="absolute inset-0 w-full cursor-pointer opacity-0"
+            value={selected}
+            onChange={(event) => choose(Number(event.target.value))}
           >
-            {example.link}{" "}
-            <ArrowRight className="size-4 shrink-0" aria-hidden="true" />
-          </Link>
+            {examples.map(({ label, title }, index) => (
+              <option value={index} key={label}>
+                {label} · {title}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button
+          type="button"
+          className="focus-ring flex size-11 cursor-pointer items-center justify-center"
+          onClick={() => choose(selected + 1)}
+          aria-label="Nächstes Beispiel"
+        >
+          <ArrowRight aria-hidden="true" className="size-5" />
+        </button>
+      </div>
+      <div className="grid items-center gap-7 md:mt-12 md:grid-cols-2 md:gap-14">
+        <div className="text-center">
+          <Image
+            key={example.art}
+            src={`/ordilo-${example.art}.webp`}
+            width={640}
+            height={640}
+            alt=""
+            className="mx-auto size-40 mix-blend-multiply md:size-60"
+            sizes="(min-width:768px) 240px, 160px"
+          />
+          <h2
+            id="whatsapp-heading"
+            className="family-display mx-auto max-w-[21rem] text-[2.4rem] sm:text-[2.8rem]"
+          >
+            {example.title}
+          </h2>
+        </div>
+        <div className="mx-auto w-full max-w-[25rem]">
+          <div className="space-y-4 text-base leading-snug text-[#1b3029]">
+            <div className="flex flex-col gap-3">
+              <p className="max-w-[89%] self-end rounded-[19px] rounded-br-[5px] bg-[#ddf3ce] px-4 py-3">
+                {example.message ?? (
+                  <>
+                    Merk dir: Mia hat donnerstags um{" "}
+                    <label className="relative inline-flex items-center gap-0.5 font-semibold underline decoration-[#153e35]/40 underline-offset-4 focus-within:ring-2">
+                      {hour} Uhr{" "}
+                      <ChevronDown aria-hidden="true" className="size-4" />
+                      <select
+                        aria-label="Uhrzeit fürs Schwimmen"
+                        value={hour}
+                        onChange={(event) => {
+                          setHour(Number(event.target.value));
+                          setLater(false);
+                        }}
+                        className="absolute inset-x-0 top-1/2 h-11 w-full -translate-y-1/2 cursor-pointer opacity-0"
+                      >
+                        {[15, 16, 17].map((time) => (
+                          <option key={time} value={time}>
+                            {time} Uhr
+                          </option>
+                        ))}
+                      </select>
+                    </label>{" "}
+                    Schwimmen.
+                  </>
+                )}
+              </p>
+              <Reply key={example.label + hour} text={example.reply} />
+            </div>
+            <div aria-live="polite">
+              {later && (
+                <div className="flex flex-col gap-3">
+                  {example.laterMessage && (
+                    <p className="landing-app-reveal max-w-[89%] self-end rounded-[19px] rounded-br-[5px] bg-[#ddf3ce] px-4 py-3">
+                      {example.laterMessage}
+                    </p>
+                  )}
+                  <Reply text={followUp} />
+                </div>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            className="focus-ring press-scale mx-auto mt-5 flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-full bg-[#153e35] px-6 text-[15px] font-semibold text-white"
+            onClick={() => setLater(!later)}
+          >
+            {later ? (
+              <>
+                <RotateCcw className="size-4" aria-hidden="true" /> Nochmal
+                ansehen
+              </>
+            ) : (
+              <>
+                {example.next}{" "}
+                <ArrowRight className="size-4" aria-hidden="true" />
+              </>
+            )}
+          </button>
+          <details className="mt-4 text-center text-sm text-[#52615e]">
+            <summary className="focus-ring cursor-pointer py-3">
+              So funktioniert’s in WhatsApp
+            </summary>
+            <p className="leading-relaxed">{example.note}</p>
+            <Link
+              href={`/ratgeber/${example.guide}`}
+              className="focus-ring mt-2 inline-block font-semibold underline underline-offset-4"
+            >
+              {example.link}
+            </Link>
+          </details>
         </div>
       </div>
+      <p className="mt-4 text-center text-sm text-[#52615e]">
+        Demo mit Beispieldaten. Es wird nichts verschickt.
+      </p>
+    </div>
+  );
+}
+
+function Reply({ text }: { text: string }) {
+  return (
+    <div className="relative max-w-[91%] self-start">
+      <span
+        aria-hidden="true"
+        className="demo-typing absolute flex gap-1 rounded-xl rounded-tl-sm bg-[#f1eee6] p-3.5 text-[var(--petrol)]"
+      >
+        <i />
+        <i />
+        <i />
+      </span>
+      <p className="demo-reply landing-app-reveal rounded-[19px] rounded-bl-[5px] bg-[#f1eee6] px-4 py-3">
+        <strong className="mb-1 block text-sm font-semibold text-[#276858]">
+          Ordilo
+        </strong>
+        <span>{text}</span>
+      </p>
     </div>
   );
 }
