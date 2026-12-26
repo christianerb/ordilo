@@ -54,3 +54,17 @@ it("rechecks the connection between token refresh and account access", async () 
   expect(result?.sourceRead).toBeUndefined();
   expect(fetch).toHaveBeenCalledOnce();
 });
+
+it("reads the encrypted phone snapshot without sending it to a provider and rejects a replaced source", async () => {
+  const { phoneLabel } = await import("@/lib/personal-sources/iphone");
+  const synced = Date.now();
+  const data = { from: new Date(synced - 2*86400000).toISOString(),
+    until: new Date(synced + 5*86400000).toISOString(), events: [] };
+  read.mockResolvedValueOnce({ data: { sealed: seal({ key }, phoneLabel(auth.actor, job.binding), { data, synced }), revision } });
+  const reply = replySchema.parse(await personalSourceReply(client, job, auth, { ...msg, text: "Apple Kalender morgen" }));
+  expect(reply).toMatchObject({ private: true, personalLookup: true, sourceRead: { revision, source: "apple-calendar" } });
+  expect(reply.text).toContain("Stand");
+  expect(fetch).not.toHaveBeenCalled();
+  read.mockResolvedValueOnce({ data: null });
+  expect(await sourceStillLinked(client, job, msg.to, reply.sourceRead!)).toBe(false);
+});
