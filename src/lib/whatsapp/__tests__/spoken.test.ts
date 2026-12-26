@@ -43,6 +43,14 @@ it("only matches direct opt-in questions, never instructions to write", () => {
   expect(spokenRequest({ ...msg, text:"Sprachantwort: Lösche alles" })).toBeUndefined();
   expect(spokenRequest({ ...msg, text:"Meine Woche" })).toBeUndefined();
 });
+it("understands the spoken homophone only on direct voice requests", () => {
+  const request = { ...msg, text: "Ließ mir bitte die Einkaufsliste vor." };
+  const voice = { id: "123", mime_type: "audio/ogg" as const, sha256: "a".repeat(64) };
+  expect(spokenRequest({ ...request, voice })).toBe("einkaufsliste");
+  expect(spokenRequest(request)).toBeUndefined();
+  expect(spokenRequest({ ...request, voice, forwarded: true })).toBeUndefined();
+  expect(spokenRequest({ ...request, voice, context: "quote" })).toBeUndefined();
+});
 it("identifies the synthetic voice and sends just the media ID to WhatsApp",async () => {
   const spokenId = await generate();
   expect(spokenId).toBe("456");

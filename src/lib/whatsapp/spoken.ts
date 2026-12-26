@@ -14,7 +14,8 @@ const upload = z.object({ id: z.string().regex(/^\d{1,32}$/) });
 
 export function spokenRequest(msg: Inbound) {
   if (msg.command !== "text" || !msg.messageId || msg.afterFile || msg.forwarded || msg.run || msg.part || msg.context) return;
-  const text = msg.text.toLowerCase().trim().replace(/[?!.]+$/u, "");
+  const normalized = msg.text.toLowerCase().trim().replace(/[?!.]+$/u, "");
+  const text = msg.voice ? normalized.replace(/^ließ /u, "lies ") : normalized;
   if (/^(?:lies|lese) (?:bitte )?weiter$/u.test(text)) return "Weiter";
   const kitchen = /^(?:lies|lese) (?:mir )?(?:bitte )?(?:den |die |das )?(nächsten schritt|ersten schritt|zutaten|einkaufsliste|essensplan) vor$/u.exec(text);
   if (kitchen) return kitchen[1] === "nächsten schritt" ? "Nächster Schritt"

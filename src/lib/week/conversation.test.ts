@@ -52,6 +52,13 @@ function chat() {
   return { send, press: (n: number) => send("", prior!.choices[n]), plan: () => plan };
 }
 describe("family chat", () => {
+  it.each(["Setz", "Setzt", "Setze"])("keeps the transcribed verb %s out of the family cart", (verb) => {
+    const { send, plan } = chat();
+    send(verb + " bitte Milch und Brot auf die Einkaufsliste.", undefined, true);
+    expect(plan().manual.map(item => item.name)).toEqual(["Milch", "Brot"]);
+    expect(() => send(verb + " bitte nicht Butter auf die Liste.", undefined, true)).toThrow("nichts ergänzt");
+    expect(plan().manual).toHaveLength(2);
+  });
   it("takes a German sequence from calendar through extra portions, swap and pantry", () => {
     const { send, plan } = chat();
     expect(send("Plane unser Essen für diese Woche")).toContain("Reste");

@@ -36,6 +36,7 @@ let followUp = false;
 let recallTool:"memorySource"|"personalDetail"|undefined;
 const householdChecks:string[]=[];
 let transcript = "Wann geht es los?";
+let uncertainWord: string | undefined;
 vi.mock("@/lib/ai/ocr", async importOriginal => ({
   ...await importOriginal<typeof import("@/lib/ai/ocr")>(), runOcr: vi.fn(),
 }));
@@ -51,7 +52,9 @@ vi.mock("@/lib/analytics/api-usage", () => ({
       expect(init.body.get("model")).toBe("gpt-4o-mini-transcribe");
       expect(init.body.get("language")).toBe("de");
       expect(init.body.get("file")).toMatchObject({ type: "audio/ogg", name: "voice.ogg" });
-      return Response.json({ text: transcript });
+      expect(init.body.get("include[]")).toBe("logprobs");
+      return Response.json({ text: transcript,
+        logprobs: uncertainWord ? [{ token: uncertainWord, logprob: -6 }] : undefined });
     }
     const request = JSON.parse(String(init.body));
     if (_url === "https://api.openai.com/v1/audio/speech") {
@@ -1201,7 +1204,14 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
       expect(bought.plan.receipts.filter(r=>r.id==="guest-"+command.id)).toHaveLength(1);
       expect(bought.plan.manual.some(i=>i.name==="Zimt")).toBe(true);
       vi.stubEnv("ORDILO_WHATSAPP_SPEECH","1");
-      transcript = "Lies mir bitte die Einkaufsliste vor.";
+      transcript = "Setzt bitte Zucker auf die Einkaufsliste.";
+      uncertainWord = " Zucker";
+      try {
+        await send({type:"audio",audio});
+        expect(replies.at(-1)?.text?.body).toContain("unsicher");
+        expect((await readWeek(admin,partner)).plan).toEqual(bought.plan);
+      } finally { uncertainWord = undefined; }
+      transcript = "Ließ mir bitte die Einkaufsliste vor.";
       await send({type:"audio",audio});
       expect(replies.at(-1)).toMatchObject({type:"audio",audio:{id:"4747"}});
       vi.stubEnv("ORDILO_WHATSAPP_SPEECH","0");
