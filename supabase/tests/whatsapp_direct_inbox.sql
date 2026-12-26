@@ -28,6 +28,13 @@ begin
   assert (select count(*)=1 from public.processing_jobs where document_id=v and job_type='ocr');
   assert public.wa_file_context(n,l)->>'document'=v::text;
   assert exists(select from public.wa_document_links where document_id=v and binding=b);
+  -- A caption can queue its question on the upload job itself.
+  assert public.wa_wait_for_file(n,l,v,repeat('c',64),'question','receipt');
+  update public.wa_jobs set lease=l,available_at=now()+interval '60 seconds' where id=n;
+  assert public.wa_file_access(n,l,v);
+  assert public.wa_finish(n,l,'sent','sent-receipt');
+  perform public.wa_release_files();
+  assert not exists(select from public.wa_jobs where event_key=repeat('c',64));
   insert into public.tasks(family_id,document_id,title) values(f,v,'Ungeprüft');
   insert into public.documents(id,family_id,uploaded_by,status,file_url,original_filename,mime_type,upload_key)
     values(other,f,a,'analyzing','other','WhatsApp.pdf','application/pdf','wa_untrusted');
@@ -40,6 +47,9 @@ begin
   assert (select status='confirmed' and confirmed_at is not null from public.documents where id=v);
   assert (select not confirmed from public.tasks where document_id=v);
   assert (select count(*)=1 from public.processing_jobs where document_id=v and job_type='reindex');
+  perform public.wa_release_files();
+  perform public.wa_release_files();
+  assert (select count(*)=1 from public.wa_jobs where file_origin=n and payload='question');
   update public.user_consents set ai_data_sharing='declined' where user_id=a;
   assert not exists(select from public.wa_document_links where binding=b);
   assert exists(select from public.documents where id=v);
