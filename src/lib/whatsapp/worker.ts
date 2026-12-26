@@ -66,7 +66,7 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
       return { private: true, text: "Ich habe keinen Eintrag gespeichert. Stell deine Frage bitte ohne Notiz- oder Vorgangsbefehl." };
     if (await getAiDataSharingStatus(auth.actor, client) !== "granted")
       return { private: true, text: "Für eine Antwort ohne Gedächtnis brauche ich deine KI-Einwilligung." };
-    return { private: true, conversational: true, text: await temporaryAnswer(auth.actor, input) };
+    return { private: true, conversational: true, text: await isolatedAnswer(client, job, auth, input, temporaryAnswer) };
   }
   const temporary = msg.command === "text" ? temporaryRequest(msg.text) : undefined;
   if (temporary !== undefined) return oneOff(temporary);

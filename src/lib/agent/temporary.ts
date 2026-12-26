@@ -12,7 +12,7 @@ export function temporaryRequest(input: string) {
     .replace(/^[\s,:;.!?–-]+|[\s,:;–-]+$/gu, "").trim();
 }
 
-export async function temporaryAnswer(actor: string, input: string) {
+export async function temporaryAnswer(actor: string, input: string, unavailable?: () => void) {
   if (!input) return "Schreib „Bitte nicht merken“ und deine Frage in derselben Nachricht. Das gilt nur für diese Nachricht. Frühere Einträge bleiben bestehen.";
   try {
     const response = await withUsageScope({ userId: actor, operation: "chat" }, () =>
@@ -27,5 +27,6 @@ export async function temporaryAnswer(actor: string, input: string) {
   } catch {
     // No provider error payloads in logs.
   }
+  unavailable?.();
   return "Ich konnte die Frage gerade nicht beantworten. Ich habe sie nicht ins Ordilo-Gedächtnis übernommen.";
 }
