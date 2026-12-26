@@ -1,0 +1,1 @@
+3 Instagram-Carousels, 15 PNGs in 1080 × 1350. Nummerierte Reihenfolge je Ordner. Captions und Alt-Texte je Ordner. Nicht veröffentlicht oder eingeplant. Artikel-Links erst nach Website-Deployment verwenden.

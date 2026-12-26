@@ -1,3 +1,5 @@
+import { printables } from "@/content/printables";
+import { GuideHelper } from "@/components/ordilo/marketing/guide-helper";
 import Image from "next/image";
 import { covers } from "@/content/magazine";
 import type { Metadata } from "next";
@@ -54,6 +56,7 @@ export default async function GuidePage({ params }: Props) {
   const guide = getGuide((await params).slug);
   if (!guide) notFound();
   const url = `${SITE_URL}/ratgeber/${guide.slug}`;
+  const printable = printables.find((item) => item.guide === guide.slug);
   const data = {
     "@context": "https://schema.org",
     "@graph": [
@@ -73,6 +76,16 @@ export default async function GuidePage({ params }: Props) {
         mentions: { "@id": softwareApplication["@id"] },
         isPartOf: { "@id": `${SITE_URL}/ratgeber#collection` },
         articleSection: guide.topic,
+        ...(printable && {
+          hasPart: {
+            "@type": "DigitalDocument",
+            name: printable.name,
+            description: printable.description,
+            encodingFormat: "application/pdf",
+            url: SITE_URL + printable.href,
+            inLanguage: "de-DE",
+          },
+        }),
         abstract: guide.answer,
         mainEntityOfPage: url,
         image: guideImageUrl(guide.slug),
@@ -150,6 +163,24 @@ export default async function GuidePage({ params }: Props) {
         <p className="clear-both mt-8 border-l-2 border-[#427c68] pl-5 text-lg leading-relaxed">
           {guide.answer}
         </p>
+        {printable && (
+          <aside
+            aria-label="PDF zum Ausdrucken"
+            className="mt-7 border-y border-border py-5 print:hidden"
+          >
+            <h2 className="family-display text-2xl">{printable.name}</h2>
+            <p className="mt-2 leading-relaxed">{printable.description}</p>
+            <a
+              href={printable.href}
+              download
+              className="focus-ring mt-3 inline-block rounded-ordilo-sm bg-primary px-4 py-3 font-medium text-primary-foreground"
+            >
+              PDF herunterladen ·{" "}
+              {printable.pages === 1 ? "1 Seite" : `${printable.pages} Seiten`}
+            </a>
+          </aside>
+        )}
+        {guide.helper && <GuideHelper key={guide.slug} kind={guide.helper} />}
         <nav
           aria-label="In diesem Ratgeber"
           className="my-9 rounded-ordilo-md bg-muted p-6"

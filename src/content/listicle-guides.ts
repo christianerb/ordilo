@@ -2,12 +2,13 @@ import type { Guide } from "./guides";
 
 export const listicleGuides: Guide[] = [
   {
+    helper: "week",
     slug: "wochenplan-familie",
     title: "Wochenplan für die Familie: 7 Schritte und eine Vorlage",
     description:
-      "Einen Wochenplan für die Familie erstellen: Termine, Aufgaben und Zuständigkeiten auf einen Blick. Mit kopierbarer Vorlage und sieben praktischen Schritten.",
+      "Euren Familien-Wochenplan online ausfüllen und als PDF drucken. Mit sieben Schritten für Termine, Fahrdienste und einen Plan B für volle Tage.",
     topic: "Die Woche planen",
-    updated: "2026-10-21",
+    updated: "2026-12-26",
     answer:
       "Ein brauchbarer Wochenplan für die Familie zeigt feste Termine, nötige Vorbereitungen und eine zuständige Person pro Aufgabe. Tragt zuerst die unveränderlichen Termine ein, ergänzt Wege und Rückgabefristen und lasst Platz für Änderungen. Die Vorlage unten könnt ihr auf Papier oder in einer gemeinsamen Datei verwenden.",
     sections: [
@@ -102,10 +103,17 @@ Probiert das zunächst eine Woche lang. Wenn ihr den Plan nicht nutzt, fragt nac
     description:
       "Private Dokumente digitalisieren: zehn praktische Tipps von der Auswahl über Dateinamen bis zum Wiederfinden. Mit Checkliste für den ersten Testlauf.",
     topic: "Digitalisieren mit System",
-    updated: "2026-10-21",
+    updated: "2026-12-26",
     answer:
       "Private Dokumente digitalisierst du am besten in kleinen, überprüfbaren Schritten: wichtige Unterlagen auswählen, vollständig scannen, verständlich benennen und an einem festen Ort speichern. Prüfe anschließend Suche, Zugriff und Sicherung. Ein Scan allein ist noch keine brauchbare Ablage und kein pauschaler Grund, das Original wegzuwerfen.",
     sections: [
+      {
+        id: "praxis",
+        title: "Wie teste ich die Sicherung vor dem nächsten Stapel?",
+        body: `Nimm zuerst ein unkritisches Blatt mit einer beschrifteten Rückseite. Scanne es, lege eine Sicherung an und öffne die gesicherte Fassung auf einem zweiten berechtigten Gerät. Prüfe, ob beide Seiten vorhanden sind und die kleinste Zeile beim Vergrößern lesbar bleibt.
+
+Suche die Datei danach nur über ein Wort aus dem Inhalt. Funktioniert das nicht, ergänze den Dateinamen oder prüfe die Texterkennung. Lass das Papier bis zur Klärung der Originalfrage im Ordner.`,
+      },
       {
         id: "klein-starten",
         title: "1. Mit einer überschaubaren Dokumentengruppe starten",
@@ -189,7 +197,12 @@ Prüft die angebotenen Export- und Sicherungsfunktionen eurer gewählten Ablage 
         note: "Gemeinsamer Zugriff, KI-Einwilligung und Umgang mit gespeicherten Unterlagen.",
       },
     ],
-    related: ["dokumente-scannen-iphone", "papierkram-organisieren-familie"],
+    related: [
+      "pdf-mit-ki-zusammenfassen",
+      "originale-aufbewahren",
+      "dokumente-scannen-iphone",
+      "papierkram-organisieren-familie",
+    ],
   },
   {
     slug: "familienalltag-organisieren-tipps",
