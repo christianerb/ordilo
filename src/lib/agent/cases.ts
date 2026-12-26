@@ -14,6 +14,7 @@ const entry = z.strictObject({
     done: z.iso.date().optional(),
   })).max(10).optional(),
   review: z.iso.date().optional(),
+  once: z.literal(true).optional(),
   closed: z.iso.date().optional(),
 });
 
@@ -36,6 +37,13 @@ export function caseCommand(input: string) {
     return { kind, action: "templates" } as const;
   const template = /^ziel #?([1-9]\d{0,8}) vorlage ([\p{L}]+)( übernehmen)?[.!]?$/iu.exec(text);
   if (template) return { kind, action: "template", id: Number(template[1]), name: template[2], apply: !!template[3] } as const;
+  const check = /^frage? mich(?: bitte)? (morgen|übermorgen|in ([1-9]\d{0,2}) (tag(?:en)?|wochen?))[:,]\s*(.+)$/iu.exec(text);
+  if (check) {
+    const days = check[2] ? Number(check[2]) * (/^w/iu.test(check[3]) ? 7 : 1) : /^m/iu.test(check[1]) ? 1 : 2;
+    return { kind, action: "checkIn", days, title: check[4].trim().normalize("NFC") } as const;
+  }
+  if (/^frage? mich(?: bitte)? (?:morgen|übermorgen|in \d+ (?:tagen?|wochen?))\b/iu.test(text))
+    return { kind, action: "checkHelp" } as const;
   const show = /^(?:(?:zeige? (?:mir )?|wie weit bin ich mit |was fehlt noch bei ))?ziel #?([1-9]\d{0,8})[?!.]*$/iu.exec(text);
   if (show) return { kind, action: "showGoal", id: Number(show[1]) } as const;
   const add = /^ziel #?([1-9]\d{0,8})[, ]+schritte?\s*:\s*([\s\S]*)$/iu.exec(text);
@@ -74,11 +82,14 @@ function due(item: Case, day: string) {
 // Repeat weekly from the requested date until the user snoozes, stops or closes.
 // Never put a case title into a template or lock-screen preview.
 export function caseCheckIn(memory: Memory, day: string) {
-  const match = memory.cases?.entries.some(item => due(item, day) &&
+  if (memory.cases?.entries.some(item => item.once && item.review === day && !item.closed))
+    return "Du wolltest heute über etwas nachdenken. Mit „Fällige Vorgänge“ siehst du deine Rückfrage und weitere offene Punkte.\n\n";
+  const match = memory.cases?.entries.some(item => !item.once && due(item, day) &&
     (Date.parse(day) - Date.parse(item.review!)) % (7 * 86400000) === 0);
   return match ? "Gibt es schon eine Rückmeldung? Mit „Fällige Vorgänge“ siehst du, was noch offen ist.\n\n" : "";
 }
 
+const checkHelp = "Schreib z. B. „Frag mich morgen: Wie lief das Gespräch?“ oder „Frag mich in 3 Tagen: Wie geht es mir?“ Nimm bis zu 120 Zeichen ohne Zugangsdaten und höchstens 365 Tage.";
 const goalHelp = "Schreib „Neues Ziel: Umzug“ und dann z. B. „Ziel 1 Schritte: Angebote einholen; Kartons besorgen“. „Meine Ziele“ zeigt die Nummern.";
 const unsafe = /[\p{Cc}\p{Cf}]|passwort|kennwort|\bpin\b|token|geheim|code|\d{5,}|api[- ]?key/iu;
 
@@ -103,6 +114,19 @@ export function editCases(memory: Memory, cmd: NonNullable<ReturnType<typeof cas
   switch (cmd.action) {
     case "forgotten": return { text: caseReview(memory, today) || "Bei deinen Vorgängen und Zielen steht gerade nichts zur Prüfung an." };
     case "goalHelp": return { text: goalHelp };
+    case "checkHelp": return { text: checkHelp };
+    case "checkIn": {
+      if (cmd.days > 365 || !cmd.title || cmd.title.length > 120 || unsafe.test(cmd.title)) return { text: checkHelp };
+      const added = editCases(memory, { kind: "cases", action: "create", title: cmd.title }, now);
+      if (!added.next?.cases) return added;
+      const { last, entries } = added.next.cases;
+      const review = new Date(Date.parse(today) + cmd.days * 86400000).toISOString().slice(0, 10);
+      return {
+        text: "Vorgang " + last + " ist privat gespeichert. Am " + date(review) +
+          " erscheint einmalig ein neutraler Hinweis im aktivierten Morgenbriefing. „Fällige Vorgänge“ zeigt dann deine Frage. Zum Entfernen „Vorgang " + last + " löschen“.",
+        next: next(entries.map(item => item.id === last ? { ...item, review, once: true } : item), last),
+      };
+    }
     case "showGoal":
     case "append":
     case "step": {
@@ -153,7 +177,7 @@ export function editCases(memory: Memory, cmd: NonNullable<ReturnType<typeof cas
       if (!items.length) return { text: "Keine passenden Vorgänge. Mit „Meine Vorgänge“ siehst du die ganze Liste." };
       const scheduled = items.find(i => i.review);
       const rows = items.map(i => "#" + i.id + " " + i.title + (i.closed
-        ? " · erledigt am " + date(i.closed) : " · offen seit " + date(i.opened) + (i.review ? " · nachfragen ab " + date(i.review) : "")));
+        ? " · erledigt am " + date(i.closed) : " · offen seit " + date(i.opened) + (i.review ? (i.once ? " · einmalig am " : " · nachfragen ab ") + date(i.review) : "")));
       return { text: "Deine Vorgänge in diesem Chat\n" + rows.join("\n") +
         "\n\nZum Ändern z. B. „Vorgang " + items[0].id + (items[0].closed ? " wieder öffnen" : " erledigt") +
         "“ oder „Vorgang " + items[0].id + " löschen“." +
@@ -181,7 +205,7 @@ export function editCases(memory: Memory, cmd: NonNullable<ReturnType<typeof cas
       const text = review ? "Ab " + date(review) + " frage ich wöchentlich im Morgenbriefing nach. " +
         "Dafür muss „Morgenbriefing an“ aktiv sein. Zum Stoppen „Vorgang " + item.id + " nachfragen aus“."
         : "Für Vorgang " + item.id + " frage ich nicht mehr nach.";
-      return { text, next: next(book.entries.map(i => i === item ? { ...i, review } : i)) };
+      return { text, next: next(book.entries.map(i => i === item ? { ...i, review, once: undefined } : i)) };
     }
     case "edit": {
       const item = book.entries.find(i => i.id === cmd.id);
@@ -192,7 +216,7 @@ export function editCases(memory: Memory, cmd: NonNullable<ReturnType<typeof cas
       if (close && item.steps?.some(step => !step.done)) return { text: "Es gibt noch offene Schritte. " + goalSummary(item) };
       if (!!item.closed === close) return { text: label + (close ? " ist schon erledigt." : " ist schon offen.") };
       return { text: label + (close ? " ist erledigt." : " ist wieder offen."),
-        next: next(book.entries.map(i => i === item ? { ...i, review: undefined, closed: close ? today : undefined } : i)) };
+        next: next(book.entries.map(i => i === item ? { ...i, review: undefined, once: undefined, closed: close ? today : undefined } : i)) };
     }
   }
 }
