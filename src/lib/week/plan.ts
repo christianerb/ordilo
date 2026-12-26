@@ -73,7 +73,10 @@ export function logistics(p: Planner, events: PlanEvent[], members: Member[], da
     busy,
     special,
     people: special?.people ?? settingsFor(p, day).people,
-    limit: special?.minutes ?? Math.min(settingsFor(p, day).minutes, busy ? 15 : 180),
+    limit:
+      special && !special.timeFromWeek
+        ? special.minutes
+        : Math.min(settingsFor(p, day).minutes, busy || special?.timeFromWeek === "quick" ? 15 : 180),
   };
 }
 

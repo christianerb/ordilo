@@ -249,3 +249,49 @@ it("never charges the planned ingredients for a different recipe from the cookbo
   expect(() => send("", "cook")).toThrow(/zuerst ein/);
   expect(plan()).toEqual(before);
 });
+it("updates inherited meal counts and cooking limits while preserving explicit day portions", () => {
+  const { send, plan } = chat();
+  send("Plane nächste Woche für vier, Dienstag Training, Mittwoch zwei, vegetarisch, 10 Minuten");
+  send("Plane nächste Woche für sechs, Dienstag Training, vegetarisch, 45 Minuten");
+  expect(plan().days.find((d) => d.day === "2026-03-31")).toMatchObject({ people: 6, minutes: 15 });
+  expect(plan().days.find((d) => d.day === "2026-04-01")).toMatchObject({ people: 2, minutes: 45 });
+  expect(mealAt(plan(), "2026-03-31", "Abend")?.people).toBe(6);
+  send("Dienstag sind wir drei");
+  send("Plane nächste Woche für fünf, vegetarisch");
+  expect(plan().days.find((d) => d.day === "2026-03-31")?.people).toBe(3);
+});
+it("never silently rolls a past day in a current-week plan into next week", () => {
+  const raw = "Plane diese Woche für vier, Dienstag Training, vegetarisch";
+  const wednesday = "2026-03-25";
+  const start = begin(raw, wednesday).day;
+  expect(start).toBe("2026-03-24");
+  expect(() =>
+    converse(
+      emptyPlan(),
+      { start, today: wednesday, actor: "m", members: [], events: [], id: "day" },
+      raw,
+      true,
+    ),
+  ).toThrow(/offenen Woche/);
+});
+it("warns about new food exclusions without calendar access", () => {
+  const p = emptyPlan();
+  p.settings.exclude = ["Reis"];
+  p.meals.push({
+    recipe: "rice",
+    people: 3,
+    day: today,
+    slot: "Abend",
+    extra: 0,
+    fixed: true,
+    cooked: false,
+  });
+  const result = converse(
+    p,
+    { start: today, today, actor: "m", members: [], events: [training], id: "check" },
+    "Familiencheck",
+    false,
+  );
+  expect(result?.text).toContain("bitte tauschen");
+  expect(result?.text).not.toContain("Training");
+});

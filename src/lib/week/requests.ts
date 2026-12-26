@@ -78,6 +78,8 @@ export function planRequest(p: Planner, c: Context, text: string): Intent | unde
     const prior = p.days.find((d) => d.day === day);
     const v = {
       day,
+      peopleFromWeek: true,
+      timeFromWeek: "normal" as const,
       minutes: rules.minutes ?? p.settings.minutes,
       people: rules.people ?? p.settings.people,
       ...prior,
@@ -85,11 +87,16 @@ export function planRequest(p: Planner, c: Context, text: string): Intent | unde
     const t = norm(detail);
     const head = names[days.indexOf(day)] + " ";
     const n = count(t);
-    if (n !== undefined) changes.push({ ...v, people: n });
+    if (n !== undefined) changes.push({ ...v, peopleFromWeek: false, people: n });
     else if (/^(?:essen wir |sind wir )?(?:auswärts|nicht da|weg|bei (?:oma|opa|den großeltern))$/u.test(t))
-      changes.push({ ...v, people: 0, note: head + detail });
+      changes.push({ ...v, peopleFromWeek: false, people: 0, note: head + detail });
     else if (/^(?:training|fußball|sport|lange schule|spät|schnell|wenig zeit)$/u.test(t))
-      changes.push({ ...v, minutes: Math.min(15, v.minutes), note: head + detail + " · bis 15 Min." });
+      changes.push({
+        ...v,
+        timeFromWeek: "quick",
+        minutes: Math.min(15, v.minutes),
+        note: head + detail + " · bis 15 Min.",
+      });
     else
       throw new WeekError(
         "Was bedeutet „" +

@@ -56,6 +56,8 @@ export function meals(
   const special = p.days.find((d) => d.day === day);
   const value = special ?? {
     day,
+    peopleFromWeek: true,
+    timeFromWeek: "normal" as const,
     people: settingsFor(p, day).people,
     minutes: logistics(p, c.events, c.members, day).limit,
   };
@@ -157,11 +159,14 @@ export function meals(
     "iu",
   ).exec(t);
   if (people && (prior || new RegExp(dayWord, "iu").test(t)))
-    return { view: "day", cmd: { type: "day", value: { ...value, people: numberOf(people[1]) } } };
+    return {
+      view: "day",
+      cmd: { type: "day", value: { ...value, peopleFromWeek: false, people: numberOf(people[1]) } },
+    };
   if (
     new RegExp("^" + dayWord + " (?:essen wir auswärts|sind wir (?:weg|nicht da)|kein essen)$", "iu").test(t)
   )
-    return { view: "day", cmd: { type: "day", value: { ...value, people: 0 } } };
+    return { view: "day", cmd: { type: "day", value: { ...value, peopleFromWeek: false, people: 0 } } };
   const lunch = new RegExp("^" + dayWord + " (?:gibt es |ist )?(?:schulessen|mensa)[: ]+(.+)$", "iu").exec(
     text,
   );

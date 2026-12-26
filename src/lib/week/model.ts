@@ -102,6 +102,8 @@ export const transport = z.strictObject({
 });
 export const occasion = z.strictObject({
   day,
+  peopleFromWeek: z.boolean().optional(),
+  timeFromWeek: z.enum(["normal", "quick"]).optional(),
   people: z.number().int().min(0).max(40),
   minutes: z.number().int().min(5).max(240),
   lunch: label.optional(),

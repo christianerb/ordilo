@@ -195,7 +195,21 @@ function applyEdit(p: Planner, c: Command, ctx: Context): string {
       if (c.rules.start !== days[0] || days[6] < today)
         throw new WeekError("Bitte wähle eine aktuelle Woche.");
       p.weeks = [...p.weeks.filter((w) => w.start !== days[0]), c.rules];
-      for (const d of c.days) {
+      const rules = settingsFor(p, start);
+      // Recompute only inherited values. Explicit daily overrides survive
+      // changes to weekly portions, including days omitted in the follow-up.
+      const inherited = p.days.filter(
+        (d) =>
+          d.day >= today &&
+          days.includes(d.day) &&
+          (d.peopleFromWeek || d.timeFromWeek) &&
+          !c.days.some((update) => update.day === d.day),
+      );
+      for (const entry of [...c.days, ...inherited]) {
+        const d = { ...entry };
+        if (d.peopleFromWeek) d.people = rules.people;
+        if (d.timeFromWeek)
+          d.minutes = d.timeFromWeek === "quick" ? Math.min(15, rules.minutes) : rules.minutes;
         if (!days.includes(d.day) || d.day < today)
           throw new WeekError("Dieser Tag gehört nicht zur offenen Woche.");
         if (!d.people && p.meals.some((m) => m.day === d.day && (m.cooked || m.fixed)))
@@ -203,7 +217,6 @@ function applyEdit(p: Planner, c: Command, ctx: Context): string {
         applyEdit(p, { type: "day", value: d }, ctx);
       }
       const result = applyEdit(p, { type: "fill" }, ctx);
-      const rules = settingsFor(p, start);
       return [
         "Nur diese Woche · " + rules.people + " Personen",
         rules.diet,

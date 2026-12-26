@@ -142,3 +142,9 @@ it("keeps the fixed batch, serving sizes and next dinner intact across swaps", (
   expect(() => fill(p, mo, mo, [], { day: mo, slot: "Abend" })).toThrow(/kein passender Tausch/i);
   expect(p.meals).toEqual(before);
 });
+it("keeps a busy calendar evening short when only portions override the weekly default", () => {
+  const p = emptyPlan();
+  p.days.push({ day: tu, minutes: 45, people: 6, timeFromWeek: "normal" });
+  expect(logistics(p, [training], [], tu).limit).toBe(15);
+  expect(logistics(p, [], [], tu).limit).toBe(45);
+});

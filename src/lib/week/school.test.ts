@@ -98,3 +98,12 @@ it("counts a packed lunch only for children in school and preserves it when plan
   send("Pausenbrot nächste Woche");
   expect(read().meals.filter((m) => m.slot === "Brotdose")).toHaveLength(2);
 });
+it("keeps a lunch swap scoped to the child who attends school", () => {
+  const { send, read } = family();
+  send("Stundenplan Mia Dienstag 08:00 bis 14:30, Kunst");
+  send("Pausenbrot diese Woche");
+  const lunch = read().meals[0];
+  send("Tausche Dienstag Brotdose");
+  expect(read().meals[0]).toMatchObject({ people: 1, forSchool: true });
+  expect(read().meals[0].recipe).not.toBe(lunch.recipe);
+});

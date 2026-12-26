@@ -8,8 +8,8 @@ import { exclusion, findRecipe } from "./catalog";
 
 export function reminders(p: Planner, c: Context, day: string, calendar: boolean) {
   const rows: string[] = [];
-  if (calendar) {
-    const events = logistics(p, c.events, c.members, day);
+  const events = calendar ? logistics(p, c.events, c.members, day) : null;
+  if (events) {
     for (const collision of events.conflicts) rows.push("Überschneidung · " + collision);
     for (const event of events.schedule) {
       if (event.ride && (!event.ride.bring || !event.ride.collect)) {
@@ -19,16 +19,14 @@ export function reminders(p: Planner, c: Context, day: string, calendar: boolean
         rows.push(event.title + " · " + missing.join(" und ") + " offen");
       }
     }
-    for (const m of p.meals.filter((m) => m.day === day && !m.cooked)) {
-      const r = findRecipe(p, m.recipe);
-      if (!r) continue;
-      const block = exclusion(r, p, day);
-      if (block) rows.push(m.slot + " bitte tauschen · " + block);
-      else if (m.slot === "Abend" && !m.leftFrom && r.minutes > events.limit)
-        rows.push(
-          r.title + " dauert " + r.minutes + " Min. Heute sind " + events.limit + " Min. eingeplant.",
-        );
-    }
+  }
+  for (const m of p.meals.filter((m) => m.day === day && !m.cooked)) {
+    const r = findRecipe(p, m.recipe);
+    if (!r) continue;
+    const block = exclusion(r, p, day);
+    if (block) rows.push(m.slot + " bitte tauschen · " + block);
+    else if (events && m.slot === "Abend" && !m.leftFrom && r.minutes > events.limit)
+      rows.push(r.title + " dauert " + r.minutes + " Min. Heute sind " + events.limit + " Min. eingeplant.");
   }
   const soon = p.pantry
     .filter((l) => l.expires && l.expires >= day && l.expires <= shift(day, 1))
