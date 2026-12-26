@@ -21,8 +21,8 @@ it("keeps a delegated trip private across sessions and tracks progress by name",
   expect(caseCheckIn(book, "2026-04-05")).not.toContain("Südtirol");
   const done = send("Bei Südtirol ist Schritt 1 fertig.", book);
   expect(done.next?.cases?.entries[0].steps?.[0].done).toBe("2026-03-29");
-  expect(send("Wie weit bist du mit dem Sommerurlaub?", done.next).text).toContain("Als Nächstes: Einreisebestimmungen");
-  expect(send("Übernimm für mich den Sommerurlaub in Südtirol.", done.next).next).toBeUndefined();
+  expect(send("Wie weit bist du mit dem Sommerurlaub?", done.next!).text).toContain("Als Nächstes: Einreisebestimmungen");
+  expect(send("Übernimm für mich den Sommerurlaub in Südtirol.", done.next!).next).toBeUndefined();
 });
 
 it("asks about an ambiguous assignment and never marks the wrong plan", () => {
@@ -40,7 +40,7 @@ it("captures a pending reply while leaving passing comments and hypothetical que
   const waiting = send("Ich warte noch auf die Erstattung der Krankenkasse.");
   expect(waiting.next?.cases?.entries[0].review).toBe("2026-04-05");
   expect(waiting.next?.cases?.entries[0].steps).toBeUndefined();
-  expect(send("Vorgang 1 nachfragen aus", waiting.next).next?.cases?.entries[0].review).toBeUndefined();
+  expect(send("Vorgang 1 nachfragen aus", waiting.next!).next?.cases?.entries[0].review).toBeUndefined();
   expect(memoryCommand("Ich warte auf den Zug")).toBeUndefined();
   expect(memoryCommand("Ich warte auf die Erstattung?")).toBeUndefined();
   expect(send("Übernimm das für mich").next).toBeUndefined();
