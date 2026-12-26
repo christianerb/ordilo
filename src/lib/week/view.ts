@@ -1,3 +1,4 @@
+import { who, claim, activity } from "./household";
 import { createHmac } from "node:crypto";
 import { resolveFamilyMemoryKey } from "@/lib/family-memory/store";
 import type { Snapshot } from "./store";
@@ -25,6 +26,8 @@ export function weekView({ plan: p, revision, legacy }: Snapshot, c: Context, no
   // Checkmarks can wait on a shared device without storing cleartext products.
   const list = cart.list.map((i) => ({
     ...i,
+    owner: claim(p, c.today, i.key) ? who(c.members, c.actor, claim(p, c.today, i.key)!.actor) : null,
+    mine: claim(p, c.today, i.key)?.actor === c.actor,
     ticket: createHmac("sha256", Buffer.from(key, "hex"))
       .update(
         JSON.stringify([
@@ -49,7 +52,9 @@ export function weekView({ plan: p, revision, legacy }: Snapshot, c: Context, no
     start: days[0],
     through: days[6],
     settings: p.settings,
-    members: c.members,
+    members: c.members.map(({ id, name }) => ({ id, name })),
+    changes: activity(p, c.members, c.actor).reverse().slice(0, 12),
+    briefing: p.briefings.includes(c.actor),
     recipes,
     manual: p.manual.map(({ id, name, amount, unit, reason }) => ({ id, name, amount, unit, reason })),
     days: days.map((day) => {

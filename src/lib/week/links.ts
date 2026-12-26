@@ -1,4 +1,5 @@
 import "server-only";
+import { claim } from "./household";
 import { createHash, createHmac } from "node:crypto";
 import { berlinDay } from "@/lib/berlin-date";
 import { type Db, type Access, Denied, Conflict, encode, decode } from "./store";
@@ -42,10 +43,12 @@ export async function guestCart(db: Db, token: string, mutation?: Mutation) {
   const today = berlinDay();
   const key = (value: unknown) => createHmac("sha256", token).update(JSON.stringify(value)).digest("hex");
   const rows = () =>
-    shopping(snapshot.plan, today, data.through).list.map((i) => ({
-      ticket: key([snapshot.revision, snapshot.legacy, today, i.key, i.amount, i.manual]),
-      item: i,
-    }));
+    shopping(snapshot.plan, today, data.through)
+      .list.filter((i) => !claim(snapshot.plan, today, i.key))
+      .map((i) => ({
+        ticket: key([snapshot.revision, snapshot.legacy, today, i.key, i.amount, i.manual]),
+        item: i,
+      }));
   if (mutation && !snapshot.duplicate) {
     const match = rows().find((row) => row.ticket === mutation.item);
     if (!match) throw new Conflict();

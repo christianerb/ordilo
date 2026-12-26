@@ -145,6 +145,16 @@ export function Cart({
                     {!compact && (
                       <div className="mb-2 ml-9 space-y-1 text-xs leading-relaxed text-muted-foreground">
                         <p>{row.reasons.join(" · ")}</p>
+                        {row.owner && !row.mine ? (
+                          <p>Übernommen von {row.owner}</p>
+                        ) : (
+                          <button
+                            className="min-h-8 font-medium text-primary underline"
+                            onClick={() => void change({ type: "claim", keys: [row.key], release: row.mine })}
+                          >
+                            {row.mine ? "Für mich reserviert · Freigeben" : "Ich übernehme das"}
+                          </button>
+                        )}
                         {row.best && (
                           <p>
                             {row.best.store} · {row.best.packs} × für zusammen {euro(row.best.cost)} bis{" "}

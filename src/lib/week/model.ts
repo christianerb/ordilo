@@ -110,6 +110,15 @@ export const planner = z.strictObject({
   days: z.array(occasion).max(730),
   reviews: z.array(feedback).max(600),
   offers: z.array(offer).max(250),
+  changes: z
+    .array(z.strictObject({ actor: label, day, description: z.string().min(1).max(220) }))
+    .max(50)
+    .default([]),
+  claims: z
+    .array(z.strictObject({ actor: label, key: z.string().max(110), through: day }))
+    .max(500)
+    .default([]),
+  briefings: z.array(label).max(100).default([]),
 });
 export type Planner = z.infer<typeof planner>;
 export type PlanEvent = {
@@ -123,7 +132,7 @@ export type PlanEvent = {
   location: string | null;
   document: string | null;
 };
-export type Member = { id: string; name: string };
+export type Member = { id: string; name: string; account?: string | null };
 export function emptyPlan(): Planner {
   return planner.parse({
     schema: 1,

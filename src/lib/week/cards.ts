@@ -1,5 +1,6 @@
 import { type Planner, type Slot, weekDays, shortDate, euro, shift, WeekError, slot } from "./model";
 import { type Choice, type Page, when, weekday } from "./talk";
+import { claim, who } from "./household";
 import { mealAt, logistics } from "./plan";
 import { findRecipe, cookbook, exclusion } from "./catalog";
 import { quantity } from "./food";
@@ -158,6 +159,7 @@ export function display(p: Planner, c: Context, card: Card, calendar: boolean): 
           (k + 1) +
           ". " +
           quantity(i) +
+          (claim(p, c.today, i.key) ? " · " + who(c.members, c.actor, claim(p, c.today, i.key)!.actor) : "") +
           (i.estimate !== null ? " · ~" + euro(i.estimate) : "") +
           (i.best ? " · " + i.best.store + " " + euro(i.best.cost) : ""),
       );

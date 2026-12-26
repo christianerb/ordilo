@@ -20,11 +20,18 @@ import {
 import { fill, mealAt, cook, place, removeMeal } from "./plan";
 import { receive, reversePurchase, shopping } from "./shopping";
 import { findRecipe } from "./catalog";
-import { keyFor } from "./food";
+import { claim } from "./household";
+import { keyFor, quantity } from "./food";
 import type { Schedule } from "./schedule";
 
 const position = { day: z.iso.date(), slot };
 export const command = z.discriminatedUnion("type", [
+  z.strictObject({
+    type: z.literal("claim"),
+    keys: z.array(z.string().max(110)).min(1).max(50),
+    release: z.boolean(),
+  }),
+  z.strictObject({ type: z.literal("briefing"), enabled: z.boolean() }),
   z.strictObject({
     type: z.literal("add"),
     items: z.array(ingredient).min(1).max(50),
@@ -71,7 +78,7 @@ export const command = z.discriminatedUnion("type", [
 ]);
 export type Command = z.infer<typeof command>;
 export type Context = Schedule & { start: string; today: string; actor: string; id: string };
-export function apply(p: Planner, c: Command, ctx: Context): string {
+function applyEdit(p: Planner, c: Command, ctx: Context): string {
   const { today, start, events, id, actor } = ctx;
   const days = weekDays(start);
   if (
@@ -80,6 +87,24 @@ export function apply(p: Planner, c: Command, ctx: Context): string {
   )
     throw new WeekError("Bitte wähle einen Tag in dieser Woche.");
   switch (c.type) {
+    case "briefing":
+      p.briefings = p.briefings.filter((x) => x !== actor);
+      if (c.enabled) p.briefings.push(actor);
+      return c.enabled ? "Essen im eigenen Briefing aktiviert." : "Essen im eigenen Briefing ausgeschaltet.";
+    case "claim": {
+      const list = shopping(p, today, days[6]).list;
+      for (const key of c.keys) {
+        const owner = claim(p, today, key);
+        if (!list.some((row) => row.key === key) || (owner && owner.actor !== actor) || (c.release && !owner))
+          throw new WeekError(
+            "Eine Position ist schon vergeben oder erledigt. Mit „Wer kauft was?“ siehst du die Aufteilung.",
+          );
+      }
+      p.claims = p.claims.filter((r) => !c.keys.includes(r.key) && r.through >= today);
+      if (!c.release)
+        p.claims.push(...Array.from(new Set(c.keys), (key) => ({ actor, key, through: days[6] })));
+      return c.release ? "Wieder frei für alle." : "Für dich vorgemerkt.";
+    }
     case "add":
       p.manual.push(
         ...c.items.map((item, k) => ({ ...item, id: id + "-" + k, by: actor, reason: c.reason })),
@@ -160,7 +185,7 @@ export function apply(p: Planner, c: Command, ctx: Context): string {
         : "Für diesen Tag ist kein Essen eingeplant.";
     }
     case "settings":
-      p.settings = c.value;
+      p.settings = { ...c.value, briefing: false };
       return "Eure Essensregeln sind gespeichert.";
     case "ride": {
       const v = c.value;
@@ -214,4 +239,64 @@ export function apply(p: Planner, c: Command, ctx: Context): string {
       p.reviews = [...p.reviews.filter((f) => f.recipe !== c.value.recipe), c.value];
       return "Beim nächsten Plan berücksichtige ich das.";
   }
+}
+
+// Keep the shared feed free of prompts, private follow-ups and profile notes.
+export function apply(p: Planner, c: Command, ctx: Context): string {
+  const message = applyEdit(p, c, ctx);
+  if (c.type === "briefing") return message;
+  const names: Record<Exclude<Command["type"], "briefing">, string> = {
+    add: "Ergänzt",
+    buy: "Gekauft",
+    remove: "Extra gestrichen",
+    claim: c.type === "claim" && c.release ? "Einkauf freigegeben" : "Einkauf übernommen",
+    stock: "Vorrat ergänzt",
+    adjust: "Bestand korrigiert",
+    receipt: "Bon erfasst",
+    undoBuy: "Einkauf zurückgenommen",
+    offer: "Angebot hinzugefügt",
+    deleteOffer: "Angebot entfernt",
+    fill: "Woche geplant",
+    day: "Portionen geändert",
+    settings: "Essensregeln geändert",
+    ride: "Fahrt geändert",
+    put: "Essen eingeplant",
+    swap: "Essen getauscht",
+    lock: "Fixierung geändert",
+    cook: "Gekocht",
+    clear: "Essen entfernt",
+    recipe: "Rezept ergänzt",
+    review: "Rezept bewertet",
+    checked: "Zutaten geprüft",
+  };
+  const detail =
+    c.type === "buy" || c.type === "add"
+      ? c.items.map(quantity).join(", ")
+      : c.type === "claim"
+        ? shopping(p, ctx.today, weekDays(ctx.start)[6])
+            .list.filter((row) => c.keys.includes(row.key))
+            .map((i) => i.name)
+            .join(", ")
+        : "day" in c
+          ? c.day
+          : c.type === "day" || c.type === "ride"
+            ? c.value.day
+            : "";
+  p.changes.push({
+    actor: ctx.actor,
+    day: ctx.today,
+    description: [names[c.type], detail].filter(Boolean).join(" · ").slice(0, 220),
+  });
+  p.changes = p.changes.slice(-50);
+  if (p.claims.length) {
+    const bought = c.type === "buy" ? c.items : c.type === "receipt" ? c.value.lines : [];
+    const carts = new Map<string, Set<string>>();
+    p.claims = p.claims.filter((r) => {
+      if (r.through < ctx.today || bought.some((i) => keyFor(i) === r.key)) return false;
+      if (!carts.has(r.through))
+        carts.set(r.through, new Set(shopping(p, ctx.today, r.through).list.map((i) => i.key)));
+      return carts.get(r.through)!.has(r.key);
+    });
+  }
+  return message;
 }

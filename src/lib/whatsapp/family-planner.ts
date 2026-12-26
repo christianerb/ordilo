@@ -5,7 +5,7 @@ import { berlinDay } from "@/lib/berlin-date";
 import { calendarReadEnabled, conversationalPilot } from "@/lib/agent/capabilities";
 import { type Db, readWeek, saveWeek, Conflict } from "@/lib/week/store";
 import { WeekError, weekDays } from "@/lib/week/model";
-import { schedule } from "@/lib/week/schedule";
+import { participants, schedule } from "@/lib/week/schedule";
 import { candidate, focus, type Focus } from "@/lib/week/talk";
 import { draftRequest, draftCorrection } from "@/lib/week/draft";
 import { begin, converse } from "@/lib/week/conversation";
@@ -81,6 +81,9 @@ export async function familyPlannerReply(
   )
     return button ? stale : undefined;
   if (button && !msg.context) return stale;
+  if(!button&&/(?:nur für mich|nicht teilen|nicht speichern|für mich allein|privat[: ]|nicht in die familie)/iu.test(msg.text)){
+    return message("Ich habe nichts mit der Familie geteilt. Mit „Privat: …“ kannst du eine persönliche Notiz speichern.");
+  }
   try {
     const { data, error } = await db.rpc("wa_agent_context", {
       job: job.id,
@@ -137,6 +140,7 @@ export async function familyPlannerReply(
     if (
       prior &&
       !same(prior, snapshot) &&
+      !(!msg.context&&!button&&prior.view==="shopping"&&/^ich (?:übernehme|gebe|kaufe) /iu.test(msg.text)) &&
       (button || kind === "follow" || msg.context || /^(?:einkauf |vorrat )\d+/iu.test(msg.text))
     )
       return stale;
@@ -189,12 +193,16 @@ export async function familyPlannerReply(
     }
     const allowed = calendarReadEnabled(job.binding);
     const calendar = allowed && needsSchedule(msg.text, choice, prior);
-    const profiles = calendar && profilesAllowed(job.binding, msg.to);
+    const names =
+      calendar ||
+      snapshot.plan.claims.length > 0 ||
+      /familienverlauf|geändert|wer kauft|ich (übernehme|kaufe)/iu.test(msg.text);
+    const profiles = names && profilesAllowed(job.binding, msg.to);
     const dataForDay =
       choice === "tomorrow" ? new Date(Date.parse(card.day) + 86400000).toISOString().slice(0, 10) : card.day;
     const events = calendar
       ? await schedule(db, auth.family, dataForDay, profiles)
-      : { members: [], events: [] };
+      : { members: profiles ? await participants(db, auth.family) : [], events: [] };
     const context = { ...events, start: card.day, today, actor: auth.actor, id: job.event_key };
     const out = converse(snapshot.plan, context, msg.text, allowed, prior, choice, voice, intent);
     if (!out) return;
@@ -245,7 +253,7 @@ export async function currentWeek(db: Db, job: Job, auth: Auth, output: Reply & 
 
 export async function weekBriefing(db: Db, job: Job, auth: Auth, to: string, day: string, calendar: boolean) {
   const { plan, revision, legacy } = await readWeek(db, access(job, auth));
-  if (!plan.settings.briefing) return;
+  if (!plan.briefings.includes(auth.actor)) return;
   const profiles = calendar && profilesAllowed(job.binding, to);
   const ctx = {
     ...(calendar ? await schedule(db, auth.family, day, profiles) : { members: [], events: [] }),

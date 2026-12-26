@@ -1,3 +1,4 @@
+import { claim, who, recent } from "./household";
 import { shoppingCommand, shoppingList } from "@/lib/agent/shopping";
 import { type Planner, type Ingredient, WeekError, weekDays, norm, euro } from "./model";
 import { type Command, type Context } from "./actions";
@@ -48,6 +49,46 @@ export function groceries(
   const t = norm(text),
     today = c.today;
   const cart = () => shopping(p, today, weekDays(c.start)[6]).list;
+  if (/^(?:was hat sich (?:in der familienwoche )?geändert|familienverlauf|wer hat was geändert)$/u.test(t))
+    return {
+      view: "home",
+      only: true,
+      note: "*Zuletzt in eurer Familienwoche*\n" + recent(p, c.members, c.actor),
+      choices: [
+        ["Einkaufsliste", "shopping"],
+        ["Wochenessen", "meals"],
+      ],
+    };
+  if (/^(?:wer kauft was|was ist noch frei|was kaufe ich|was soll ich (?:noch )?einkaufen)$/u.test(t)) {
+    const lines = cart().flatMap((i) => {
+      const x = claim(p, today, i.key);
+      if ((t === "was ist noch frei" && x) || (t.includes("ich") && x?.actor !== c.actor)) return [];
+      return [(x ? who(c.members, c.actor, x.actor) : "Frei") + " · " + quantity(i)];
+    });
+    return {
+      view: "shopping",
+      only: true,
+      note:
+        "*Eure Aufteilung*\n" +
+        (lines.join("\n") || "Keine passenden Positionen.") +
+        "\n\n„Ich übernehme Milch und Brot“ reserviert den Einkauf für dich.",
+      choices: [
+        ["Einkaufsliste", "shopping"],
+        ["Familienwoche", "home"],
+      ],
+    };
+  }
+  const assign = /^ich (übernehme|kaufe|gebe) (?:beim einkauf )?(.+?)(?: wieder frei| frei)?$/iu.exec(text);
+  if (assign && (prior?.view === "shopping" || t.includes("beim einkauf"))) {
+    const rows = cart();
+    const keys = foods(assign[2]).map((i) => {
+      const matches = rows.filter((row) => product(row.name) === product(i.name));
+      if (matches.length !== 1)
+        throw new WeekError("„" + i.name + "“ ist nicht eindeutig. Bitte schau auf die aktuelle Liste.");
+      return matches[0].key;
+    });
+    return { view: "shopping", cmd: { type: "claim", keys, release: norm(assign[1]) === "gebe" } };
+  }
   if (button === "numbers")
     return {
       view: "shopping",
@@ -158,7 +199,7 @@ export function groceries(
     /^(?:vorrat\s*[:+]|im kühlschrank (?:ist|sind)|wir haben noch)\s*(.+?)(?: (?:haltbar )?bis (.+))?$/iu.exec(
       text,
     );
-  if (pantry) {
+  if (pantry && (!t.startsWith("wir haben noch") || prior?.view === "stock")) {
     const expires = pantry[2] ? localDate(pantry[2], today) : undefined;
     return { view: "stock", cmd: { type: "stock", items: foods(pantry[1]).map((i) => ({ ...i, expires })) } };
   }

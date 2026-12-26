@@ -315,6 +315,15 @@ export function Agenda({ week, change }: Panel) {
             )
             .map((s) => <MealEditor key={s} d={d} s={s} week={week} change={change} />)}
       </article>
+      <details className={section}>
+        <summary className="cursor-pointer font-semibold">Zuletzt geändert</summary>
+        {week.changes.map((item, k) => (
+          <p key={k} className="text-sm">
+            {shortDate(item.day)} · {item.by} · {item.description}
+          </p>
+        ))}
+        {!week.changes.length && <p>Noch keine gemeinsamen Änderungen.</p>}
+      </details>
     </>
   );
 }
@@ -339,7 +348,7 @@ export function Settings({ week, change }: Panel) {
               exclude: parts(f, "exclude"),
               dislikes: parts(f, "dislikes"),
               slots: slot.options.filter((s) => f.has(s)),
-              briefing: f.has("briefing"),
+              briefing: false,
             },
           });
         }}
@@ -381,8 +390,13 @@ export function Settings({ week, change }: Panel) {
           ))}
         </fieldset>
         <label className="sm:col-span-2">
-          <input name="briefing" type="checkbox" defaultChecked={r.briefing} /> Essen im aktiven
-          WhatsApp-Morgenbriefing
+          <input
+            name="briefing"
+            type="checkbox"
+            checked={week.briefing}
+            onChange={(e) => void change({ type: "briefing", enabled: e.target.checked })}
+          />{" "}
+          Essen in meinem aktiven WhatsApp-Morgenbriefing
         </label>
         <p className="sm:col-span-2">Bei Allergien immer selbst Zutaten und Spuren prüfen.</p>
         <Button>Speichern</Button>
