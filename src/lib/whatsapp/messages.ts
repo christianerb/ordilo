@@ -97,15 +97,19 @@ export function parseMessages(config: Config, body: unknown) {
       const file = msg.type === "image" || msg.type === "document";
       const source = msg.type === "document" ? msg.document : msg.image;
       const media = file ? attachment.safeParse(source).data : undefined;
-      const caption = media && !msg.context?.forwarded && !msg.context?.frequently_forwarded
+      const parsedCaption = media
         ? documentCaption(z.object({ caption: z.unknown() }).safeParse(source).data?.caption) : undefined;
+      // Honor an explicit opt-out even on forwarded media. A forwarded
+      // question may never trigger processing on the sender's behalf.
+      const forwarded = msg.context?.forwarded || msg.context?.frequently_forwarded || undefined;
+      const caption = forwarded && !parsedCaption?.skip ? undefined : parsedCaption;
       const voice = msg.type === "audio" ? spoken.safeParse(msg.audio).data : undefined;
       const input: Inbound = {
         media, caption, voice, messageId: voice || media || command === "text" ? msg.id : undefined,
         unsupported: file && !media ? "file" : msg.type === "audio" && !voice ? "audio" : undefined,
         to: msg.from, command, text: command === "text" ? text : "", button,
         context: msg.context?.id,
-        forwarded: msg.context?.forwarded || msg.context?.frequently_forwarded || undefined,
+        forwarded,
       };
       return [{
         event_id, sender: digest(config, "sender", msg.from), command,

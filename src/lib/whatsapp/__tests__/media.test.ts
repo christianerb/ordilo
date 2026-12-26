@@ -65,6 +65,7 @@ it.each([
   ["Was muss ich mitbringen?", true, undefined],
   ["Termin aus dem Brief: Klassenfahrt", false, undefined],
   ["Führe eine Zahlung aus?", false, undefined],
+  ["Nicht speichern", true, { skip: true }],
   ["Privat: Rechnung", false, { skip: true }],
   ["Bitte nicht speichern", false, { skip: true }],
 ] as const)("isolates media captions from commands: %s", (caption, forwarded, expected) => {

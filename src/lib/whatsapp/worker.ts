@@ -24,6 +24,7 @@ import { decideReminder, watchRequest, watchesEnabled } from "./reminders";
 import { placesAllowed, placesReply } from "./places";
 import { spokenMedia, spokenRequest, speechAllowed } from "./spoken";
 import { monitorReply } from "./web-monitor";
+import { whatsappHelp } from "./help";
 import { activityReply } from "./activity";
 import { personalSourceReply, sourceStillLinked } from "./personal-sources";
 import { holidays } from "./holidays";
@@ -57,13 +58,15 @@ async function authority(client: Backend, job: Job) {
 async function reply(config: Config, client: Backend, job: Job, msg: Inbound, auth: Access | undefined,
   timing: (sample: VoiceTiming) => void, capture:(text:string)=>void): Promise<Reply | null> {
   const info = (text: string) => ({ text, private: false });
-  if (/^(hilfe|support)[?!.]?$/i.test(msg.text) && job.binding && auth?.scopes.includes("tasks.read") && conversationalPilot(job.binding, msg.to)) {
-    return { private: true, text: "Schreib oder sprich einfach ganz normal mit mir, ohne feste Befehle.\n\nIch helfe euch bei offenen Aufgaben, Familienkalender, Erinnerungen, Dokumenten (PDF oder Foto bis 4 MB) sowie Tages- und Wochenüberblicken. Wichtige Familieninfos wie Kinderarzt, Ablageorte oder Routinen merke ich mir automatisch mit; Änderungen an Aufgaben oder Terminen speichere ich immer erst nach deinem Tipp auf den Button.\n\n„Mach meinen Kopf frei“ am Anfang einer Nachricht sortiert deine Gedanken als Vorschau. Mit „Warte auf: Erstattung“ legst du einen persönlichen Vorgang an. „Meine Vorgänge“ zeigt die Liste. Mit „Privat: …“ speicherst du eine Notiz nur für diese WhatsApp-Verbindung. „Meine privaten Notizen“ zeigt sie dir. Schreib „Bitte nicht merken“ zusammen mit deiner Frage, um sie ohne Gedächtnis zu stellen. Mit „Stopp“ trennst du WhatsApp jederzeit. Bei Fragen erreichst du uns unter info@ordilo.de." };
+  if (msg.command === "text" && !msg.afterFile && !msg.run && !msg.part &&
+      job.binding && auth?.scopes.includes("tasks.read") && conversationalPilot(job.binding,msg.to)) {
+    const help = whatsappHelp(msg.text, job.binding);
+    if (help) return { private:true, personalLookup:true, text:help };
   }
   if (/^(hilfe|support)[?!.]?$/i.test(msg.text)) return info("Schreib „Offene Aufgaben“ oder „Stopp“ zum Trennen. Hilfe bekommst du bei info@ordilo.de.");
   if (msg.command === "stop") return info("WhatsApp ist getrennt.");
   if (msg.command === "pair" && job.binding && !auth) {
-    return info("Prüfe deine Nummer unter „Verbindungen“ und gib den Zugriff dort frei: " + settingsUrl + "\nMit Lesefreigabe und KI-Einwilligung kann Ordilo auch Familienprofile, Termine und Dokumente lesen und sich Infos für deine Familie merken. Gib den Zugriff nur frei, wenn du das möchtest. https://ordilo.de/datenschutz");
+    return info("Prüfe deine Nummer unter „Verbindungen“ und gib den Zugriff dort frei: " + settingsUrl + "\nMit Lesefreigabe und KI-Einwilligung kann Ordilo auch Familienprofile, Termine und Dokumente lesen und sich Infos für deine Familie merken. PDFs und Fotos werden dann automatisch für eure Familie abgelegt. Gib den Zugriff nur frei, wenn du das möchtest. https://ordilo.de/datenschutz");
   }
   if (!job.binding || !auth) {
     return info("Hallo! Zum Kennenlernen schreib „" + greeting + "“ oder verbinde dein Konto. Schick persönliche Infos bitte erst nach der Freigabe. " + settingsUrl);
