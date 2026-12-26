@@ -279,3 +279,13 @@ it("keeps explicitly private notes on one binding across shared updates and dele
   expect(edit(edit(personal,"Vergiss privat: Überraschung im Schrank").next!,list).text).not.toContain("Überraschung");
   expect(edit(personal,"Privat: PIN 1234").next).toBeUndefined();
 });
+
+it("never silently turns a shared shopping command into a private entry on legacy storage", async () => {
+  const rpc = vi.fn(async () => ({ data: { sealed: null, revision: null } }));
+  const store = memoryStore({ rpc } as unknown as Parameters<typeof memoryStore>[0], config,
+    { id: 1, lease: randomUUID(), binding: randomUUID(), event_key: "e".repeat(64) },
+    { actor: randomUUID(), family: randomUUID(), scopes: ["tasks.read"] });
+  const result = await store.handle({ kind: "shopping", op: "add", items: ["Tee"] }, config.number);
+  expect(result?.text).toContain("noch nicht verfügbar");
+  expect(rpc).toHaveBeenCalledTimes(1);
+});

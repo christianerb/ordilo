@@ -232,6 +232,8 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     const control = !!offer || command.kind==="planPermission" || command.kind==="everydayPermission" || command.kind==="detail" || command.kind==="show" || command.kind === "learningStatus" || command.kind === "educationPermission";
     const family = control || command.kind === "profiles" || command.kind === "family" || command.kind === "lookup"
       ? await loadFamily(client,config,job.binding,to,auth) : undefined;
+    if (command.kind === "shopping" && row.family_revision === undefined)
+      return { private: true, text: "Die gemeinsame Einkaufsliste ist noch nicht verfügbar." };
     // Never persist the filtered read view when editing unrelated preferences.
     const memory = command.kind === "clear" ? { version: 1 as const, notes: [] }
       : command.kind === "show" ? decode(row) : decodeMergedMemory(config, key, auth.family, row);
