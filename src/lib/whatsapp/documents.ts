@@ -3,7 +3,7 @@ import { archiveEnabled } from "./selected-archive";
 import "server-only";
 import { contractAnswer, contractQuestion } from "@/lib/agent/contract-date";
 import { conversationalPilot } from "@/lib/agent/capabilities";
-import { filePassages, fileSearchTerm, searchFiles } from "./file-search";
+import { filePassages, fileSearchTerm, refineFiles, searchFiles } from "./file-search";
 import { memoryCommand } from "@/lib/agent/memory";
 import { calendarWrites } from "./permissions";
 import { documentDate, documentRequest, documentPlan, wantsPlan } from "@/lib/agent/document-plan";
@@ -116,6 +116,10 @@ export async function fileDialog(client: Client, config: Config, job: Job, auth:
   if (term) return searchable
     ? searchFiles(client, job, auth, term)
     : reply("Die Dateisuche ist hier noch nicht aktiv. Antworte direkt auf die Ablagebestätigung.");
+  if (searchable) {
+    const followup = await refineFiles(client, config, job, auth, msg);
+    if (followup) return followup;
+  }
   const button = (action: string, source: string) => action + ":" + source + ":" + digest(config, "file", action + ":" + source);
   const label = (source: string) => JSON.stringify(["file", job.binding, auth.actor, auth.family, source]);
   if (msg.media) {

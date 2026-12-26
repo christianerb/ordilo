@@ -1045,8 +1045,21 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
       document_id: file.data.id, family_id: family, chunk_text: "Der Elternabend beginnt um 19 Uhr.",
       embedding: JSON.stringify(Array.from({ length: 1536 }, (_, index) => Number(index === 0))),
     }).throwOnError();
+    // The receipt and original job may have aged out years ago.
+    const removed = await db.from("wa_jobs").delete().eq("binding",binding.data)
+      .eq("event_key",digest(config,"inbound",uploadEvent)).select("id").single().throwOnError();
+    expect(removed.data.id).toBeGreaterThan(0);
+    await db.from("documents").update({ created_at:"2019-03-31T12:00:00Z" }).eq("id",file.data.id).throwOnError();
+    await ask("Was steht da drin?",saved);
+    expect(replies.at(-1)?.text?.body).toContain("19 Uhr");
     await ask("Suche in meinen Dateien nach Schulveranstaltung");
     expect(replies.at(-1)?.text?.body).toContain("19 Uhr");
+    await ask("Aus 2018");
+    expect(replies.at(-1)?.text?.body).toContain("keine Datei");
+    await ask("Nein, die von 2019");
+    expect(replies.at(-1)?.text?.body).toContain("19 Uhr");
+    await ask("Nächster Treffer");
+    expect(replies.at(-1)?.text?.body).toContain("keinen weiteren");
     await ask("Suche im Archiv nach Schulveranstaltung");
     expect(replies.at(-1)?.text?.body).toContain("19 Uhr");
     await ask("Archiv, wann beginnt der Elternabend?");

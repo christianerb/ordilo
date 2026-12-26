@@ -3,7 +3,9 @@ import { berlinDay } from "@/lib/berlin-date";
 import { similarDocuments } from "./document-recall";
 import { passages } from "@/lib/agent/document-answer";
 import type { createClient } from "@/lib/supabase/admin";
-import type { Reply } from "./messages";
+import { readContext } from "./context";
+import type { Config } from "./config";
+import type { Inbound, Reply } from "./messages";
 
 export function fileSearchTerm(text: string) {
   const match = /^(?:bitte )?(?:such(?:e)?|finde?|durchsuche?) (?:mir )?(?:in )?(?:(?:meinen?|den|die) )?(?:whatsapp[ -]?)?(?:dateien|dokumenten?|pdfs|bildern?) (?:nach |mit |zu )?(.+)$/iu.exec(text.trim());
@@ -37,17 +39,54 @@ export async function filePassages(client: Client, doc: string, fallback: string
   return passages(pages.data.length ? pages.data : [{ page_number: null, ocr_markdown: fallback }], text);
 }
 
-export async function searchFiles(client: Client, job: SearchJob, auth: Owner, term: string): Promise<Reply> {
+type Query = NonNullable<NonNullable<Reply["refs"]>["fileQuery"]>;
+
+export function refineQuery(query: Query, text: string): Query | undefined {
+  const clean = text.trim().replace(/[.?!]+$/u,"").replace(/^(?:nein|nee)[, ]+/iu,"");
+  if (/^(?:(?:die|den|das) (?:andere[n]?|nächste[n]?)|nächster treffer|weiterer treffer|noch ein treffer)$/iu.test(clean))
+    return query;
+  const previous = yearClue(query.term);
+  const base = previous?.term ?? query.term;
+  const value = clean.replace(/^(?:(?:ich meinte |ich meine )?(?:die|den|das) )/iu,"");
+  const part = /^(?:(?:aus|von|vom|im|aus dem jahr|von vor) )?(?:(?:19|20|21)\d{2}|(?:vor)?letzte[msn] jahr|(?:vor )?(?:[1-9]|zwei|drei|vier|fünf) jahren)$/iu;
+  if (part.test(value)) return { term:base + " " + value, seen:[] };
+  const detail = /^(?:von (?:der|dem)|für|vom|mit|zum thema) ([\p{L}][\p{L} -]{2,46})$/iu.exec(value);
+  if (detail && !/\b(?:erinnere|lösch|privat|passwort|zugang|pin|token|stopp|speichern|merken|code)/iu.test(detail[1])) {
+    const suffix = previous ? query.term.slice(base.length) : "";
+    const term = base + " " + detail[1] + suffix;
+    if (term.length <= 160) return { term, seen:[] };
+  }
+}
+
+export async function refineFiles(client: Client, config: Config, job: SearchJob, auth: Owner, msg: Inbound) {
+  if (msg.command !== "text" || msg.context || msg.run || msg.forwarded || msg.afterFile || msg.part ||
+    !auth.scopes?.includes("tasks.read") || !refineQuery({ term: "Datei",seen:[] }, msg.text)) return;
+  const { data,error } = await client.rpc("wa_agent_context",{ job:job.id,claim:job.lease });
+  if (error || !data) return;
+  const prior = readContext(config,job.binding,{ ...auth,scopes:[...auth.scopes] },data)?.fileQuery;
+  const query = prior && refineQuery(prior,msg.text);
+  if (query) return searchFiles(client,job,auth,query.term,query.seen);
+}
+
+export async function searchFiles(client: Client, job: SearchJob, auth: Owner, term: string, seen: string[] = []): Promise<Reply> {
   const deadline = AbortSignal.timeout(15000);
   try {
-    return await lookup(client, job, auth, term, deadline);
+    if (seen.length >= 20) return reply("Grenze die Suche mit einem Stichwort oder Jahr ein.");
+    const result = await lookup(client, job, auth, term, deadline, seen);
+    if (term.length >= 3 && term.length <= 160 && auth.scopes?.includes("tasks.read") &&
+        !/passwort|kennwort|zugangsdaten|\bpin\b|token|geheimcode|https?:|@|\d{5,}/iu.test(term)) {
+      if (result.fileRef) result.text += " Oder schreib „Nächster Treffer“.";
+      result.refs = { visible:[], more:false, filter:{ match:null, from:null, through:null },
+        fileQuery:{ term,seen:result.fileRef ? [...seen,result.fileRef] : seen } };
+    }
+    return result;
   } catch {
     console.warn("whatsapp.search_failed", { timeout: deadline.aborted });
     return reply("Ich konnte gerade nicht alle Dateien prüfen. Antworte direkt auf die Ablagebestätigung, wenn du sie noch hast.");
   }
 }
 
-async function lookup(client: Client, job: SearchJob, auth: Owner, term: string, deadline: AbortSignal) {
+async function lookup(client: Client, job: SearchJob, auth: Owner, term: string, deadline: AbortSignal, seen: string[]): Promise<Reply> {
   const lease = { job: job.id, claim: job.lease };
   if (term.length < 3 || term.length > 160) return reply("Nenn mir ein kurzes Stichwort aus der Datei.");
   const consent = await client.from("user_consents").select("ai_data_sharing").eq("user_id", auth.actor)
@@ -78,7 +117,7 @@ async function lookup(client: Client, job: SearchJob, auth: Owner, term: string,
     for (const hit of hits) {
       deadline.throwIfAborted();
       const doc = hit.document_id;
-      if (!doc || !hit.excerpt || (allowed && !allowed.includes(doc))) continue;
+      if (!doc || seen.includes(doc) || !hit.excerpt || (allowed && !allowed.includes(doc))) continue;
       const match = passages([{ page_number: hit.page_no, ocr_markdown: hit.excerpt }], term)
         .find(line => !exact || line.text.toLocaleLowerCase("de").includes(needle));
       if (!match) continue;
@@ -86,9 +125,10 @@ async function lookup(client: Client, job: SearchJob, auth: Owner, term: string,
       if (link.error || !link.data) return reply("Ich konnte die Datei gerade nicht mehr öffnen.");
       const intro = exact ? "Gefunden" : "Das könnte passen";
       const page = match.page ? " auf Seite " + match.page : "";
-      return { ...reply(intro + page + " – „" + match.text + "“\nAntworte hier, wenn du mehr dazu wissen willst."), fileRef: doc };
+      return { ...reply(intro + page + " – „" + match.text + "“\nFrag mich nach Details."), fileRef: doc };
     }
   }
+  if (seen.length) return reply("Ich finde keinen weiteren passenden Treffer. Hast du noch ein Stichwort oder ein Jahr?");
   return reply(literal.data.some(hit => hit.pending) ? "Ich lese noch Dateien ein. Versuch es gleich noch mal." :
     "In deinen WhatsApp-Dateien finde ich dazu nichts. Hast du ein anderes Stichwort?");
 }
