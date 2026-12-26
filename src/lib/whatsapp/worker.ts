@@ -11,6 +11,7 @@ import { taskReview } from "@/lib/agent/forgotten";
 import { berlinDay } from "@/lib/berlin-date";
 import type { createClient } from "@/lib/supabase/admin";
 import { calendarReadEnabled, calendarWriteFeatureEnabled, conversationalPilot, extendedPilot, learningFeatureEnabled, webSearchEnabled, whatsappPilot } from "@/lib/agent/capabilities";
+import { isolatedAnswer } from "./isolated-answer";
 import { transcribeNote, type VoiceTiming } from "./voice";
 import { loadFamily, loadTaskAssignees } from "./family";
 import { permissions, calendarWrites, calendarPrefix } from "./permissions";
@@ -67,7 +68,7 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
       return { private: true, text: "Ich habe keinen Eintrag gespeichert. Stell deine Frage bitte ohne Notiz- oder Vorgangsbefehl." };
     if (await getAiDataSharingStatus(auth.actor, client) !== "granted")
       return { private: true, text: "Für eine Antwort ohne Gedächtnis brauche ich deine KI-Einwilligung." };
-    return { private: true, conversational: true, text: await temporaryAnswer(auth.actor, input) };
+    return { private: true, conversational: true, text: await isolatedAnswer(client, job, auth, input, temporaryAnswer) };
   }
   const temporary = msg.command === "text" ? temporaryRequest(msg.text) : undefined;
   if (temporary !== undefined) return oneOff(temporary);
@@ -89,7 +90,7 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
       return { private: true, text: "Bitte schick deine Gedanken direkt im verbundenen Chat." };
     if (await getAiDataSharingStatus(auth.actor, client) !== "granted")
       return { private: true, text: "Zum Sortieren brauche ich deine KI-Einwilligung in Ordilo." };
-    return { private: true, conversational: true, text: await capturePreview(auth.actor, input) };
+    return { private: true, conversational: true, text: await isolatedAnswer(client, job, auth, input, capturePreview) };
   }
   const thoughts = msg.command === "text" ? captureRequest(msg.text) : undefined;
   if (thoughts !== undefined) return sortThoughts(thoughts);

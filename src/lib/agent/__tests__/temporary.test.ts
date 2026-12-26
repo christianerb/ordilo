@@ -23,7 +23,9 @@ it("uses a single isolated request with no tools or conversation and never retri
   expect(call).not.toHaveProperty("tools");
   expect(call).not.toHaveProperty("previous_response_id");
   create.mockRejectedValueOnce(Error("private"));
-  expect(await temporaryAnswer("actor", "Hallo")).toContain("nicht beantworten");
+  const release = vi.fn();
+  expect(await temporaryAnswer("actor", "Hallo", release)).toContain("nicht beantworten");
   expect(await temporaryAnswer("actor", "")).toContain("Frühere Einträge bleiben");
+  expect(release).toHaveBeenCalledOnce();
   expect(create).toHaveBeenCalledTimes(2);
 });
