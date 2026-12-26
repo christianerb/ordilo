@@ -32,7 +32,7 @@ export function renderCapture(input: string, raw: unknown) {
   return groups.join("\n\n") + "\n\nDas ist eine Vorschau. Ich habe nichts eingetragen. Sag mir, was ich übernehmen soll, z. B. „Aufgabe: Milch kaufen“.";
 }
 
-export async function capturePreview(actor: string, text: string) {
+export async function capturePreview(actor: string, text: string, unavailable?: () => void) {
   if (!text) return "Schreib oder sprich „Mach meinen Kopf frei“ und direkt danach alles, was dich beschäftigt, in derselben Nachricht.";
   const input = masked(text);
   try {
@@ -48,5 +48,6 @@ export async function capturePreview(actor: string, text: string) {
   } catch {
     // Never log a private message, model response or transcript.
   }
+  unavailable?.();
   return "Ich konnte das nicht vollständig sortieren. Schick mir bitte kürzere Abschnitte. Ich habe nichts eingetragen.";
 }
