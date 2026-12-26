@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { calendarRule, changeRules, ruleSet } from "./calendar-rules";
 import { berlinDay } from "@/lib/berlin-date";
 import type { Memory } from "./memory";
 
@@ -10,6 +11,7 @@ const entry = z.strictObject({
 });
 
 export const caseBook = z.strictObject({
+  rules: ruleSet.optional(),
   last: z.number().int().nonnegative(),
   entries: z.array(entry).max(16),
 });
@@ -19,6 +21,8 @@ export function caseCommand(input: string) {
   const kind = "cases" as const;
   const list = /^(?:zeige? (?:mir )?)?(meine|offene|erledigte) vorgänge[?!.]*$/iu.exec(text);
   if (list) return { kind, action: "list", filter: list[1].toLowerCase() } as const;
+  const rule = calendarRule(text);
+  if (rule) return { kind, action: "rule", rule } as const;
   if (/^worauf warte ich[?!.]*$/iu.test(text)) return { kind, action: "list", filter: "offene" } as const;
   const create = /^(?:neuer vorgang|warte auf|ich warte auf)\s*:\s*([\s\S]*)$/iu.exec(text);
   if (create) return { kind, action: "create", title: create[1].trim().normalize("NFC") } as const;
@@ -34,10 +38,14 @@ export function editCases(memory: Memory, cmd: NonNullable<ReturnType<typeof cas
   const book = memory.cases ?? { last: 0, entries: [] };
   const today = berlinDay(now);
   const next = (entries: typeof book.entries, last = book.last): Memory => ({
-    ...memory, cases: { last, entries },
+    ...memory, cases: { ...book, last, entries },
   });
   switch (cmd.action) {
     case "help": return { text: help };
+    case "rule": {
+      const result = changeRules(book.rules, cmd.rule);
+      return result.updated ? { text: result.text, next: { ...memory, cases: { ...book, rules: result.updated } } } : { text: result.text };
+    }
     case "list": {
       const items = book.entries.filter(item => cmd.filter === "meine" || !!item.closed === (cmd.filter === "erledigte"));
       if (!items.length) return { text: "Keine passenden Vorgänge. Mit „Meine Vorgänge“ siehst du die ganze Liste." };
