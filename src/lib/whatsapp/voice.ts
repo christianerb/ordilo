@@ -1,3 +1,4 @@
+import { TRANSCRIPTION_MODEL } from "@/lib/ai/models";
 import "server-only";
 import { z } from "zod";
 import { memoryCommand } from "@/lib/agent/memory";
@@ -42,7 +43,8 @@ export async function transcribeNote(client: ReturnType<typeof createClient>, co
     stage = "transcription";
     const body = new FormData();
     body.append("file", new Blob([new Uint8Array(bytes)], { type: "audio/ogg" }), "voice.ogg");
-    body.append("model", "gpt-transcribe");
+    body.append("model", TRANSCRIPTION_MODEL);
+    body.append("language", "de");
     const transcribing = Date.now();
     const response = await withUsageScope({ operation: "whatsapp_voice", userId: auth.actor }, () =>
       meteredOpenAIFetch("https://api.openai.com/v1/audio/transcriptions", {

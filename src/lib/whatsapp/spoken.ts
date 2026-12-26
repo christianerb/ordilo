@@ -15,6 +15,7 @@ const upload = z.object({ id: z.string().regex(/^\d{1,32}$/) });
 export function spokenRequest(msg: Inbound) {
   if (msg.command !== "text" || !msg.messageId || msg.afterFile || msg.forwarded || msg.run || msg.part || msg.context) return;
   const text = msg.text.toLowerCase().trim().replace(/[?!.]+$/u, "");
+  if (/^(?:lies|lese) (?:bitte )?weiter$/u.test(text)) return "Weiter";
   const kitchen = /^(?:lies|lese) (?:mir )?(?:bitte )?(?:den |die |das )?(nächsten schritt|ersten schritt|zutaten|einkaufsliste|essensplan) vor$/u.exec(text);
   if (kitchen) return kitchen[1] === "nächsten schritt" ? "Nächster Schritt"
     : kitchen[1] === "ersten schritt" ? "Kochmodus" : kitchen[1];
@@ -35,7 +36,7 @@ export async function speechAllowed(client: Client, job: Job, to: string) {
 
 export async function spokenMedia(client: Client, config: Config, job: Job, auth: { actor: string; family: string },
   to: string, answer: Reply) {
-  if (!answer.private || answer.buttons || answer.template || answer.sourceRead || answer.fileRef ||
+  if (!answer.private || answer.weekPass || answer.buttons || answer.template || answer.sourceRead || answer.fileRef ||
       answer.fileSearch || answer.archiveDoc || answer.statusFile || answer.reminder || answer.calendarWrite ||
       answer.deferred || answer.permissionStatus || answer.refs?.pending || answer.refs?.question ||
       !answer.text.trim() || answer.text.length > 950 || /https?:|www\.|passwort|kennwort|\bpin\b|geheimcode|zugangsdaten/iu.test(answer.text)) return;

@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { meteredOpenAIFetch } from "@/lib/analytics/api-usage";
 import { reserveVoiceTranscription } from "@/lib/ai/voice-rate-limit";
+import { forSpeech, linkedText } from "../week-presentation";
+import type { Reply } from "../messages";
 import { spokenMedia, spokenRequest } from "../spoken";
 import { deliverWhatsAppMessage } from "../worker";
 
@@ -64,5 +66,44 @@ it("falls back to text when disabled, quota is exhausted or the response needs a
   expect(await generate()).toBeUndefined();
   vi.stubEnv("ORDILO_WHATSAPP_SPEECH","0");
   expect(await generate()).toBeUndefined();
+  expect(meteredOpenAIFetch).not.toHaveBeenCalled();
+});
+
+
+function linkedWeek(view: "shopping" | "meals", content: string): Reply {
+  const day = "2026-03-23";
+  const version = { revision:null, legacy:null };
+  return {
+    private: true, text: linkedText(content, view, day),
+    buttons: [{id:"fw:1",title:"Weitere"}],
+    weekVersion:{...version, profiles:false},
+    refs:{visible:[],more:false,filter:{match:null,from:null,through:null},
+      week:{ ...version, day, slot:"Abend", offset:0, view, choices:["offset 5"] }}
+  };
+}
+
+it.each(["shopping", "meals"] as const)("reads %s without sending the live link to speech or losing text fallback", async view => {
+  const original = linkedWeek(view,"Reis und Paprika");
+  const spoken = forSpeech(original);
+  expect(spoken.buttons).toBeUndefined();
+  expect(spoken.weekVersion).toEqual(original.weekVersion);
+  expect(spokenRequest({...msg,text:"Lies bitte weiter."})).toBe("Weiter");
+  expect(await spokenMedia(client,config,job,auth,msg.to,spoken)).toBe("456");
+  const input = JSON.parse(String(vi.mocked(meteredOpenAIFetch).mock.calls[0][1]?.body)).input;
+  expect(input).toContain("Reis und Paprika");
+  expect(input).toContain("Lies weiter");
+  expect(input).not.toMatch(/https:|ordilo\.de|Einkaufsliste teilen/u);
+  expect(original.text).toContain("https://ordilo.de/aufgaben");
+  expect(original.buttons).toHaveLength(1);
+});
+
+it("does not bypass speech guards for arbitrary links, credentials, guest passes or edits", async () => {
+  const original = linkedWeek("shopping","Reis");
+  for (const reply of [
+    linkedWeek("shopping","Reis https://example.org"),
+    linkedWeek("meals","Passwort"),
+    {...original,weekPass:"a".repeat(64)},
+    {...original,refs:{...original.refs!,week:{...original.refs!.week!,undo:"{}"}}},
+  ]) expect(await spokenMedia(client,config,job,auth,msg.to,forSpeech(reply))).toBeUndefined();
   expect(meteredOpenAIFetch).not.toHaveBeenCalled();
 });

@@ -48,11 +48,17 @@ vi.mock("@/lib/analytics/api-usage", () => ({
   meteredOpenAIFetch: async (_url: string, init: RequestInit) => {
     if (init.body instanceof FormData) {
       expect(_url).toBe("https://api.openai.com/v1/audio/transcriptions");
-      expect(init.body.get("model")).toBe("gpt-transcribe");
+      expect(init.body.get("model")).toBe("gpt-4o-mini-transcribe");
+      expect(init.body.get("language")).toBe("de");
       expect(init.body.get("file")).toMatchObject({ type: "audio/ogg", name: "voice.ogg" });
       return Response.json({ text: transcript });
     }
     const request = JSON.parse(String(init.body));
+    if (_url === "https://api.openai.com/v1/audio/speech") {
+      expect(request.input).toContain("Zimt");
+      expect(request.input).not.toMatch(/https:|Einkaufsliste teilen/u);
+      return new Response(new Uint8Array(300),{headers:{"Content-Type":"audio/mpeg"}});
+    }
     if (realRecall) {
       if (!realFamily || !["https://api.openai.com/v1/responses","https://api.openai.com/v1/embeddings"].includes(String(_url)))
         throw Error("Unexpected recall test destination");
@@ -273,6 +279,10 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
     }
     if (String(input).startsWith(url + "/")) return local(input, init);
     if (!String(input).startsWith("https://graph.facebook.com/")) throw new Error("Unexpected request");
+    if (String(input).endsWith("/123/media") && init?.body instanceof FormData) {
+      expect(init.body.get("type")).toBe("audio/mpeg");
+      return Response.json({id:"4747"});
+    }
     const outgoing = JSON.parse(String(init?.body));
     if (outgoing.status === "read") {
       receipts.push(outgoing);
@@ -1190,6 +1200,13 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
       const bought=await readWeek(admin,partner);
       expect(bought.plan.receipts.filter(r=>r.id==="guest-"+command.id)).toHaveLength(1);
       expect(bought.plan.manual.some(i=>i.name==="Zimt")).toBe(true);
+      vi.stubEnv("ORDILO_WHATSAPP_SPEECH","1");
+      transcript = "Lies mir bitte die Einkaufsliste vor.";
+      await send({type:"audio",audio});
+      expect(replies.at(-1)).toMatchObject({type:"audio",audio:{id:"4747"}});
+      vi.stubEnv("ORDILO_WHATSAPP_SPEECH","0");
+      await ask("Lies mir die Einkaufsliste vor.");
+      expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("Live öffnen");
       await ask("Einkaufslink sperren");
       await expect(guestCart(admin,key!)).rejects.toBeInstanceOf(Denied);
       await admin.from("family_memberships").delete().eq("family_id",family).eq("user_id",partner.actor).throwOnError();

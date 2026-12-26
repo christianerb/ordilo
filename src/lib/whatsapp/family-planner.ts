@@ -1,3 +1,4 @@
+import { linkedText } from "./week-presentation";
 import "server-only";
 import { z } from "zod";
 import { reminders } from "@/lib/week/tips";
@@ -305,26 +306,4 @@ export async function weekBriefing(db: Db, job: Job, auth: Auth, to: string, day
   );
   if (!lines.length) return;
   return { text: lines.join("\n").slice(0, 650), weekVersion: { revision, legacy, profiles } };
-}
-
-function linkedText(text: string, view: string, day: string) {
-  const area = (
-    {
-      home: "woche",
-      meals: "woche",
-      calendar: "woche",
-      shopping: "einkauf",
-      stock: "vorrat",
-      cookbook: "kochbuch",
-      money: "vorrat",
-    } as Record<string, string>
-  )[view];
-  if (!area) return text;
-  const suffix =
-    "\n\nLive öffnen · https://ordilo.de/aufgaben?tab=woche&bereich=" +
-    area +
-    "&datum=" +
-    day +
-    (view === "shopping" ? "\nFür Gäste schreib „Einkaufsliste teilen“." : "");
-  return text.length + suffix.length <= 1024 ? text + suffix : text;
 }

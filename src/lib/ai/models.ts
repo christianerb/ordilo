@@ -6,6 +6,9 @@
  * library modules.
  */
 
+/** German voice notes in the app and in WhatsApp use the same provider contract. */
+export const TRANSCRIPTION_MODEL = "gpt-4o-mini-transcribe";
+
 /** Cost-efficient model for mechanical and retrieval-adjacent AI work. */
 export const GENERAL_MODEL = "gpt-5.6-luna";
 

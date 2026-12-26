@@ -22,6 +22,7 @@ import {proposalHint} from "./initiative";
 import { watchDispatch } from "@/lib/agent/watch";
 import { decideReminder, watchRequest, watchesEnabled } from "./reminders";
 import { placesAllowed, placesReply } from "./places";
+import { forSpeech } from "./week-presentation";
 import { spokenMedia, spokenRequest, speechAllowed } from "./spoken";
 import { monitorReply } from "./web-monitor";
 import { whatsappHelp } from "./help";
@@ -56,7 +57,7 @@ async function authority(client: Backend, job: Job) {
 }
 
 async function reply(config: Config, client: Backend, job: Job, msg: Inbound, auth: Access | undefined,
-  timing: (sample: VoiceTiming) => void, capture:(text:string)=>void): Promise<Reply | null> {
+  timing: (sample: VoiceTiming) => void, routeTranscript: (text: string) => string): Promise<Reply | null> {
   const info = (text: string) => ({ text, private: false });
   if (msg.command === "text" && !msg.afterFile && !msg.run && !msg.part &&
       job.binding && auth?.scopes.includes("tasks.read") && conversationalPilot(job.binding,msg.to)) {
@@ -166,8 +167,7 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
     if (privateNoteCommand(result.text)) return privateReply("Bitte schick private Notizen direkt als Text.");
     const spoken = captureRequest(result.text);
     if (spoken !== undefined) return sortThoughts(spoken);
-    capture(result.text);
-    msg = { command: "text", text: result.text, to: msg.to, context: msg.context, forwarded:msg.forwarded };
+    msg = { command: "text", text: routeTranscript(result.text), to: msg.to, context: msg.context, forwarded:msg.forwarded };
   }
   if (msg.command === "text" || msg.button?.startsWith("fw:")) {
     const { familyPlannerReply } = await import("./family-planner");
@@ -405,13 +405,19 @@ async function processJob(client: Backend, config: Config, job: Job) {
         measurement = recordVoiceTiming(client, job, sample);
       };
       let transcript:string | undefined;
-      const spoken = auth?.scopes.includes("tasks.read") && !job.research_parent ? spokenRequest(msg) : undefined;
+      const allowReadAloud = auth?.scopes.includes("tasks.read") && !job.research_parent;
+      let spoken = allowReadAloud ? spokenRequest(msg) : undefined;
       const request = spoken ? { ...msg, text: spoken } : msg;
-      let [response] = await Promise.all([reply(config, client, job, request, auth, timing, text=>{transcript=text;}), receipt]);
+      const routeTranscript = (text: string) => {
+        transcript = text;
+        if (allowReadAloud) spoken = spokenRequest({ ...msg, command: "text", text });
+        return spoken ?? text;
+      };
+      let [response] = await Promise.all([reply(config, client, job, request, auth, timing, routeTranscript), receipt]);
       await measurement;
       if (!response) return; // A split or memory edit already checkpointed the job.
-      if (spoken && auth) {
-        const audioReply = response.weekVersion ? { ...response, buttons: undefined } : response;
+      if (spoken && auth && (spoken !== "Weiter" || response.weekVersion)) {
+        const audioReply = forSpeech(response);
         const spokenId = await spokenMedia(client, config, job, auth, msg.to, audioReply);
         if (spokenId) response = { ...audioReply, spokenId, expires: new Date(Math.min(
           response.expires ? Date.parse(response.expires) : Infinity, Date.now()+120000)).toISOString() };
