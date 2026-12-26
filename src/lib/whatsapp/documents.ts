@@ -1,5 +1,6 @@
 import { archiveEnabled } from "./selected-archive";
 import "server-only";
+import { contractAnswer, contractQuestion } from "@/lib/agent/contract-date";
 import { conversationalPilot } from "@/lib/agent/capabilities";
 import { filePassages, fileSearchTerm, searchFiles } from "./file-search";
 import { memoryCommand } from "@/lib/agent/memory";
@@ -80,6 +81,7 @@ async function question(client: Client, auth: Access, lease: Lease, event: strin
   const choices = await filePassages(client, doc, data.ocr_text, text, AbortSignal.timeout(15000));
   if (!choices.length) return reply("Ich finde in dieser Datei keine lesbare Textstelle.");
   if (draft) return draft(choices);
+  if (contractQuestion(text)) return { ...reply(contractAnswer(choices)), fileRef: doc };
   if (wantsPlan(text)) return { ...reply(documentPlan(choices)), fileRef: doc };
   const budget = await client.rpc("wa_reserve", { ...lease, budget: DAILY_MESSAGE_LIMIT });
   if (budget.error || !budget.data || budget.data.limited) return reply("Ich kann gerade keine weitere Frage beantworten.");
