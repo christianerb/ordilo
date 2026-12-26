@@ -131,7 +131,7 @@ export const APP_PREVIEW_VIDEO = {
   uploadDate: "2026-10-22",
   title: "Ordilo in 27 Sekunden",
   description:
-    "Die App-Store-Vorschau von Ordilo: eine Frage zum Handyvertrag eintippen, die Antwort mit Fundstelle bekommen und den Brief im Original sehen. Echte App-Ansichten mit erfundenen Beispieldaten.",
+    "Die App-Store-Vorschau von Ordilo: eine Frage zum Handyvertrag eintippen, die Antwort mit Fundstelle bekommen und den Brief im Original sehen.",
 } as const;
 
 export const appPreviewVideoSchema = {

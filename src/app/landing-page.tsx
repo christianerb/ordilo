@@ -1,4 +1,6 @@
-import { AgentDemo } from "@/components/ordilo/marketing/agent-demo";
+import { FamilyWeek } from "@/components/ordilo/marketing/family-week";
+import { MentalLoad } from "@/components/ordilo/marketing/mental-load";
+import { settingsPath } from "@/lib/whatsapp/week";
 import Image from "next/image";
 import Link from "next/link";
 import { SignupLink } from "@/components/ordilo/marketing/signup-link";
@@ -24,7 +26,7 @@ import {
   serializeJsonLd,
   SITE_URL,
 } from "@/lib/marketing";
-import { guides } from "@/content/guides";
+import { guides, magazineFeatures } from "@/content/guides";
 
 const faqItems = [
   {
@@ -50,7 +52,7 @@ const faqItems = [
   {
     question: "Wie nutze ich Ordilo über WhatsApp?",
     answer:
-      "Wenn WhatsApp für dich freigeschaltet ist, verbindest du deine Nummer in den Familieneinstellungen von Ordilo. Danach kannst du Fragen als Text oder Sprachnachricht schicken. Du kannst den Zugriff dort jederzeit wieder entziehen. Bereits gesendete Nachrichten bleiben im Chat.",
+      "Öffne über „Ordilo auf WhatsApp ausprobieren“ den Chat und sende die vorbereitete Nachricht. Für Mias Woche brauchst du kein Konto. Für eigene Termine und Nachrichten verbindest du deine Nummer in den Familieneinstellungen von Ordilo. Danach kannst du Fragen als Text oder Sprachnachricht schicken. Du kannst den Zugriff dort jederzeit wieder entziehen. Bereits gesendete Nachrichten bleiben im Chat.",
   },
   {
     question: "Wie weit im Voraus kann mich Ordilo per WhatsApp erinnern?",
@@ -110,8 +112,6 @@ const comparisonRows = [
     ordilo: "Ja, du bestätigst Beträge und Termine",
   },
 ] as const;
-
-const FEATURED_GUIDE_COUNT = 6;
 
 const structuredData = {
   "@context": "https://schema.org",
@@ -188,33 +188,42 @@ export function LandingPage() {
           </SignupLink>
         </header>
 
-        <section className="grid items-center gap-8 pb-12 pt-6 sm:pb-20 lg:grid-cols-[1.06fr_1fr] lg:gap-10 lg:pt-8">
+        <section className="grid items-center gap-8 pb-12 pt-4 sm:pb-20 lg:grid-cols-[1.06fr_1fr] lg:gap-10 lg:pt-8">
           <div className="mx-auto max-w-xl text-center lg:mx-0 lg:text-left">
             <h1 className="family-display text-[min(11.9vw,4.6rem)] lg:text-[min(6.25vw,4.9rem)]">
               Du musst nicht <br />
               an alles <em>denken.</em>
             </h1>
             <p className="mx-auto mt-5 max-w-[26rem] text-pretty text-[17px] leading-[1.46] text-[#3d504c] sm:text-xl lg:mx-0 lg:mt-7">
-              Ordilo ist eure Familienhilfe in WhatsApp. Sie merkt sich Termine,
-              erinnert euch und findet Ideen fürs Wochenende.
+              Eure Familienhilfe in WhatsApp. Ordilo merkt sich Termine,
+              erinnert euch und sucht im Netz nach Ausflugsideen.
             </p>
             <div className="mt-6 flex flex-wrap items-center justify-center gap-x-5 gap-y-1 lg:mt-8 lg:justify-start">
               <a
-                href="#verbinden"
+                href="/api/whatsapp/start"
                 data-testid="landing-cta-hero"
                 className="family-action"
               >
                 <MessageCircle className="size-5" aria-hidden="true" />
-                WhatsApp einrichten
+                Ordilo auf WhatsApp ausprobieren
               </a>
               <a
                 href="#whatsapp"
                 className="focus-ring inline-flex min-h-11 items-center gap-1 text-[15px] font-semibold text-[#153e35] hover:underline sm:text-base"
               >
-                Demo starten
+                Mias Woche ansehen
                 <ArrowRight aria-hidden="true" className="size-4 rotate-45" />
               </a>
             </div>
+            <p className="mt-2 text-sm leading-relaxed text-[#536861]">
+              Ohne Konto loslegen.{" "}
+              <a
+                href="#verbinden"
+                className="focus-ring underline underline-offset-4"
+              >
+                So geht’s
+              </a>
+            </p>
           </div>
           <AgentPreview />
         </section>
@@ -222,18 +231,19 @@ export function LandingPage() {
         <section
           id="whatsapp"
           aria-labelledby="whatsapp-heading"
-          className="scroll-mt-4"
+          className="family-band scroll-mt-4 bg-[#eef4e9]"
         >
-          <AgentDemo />
+          <FamilyWeek />
         </section>
 
-        <section id="dokumente" className="mx-auto max-w-5xl py-16 lg:py-24">
+        <MentalLoad />
+        <section id="dokumente" className="mx-auto max-w-5xl pb-16 lg:pb-24">
           <h2 className="family-display mx-auto max-w-xl text-center text-4xl sm:text-5xl">
-            Der Zettel ganz unten im Schulranzen.
+            Ein Foto reicht.
           </h2>
           <p className="mx-auto mt-4 max-w-md text-balance text-center text-lg text-[#3d504c]">
-            Die Klassenfahrt ist erst im Juni. Die Unterschrift braucht die
-            Schule schon am{" "}
+            Der Ausflug ist erst im Juni. Die Schule braucht die Unterschrift
+            schon am{" "}
             <em className="school-deadline relative whitespace-nowrap not-italic">
               Freitag.
               <svg
@@ -316,26 +326,29 @@ export function LandingPage() {
                 id="setup-heading"
                 className="family-display text-4xl sm:text-5xl"
               >
-                So kommt Ordilo in euren Chat.
+                Und jetzt eure Familie.
               </h2>
-              <SignupLink className="focus-ring press-scale mt-6 inline-flex min-h-12 items-center gap-2 rounded-full bg-[#fffdf8] px-6 font-semibold text-[#153e35] hover:bg-white">
-                Im Browser starten{" "}
+              <Link
+                href={settingsPath}
+                className="focus-ring press-scale mt-6 inline-flex min-h-12 items-center gap-2 rounded-full bg-[#fffdf8] px-6 font-semibold text-[#153e35] hover:bg-white"
+              >
+                Familienkonto verbinden{" "}
                 <ArrowRight className="size-4" aria-hidden="true" />
-              </SignupLink>
+              </Link>
             </div>
             <div>
               <ol className="list-decimal space-y-3 pl-5 leading-relaxed marker:font-semibold marker:text-[#bcdfc9]">
                 <li>
-                  Melde dich bei Ordilo an. Öffne in den Familieneinstellungen
-                  „Verbindungen anzeigen“.
+                  Öffne WhatsApp und schick die vorbereitete Nachricht ab. Für
+                  Mias Woche brauchst du kein Konto.
                 </li>
                 <li>
-                  Wenn WhatsApp freigeschaltet ist, tippe auf „WhatsApp
-                  verbinden“ und sende den Code im Chat.
+                  Für deine Familie folgst du dem Link im Chat. Melde dich bei
+                  Ordilo an und wähle „WhatsApp verbinden“.
                 </li>
                 <li>
-                  Aktualisiere die Liste, prüfe deine Nummer und wähle, was
-                  Ordilo nutzen darf.
+                  Sende den Code im Chat. Prüfe deine Nummer im Browser und
+                  entscheide, was Ordilo nutzen darf.
                 </li>
               </ol>
               <Link
@@ -412,9 +425,6 @@ export function LandingPage() {
                 Kostenlos im App Store laden{" "}
                 <ArrowRight className="size-4" aria-hidden="true" />
               </a>
-              <p className="mt-2 text-sm text-[#52615e]">
-                Echte App-Ansichten mit erfundenen Beispieldaten.
-              </p>
             </div>
             <AppGallery
               captions={[
@@ -589,10 +599,10 @@ export function LandingPage() {
             id="ratgeber-heading"
             className="family-display text-4xl sm:text-5xl"
           >
-            Ratgeber für Familien
+            Das Familienmagazin
           </h2>
           <ul className="mt-6 grid gap-x-12 md:grid-cols-2">
-            {guides.slice(0, FEATURED_GUIDE_COUNT).map((guide) => (
+            {magazineFeatures.map((guide) => (
               <li key={guide.slug} className="border-t border-[#153e35]/15">
                 <Link
                   href={`/ratgeber/${guide.slug}`}
@@ -624,22 +634,22 @@ export function LandingPage() {
                 Nachricht reicht. Ordilo merkt sich die neue Zeit von selbst.
               </p>
               <a
-                href="#verbinden"
+                href="/api/whatsapp/start"
                 className="family-action mt-6"
                 data-testid="landing-cta-bottom"
               >
-                WhatsApp einrichten{" "}
+                Auf WhatsApp ausprobieren{" "}
                 <ArrowRight className="size-4" aria-hidden="true" />
               </a>
             </div>
-            <div className="relative mx-auto aspect-[1.45] w-full max-w-[25rem] overflow-hidden mix-blend-multiply md:order-first">
+            <div className="relative mx-auto aspect-[1.25] w-full max-w-[25rem] overflow-hidden mix-blend-multiply md:order-first">
               <Image
-                src="/ordilo-familie.webp"
+                src="/ordilo-schlaf.webp"
                 alt=""
-                width={1254}
-                height={1254}
+                width={760}
+                height={760}
                 sizes="(min-width: 480px) 400px, 90vw"
-                className="absolute inset-x-0 bottom-0 w-full"
+                className="absolute inset-x-0 -bottom-[10%] w-full"
               />
             </div>
           </div>
@@ -702,7 +712,7 @@ export function LandingPage() {
 
 function AgentPreview() {
   return (
-    <figure className="relative -mx-5 aspect-[1/1.03] sm:mx-auto sm:aspect-[1/1.1] sm:w-full sm:max-w-xl">
+    <figure className="relative -mx-5 aspect-[1/.91] sm:mx-auto sm:aspect-[1/1.1] sm:w-full sm:max-w-xl">
       <Image
         src="/ordilo-huckepack.webp"
         alt="Ein Vater trägt seine lachende Tochter mit gelbem Rucksack huckepack."
@@ -730,7 +740,8 @@ function AgentPreview() {
             <strong>Ordilo</strong>
             <span className="text-xs text-[#52615e]">jetzt</span>
           </span>
-          Heute um 15 Uhr ist Schwimmen. Die Brille liegt im gelben Rucksack.
+          Morgen ist Waldtag. Ab 10 Uhr soll es regnen. Pack Mia die
+          Gummistiefel ein.
         </span>
       </figcaption>
     </figure>

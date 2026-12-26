@@ -66,7 +66,7 @@ Das Entfernen einer Notiz löscht keine bereits gesendeten WhatsApp-Nachrichten.
   {
     slug: "ausflug-mit-kindern-whatsapp",
     topic: "Ausflüge planen",
-    title: "Ausflug mit Kindern per WhatsApp planen",
+    title: "Familienausflüge mit KI in WhatsApp planen",
     description:
       "Was machen wir am Samstag bei Regen? So lässt du Ordilo im Internet nach Ausflügen suchen und vergleichst Anfahrt, Eintritt und Öffnungszeiten.",
     updated: "2026-12-26",
@@ -77,6 +77,8 @@ Das Entfernen einer Notiz löscht keine bereits gesendeten WhatsApp-Nachrichten.
         id: "frage",
         title: "Was schreibe ich, wenn der geplante Ausflug ins Wasser fällt?",
         body: `Freitagabend, für Samstag ist Dauerregen angesagt. Der Spielplatz fällt aus. Um 15 Uhr kommt Besuch, um 14 Uhr möchtet ihr wieder zu Hause sein. Mit dieser Frage hat Ordilo genug Anhaltspunkte für eine erste Auswahl.
+
+Wenn sich das Wetter ändert, kannst du im selben Chat nachlegen. **„Mia möchte immer noch Sterne sehen. Für Samstag ist jetzt Regen angesagt. Such bitte eine Vorstellung für Siebenjährige in Hamburg und zeig mir die Seite des Veranstalters.“** Nenne den Tag mit Datum, wenn unklar ist, welches Wochenende gemeint ist. Einen automatischen Wetteralarm richtest du damit nicht ein.
 
 **„Such im Internet zwei Ausflüge für Kinder in Hamburg bei Regen. Wir starten Samstag um 10 Uhr am Hauptbahnhof und wollen um 14 Uhr zurück sein. Was würdest du mit Bus und Bahn nehmen?“**
 
@@ -185,7 +187,9 @@ Probiert es eine Woche mit einem Vorgang. Kann die zweite Person am Freitag sage
       {
         id: "vorher",
         title: "Was gebe ich schon mit dem ersten Klick frei?",
-        body: `Die Verknüpfung beginnt in deinem eigenen Ordilo-Konto. Starte sie selbst und verwende den vorbereiteten Chat. Sobald du den Code abschickst, verarbeitet WhatsApp (Meta) deine Nummer, die Nachricht und Versanddaten. Ordilo ordnet damit die Nummer deiner Anfrage zu.
+        body: `Über „Ordilo auf WhatsApp ausprobieren“ öffnest du den Chat. Wenn du die vorbereitete Nachricht sendest, kannst du Mias Woche ohne Konto durchspielen. WhatsApp verarbeitet dabei schon deine Nummer und die Nachricht. Die Geschichte verwendet feste Antworten. Schick noch keine persönlichen Daten. Für den Einstieg im Browser kannst du [Mias Woche direkt auf der Seite öffnen](/#whatsapp).
+
+Die Verknüpfung für deine Familie beginnt im eigenen Ordilo-Konto. Starte sie selbst und verwende den vorbereiteten Chat. Sobald du den Code abschickst, verarbeitet WhatsApp (Meta) deine Nummer, die Nachricht und Versanddaten. Ordilo ordnet damit die Nummer deiner Anfrage zu.
 
 **Wenn die Nummer nicht stimmt oder du die Anfrage nicht selbst gestartet hast, gib sie nicht frei.** Gerade auf einem gemeinsam genutzten Gerät lohnt sich der zweite Blick. Gib den Verbindungscode nicht an andere weiter.`,
       },

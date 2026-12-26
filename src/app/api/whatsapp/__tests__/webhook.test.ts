@@ -303,3 +303,22 @@ it("checks for waiting questions immediately after completing learning", async (
     expect(rpc.mock.calls.map(([name]) => name)).toEqual(["wa_claim_job", "wa_claim_job"]);
   } finally { learn.mockRestore(); }
 });
+
+it.each([null,id])("isolates Mia's week from real family data, binding=%s",async binding=>{
+  const {greeting}=await import("@/lib/whatsapp/week");
+  const config=whatsappConfig()!;
+  const send=vi.fn().mockResolvedValue(Response.json({messages:[{id:"sent"}]}));
+  vi.stubGlobal("fetch",send);
+  const common={id:1,subject:digest(config,"sender",number),binding,event_key:"e",lease:id,received_at:new Date().toISOString()};
+  const queue=[{...common,phase:"inbox",payload:seal(config,"inbox:e",{command:"text",text:greeting,to:number})}];
+  rpc.mockImplementation((name,args)=>{
+    if(name==="wa_claim_job")return {data:queue.shift()};
+    if(name==="wa_authority")return {data:binding?{actor:id,family:id,scopes:["tasks.read"]}:null};
+    if(args.outcome==="outbox")queue.push({...common,phase:"outbox",payload:args.content});
+    return {data:true};
+  });
+  await drainWhatsApp({rpc} as never);
+  expect(send).toHaveBeenCalledOnce();
+  expect(JSON.parse(send.mock.calls[0][1].body).interactive.body.text).toContain("Mia und ihre Familie");
+  expect(rpc.mock.calls.map(([name])=>name)).not.toContain("wa_memory_read");
+});

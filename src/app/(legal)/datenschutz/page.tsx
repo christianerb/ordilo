@@ -222,11 +222,16 @@ export default function DatenschutzPage() {
 
       <Section title="5a. Wenn du WhatsApp verbindest">
         <p>
-          WhatsApp ist freiwillig. Schon wenn du den Code schickst, verarbeitet
+          WhatsApp ist freiwillig. Schon wenn du die erste Nachricht schickst, verarbeitet
           WhatsApp (Meta) deine Nummer, die Nachricht und Angaben zum Versand.
           Ordilo nutzt die WhatsApp Cloud API, um deine Nummer zuzuordnen,
           Nachrichten zu empfangen und dir zu antworten. Für WhatsApp selbst
           gelten die <a className="text-primary underline" href="https://www.whatsapp.com/legal/privacy-policy-eea">Datenschutzhinweise von WhatsApp</a>.
+        </p>
+        <p>
+          Mias Woche kannst du ohne Konto im Chat durchspielen. Die Antworten sind
+          vorgegeben. Deine Auswahl wird dabei nicht ins Familiengedächtnis
+          übernommen. Schick persönliche Angaben erst nach der Verbindung.
         </p>
         <p>
           Mit der Lesefreigabe kann Ordilo euch Aufgaben im Chat zeigen. Mit

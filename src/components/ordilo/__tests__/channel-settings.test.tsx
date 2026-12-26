@@ -46,3 +46,19 @@ it("explains WhatsApp sharing before linking and before granting read access", a
   expect(screen.getByText("Freigeben")).toBeDisabled();
   expect(screen.getByText(/Stopp/)).toBeInTheDocument();
 });
+
+it("opens the connections list from WhatsApp without requesting a code or granting access", async () => {
+  const id = "660e8400-e29b-41d4-a716-446655440001";
+  const request = vi.fn().mockResolvedValue(Response.json({ whatsappEnabled: true, connections: [] }));
+  vi.stubGlobal("fetch", request);
+  const original = window.location.href;
+  try {
+    window.history.replaceState(null, "", "/familie/einstellungen?whatsapp=1");
+    render(<ChannelSettings familyId={id} />);
+    expect(await screen.findByText("WhatsApp verbinden")).toBeEnabled();
+    expect(request).toHaveBeenCalledOnce();
+    expect(request).toHaveBeenCalledWith("/api/connections?familyId=" + id, { cache: "no-store" });
+  } finally {
+    window.history.replaceState(null, "", original);
+  }
+});

@@ -9,8 +9,8 @@ describe("LandingPage", () => {
     render(<LandingPage />);
 
     const cta = screen.getByTestId("landing-cta-hero");
-    expect(cta.textContent).toContain("WhatsApp einrichten");
-    expect(cta.getAttribute("href")).toBe("#verbinden");
+    expect(cta.textContent).toContain("Ordilo auf WhatsApp ausprobieren");
+    expect(cta.getAttribute("href")).toBe("/api/whatsapp/start");
     expect(
       screen
         .getByRole("link", { name: "Kostenlos im App Store laden" })
@@ -18,71 +18,53 @@ describe("LandingPage", () => {
     ).toBe(APP_STORE_URL);
     expect(
       screen
-        .getByRole("link", { name: "Im Browser starten" })
+        .getByRole("link", { name: "Familienkonto verbinden" })
         .getAttribute("href"),
-    ).toMatch(/^\/login(\?|$)/);
+    ).toBe("/familie/einstellungen?whatsapp=1");
   });
 
-  it("introduces the agent and shows interactive WhatsApp examples", () => {
+  it("follows Mia through one week and keeps the selected interest for Friday", () => {
     const { container } = render(<LandingPage />);
+    const click = (name: string) =>
+      fireEvent.click(screen.getByRole("button", { name }));
     expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(
       /nicht\s*an alles/,
     );
-    expect(screen.getByText("Demo starten").getAttribute("href")).toBe(
+    expect(screen.getByText("Mias Woche ansehen").getAttribute("href")).toBe(
       "#whatsapp",
     );
-    expect(
-      screen.getByText(/Mia hat jetzt donnerstags/, {
-        selector: "#whatsapp p",
-      }),
-    ).toBeDefined();
-    fireEvent.click(screen.getByRole("button", { name: "Eine Woche später" }));
-    expect(screen.getByText("Donnerstags um 15 Uhr.")).toBeDefined();
-    fireEvent.click(screen.getByRole("button", { name: "Nächstes Beispiel" }));
-    fireEvent.click(
-      screen.getByRole("button", { name: "Später am Nachmittag" }),
+    expect(container.textContent).not.toMatch(
+      /Demo starten|Beispielchat|Beispieldaten/,
     );
-    expect(screen.getByText(/Hast du schon unterschrieben/)).toBeDefined();
-    fireEvent.click(screen.getByRole("button", { name: "Nächstes Beispiel" }));
-    expect(screen.getByText(/Miniatur Wunderland/)).toBeDefined();
-    fireEvent.click(screen.getByRole("button", { name: "Noch eine Idee?" }));
-    expect(screen.getByText(/Planetarium im Stadtpark/)).toBeDefined();
-    fireEvent.click(screen.getByRole("button", { name: "Nächstes Beispiel" }));
-    expect(screen.getByText("Morgenbriefing an um 7:30")).toBeDefined();
-    fireEvent.click(screen.getByRole("button", { name: "Nächstes Beispiel" }));
-    expect(screen.getByText(/vor der Turnhalle/)).toBeDefined();
-    fireEvent.click(screen.getByRole("button", { name: "Nächstes Beispiel" }));
-    expect(screen.getByText(/Soll ich dich heute um 14:30/)).toBeDefined();
-    expect(
-      screen.getByText("Erinnerungen richtig einstellen").getAttribute("href"),
-    ).toBe("/ratgeber/whatsapp-erinnerung-einstellen");
+    expect(screen.getByText(/Waldtag der Klasse/)).toBeDefined();
+    click("Ja, erinner mich");
+    expect(screen.getByText(/Denk an deine Unterschrift/)).toBeDefined();
+    click("Weiter zum Mittwoch");
+    click("Tiere");
+    expect(screen.getByText(/Wildgehege/)).toBeDefined();
+    click("Weiter zum Freitag");
+    expect(screen.getByText(/Walskelett/)).toBeDefined();
+    click("Zum vorherigen Tag");
+    click("Zum vorherigen Tag");
+    click("Sterne");
+    click("Weiter zum Freitag");
+    expect(screen.getByText(/Planetarium Hamburg/)).toBeDefined();
+    expect(screen.queryByText(/Walskelett/)).toBeNull();
+    click("Woche von vorn");
+    expect(screen.getByText(/Waldtag der Klasse/)).toBeDefined();
     expect(container.querySelectorAll("#dokumente img")).toHaveLength(3);
-    expect(container.querySelector(".landing-wordmark")).not.toBeNull();
   });
 
-  it("carries the chosen swim time into the follow-up and the morning summary", () => {
-    render(<LandingPage />);
+  it("allows pausing and replaying the mental load sequence", () => {
+    const { container } = render(<LandingPage />);
     const click = (name: string) =>
       fireEvent.click(screen.getByRole("button", { name }));
-    fireEvent.change(screen.getByLabelText("Uhrzeit fürs Schwimmen"), {
-      target: { value: "17" },
-    });
-    expect(
-      screen.getByLabelText("Uhrzeit fürs Schwimmen").closest("p")?.textContent,
-    ).toContain("donnerstags um 17 Uhr");
-    click("Eine Woche später");
-    expect(screen.getByText("Donnerstags um 17 Uhr.")).toBeDefined();
-    fireEvent.change(screen.getByLabelText("Uhrzeit fürs Schwimmen"), {
-      target: { value: "16" },
-    });
-    expect(screen.queryByText("Donnerstags um 17 Uhr.")).toBeNull();
-    fireEvent.change(screen.getByLabelText("Chatbeispiel auswählen"), {
-      target: { value: "3" },
-    });
-    click("Am nächsten Morgen");
-    expect(screen.getByText(/Heute um 16 Uhr hat Mia Schwimmen/)).toBeDefined();
-    click("Nochmal ansehen");
-    expect(screen.queryByText(/Heute um 16 Uhr/)).toBeNull();
+    click("Gedanken anhalten");
+    expect(container.querySelector(".thought-sequence.paused")).not.toBeNull();
+    click("Gedanken fortsetzen");
+    fireEvent.animationEnd(screen.getByText("Ordilo denkt mit."));
+    click("Gedanken wiederholen");
+    expect(container.querySelector(".thought-sequence.paused")).toBeNull();
   });
 
   it("keeps visible FAQs consistent with their structured answers", () => {
@@ -165,7 +147,7 @@ describe("LandingPage", () => {
   it("repeats the CTA at the bottom", () => {
     render(<LandingPage />);
     expect(screen.getByTestId("landing-cta-bottom").getAttribute("href")).toBe(
-      "#verbinden",
+      "/api/whatsapp/start",
     );
   });
 
@@ -181,9 +163,6 @@ describe("LandingPage", () => {
     expect(
       screen.getAllByRole("img", { name: /^Ordilo/ }).length,
     ).toBeGreaterThanOrEqual(4);
-    expect(
-      screen.getByText("Echte App-Ansichten mit erfundenen Beispieldaten."),
-    ).toBeDefined();
   });
 
   it("keeps the app gallery caption, controls and video in sync after a swipe", () => {

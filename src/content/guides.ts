@@ -1,3 +1,4 @@
+import { covers, magazine } from "./magazine";
 import { agentGuides } from "./agent-guides";
 import { listicleGuides } from "./listicle-guides";
 import { expandedGuides } from "./expanded-guides";
@@ -19,6 +20,7 @@ export interface Guide {
 }
 
 export const guides: Guide[] = [
+  ...magazine,
   ...agentGuides,
   {
     slug: "papierkram-organisieren-familie",
@@ -284,3 +286,5 @@ Zum Start genügt ein unkritischer Beispielbrief. Scanne ihn, suche ihn erneut u
 export function getGuide(slug: string): Guide | undefined {
   return guides.find((guide) => guide.slug === slug);
 }
+
+export const magazineFeatures = Object.keys(covers).map(slug => getGuide(slug)!);

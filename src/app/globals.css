@@ -1412,3 +1412,86 @@
     }
   }
 }
+
+/* The story also works without scroll timelines or motion. */
+.family-page .family-action { max-width: 100%; padding-block: .65rem; }
+.story-eyelid {
+  position: absolute;
+  left: 41.9%;
+  top: 43.1%;
+  width: 3%;
+  height: 3.3%;
+  border-radius: 50%;
+  background: #368b86;
+  border-bottom: 1.5px solid #163a35;
+  opacity: 0;
+}
+.thought-lines em:not(:first-child), .thoughts button { display: none; }
+.thought-sequence > p { grid-row: 2; margin-top: 1em; }
+
+@media (width < 23rem) {
+  .family-page .family-action { font-size: 14px; padding-inline: .75rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .story-eyelid { animation: elephant-blink 4.8s 2; }
+  @keyframes elephant-blink {
+    0%, 42%, 46%, 100% { opacity: 0; }
+    43%, 45% { opacity: 1; }
+  }
+  .story-picture { animation: landing-app-reveal 350ms var(--ease-out) backwards; }
+  .story-picture img, .school-step img { transition: scale .32s var(--ease-out); }
+  @media (hover: hover) {
+    .story-picture:not(:has(.story-eyelid)):hover img, .school-step:hover img { scale: 1.035; }
+  }
+  .story-in, .story-out {
+    animation: bubble-in .34s var(--ease-out) backwards;
+    transform-origin: top right;
+  }
+  .story-in { transform-origin: top left; }
+  .story-out + .story-in { animation-delay: .68s; }
+  @keyframes bubble-in {
+    from { transform: translateY(8px) scale(.97); opacity: 0; }
+    to { transform: none; opacity: 1; }
+  }
+  @supports (animation-timeline: view()) {
+    .story-letter {
+      transform-origin: top center;
+      animation: unfold-letter linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 35%;
+    }
+    @keyframes unfold-letter {
+      from { transform: perspective(350px) rotateX(-76deg); }
+      to { transform: perspective(350px) rotateX(0deg); }
+    }
+    .family-page {
+      animation: paper-tint linear both;
+      animation-timeline: scroll(root);
+    }
+    @keyframes paper-tint {
+      0%, 55%, 100% { background-color: #fffdf8; }
+      22% { background-color: #fff7eb; }
+      78% { background-color: #f5f8ef; }
+    }
+  }
+  .thoughts button { display: grid; }
+  .thought-lines em:not(:first-child) { display: block; }
+  .thought-sequence > p { grid-row: 1; margin: 0; animation: answer-thought 10s both; }
+  .thought-question { animation: release-thought 10s both; }
+  .thought-lines em { animation: change-thought 3.25s both; }
+  .thought-lines em:nth-child(2) { animation-delay: 3s; }
+  .thought-lines em:nth-child(3) { animation-delay: 6s; }
+  .thought-lines em:first-child { animation-name: first-thought; }
+  .thoughts:not(.in-view) .thought-sequence *, .thought-sequence.paused * { animation-play-state: paused; }
+  @keyframes first-thought { 0%, 87% { opacity: 1; } 100% { opacity: 0; } }
+  @keyframes change-thought {
+    0% { opacity: 0; transform: translateY(6px); }
+    14%, 87% { opacity: 1; transform: none; }
+    100% { opacity: 0; transform: translateY(-4px); }
+  }
+  @keyframes release-thought { 0%, 88% { opacity: 1; } 92%,100% { opacity: 0; } }
+  @keyframes answer-thought {
+    0%, 92% { opacity: 0; transform: translateY(8px); }
+    100% { opacity: 1; transform: none; }
+  }
+}

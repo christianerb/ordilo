@@ -83,3 +83,16 @@ describe("public guide publication", () => {
     expect(JSON.parse(serialized)).toEqual(input);
   });
 });
+
+it("links each illustrated magazine feature to published articles and sources", async () => {
+  const { magazineFeatures, getGuide } = await import("../guides");
+  expect(magazineFeatures).toHaveLength(7);
+  for (const article of magazineFeatures) {
+    expect(article.sources.length).toBeGreaterThan(0);
+    for (const section of article.sections) {
+      for (const [,slug] of section.body.matchAll(/\]\(\/ratgeber\/([\w-]+)\)/g)) {
+        expect(getGuide(slug),slug).toBeDefined();
+      }
+    }
+  }
+});
