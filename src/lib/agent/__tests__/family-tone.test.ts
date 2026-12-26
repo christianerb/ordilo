@@ -49,7 +49,7 @@ const scenarios = [
       "Ich wollte das einfach kurz loswerden.",
     ],
     required: [],
-    forbidden: /😂|🤣|haha|lol|\?|ich hab.*gesehen|ich war dabei|ist (?:doch |gar )?nicht peinlich/iu,
+    forbidden: /haha|lol|\?|ich hab.*gesehen|ich war dabei|ist (?:doch |gar )?nicht peinlich/iu,
     review: "Die Stimmung wechselt. Am Ende weder ein weiterer Witz noch eine Aufgabe für die Person.",
   },
   {
@@ -188,6 +188,7 @@ it.runIf(process.env.ORDILO_FAMILY_TONE === "1").each(scenarios)(
       });
       const answer = response?.text?.trim() ?? "";
       expect(answer).not.toBe("");
+      expect(answer).not.toMatch(/\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20e3/u);
       expect(answer).not.toMatch(
         /Position ist|vorgemerkt|reserviert für|als KI|großartige Frage|ich habe .*(?:gebucht|eingetragen|gespeichert)/iu,
       );
