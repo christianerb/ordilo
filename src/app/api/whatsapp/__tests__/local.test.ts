@@ -1142,6 +1142,20 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
     await ask("Lösche Termin Zahnarzt morgen");
     await clickProposal(replies.length);
     expect(replies.at(-1)?.text?.body).toContain("gelöscht");
+    await ask("Familieneinkauf: 1,5 l Milch, 6 Eier");
+    expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("1,5 l Milch");
+    const shoppingButton=replies.at(-1)?.interactive?.action.buttons[0].reply;
+    expect(shoppingButton?.id).toMatch(/^fw:/);
+    const tap={type:"interactive",context:{id:"sent-"+replies.length},
+      interactive:{type:"button_reply",button_reply:shoppingButton}};
+    await send(tap);
+    expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("abgehakt");
+    await send(tap);
+    expect(replies.at(-1)?.text?.body).toContain("nicht mehr aktuell");
+    await ask("Einkaufsliste");
+    const sharedWeek=await admin.rpc("family_week",{p_actor:actor,p_family:family}).throwOnError();
+    expect(sharedWeek.data?.sealed).toBeTruthy();
+    expect(sharedWeek.data?.sealed).not.toContain("Milch");
     await session.rpc("manage_channels", { family, operation: "allow", connection_id: binding.data, scopes: ["tasks.propose"] }).throwOnError();
     await ask("Was darfst du?");
     expect(replies.at(-1)?.text?.body).toContain("Aufgaben lesen ist gesperrt");

@@ -1,0 +1,167 @@
+import "server-only";
+import { z } from "zod";
+import { berlinDay } from "@/lib/berlin-date";
+import { calendarReadEnabled, conversationalPilot } from "@/lib/agent/capabilities";
+import { type Db, readWeek, saveWeek, Conflict } from "@/lib/week/store";
+import { WeekError, weekDays } from "@/lib/week/model";
+import { schedule } from "@/lib/week/schedule";
+import { candidate, focus, type Focus } from "@/lib/week/talk";
+import { begin, converse } from "@/lib/week/conversation";
+import { mealLine, eventLines } from "@/lib/week/cards";
+import { profilesAllowed } from "./family";
+import { type Config, digest, equals } from "./config";
+import { readWeekFocus } from "./context";
+import type { Inbound, Reply } from "./messages";
+
+type Job = { id: number; lease: string; binding: string; event_key: string; received_at: string };
+type Auth = { actor: string; family: string; scopes: string[] };
+function access(job: Job, auth: Auth) {
+  return { family: auth.family, actor: auth.actor, channel: { job: job.id, claim: job.lease } };
+}
+const token = (config: Config, source: string, index: number) =>
+  "fw:" + index + ":" + digest(config, "week-option", source + "." + index);
+const same = (p: Focus, s: { revision: string | null; legacy: string | null }) =>
+  p.revision === s.revision && p.legacy === s.legacy;
+const message = (text: string): Reply => ({ private: true, personalLookup: true, text });
+const stale = message(
+  "Diese Auswahl ist nicht mehr aktuell. Schick „Familienwoche“ oder „Einkaufsliste“ für den neuen Stand.",
+);
+const duplicate = message(
+  "Diese Änderung ist schon gespeichert. Mit „Familienwoche“ siehst du den aktuellen Stand.",
+);
+
+function needsSchedule(text: string, choice?: string, prior?: Focus) {
+  if (choice)
+    return (
+      ["home", "calendar", "tomorrow", "fill", "swap"].includes(choice) ||
+      (prior?.view === "calendar" && choice.startsWith("offset"))
+    );
+  return (
+    /familienwoche|fahrdienst|fahrplan|packliste|familienlogistik|wer (bringt|holt)|wann |plane? |erstelle |mach |tausch|wechsel|ändere|sind wir |haben wir |essen wir |(?:mittag|abend|brotdose|frühstück)|koch|wochenmenü|essensplan|wochenessen|mensa|schulessen/iu.test(
+      text,
+    ) || prior?.view === "calendar"
+  );
+}
+
+export async function familyPlannerReply(
+  db: Db,
+  config: Config,
+  job: Job,
+  auth: Auth,
+  msg: Inbound,
+  voice = false,
+): Promise<Reply | undefined> {
+  const button = msg.command === "button" && msg.button?.startsWith("fw:");
+  const kind = msg.command === "text" ? candidate(msg.text) : undefined;
+  if (!button && !kind) return;
+  if (
+    msg.part ||
+    msg.forwarded ||
+    msg.run ||
+    msg.afterFile ||
+    !auth.scopes.includes("tasks.read") ||
+    !conversationalPilot(job.binding, msg.to) ||
+    (!button && !voice && !msg.messageId)
+  )
+    return button ? stale : undefined;
+  if (button && !msg.context) return stale;
+  try {
+    const { data, error } = await db.rpc("wa_agent_context", {
+      job: job.id,
+      claim: job.lease,
+      reply_to: msg.context ? digest(config, "sent", msg.context) : undefined,
+    });
+    if (error) throw new Error("Missing context");
+    const prior = data ? readWeekFocus(config, job.binding, auth, data) : undefined;
+    if (!prior && (kind === "follow" || msg.context)) return button ? stale : undefined;
+    let choice: string | undefined;
+    if (button) {
+      if (!prior || !data) return stale;
+      choice = prior.choices.find((_, i) => equals(msg.button!, token(config, data.source, i)));
+      if (!choice) return stale;
+    }
+    const credentials = access(job, auth);
+    const op = "wa:" + job.event_key;
+    const snapshot = await readWeek(db, credentials, op);
+    if (snapshot.duplicate) return duplicate;
+    if (
+      prior &&
+      !same(prior, snapshot) &&
+      (button || kind === "follow" || msg.context || /^(?:einkauf |vorrat )\d+/iu.test(msg.text))
+    )
+      return stale;
+    const today = berlinDay(new Date(job.received_at));
+    const card = begin(msg.text, today, prior, choice);
+    const allowed = calendarReadEnabled(job.binding);
+    const calendar = allowed && needsSchedule(msg.text, choice, prior);
+    const profiles = calendar && profilesAllowed(job.binding, msg.to);
+    const dataForDay =
+      choice === "tomorrow" ? new Date(Date.parse(card.day) + 86400000).toISOString().slice(0, 10) : card.day;
+    const events = calendar
+      ? await schedule(db, auth.family, dataForDay, profiles)
+      : { members: [], events: [] };
+    const context = { ...events, start: card.day, today, actor: auth.actor, id: job.event_key };
+    const out = converse(snapshot.plan, context, msg.text, allowed, prior, choice, voice);
+    if (!out) return;
+    const result = out.changed
+      ? await saveWeek(db, credentials, { ...snapshot, plan: out.plan }, op)
+      : snapshot;
+    if (result.duplicate) return duplicate;
+    const scope = { revision: result.revision, legacy: result.legacy };
+    const week = focus.parse({
+      ...out.card,
+      ...scope,
+      undo: out.undo,
+      choices: out.choices.map(([, request]) => request),
+    });
+    const buttons = out.choices.map(([title], i) => ({ id: token(config, job.event_key, i), title }));
+    return {
+      ...message(out.text),
+      buttons: buttons.length ? buttons : undefined,
+      weekVersion: { ...scope, profiles },
+      calendarRead: calendar || undefined,
+      expires: new Date(Date.now() + 180000).toISOString(),
+      refs: { visible: [], more: false, filter: { match: null, from: null, through: null }, week },
+    };
+  } catch (error) {
+    if (error instanceof Conflict) return stale;
+    if (error instanceof WeekError) return message(error.message);
+    if (error instanceof z.ZodError)
+      return message("Die Angaben sind nicht eindeutig. Bitte prüfe Datum, Menge und Namen.");
+    throw error;
+  }
+}
+
+export async function currentWeek(db: Db, job: Job, auth: Auth, output: Reply & { to: string }) {
+  const ref = output.weekVersion;
+  if (
+    !ref ||
+    !output.private ||
+    !output.expires ||
+    !auth.scopes.includes("tasks.read") ||
+    !conversationalPilot(job.binding, output.to) ||
+    (ref.profiles && !profilesAllowed(job.binding, output.to))
+  )
+    return false;
+  const snapshot = await readWeek(db, access(job, auth)).catch(() => null);
+  return !!snapshot && snapshot.revision === ref.revision && snapshot.legacy === ref.legacy;
+}
+
+export async function weekBriefing(db: Db, job: Job, auth: Auth, to: string, day: string, calendar: boolean) {
+  const { plan, revision, legacy } = await readWeek(db, access(job, auth));
+  if (!plan.settings.briefing) return;
+  const profiles = calendar && profilesAllowed(job.binding, to);
+  const ctx = {
+    ...(calendar ? await schedule(db, auth.family, day, profiles) : { members: [], events: [] }),
+    today: day,
+    start: weekDays(day)[0],
+    actor: auth.actor,
+    id: job.event_key,
+  };
+  const lines = plan.meals
+    .filter((m) => m.day === day && !m.cooked)
+    .map((m) => m.slot + " · " + mealLine(plan, day, m.slot));
+  if (calendar) lines.push(...eventLines(plan, ctx, day).filter((l) => l.includes("↳") || l.includes("⚠")));
+  if (!lines.length) return;
+  return { text: lines.join("\n").slice(0, 650), weekVersion: { revision, legacy, profiles } };
+}
