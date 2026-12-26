@@ -50,6 +50,7 @@ export const replySchema = z.object({
   }).optional(),
   archiveMember: z.uuid().optional(),
   archiveDoc: z.uuid().optional(),
+  placeLookup: z.boolean().optional(),
   fileSearch: z.boolean().optional(),
   fileRef: z.uuid().optional(),
   statusFile: z.uuid().optional(),

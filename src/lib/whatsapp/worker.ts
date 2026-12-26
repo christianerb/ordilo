@@ -21,6 +21,7 @@ import { researchCommand } from "./background";
 import {proposalHint} from "./initiative";
 import { watchDispatch } from "@/lib/agent/watch";
 import { decideReminder, watchRequest, watchesEnabled } from "./reminders";
+import { placesAllowed, placesReply } from "./places";
 import { personalSourceReply, sourceStillLinked } from "./personal-sources";
 import { holidays } from "./holidays";
 import { documentRequest } from "@/lib/agent/document-plan";
@@ -157,6 +158,8 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
     capture(result.text);
     msg = { command: "text", text: result.text, to: msg.to, context: msg.context, forwarded:msg.forwarded };
   }
+  const place = await placesReply(client, job, msg, auth.scopes);
+  if (place) return place;
   const personalSource = await personalSourceReply(client, job, auth, msg);
   if (personalSource) return personalSource;
   if (msg.command === "text" && researchCommand(msg.text)) {
@@ -461,6 +464,8 @@ async function processJob(client: Backend, config: Config, job: Job) {
     if (output.private && !recipient) return drop("authorization");
     if (Date.now() >= Date.parse(job.received_at) + 86400000 - 10000) return drop("expired");
     if (output.expires && Date.parse(output.expires) <= Date.now()) return drop("expired");
+    if (output.placeLookup && (!output.private || !output.personalLookup || !output.expires ||
+        !await placesAllowed(client, job, output.to))) return drop("authorization");
     if (output.sourceRead && (!output.private || !output.personalLookup || !output.expires ||
         !await sourceStillLinked(client, job, output.to, output.sourceRead))) return drop("authorization");
     if (output.permissionStatus) {
