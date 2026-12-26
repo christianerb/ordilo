@@ -1305,31 +1305,6 @@
   }
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .landing-underline {
-    animation: ordilo-underline 520ms var(--ease-out) 250ms backwards;
-  }
-
-  @keyframes ordilo-underline {
-    from { clip-path: inset(0 100% 0 0); }
-    to { clip-path: inset(0); }
-  }
-
-  @supports (animation-timeline: view()) {
-    .landing-trail {
-      stroke-dasharray: 1;
-      animation: ordilo-draw linear both;
-      animation-timeline: view();
-      animation-range: entry 0% cover 35%;
-    }
-
-    @keyframes ordilo-draw {
-      from { stroke-dashoffset: 1; }
-      to { stroke-dashoffset: 0; }
-    }
-  }
-}
-
 .demo-typing {
   visibility: hidden;
 }
@@ -1382,4 +1357,58 @@
 .family-page .landing-wordmark::before,
 .family-page .landing-wordmark .ordilo-wordmark__sparkles {
   display: none;
+}
+
+.family-page .family-band {
+  margin-inline: calc(50% - 50vw);
+  padding-inline: max(20px, calc(50vw - 570px));
+}
+.family-band .family-display { color: inherit; }
+.family-page .family-action {
+  @apply focus-visible:outline-2 focus-visible:outline-offset-4 inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-[#153e35] px-5 text-[15px] font-semibold text-white hover:bg-[#275749] sm:min-h-14 sm:px-7 sm:text-base;
+}
+.family-link {
+  @apply min-h-11 items-center gap-2 font-semibold text-[#153e35] underline underline-offset-4 hover:text-[#276858] focus-visible:outline-2 focus-visible:outline-offset-4;
+}
+
+@media (width < 48rem) {
+  .family-comparison, .family-comparison tbody, .family-comparison tr {
+    display: block;
+  }
+  .family-comparison tr { padding-bottom: .75rem; }
+  .family-comparison th[scope="row"] { display: block; }
+  .family-comparison td {
+    display: grid;
+    grid-template-columns: 6.5rem 1fr;
+    column-gap: .5rem;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .family-page .family-action {
+    transition: background-color 180ms ease, transform 180ms ease;
+  }
+  .family-page .family-action:active { transform: scale(.98); }
+  @supports (animation-timeline: view()) {
+    .school-deadline path {
+      stroke-dasharray: 1;
+      animation: mark-deadline linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 25%;
+    }
+    .school-step img {
+      animation: school-arrival linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 29%;
+    }
+    @keyframes mark-deadline {
+      from { stroke-dashoffset: 1; }
+      to { stroke-dashoffset: 0; }
+    }
+    @keyframes school-arrival {
+      from { transform: translateY(14px); opacity: .6; }
+      to { transform: none; opacity: 1; }
+    }
+  }
 }

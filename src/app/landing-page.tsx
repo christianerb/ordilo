@@ -8,9 +8,8 @@ import {
   ChevronDown,
   MessageCircle,
   ArrowUpRight,
-  ShieldCheck,
 } from "lucide-react";
-import { OrdiloMascot } from "@/components/ordilo/mascot";
+import { AppGallery } from "@/components/ordilo/marketing/app-gallery";
 
 import { OrdiloWordmark } from "@/components/ordilo/ordilo-wordmark";
 
@@ -203,7 +202,7 @@ export function LandingPage() {
               <a
                 href="#verbinden"
                 data-testid="landing-cta-hero"
-                className="focus-ring press-scale inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-[#153e35] px-5 text-[15px] font-semibold text-white hover:bg-[#275749] sm:min-h-14 sm:px-7 sm:text-base"
+                className="family-action"
               >
                 <MessageCircle className="size-5" aria-hidden="true" />
                 WhatsApp einrichten
@@ -226,65 +225,39 @@ export function LandingPage() {
           className="scroll-mt-4"
         >
           <AgentDemo />
-          <div
-            id="verbinden"
-            className="mx-auto mt-14 max-w-2xl scroll-mt-8 border-t border-[var(--petrol)]/20 pt-9"
-          >
-            <h3 className="text-2xl font-semibold tracking-tight">
-              So verbindest du WhatsApp mit Ordilo
-            </h3>
-            <ol className="mt-4 list-decimal space-y-3 pl-5 leading-relaxed marker:font-semibold">
-              <li>
-                Melde dich bei Ordilo an. Öffne im Browser die
-                Familieneinstellungen und tippe auf „Verbindungen anzeigen“.
-              </li>
-              <li>
-                Wenn die Funktion für dich verfügbar ist, wähle „WhatsApp
-                verbinden“ und sende den Code im Chat.
-              </li>
-              <li>
-                Aktualisiere die Liste in Ordilo, prüfe deine Nummer und wähle
-                aus, was Ordilo im Chat nutzen darf.
-              </li>
-            </ol>
-            <SignupLink className="focus-ring mt-5 inline-flex min-h-12 items-center gap-2 rounded-ordilo-sm bg-[var(--petrol)] px-5 font-semibold text-white hover:bg-[var(--petrol-dark)]">
-              Im Browser starten{" "}
-              <ArrowRight className="size-4" aria-hidden="true" />
-            </SignupLink>
-            <Link
-              href="/ratgeber/whatsapp-familienassistent-einrichten"
-              className="focus-ring inline-flex min-h-11 items-center text-sm underline sm:ml-6"
-            >
-              Anleitung und Freigaben
-            </Link>
-          </div>
-          <p className="mx-auto mt-5 flex max-w-2xl items-start gap-2 border-t border-[var(--petrol)]/20 pt-5 text-sm leading-relaxed">
-            <ShieldCheck className="size-5 shrink-0" aria-hidden="true" />
-            <span>
-              WhatsApp ist freiwillig. Meta verarbeitet schon beim Senden des
-              Codes deine Nummer und Nachricht. KI-Funktionen brauchen deine
-              Einwilligung.{" "}
-              <Link className="focus-ring underline" href="/datenschutz">
-                Mehr zum Datenschutz
-              </Link>
-            </span>
-          </p>
         </section>
 
-        <section id="dokumente" className="py-16 text-center lg:py-24">
-          <h2 className="family-display mx-auto max-w-xl text-4xl sm:text-5xl">
+        <section id="dokumente" className="mx-auto max-w-5xl py-16 lg:py-24">
+          <h2 className="family-display mx-auto max-w-xl text-center text-4xl sm:text-5xl">
             Der Zettel ganz unten im Schulranzen.
           </h2>
-          <p className="mx-auto mt-4 max-w-xl text-lg text-muted-foreground">
+          <p className="mx-auto mt-4 max-w-md text-balance text-center text-lg text-[#3d504c]">
             Die Klassenfahrt ist erst im Juni. Die Unterschrift braucht die
-            Schule schon am Freitag.
+            Schule schon am{" "}
+            <em className="school-deadline relative whitespace-nowrap not-italic">
+              Freitag.
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 84 9"
+                className="absolute -bottom-1 left-0 w-full"
+              >
+                <path
+                  d="M2 7Q41 -1 82 5"
+                  pathLength="1"
+                  fill="none"
+                  stroke="#cf6125"
+                  strokeWidth="3"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </em>
           </p>
-          <ol className="mt-8 grid gap-8 md:grid-cols-3">
+          <ol className="mx-auto mt-8 grid max-w-md gap-5 md:max-w-none md:grid-cols-3 md:gap-9">
             {[
               {
                 image: "schulbrief",
                 title: "Montag · Foto schicken",
-                text: "Du schickst ein Foto per WhatsApp. „Bis wann muss der Zettel zurück?“",
+                text: "Du schickst Ordilo ein Foto per WhatsApp. „Bis wann muss der Zettel zurück?“",
                 alt: "Ordilo hält den Schulbrief neben dem Ranzen hoch.",
               },
               {
@@ -296,218 +269,105 @@ export function LandingPage() {
               {
                 image: "erinnerung",
                 title: "Donnerstag · Unterschreiben",
-                text: "Die Aufgabe steht in eurer Morgenübersicht. Unterschrift drauf, Zettel in die Mappe und ab zur Schule.",
+                text: "Ordilo erinnert dich morgens im Chat. Unterschrift drauf, Zettel in die Mappe und ab zur Schule.",
                 alt: "Ordilo läutet die Erinnerungsglocke.",
               },
-            ].map(({ image, title, text, alt }, index) => (
-              <li key={image} className="relative">
+            ].map(({ image, title, text, alt }) => (
+              <li
+                key={image}
+                className="school-step grid grid-cols-[28%_1fr] items-center gap-3 md:block md:text-center"
+              >
                 <Image
                   src={`/ordilo-${image}.webp`}
                   width={640}
                   height={640}
-                  sizes="(min-width: 768px) 236px, 192px"
+                  sizes="(min-width:768px) 196px, 120px"
                   alt={alt}
-                  className="mx-auto w-48 mix-blend-multiply md:w-full md:max-w-[236px]"
+                  className="mx-auto w-full max-w-[196px] mix-blend-multiply"
                 />
-                {index < 2 && (
-                  <svg
-                    aria-hidden="true"
-                    viewBox="0 0 120 64"
-                    className="absolute top-12 -right-4 hidden w-[28%] translate-x-1/2 text-[var(--petrol)] lg:block"
-                  >
-                    <path
-                      className="landing-trail"
-                      pathLength="1"
-                      d={
-                        index === 0
-                          ? "M4 49Q56 -16 112 40l-17 -2m17 2-1 -16"
-                          : "M4 15Q48 80 112 21l-17 1m17-1-2 17"
-                      }
-                      stroke="currentColor"
-                      strokeLinecap="round"
-                      fill="none"
-                      strokeWidth="2.5"
-                    />
-                  </svg>
-                )}
-                <h3 className="mt-3 text-xl font-semibold">{title}</h3>
-                <p className="mx-auto mt-2 max-w-[19rem] leading-relaxed text-muted-foreground">
-                  {text}
-                </p>
-                {index < 2 && (
-                  <svg
-                    className="mx-auto mt-4 -mb-5 h-14 md:hidden"
-                    viewBox="0 0 64 72"
-                    aria-hidden="true"
-                  >
-                    <path
-                      className="landing-trail"
-                      d={
-                        index === 0
-                          ? "M16 5C63 10 54 46 22 64l3-14m-3 14 15 1"
-                          : "M48 5C1 10 10 46 42 64l-3-14m3 14-15 1"
-                      }
-                      pathLength="1"
-                      stroke="var(--petrol)"
-                      strokeWidth="2.5"
-                      strokeLinecap="round"
-                      fill="none"
-                    />
-                  </svg>
-                )}
+                <div>
+                  <h3 className="font-semibold leading-snug text-[#153e35] md:mt-4 md:text-lg">
+                    {title}
+                  </h3>
+                  <p className="mx-auto mt-1 max-w-[19rem] text-pretty leading-relaxed text-[#3d504c]">
+                    {text}
+                  </p>
+                </div>
               </li>
             ))}
           </ol>
           <Link
-            className="focus-ring mt-8 inline-flex min-h-11 items-center gap-2 font-semibold text-[var(--petrol)] hover:underline"
+            className="family-link mx-auto mt-6 flex w-fit"
             href="/ratgeber/kita-schulbriefe-organisieren"
           >
             Kita- und Schulbriefe organisieren{" "}
-            <ArrowRight aria-hidden="true" className="size-4" />
+            <ArrowRight aria-hidden="true" className="size-4 shrink-0" />
           </Link>
         </section>
 
         <section
-          id="preise"
-          className="px-5 pb-14 sm:px-4 sm:pb-20 lg:pb-24"
-          aria-labelledby="pricing-heading"
+          id="verbinden"
+          className="family-band scroll-mt-4 bg-[#153e35] text-white"
+          aria-labelledby="setup-heading"
         >
-          <div className="mx-auto max-w-5xl">
-            <div className="grid gap-5 lg:grid-cols-[0.72fr_1.28fr] lg:items-end">
-              <div>
-                <p className="text-sm font-semibold text-[var(--petrol)]">
-                  Ein Preis für die ganze Familie
-                </p>
-                <h2
-                  id="pricing-heading"
-                  className="mt-3 text-3xl font-semibold leading-tight tracking-[-0.03em] sm:text-5xl"
-                >
-                  Kostenlos anfangen. Plus für Live-Gespräche.
-                </h2>
-              </div>
-              <p className="max-w-xl text-base leading-relaxed text-muted-foreground lg:justify-self-end">
-                Scannen, Fragen und Erinnerungen sind kostenlos. Das
-                Live-Gespräch in der iPhone-App gehört zu Ordilo Plus. Du kannst
-                Ordilo auch per WhatsApp eine Sprachnachricht schicken, wenn
-                dein Zugang dafür freigeschaltet ist.
-              </p>
-            </div>
-
-            <div className="mt-9 overflow-hidden rounded-ordilo-md border border-border bg-border shadow-card">
-              <div className="grid gap-px lg:grid-cols-2">
-                <article className="flex flex-col bg-[var(--surface-box)] p-6 sm:p-8">
-                  <div className="flex items-start justify-between gap-4">
-                    <div>
-                      <p className="text-sm font-semibold text-[var(--petrol)]">
-                        Ordilo Gratis
-                      </p>
-                      <p className="mt-4 text-4xl font-semibold tracking-[-0.04em]">
-                        0 €
-                      </p>
-                      <p className="mt-1 text-sm text-muted-foreground">
-                        für die ganze Familie
-                      </p>
-                    </div>
-                    <span className="rounded-full bg-[var(--auth-sage)] px-3 py-1.5 text-xs font-medium text-[var(--petrol-darker)]">
-                      Bleibt kostenlos
-                    </span>
-                  </div>
-
-                  <ul className="mt-7 space-y-3 text-sm">
-                    {[
-                      "Briefe scannen und Fragen dazu stellen",
-                      "Fragen per Mikrofon diktieren",
-                      "Familienbereich, Fundstellen und Datenexport",
-                    ].map((feature) => (
-                      <li key={feature} className="flex items-start gap-3">
-                        <Check
-                          className="mt-0.5 size-4 shrink-0 text-[var(--petrol)]"
-                          aria-hidden="true"
-                        />
-                        <span>{feature}</span>
-                      </li>
-                    ))}
-                  </ul>
-
-                  <SignupLink
-                    className="focus-ring press-scale mt-8 inline-flex min-h-12 items-center justify-center gap-2 rounded-ordilo-sm bg-[var(--petrol)] px-6 text-sm font-semibold text-[var(--warm-white)] transition-colors hover:bg-[var(--petrol-dark)] lg:mt-auto"
-                    data-testid="landing-cta-pricing"
-                  >
-                    Kostenlos starten
-                    <ArrowRight className="size-4" aria-hidden="true" />
-                  </SignupLink>
-                </article>
-
-                <article className="flex flex-col bg-[var(--auth-story-surface)] p-6 sm:p-8">
-                  <div className="flex items-start justify-between gap-4">
-                    <div>
-                      <p className="text-sm font-semibold text-[var(--petrol)]">
-                        Ordilo Plus
-                      </p>
-                      <p className="mt-4 text-4xl font-semibold tracking-[-0.04em]">
-                        7,99 €
-                      </p>
-                      <p className="mt-1 text-sm text-muted-foreground">
-                        pro Monat oder 79,99 € im Jahr
-                      </p>
-                    </div>
-                    <span className="rounded-full border border-[var(--mist-light)] bg-[var(--warm-white)] px-3 py-1.5 text-xs font-medium text-[var(--mist-dark)]">
-                      In der iPhone-App
-                    </span>
-                  </div>
-
-                  <ul className="mt-7 space-y-3 text-sm">
-                    {[
-                      "Alles aus Ordilo Gratis",
-                      "Live mit Ordilo sprechen",
-                      "Ein Abo, kein Preis pro Familienmitglied",
-                    ].map((feature) => (
-                      <li key={feature} className="flex items-start gap-3">
-                        <Check
-                          className="mt-0.5 size-4 shrink-0 text-[var(--petrol)]"
-                          aria-hidden="true"
-                        />
-                        <span>{feature}</span>
-                      </li>
-                    ))}
-                  </ul>
-
-                  <p className="mt-8 border-t border-border pt-4 text-sm leading-relaxed text-muted-foreground lg:mt-auto">
-                    Buchbar in der iPhone-App. Kündigen kannst du jederzeit in
-                    deinen Apple-Abonnements.
-                  </p>
-                </article>
-              </div>
-            </div>
-
-            <p className="mt-4 text-xs leading-relaxed text-muted-foreground">
-              Preise in Deutschland inklusive Umsatzsteuer. Ein Abo startet nur,
-              wenn du den Kauf im App Store bestätigst.
-            </p>
-          </div>
-        </section>
-
-        <section className="mx-4 overflow-hidden rounded-ordilo-md bg-[var(--petrol-darker)] text-white sm:mx-0">
-          <div className="grid lg:grid-cols-[1fr_0.9fr]">
-            <div className="p-6 sm:p-10 lg:p-12">
-              <h2 className="text-3xl font-semibold leading-tight tracking-[-0.03em] sm:text-4xl">
-                Deine privatesten Papiere verdienen mehr als ein Versprechen.
-              </h2>
-              <p className="mt-4 max-w-xl text-base leading-relaxed text-white/70">
-                Eure Ablage ist privat. Bevor Inhalte an KI-Dienste gehen, fragt
-                Ordilo nach deiner Einwilligung. Dabei können Daten auch
-                außerhalb der EU verarbeitet werden. Hier erklären wir, welche
-                Dienste beteiligt sind und welche Möglichkeiten du hast.
-              </p>
-              <Link
-                href="/datenschutz"
-                className="focus-ring mt-7 inline-flex min-h-11 items-center gap-2 rounded-ordilo-sm text-sm font-semibold text-[var(--auth-sage)] underline decoration-white/30 underline-offset-4 transition-colors hover:text-white"
+          <div className="mx-auto grid max-w-4xl gap-6 py-11 md:grid-cols-[1fr_1.2fr] md:gap-16 md:py-16">
+            <div>
+              <h2
+                id="setup-heading"
+                className="family-display text-4xl sm:text-5xl"
               >
-                So schützen wir deine Daten
+                So kommt Ordilo in euren Chat.
+              </h2>
+              <SignupLink className="focus-ring press-scale mt-6 inline-flex min-h-12 items-center gap-2 rounded-full bg-[#fffdf8] px-6 font-semibold text-[#153e35] hover:bg-white">
+                Im Browser starten{" "}
                 <ArrowRight className="size-4" aria-hidden="true" />
+              </SignupLink>
+            </div>
+            <div>
+              <ol className="list-decimal space-y-3 pl-5 leading-relaxed marker:font-semibold marker:text-[#bcdfc9]">
+                <li>
+                  Melde dich bei Ordilo an. Öffne in den Familieneinstellungen
+                  „Verbindungen anzeigen“.
+                </li>
+                <li>
+                  Wenn WhatsApp freigeschaltet ist, tippe auf „WhatsApp
+                  verbinden“ und sende den Code im Chat.
+                </li>
+                <li>
+                  Aktualisiere die Liste, prüfe deine Nummer und wähle, was
+                  Ordilo nutzen darf.
+                </li>
+              </ol>
+              <Link
+                href="/ratgeber/whatsapp-familienassistent-einrichten"
+                className="focus-ring mt-2 inline-flex min-h-11 items-center gap-2 font-semibold underline underline-offset-4"
+              >
+                Anleitung und Freigaben{" "}
+                <ArrowRight aria-hidden="true" className="size-4" />
               </Link>
             </div>
-            <ul className="grid gap-px bg-white/10 sm:grid-cols-3 lg:grid-cols-1">
+          </div>
+        </section>
+        <section
+          className="mx-auto grid max-w-4xl gap-6 py-12 md:grid-cols-[1fr_1.2fr] md:gap-16 md:py-16"
+          aria-labelledby="privacy-heading"
+        >
+          <div>
+            <h2
+              id="privacy-heading"
+              className="family-display text-4xl sm:text-5xl"
+            >
+              Was bleibt privat?
+            </h2>
+            <p className="mt-4 leading-relaxed text-[#3d504c]">
+              WhatsApp ist freiwillig. Schon beim Senden des Codes verarbeitet
+              Meta deine Nummer und Nachricht. KI-Dienste nutzen wir nur mit
+              deiner Einwilligung. Dabei können Daten auch außerhalb der EU
+              verarbeitet werden.
+            </p>
+          </div>
+          <div>
+            <ul className="divide-y divide-[#153e35]/15">
               {[
                 "Dokumenten- und Kontospeicher in der EU",
                 "Verschlüsselt auf dem Weg und im Speicher",
@@ -515,249 +375,278 @@ export function LandingPage() {
               ].map((item) => (
                 <li
                   key={item}
-                  className="flex min-h-20 items-center gap-3 bg-[var(--petrol-darker)] px-6 py-5 text-sm text-white/85"
+                  className="flex items-start gap-3 py-3 leading-snug"
                 >
                   <Check
-                    className="size-5 shrink-0 text-[var(--auth-sage)]"
+                    className="mt-0.5 size-5 shrink-0 text-[#276858]"
                     aria-hidden="true"
                   />
                   {item}
                 </li>
               ))}
             </ul>
-          </div>
-        </section>
-
-        <section
-          className="px-5 pb-4 pt-14 sm:px-4 sm:pt-20"
-          aria-labelledby="screenshots-heading"
-        >
-          <div className="mx-auto max-w-5xl">
-            <h2
-              id="screenshots-heading"
-              className="text-3xl font-semibold leading-tight tracking-[-0.03em] sm:text-4xl"
-            >
-              Eure Ablage in der iPhone-App.
-            </h2>
-            <p className="mt-3 text-sm text-muted-foreground">
-              Echte App-Ansichten mit erfundenen Beispieldaten.
-            </p>
-            <a
-              href={APP_STORE_URL}
-              className="focus-ring mt-3 inline-flex min-h-11 items-center gap-2 font-semibold text-[var(--petrol)] underline underline-offset-4"
-            >
-              Kostenlos im App Store laden
-              <ArrowRight className="size-4" aria-hidden="true" />
-            </a>
-            <ul className="-mx-5 mt-8 flex snap-x snap-mandatory gap-5 overflow-x-auto px-5 pb-4 sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0 lg:grid-cols-5">
-              <li className="w-[62%] shrink-0 snap-center sm:w-auto">
-                <figure>
-                  <video
-                    src={APP_PREVIEW_VIDEO.src}
-                    poster={APP_PREVIEW_VIDEO.poster}
-                    width={APP_PREVIEW_VIDEO.width}
-                    height={APP_PREVIEW_VIDEO.height}
-                    controls
-                    muted
-                    playsInline
-                    preload="none"
-                    aria-label={APP_PREVIEW_VIDEO.description}
-                    className="h-auto w-full rounded-ordilo-md bg-muted shadow-card"
-                  />
-                  <figcaption className="mt-3 text-sm leading-snug text-muted-foreground">
-                    {APP_PREVIEW_VIDEO.title}
-                  </figcaption>
-                </figure>
-              </li>
-              {SCREENSHOTS.map((shot) => (
-                <li
-                  key={shot.src}
-                  className="w-[62%] shrink-0 snap-center sm:w-auto"
-                >
-                  <figure>
-                    <Image
-                      src={shot.src}
-                      width={shot.width}
-                      height={shot.height}
-                      alt={shot.alt}
-                      sizes="(min-width: 1024px) 12rem, (min-width: 640px) 30vw, 62vw"
-                      className="h-auto w-full rounded-ordilo-md shadow-card"
-                    />
-                    <figcaption className="mt-3 text-sm leading-snug text-muted-foreground">
-                      {shot.caption}
-                    </figcaption>
-                  </figure>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </section>
-
-        <section
-          className="px-5 py-14 sm:px-4 sm:py-20"
-          aria-labelledby="kurz-erklaert-heading"
-        >
-          <div className="mx-auto max-w-4xl">
-            <div>
-              <p className="text-sm font-semibold text-primary">
-                Ordilo kurz erklärt
-              </p>
-              <h2
-                id="kurz-erklaert-heading"
-                className="mt-3 text-3xl font-semibold leading-tight tracking-[-0.03em] sm:text-4xl"
-              >
-                Cloud-Ordner, KI-Chat oder Ordilo?
-              </h2>
-              <p className="mt-4 max-w-2xl text-base leading-relaxed text-muted-foreground">
-                Mit Ordilo könnt ihr im WhatsApp-Chat nach euren Unterlagen
-                fragen und Aufgaben planen. Bei Cloud-Diensten und KI-Chats
-                hängen die Funktionen vom Anbieter und euren Einstellungen ab.
-              </p>
-              <div className="mt-7 overflow-x-auto rounded-ordilo-sm border border-border bg-[var(--surface-box)]">
-                <table className="w-full min-w-[36rem] text-left text-sm">
-                  <caption className="sr-only">
-                    Vergleich von Cloud-Ordner, KI-Chat und Ordilo
-                  </caption>
-                  <thead>
-                    <tr className="bg-muted">
-                      <th scope="col" className="p-3 font-semibold">
-                        Was du brauchst
-                      </th>
-                      <th scope="col" className="p-3 font-semibold">
-                        Cloud-Ordner
-                      </th>
-                      <th scope="col" className="p-3 font-semibold">
-                        Allgemeiner KI-Chat
-                      </th>
-                      <th
-                        scope="col"
-                        className="p-3 font-semibold text-primary"
-                      >
-                        Ordilo
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {comparisonRows.map((row) => (
-                      <tr key={row.need} className="border-t border-border">
-                        <th scope="row" className="p-3 font-medium">
-                          {row.need}
-                        </th>
-                        <td className="p-3 text-muted-foreground">
-                          {row.folder}
-                        </td>
-                        <td className="p-3 text-muted-foreground">
-                          {row.chat}
-                        </td>
-                        <td className="p-3 font-medium">{row.ordilo}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
-                Mehr dazu im{" "}
-                <Link
-                  href="/ratgeber"
-                  className="focus-ring text-primary underline underline-offset-4"
-                >
-                  Ratgeber
-                </Link>
-                . Wer wenig Post bekommt, ist mit einem Ordner oft gut bedient.
-              </p>
-            </div>
-          </div>
-        </section>
-
-        <section id="faq" className="py-14 sm:px-4 sm:py-20">
-          <div className="mx-auto max-w-3xl">
-            <h2 className="text-3xl font-semibold tracking-[-0.03em] sm:text-4xl">
-              Häufige Fragen zu Ordilo
-            </h2>
-            <div className="mt-5 divide-y divide-border">
-              {faqItems.map((item) => (
-                <FaqItem key={item.question} {...item} />
-              ))}
-            </div>
-          </div>
-        </section>
-
-        <section
-          className="px-5 pb-14 sm:px-4 sm:pb-20"
-          aria-labelledby="ratgeber-heading"
-        >
-          <div className="mx-auto max-w-3xl">
-            <h2
-              id="ratgeber-heading"
-              className="text-3xl font-semibold tracking-tight"
-            >
-              Ratgeber für euren Familienalltag
-            </h2>
-            <p className="mt-4 leading-relaxed text-muted-foreground">
-              Hier findet ihr Chatbefehle zum Kopieren, Hilfe beim Einrichten
-              von WhatsApp und Tipps für die gemeinsame Ablage.
-            </p>
-            <ul className="mt-6 divide-y divide-border border-y border-border">
-              {guides.slice(0, FEATURED_GUIDE_COUNT).map((guide) => (
-                <li key={guide.slug} className="py-5">
-                  <Link
-                    href={`/ratgeber/${guide.slug}`}
-                    className="focus-ring text-lg font-semibold text-primary underline-offset-4 hover:underline"
-                  >
-                    {guide.title}
-                  </Link>
-                  <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                    {guide.description}
-                  </p>
-                </li>
-              ))}
-            </ul>
-            <Link
-              href="/ratgeber"
-              className="focus-ring mt-6 inline-flex min-h-11 items-center gap-2 rounded-ordilo-sm text-sm font-semibold text-primary underline underline-offset-4"
-            >
-              Alle {guides.length} Ratgeber ansehen
+            <Link href="/datenschutz" className="family-link mt-2 inline-flex">
+              So schützen wir deine Daten{" "}
               <ArrowRight className="size-4" aria-hidden="true" />
             </Link>
           </div>
         </section>
 
-        <section className="relative mx-4 mb-5 overflow-hidden rounded-ordilo-md bg-[var(--auth-sage)] px-6 py-12 text-center sm:mx-0 sm:mb-6 sm:px-10 sm:py-16">
-          <div
-            className="pointer-events-none absolute -left-20 -top-20 size-56 rounded-full bg-[var(--auth-blue-wash)]"
-            aria-hidden="true"
-          />
-          <div
-            className="pointer-events-none absolute -bottom-28 -right-16 size-64 rounded-full bg-[var(--auth-apricot-wash)]"
-            aria-hidden="true"
-          />
-          <div className="relative">
-            <OrdiloMascot
-              size={72}
-              mood="greeting"
-              animate={false}
-              className="landing-mascot-static mx-auto text-[var(--petrol)]"
-            />
-            <h2 className="mx-auto mt-5 max-w-xl text-3xl font-semibold leading-tight tracking-[-0.03em] sm:text-5xl">
-              Euer Elefantengedächtnis in WhatsApp
-            </h2>
-            <p className="mx-auto mt-4 max-w-md text-base leading-relaxed text-[var(--mist-dark)]">
-              „Mia hat jetzt donnerstags um 15 Uhr Schwimmen.“ So eine
-              Nachricht reicht. Ordilo merkt sich die neue Zeit von selbst.
-            </p>
-            <a
-              href="#verbinden"
-              className="focus-ring press-scale mt-7 inline-flex min-h-12 items-center justify-center gap-2 rounded-ordilo-sm bg-[var(--petrol)] px-7 text-sm font-semibold text-[var(--warm-white)] transition-colors hover:bg-[var(--petrol-dark)]"
-              data-testid="landing-cta-bottom"
+        <section
+          className="family-band bg-[#f2efe7]"
+          aria-labelledby="screenshots-heading"
+        >
+          <div className="mx-auto grid max-w-4xl items-center gap-7 py-12 text-center md:grid-cols-2 md:gap-16 md:py-16 md:text-left">
+            <div>
+              <h2
+                id="screenshots-heading"
+                className="family-display text-4xl sm:text-5xl"
+              >
+                Und wo steht das <em>genau?</em>
+              </h2>
+              <p className="mx-auto mt-4 max-w-sm text-pretty text-lg leading-relaxed text-[#3d504c] md:mx-0">
+                In der iPhone-App siehst du die Stelle im Originalbrief. So
+                kannst du eine Frist direkt nachlesen.
+              </p>
+              <a href={APP_STORE_URL} className="family-link mt-4 inline-flex">
+                Kostenlos im App Store laden{" "}
+                <ArrowRight className="size-4" aria-hidden="true" />
+              </a>
+              <p className="mt-2 text-sm text-[#52615e]">
+                Echte App-Ansichten mit erfundenen Beispieldaten.
+              </p>
+            </div>
+            <AppGallery
+              captions={[
+                APP_PREVIEW_VIDEO.title,
+                ...SCREENSHOTS.map((shot) => shot.caption),
+              ]}
             >
-              WhatsApp einrichten
-              <ArrowRight className="size-4" aria-hidden="true" />
-            </a>
+              <video
+                src={APP_PREVIEW_VIDEO.src}
+                poster={APP_PREVIEW_VIDEO.poster}
+                width={APP_PREVIEW_VIDEO.width}
+                height={APP_PREVIEW_VIDEO.height}
+                controls
+                muted
+                playsInline
+                preload="none"
+                aria-label={APP_PREVIEW_VIDEO.description}
+                className="h-auto bg-muted"
+              />
+              {SCREENSHOTS.map((shot) => (
+                <Image
+                  key={shot.src}
+                  src={shot.src}
+                  width={shot.width}
+                  height={shot.height}
+                  alt={shot.alt}
+                  sizes="272px"
+                  className="h-auto"
+                />
+              ))}
+            </AppGallery>
+          </div>
+        </section>
+
+        <section
+          id="preise"
+          className="mx-auto max-w-4xl py-14 md:py-20"
+          aria-labelledby="pricing-heading"
+        >
+          <h2
+            id="pricing-heading"
+            className="family-display text-4xl sm:text-5xl"
+          >
+            Ein Preis für die ganze Familie.
+          </h2>
+          <p className="mt-4 max-w-lg text-lg leading-relaxed text-[#3d504c]">
+            Ihr könnt kostenlos anfangen. Plus braucht ihr nur für
+            Live-Gespräche in der iPhone-App.
+          </p>
+          <div className="mt-6 grid border-y border-[#153e35]/20 md:grid-cols-2">
+            <article className="py-6 md:pr-10">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h3 className="text-xl font-semibold">Ordilo Gratis</h3>
+                <p className="family-display text-3xl">0 €</p>
+              </div>
+              <p className="mt-3 leading-relaxed text-[#3d504c]">
+                Briefe scannen, Fragen stellen und euch an Fristen erinnern
+                lassen. Ihr teilt euch eine Familienablage.
+              </p>
+              <SignupLink
+                className="family-action mt-5"
+                data-testid="landing-cta-pricing"
+              >
+                Kostenlos starten{" "}
+                <ArrowRight className="size-4" aria-hidden="true" />
+              </SignupLink>
+            </article>
+            <article className="border-t border-[#153e35]/20 py-6 md:border-t-0 md:border-l md:pl-10">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h3 className="text-xl font-semibold">Ordilo Plus</h3>
+                <p>
+                  <span className="family-display text-3xl">7,99 €</span> im
+                  Monat
+                </p>
+              </div>
+              <p className="mt-3 leading-relaxed text-[#3d504c]">
+                <strong className="font-semibold">
+                  Live mit Ordilo sprechen
+                </strong>{" "}
+                und beim Lesen direkt nachfragen. Alles aus Ordilo Gratis ist
+                dabei.
+              </p>
+              <p className="mt-3 text-sm leading-relaxed text-[#52615e]">
+                Alternativ 79,99 € im Jahr. Buchbar in der iPhone-App. Du kannst
+                jederzeit in deinen Apple-Abos kündigen.
+              </p>
+            </article>
+          </div>
+          <p className="mt-4 max-w-2xl text-sm leading-relaxed text-[#52615e]">
+            Preise in Deutschland inklusive Umsatzsteuer. Ein Abo startet erst,
+            wenn du den Kauf im App Store bestätigst.
+          </p>
+        </section>
+        <section id="faq" className="mx-auto max-w-4xl pb-14 md:pb-20">
+          <h2 className="family-display text-4xl sm:text-5xl">
+            Häufige Fragen
+          </h2>
+          <div
+            id="faq-list"
+            className="mt-5 divide-y divide-[#153e35]/15 border-y border-[#153e35]/15"
+          >
+            {faqItems.map((item) => (
+              <FaqItem key={item.question} {...item} />
+            ))}
+          </div>
+          <details className="group border-b border-[#153e35]/15">
+            <summary className="focus-ring flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 py-3 pr-3 font-medium [&::-webkit-details-marker]:hidden">
+              Cloud-Ordner, KI-Chat oder Ordilo?
+              <ChevronDown
+                className="landing-faq-chevron size-5 shrink-0 text-muted-foreground group-open:rotate-180"
+                aria-hidden="true"
+              />
+            </summary>
+            <div className="landing-faq-answer pb-6">
+              <p className="mb-3 max-w-2xl leading-relaxed text-[#3d504c]">
+                Mit Ordilo könnt ihr in WhatsApp nach euren Unterlagen fragen
+                und Aufgaben planen. Bei Cloud-Diensten und KI-Chats hängen die
+                Funktionen vom Anbieter und euren Einstellungen ab.
+              </p>
+              <table className="family-comparison w-full text-left text-sm">
+                <caption className="sr-only">
+                  Vergleich von Cloud-Ordner, KI-Chat und Ordilo
+                </caption>
+                <thead className="max-md:sr-only">
+                  <tr>
+                    {[
+                      "Was du brauchst",
+                      "Ordilo",
+                      "Cloud-Ordner",
+                      "KI-Chat",
+                    ].map((label) => (
+                      <th key={label} scope="col" className="py-3 pr-4">
+                        {label}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {comparisonRows.map((row) => (
+                    <tr key={row.need} className="border-t border-[#153e35]/15">
+                      <th scope="row" className="py-3 pr-3 font-semibold">
+                        {row.need}
+                      </th>
+                      {[
+                        ["Ordilo", row.ordilo],
+                        ["Cloud-Ordner", row.folder],
+                        ["KI-Chat", row.chat],
+                      ].map(([label, value]) => (
+                        <td
+                          key={label}
+                          className="py-1 first-of-type:font-semibold first-of-type:text-[#276858] md:py-3 md:pr-3"
+                        >
+                          <span className="md:hidden" aria-hidden="true">
+                            {label}
+                          </span>
+                          {value}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        </section>
+
+        <section
+          className="mx-auto max-w-4xl pb-14 md:pb-20"
+          aria-labelledby="ratgeber-heading"
+        >
+          <h2
+            id="ratgeber-heading"
+            className="family-display text-4xl sm:text-5xl"
+          >
+            Ratgeber für Familien
+          </h2>
+          <ul className="mt-6 grid gap-x-12 md:grid-cols-2">
+            {guides.slice(0, FEATURED_GUIDE_COUNT).map((guide) => (
+              <li key={guide.slug} className="border-t border-[#153e35]/15">
+                <Link
+                  href={`/ratgeber/${guide.slug}`}
+                  className="focus-ring group flex h-full min-h-14 items-center justify-between gap-5 py-4 font-medium leading-snug text-[#153e35] hover:underline"
+                >
+                  {guide.title}
+                  <ArrowUpRight
+                    aria-hidden="true"
+                    className="size-4 shrink-0 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5 motion-safe:group-hover:-translate-y-0.5"
+                  />
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <Link href="/ratgeber" className="family-link mt-5 inline-flex">
+            Alle {guides.length} Ratgeber ansehen{" "}
+            <ArrowRight className="size-4" aria-hidden="true" />
+          </Link>
+        </section>
+
+        <section className="family-band bg-[#edf3e8]">
+          <div className="mx-auto grid max-w-4xl items-center gap-6 py-12 text-center md:grid-cols-2 md:py-16 md:text-left">
+            <div>
+              <h2 className="family-display text-4xl sm:text-5xl">
+                Euer Elefanten&shy;gedächtnis in WhatsApp.
+              </h2>
+              <p className="mx-auto mt-4 max-w-sm text-pretty leading-relaxed text-[#3d504c] md:mx-0">
+                „Mia hat jetzt donnerstags um 15 Uhr Schwimmen.“ So eine
+                Nachricht reicht. Ordilo merkt sich die neue Zeit von selbst.
+              </p>
+              <a
+                href="#verbinden"
+                className="family-action mt-6"
+                data-testid="landing-cta-bottom"
+              >
+                WhatsApp einrichten{" "}
+                <ArrowRight className="size-4" aria-hidden="true" />
+              </a>
+            </div>
+            <div className="relative mx-auto aspect-[1.45] w-full max-w-[25rem] overflow-hidden mix-blend-multiply md:order-first">
+              <Image
+                src="/ordilo-familie.webp"
+                alt=""
+                width={1254}
+                height={1254}
+                sizes="(min-width: 480px) 400px, 90vw"
+                className="absolute inset-x-0 bottom-0 w-full"
+              />
+            </div>
           </div>
         </section>
 
         <footer className="flex flex-col items-center gap-3 px-5 py-6 text-center text-xs text-muted-foreground sm:flex-row sm:justify-between">
-          <p>© {new Date().getFullYear()} Ordilo · Euer Elefantengedächtnis</p>
+          <p>© {new Date().getFullYear()} Ordilo</p>
           <nav
             className="flex flex-wrap items-center justify-center gap-1"
             aria-label="Kontakt und Rechtliches"
@@ -858,7 +747,7 @@ function FaqItem({ question, answer }: { question: string; answer: string }) {
           aria-hidden="true"
         />
       </summary>
-      <p className="landing-faq-answer max-w-2xl pb-5 pr-8 text-sm leading-relaxed text-muted-foreground">
+      <p className="landing-faq-answer max-w-2xl pb-5 pr-3 leading-relaxed text-[#3d504c]">
         {answer}
       </p>
     </details>

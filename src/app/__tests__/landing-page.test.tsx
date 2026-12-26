@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 
 import { LandingPage } from "../landing-page";
@@ -94,7 +94,7 @@ describe("LandingPage", () => {
     const faq = graph.find(
       (item: { "@type": string }) => item["@type"] === "FAQPage",
     );
-    const questions = container.querySelectorAll("#faq details");
+    const questions = container.querySelectorAll("#faq-list details");
     expect(questions.length).toBeGreaterThan(0);
     expect(faq.mainEntity).toEqual(
       Array.from(questions, (item) => ({
@@ -110,9 +110,7 @@ describe("LandingPage", () => {
 
   it("renders the privacy promise with concrete trust facts", () => {
     render(<LandingPage />);
-    expect(
-      screen.getByText(/Deine privatesten Papiere verdienen/),
-    ).toBeDefined();
+    expect(screen.getByText(/Was bleibt privat/)).toBeDefined();
     expect(
       screen.getByText(/Dokumenten- und Kontospeicher in der EU/),
     ).toBeDefined();
@@ -173,6 +171,8 @@ describe("LandingPage", () => {
 
   it("explains Ordilo next to alternatives with a real app screenshot", () => {
     render(<LandingPage />);
+    const comparison = screen.getByText("Cloud-Ordner, KI-Chat oder Ordilo?");
+    fireEvent.click(comparison);
     expect(
       screen.getByRole("table", {
         name: "Vergleich von Cloud-Ordner, KI-Chat und Ordilo",
@@ -184,6 +184,33 @@ describe("LandingPage", () => {
     expect(
       screen.getByText("Echte App-Ansichten mit erfundenen Beispieldaten."),
     ).toBeDefined();
+  });
+
+  it("keeps the app gallery caption, controls and video in sync after a swipe", () => {
+    render(<LandingPage />);
+    const rail = screen.getByRole("group", {
+      name: "Durch die App-Ansichten blättern",
+    });
+    const back = screen.getByRole("button", { name: "Vorherige App-Ansicht" });
+    const next = screen.getByRole("button", { name: "Nächste App-Ansicht" });
+    const video = rail.querySelector("video")!;
+    const pause = vi.spyOn(video, "pause").mockImplementation(() => {});
+    Object.defineProperty(rail, "clientWidth", { value: 240 });
+    rail.scrollTo = vi.fn();
+    expect(back.hasAttribute("disabled")).toBe(true);
+    fireEvent.click(next);
+    expect(rail.scrollTo).toHaveBeenCalledWith({ left: 240 });
+    fireEvent.scroll(rail, { target: { scrollLeft: 240 } });
+    expect(pause).toHaveBeenCalled();
+    expect(
+      screen.getByText("Frage stellen, Antwort mit Quelle bekommen"),
+    ).toBeDefined();
+    expect(back.hasAttribute("disabled")).toBe(false);
+    fireEvent.scroll(rail, { target: { scrollLeft: 960 } });
+    expect(next.hasAttribute("disabled")).toBe(true);
+    fireEvent.click(back);
+    expect(rail.scrollTo).toHaveBeenCalledWith({ left: 720 });
+    pause.mockRestore();
   });
 
   it("publishes one connected entity graph for search and AI answers", () => {
