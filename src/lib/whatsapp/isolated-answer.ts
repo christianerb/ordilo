@@ -34,3 +34,13 @@ export async function isolatedAnswer(
     if (monthly && failed) await releaseMonthlyUsage(quota, client);
   }
 }
+
+// The outbox checks the current revision for every conversational reply.
+// Carry its identifier only. Never decrypt stored content or send it to the model.
+export async function isolatedReply(...args: Parameters<typeof isolatedAnswer>) {
+  const [client, job] = args;
+  const { data, error } = await client.rpc("wa_memory_read", { job: job.id, claim: job.lease });
+  if (error || !data) return { private: true, text: "Ich konnte deine Freigabe nicht prüfen. Versuch es später erneut." };
+  const memoryRevision = data.revision ?? undefined;
+  return { private: true, conversational: true, memoryRevision, text: await isolatedAnswer(...args) };
+}
