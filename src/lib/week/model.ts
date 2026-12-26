@@ -74,6 +74,7 @@ export const receipt = z.strictObject({
   store: label,
   day,
   lines: z.array(purchase).min(1).max(160),
+  reserved: z.array(errand).max(600).optional(),
   document: z.uuid().optional(),
 });
 export const transport = z.strictObject({
