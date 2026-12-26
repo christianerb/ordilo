@@ -84,3 +84,26 @@ it("keeps a document reference for duplicate detection and paginates large recei
     /schon erfasst/,
   );
 });
+it("catches duplicate photos while allowing a real second purchase", () => {
+  const p = emptyPlan();
+  const draft: Draft = {
+    ...base,
+    kind: "receipt",
+    day: today,
+    total: 120,
+    document: crypto.randomUUID(),
+    lines: [{ ...parseFood("300 g Reis"), uncertain: false, cents: 120 }],
+  };
+  apply(p, command.parse(accept(draft, p, "op").cmd), c);
+  expect(() => draftTurn(draft, p, "retry", today, "", "saveDraft")).toThrow(/schon erfasst/);
+  const other = { ...draft, document: crypto.randomUUID() };
+  const preview = draftTurn(other, p, "op2", today, "", "saveDraft");
+  expect(preview).toMatchObject({
+    choices: [
+      ["Schon erfasst", "cancelDraft"],
+      ["Zweiter Einkauf", "separateBill"],
+    ],
+  });
+  expect(p.receipts).toHaveLength(1);
+  expect(draftTurn(other, p, "op3", today, "", "separateBill")).toHaveProperty("intent");
+});

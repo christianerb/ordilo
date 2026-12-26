@@ -75,6 +75,10 @@ export const receipt = z.strictObject({
   store: label,
   day,
   lines: z.array(purchase).min(1).max(160),
+  refunds: z
+    .array(z.strictObject({ id: label, day, cents: money.positive() }))
+    .max(100)
+    .optional(),
   reserved: z.array(errand).max(600).optional(),
   document: z.uuid().optional(),
 });

@@ -1,3 +1,4 @@
+import { spending } from "./costs";
 import { classes } from "./school";
 import { settingsFor } from "./model";
 import {
@@ -214,7 +215,8 @@ export function fill(
     }
   const open: string[] = [];
   const rules = settingsFor(p, start);
-  let remaining = rules.budget;
+  const selected = weekDays(start);
+  let remaining = rules.budget - spending(p, (d) => selected.includes(d)).net;
   const options = cookbook(p).filter((r) => !exclusion(r, p, start));
   for (const day of days) {
     const { people: household, limit, special } = logistics(p, events, [], day);

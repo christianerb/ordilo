@@ -58,12 +58,12 @@ function Add({ change, stock = false }: Pick<Panel, "change"> & { stock?: boolea
 
 function Spending({ week }: { week: Panel["week"] }) {
   const { estimate, unknown } = week.cart;
-  const left = week.settings.budget - week.spentWeek - estimate;
+  const left = (week.weekRules ?? week.settings).budget - week.spentWeek - estimate;
   return (
     <div className="rounded-2xl bg-primary p-4 text-primary-foreground">
       <div className="flex justify-between gap-3">
         <div>
-          <p className="text-sm">Diese Woche bezahlt</p>
+          <p className="text-sm">Diese Woche erfasst</p>
           <p className="text-xl font-semibold tabular-nums">{euro(week.spentWeek)}</p>
         </div>
         <div className="text-right">
@@ -74,9 +74,11 @@ function Spending({ week }: { week: Panel["week"] }) {
         </div>
       </div>
       <div className="mt-2 text-xs">
-        {week.settings.budget > 0 && (
+        {(week.weekRules ?? week.settings).budget > 0 && (
           <p>{left < 0 ? euro(-left) + " über Budget" : euro(left) + " übrig"} bei bekannten Preisen</p>
         )}
+        {!!week.weekCosts?.credits && <p>Davon abgezogen · {euro(week.weekCosts.credits)} erstattet</p>}
+        {!!week.weekCosts?.unknown && <p>{week.weekCosts.unknown} gekaufte Positionen ohne Preis</p>}
         {unknown > 0 && <p>{unknown} offene Positionen ohne Preis</p>}
         <p>
           Monat {week.month} · {euro(week.spentMonth)} erfasst
@@ -279,7 +281,33 @@ export function Stock({ week, change }: Panel) {
               {quantity(l)} · {l.cents === undefined ? "ohne Preis" : euro(l.cents)}
             </p>
           ))}
-          <Button variant="outline" onClick={() => void change({ type: "undoBuy", id: r.id })}>
+          {r.credits?.map((credit, k) => (
+            <p key={k}>
+              {shortDate(credit.day)} · {euro(credit.cents)} erstattet
+            </p>
+          ))}
+          {r.lines.every((l) => l.cents !== undefined) && (
+            <form
+              className="my-3 flex flex-wrap items-end gap-2"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const form = e.currentTarget;
+                const cents = Math.round(Number(new FormData(form).get("credit")) * 100);
+                if (await change({ type: "refund", id: r.id, cents })) form.reset();
+              }}
+            >
+              <label>
+                Erstattung in Euro
+                <Input name="credit" type="number" step="0.01" min="0.01" required />
+              </label>
+              <Button variant="outline">Gutschrift erfassen</Button>
+            </form>
+          )}
+          <Button
+            disabled={!!r.credits?.length}
+            variant="outline"
+            onClick={() => void change({ type: "undoBuy", id: r.id })}
+          >
             Einkauf zurücknehmen
           </Button>
         </details>

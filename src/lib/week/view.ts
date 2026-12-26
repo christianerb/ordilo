@@ -1,3 +1,4 @@
+import { spending } from "./costs";
 import type { MobileWeek } from "../../../packages/week-client/src/mobile";
 import { who, claim, activity } from "./household";
 import { createHmac } from "node:crypto";
@@ -11,11 +12,9 @@ import { shopping } from "./shopping";
 
 export function weekView({ plan: p, revision, legacy }: Snapshot, c: Context, notice?: string) {
   const days = weekDays(c.start);
-  const month = c.start.slice(0, 7);
-  const spent = (during: (day: string) => boolean) =>
-    p.receipts
-      .filter((r) => during(r.day))
-      .reduce((a, r) => a + r.lines.reduce((sum, l) => sum + (l.cents ?? 0), 0), 0);
+  const month = (days.includes(c.today) ? c.today : c.start).slice(0, 7);
+  const monthCosts = spending(p, (d) => d.startsWith(month));
+  const weekCosts = spending(p, (d) => days.includes(d));
   const recipes = cookbook(p).map((r) => ({
     ...r,
     blocked: exclusion(r, p, c.start),
@@ -86,10 +85,18 @@ export function weekView({ plan: p, revision, legacy }: Snapshot, c: Context, no
     receipts: p.receipts
       .slice(-25)
       .reverse()
-      .map(({ id, day, store, lines }) => ({ id, day, store, lines })),
+      .map(({ id, day, store, lines, refunds }) => ({
+        id,
+        day,
+        store,
+        lines,
+        credits: refunds?.map(({ day, cents }) => ({ day, cents })),
+      })),
     month,
-    spentMonth: spent((d) => d.startsWith(month)),
-    spentWeek: spent((d) => days.includes(d)),
+    monthCosts,
+    weekCosts,
+    spentMonth: monthCosts.net,
+    spentWeek: weekCosts.net,
   } satisfies MobileWeek & Record<string, unknown>;
 }
 export type WeekView = ReturnType<typeof weekView>;

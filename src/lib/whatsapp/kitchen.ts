@@ -1,6 +1,7 @@
 import "server-only";
 import { DAILY_MESSAGE_LIMIT } from "@/lib/ai/rate-limit";
 import { billingEntitlementsEnabled, reserveMonthlyUsage, releaseMonthlyUsage } from "@/lib/billing/quota";
+import { keyFor } from "@/lib/week/food";
 import type { Db } from "@/lib/week/store";
 import { draftRequest, type Draft, correct, preview, accept } from "@/lib/week/draft";
 import { recipePage, extractDraft } from "@/lib/week/extract";
@@ -116,7 +117,32 @@ export function draftTurn(
 ): DraftResult {
   if (choice === "cancelDraft" || /^verwerfen[.!]?$/iu.test(text))
     return { text: "Entwurf verworfen.", choices: [["Familienwoche", "home"]] };
-  if (choice === "saveDraft") return { intent: accept(d, plan, id) };
+  if (choice === "saveDraft" || choice === "separateBill") {
+    const intent = accept(d, plan, id);
+    if (intent.cmd?.type === "receipt") {
+      const receipt = intent.cmd.value;
+      if (receipt.document && plan.receipts.some((r) => r.document === receipt.document))
+        throw new WeekError("Dieser Bon ist schon erfasst.");
+      const signature = (lines: typeof receipt.lines) =>
+        JSON.stringify(lines.map((l) => [keyFor(l), l.amount, l.cents]).sort());
+      const matches = plan.receipts.some(
+        (r) =>
+          r.day === receipt.day &&
+          r.store.trim().toLowerCase() === receipt.store.trim().toLowerCase() &&
+          signature(r.lines) === signature(receipt.lines),
+      );
+      if (matches && choice !== "separateBill")
+        return {
+          text: "Für diesen Tag habe ich schon einen Einkauf mit demselben Laden, denselben Mengen und Preisen. Ich habe ihn nicht doppelt gebucht.",
+          choices: [
+            ["Schon erfasst", "cancelDraft"],
+            ["Zweiter Einkauf", "separateBill"],
+          ],
+          draft: d,
+        };
+    }
+    return { intent };
+  }
   if (choice?.startsWith("instructions ")) {
     const index = Number(choice.slice(13));
     const choices: Choice[] = [["Zutaten", "draft 0"]];

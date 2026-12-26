@@ -398,8 +398,8 @@ export function NativeWeek({ actor, family }: { actor: string; family: string })
         <>
           <Text style={s.head}>Erfasste Ausgaben</Text>
           <Text style={s.copy}>
-            {euro(w.spentWeek)} diese Woche · {euro(w.spentMonth)} im Monat {w.start.slice(5, 7)}/
-            {w.start.slice(0, 4)}
+            {euro(w.spentWeek)} diese Woche · {euro(w.spentMonth)} im Monat {w.month.slice(5, 7)}/
+            {w.month.slice(0, 4)}
           </Text>
           {!w.pantry.length && <Text style={s.meta}>Noch keine Vorräte erfasst.</Text>}
           {w.pantry.map((i) => (

@@ -1,3 +1,4 @@
+import { spending } from "./costs";
 import { settingsFor } from "./model";
 import { type Planner, type Slot, weekDays, shortDate, euro, shift, WeekError, slot } from "./model";
 import { type Choice, type Page, when, weekday } from "./talk";
@@ -209,20 +210,19 @@ export function display(p: Planner, c: Context, card: Card, calendar: boolean): 
       );
     }
     case "money": {
-      const bills = p.receipts.filter((r) => r.day.startsWith(day.slice(0, 7)));
-      const total = bills.flatMap((b) => b.lines).reduce((a, l) => a + (l.cents ?? 0), 0);
-      const spend = p.receipts
-        .filter((r) => days.includes(r.day))
-        .flatMap((b) => b.lines)
-        .reduce((a, l) => a + (l.cents ?? 0), 0);
+      const month = spending(p, (d) => d.startsWith(day.slice(0, 7)));
+      const week = spending(p, (d) => days.includes(d));
       const { estimate, unknown } = cart();
       return show(
         "*Ausgaben · " +
           day.slice(0, 7) +
           "*\nErfasst " +
-          euro(total) +
-          "\nDavon in der gewählten Woche insgesamt " +
-          euro(spend) +
+          euro(month.net) +
+          (month.credits ? " nach " + euro(month.credits) + " Gutschriften" : "") +
+          (month.unknown ? " · " + month.unknown + " ohne Preis" : "") +
+          "\nGewählte Woche insgesamt " +
+          euro(week.net) +
+          (week.unknown ? " · " + week.unknown + " ohne Preis" : "") +
           (settingsFor(p, day).budget ? " von " + euro(settingsFor(p, day).budget) : "") +
           "\nOffener Einkauf ca. " +
           euro(estimate) +
@@ -248,10 +248,11 @@ export function display(p: Planner, c: Context, card: Card, calendar: boolean): 
               " · " +
               (r.lines.every((i) => i.cents === undefined)
                 ? "ohne Preis"
-                : euro(r.lines.reduce((a, l) => a + (l.cents ?? 0), 0))),
+                : euro(r.lines.reduce((a, l) => a + (l.cents ?? 0), 0))) +
+              (r.refunds?.length ? " · zurück " + euro(r.refunds.reduce((a, c) => a + c.cents, 0)) : ""),
           ),
         7,
-        "*Einkäufe*\n„Einkauf 1 rückgängig“ macht den letzten Einkauf rückgängig.",
+        "*Einkäufe*\n„Einkauf 1 Erstattung 2,50 €“ erfasst eine Gutschrift. „Einkauf 1 rückgängig“ entfernt einen Fehlkauf.",
         "Noch keine Einkäufe.",
         ["Ausgaben", "money"],
         list,

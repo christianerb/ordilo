@@ -229,6 +229,14 @@ export function groceries(
         },
       },
     };
+  const refund =
+    /^einkauf (\d+) (?:erstattung|gutschrift) (?:von )?(\d+(?:[.,]\d{1,2})?)\s*(?:€|euro)$/iu.exec(t);
+  if (refund) {
+    const bill = p.receipts.at(-Number(refund[1]));
+    if (prior?.view !== "receipts" || !bill || !Number(refund[1]))
+      throw new WeekError("Öffne erst „Einkäufe“ und nenne dann die Nummer auf deiner Liste.");
+    return { view: "money", cmd: { type: "refund", id: bill.id, cents: cents(refund[2]) } };
+  }
   const undo = /^einkauf (\d+) rückgängig$/iu.exec(text);
   if (undo) {
     const r = p.receipts.at(-Number(undo[1]));

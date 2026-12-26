@@ -64,7 +64,7 @@ export function converse(
     voice &&
     (undoing ||
       (intent.cmd &&
-        ["settings", "forgetSchool", "remove", "undoBuy", "adjust", "clear", "checked"].includes(
+        ["settings", "forgetSchool", "remove", "undoBuy", "refund", "adjust", "clear", "checked"].includes(
           intent.cmd.type,
         )))
   )

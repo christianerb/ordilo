@@ -141,6 +141,8 @@ export function receive(p: Planner, bill: Receipt, today: string) {
 export function reversePurchase(p: Planner, id: string) {
   const bill = p.receipts.find((b) => b.id === id);
   if (!bill) throw new WeekError("Dieser Einkauf fehlt.");
+  if (bill.refunds?.length)
+    throw new WeekError("Für diesen Bon ist eine Gutschrift erfasst. Der Einkauf bleibt im Verlauf.");
   const expected = new Map<string, number>();
   const count = (i: Ingredient, factor: number) =>
     expected.set(keyFor(i), round((expected.get(keyFor(i)) ?? 0) + i.amount * factor));

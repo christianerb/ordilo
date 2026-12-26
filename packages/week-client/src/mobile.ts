@@ -9,6 +9,7 @@ export interface MobileWeek extends Snapshot {
   changes: { day: string; by: string; description: string }[];
   recipes: (Recipe & { blocked: string | null })[];
   pantry: Planner["pantry"];
+  month: string;
   spentMonth: number;
   spentWeek: number;
   days: {

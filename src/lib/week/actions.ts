@@ -1,3 +1,4 @@
+import { credit } from "./costs";
 import { changeSchool, classes } from "./school";
 import { z } from "zod";
 import {
@@ -60,9 +61,10 @@ export const command = z.discriminatedUnion("type", [
   }),
   z.strictObject({
     type: z.literal("receipt"),
-    value: receipt.omit({ id: true, reserved: true }),
+    value: receipt.omit({ id: true, reserved: true, refunds: true }),
     replace: z.array(label).max(100).optional(),
   }),
+  z.strictObject({ type: z.literal("refund"), id: label, cents: z.int().min(1).max(10000000) }),
   z.strictObject({ type: z.literal("undoBuy"), id: label }),
   z.strictObject({ type: z.literal("offer"), value: offer.omit({ id: true }) }),
   z.strictObject({ type: z.literal("deleteOffer"), id: label }),
@@ -161,6 +163,8 @@ function applyEdit(p: Planner, c: Command, ctx: Context): string {
       }
       receive(p, { ...c.value, id }, today);
       return "Einkauf und Vorrat aktualisiert.";
+    case "refund":
+      return credit(p, c.id, c.cents, today, id);
     case "undoBuy":
       reversePurchase(p, c.id);
       return "Einkauf zurückgenommen.";
@@ -313,6 +317,7 @@ export function apply(p: Planner, c: Command, ctx: Context): string {
     stock: "Vorrat ergänzt",
     adjust: "Bestand korrigiert",
     receipt: "Bon erfasst",
+    refund: "Gutschrift erfasst",
     undoBuy: "Einkauf zurückgenommen",
     offer: "Angebot hinzugefügt",
     deleteOffer: "Angebot entfernt",
