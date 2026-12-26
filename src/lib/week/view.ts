@@ -1,0 +1,88 @@
+import { createHmac } from "node:crypto";
+import { resolveFamilyMemoryKey } from "@/lib/family-memory/store";
+import type { Snapshot } from "./store";
+import type { Context } from "./actions";
+import { weekDays, slot, shift } from "./model";
+import { cookbook, exclusion } from "./catalog";
+import { logistics, mealAt } from "./plan";
+import { shopping } from "./shopping";
+
+export function weekView({ plan: p, revision, legacy }: Snapshot, c: Context, notice?: string) {
+  const days = weekDays(c.start);
+  const month = c.start.slice(0, 7);
+  const spent = (during: (day: string) => boolean) =>
+    p.receipts
+      .filter((r) => during(r.day))
+      .reduce((a, r) => a + r.lines.reduce((sum, l) => sum + (l.cents ?? 0), 0), 0);
+  const recipes = cookbook(p).map((r) => ({
+    ...r,
+    blocked: exclusion(r, p),
+    rating: p.reviews.find((f) => f.recipe === r.id),
+  }));
+  const cart = shopping(p, c.today, days[6]);
+  const key = resolveFamilyMemoryKey();
+  if (!key) throw new Error("Missing planner key");
+  // Checkmarks can wait on a shared device without storing cleartext products.
+  const list = cart.list.map((i) => ({
+    ...i,
+    ticket: createHmac("sha256", Buffer.from(key, "hex"))
+      .update(
+        JSON.stringify([
+          "week-ticket-v1",
+          c.actor,
+          revision,
+          legacy,
+          days[6],
+          i.key,
+          i.amount,
+          i.manual,
+          i.reasons,
+        ]),
+      )
+      .digest("hex"),
+  }));
+  return {
+    revision,
+    legacy,
+    notice,
+    today: c.today,
+    start: days[0],
+    through: days[6],
+    settings: p.settings,
+    members: c.members,
+    recipes,
+    manual: p.manual.map(({ id, name, amount, unit, reason }) => ({ id, name, amount, unit, reason })),
+    days: days.map((day) => {
+      const calendar = logistics(p, c.events, c.members, day);
+      return {
+        ...calendar,
+        meals: slot.options.flatMap((s) => {
+          const m = mealAt(p, day, s);
+          if (!m) return [];
+          const recipe = recipes.find((r) => r.id === m.recipe);
+          return [
+            {
+              ...m,
+              title: recipe?.title ?? "Rezept fehlt",
+              minutes: recipe?.minutes ?? 0,
+              blocked: recipe ? recipe.blocked : "Fehlt",
+            },
+          ];
+        }),
+      };
+    }),
+    cart: { ...cart, list },
+    pantry: [...p.pantry].sort((a, b) => (a.expires ?? "z").localeCompare(b.expires ?? "z")),
+    expiring: p.pantry.filter((l) => l.expires && l.expires >= c.today && l.expires <= shift(c.today, 2))
+      .length,
+    offers: p.offers.filter((o) => o.until >= c.today),
+    receipts: p.receipts
+      .slice(-25)
+      .reverse()
+      .map(({ id, day, store, lines }) => ({ id, day, store, lines })),
+    month,
+    spentMonth: spent((d) => d.startsWith(month)),
+    spentWeek: spent((d) => days.includes(d)),
+  };
+}
+export type WeekView = ReturnType<typeof weekView>;
