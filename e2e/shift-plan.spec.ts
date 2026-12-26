@@ -1,0 +1,53 @@
+import { expect, test } from "@playwright/test";
+
+test("both shift weeks show who picks up on a narrow phone", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto("/ratgeber/haushaltsplan-familie");
+  await page.getByRole("link", { name: /Zwei Beispielwochen/ }).click();
+  await expect(page).toHaveURL(/wochenplanung-berufstaetige-eltern#uebergabe$/);
+  const weeks = page.locator("#uebergabe table");
+  await expect(weeks).toHaveCount(2);
+  await expect(weeks.first()).toContainText("Jo 16:10, zugesagt");
+  await expect(weeks.last()).toContainText("Noch offen");
+  for (const week of await weeks.all()) {
+    const overflow = await week.evaluate(
+      (table) => table.scrollWidth - table.parentElement!.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+  }
+});
+
+test("the fillable shift workbook is available without signing in", async ({
+  page,
+  request,
+}) => {
+  const path = "/ratgeber/vorlagen/schichtplan-eltern.pdf";
+  const guide = "/ratgeber/wochenplanung-berufstaetige-eltern";
+  for (const route of ["/ratgeber", guide]) {
+    await page.goto(route);
+    await expect(page.locator(`a[download][href="${path}"]`)).toBeVisible();
+  }
+  const schema = JSON.parse(
+    (await page
+      .locator('script[type="application/ld+json"]')
+      .first()
+      .textContent())!,
+  );
+  expect(schema["@graph"]).toContainEqual(
+    expect.objectContaining({
+      "@type": "BlogPosting",
+      hasPart: expect.objectContaining({ url: "https://ordilo.de" + path }),
+    }),
+  );
+  const response = await request.get(path, { maxRedirects: 0 });
+  expect(response.status()).toBe(200);
+  expect(response.headers()["content-type"]).toContain("application/pdf");
+  const pdf = (await response.body()).toString("latin1");
+  expect(pdf.startsWith("%PDF-")).toBe(true);
+  expect(pdf).toContain("/AcroForm");
+  expect(await (await request.get("/llms.txt")).text()).toContain(
+    "https://ordilo.de" + path,
+  );
+});

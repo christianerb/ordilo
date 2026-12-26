@@ -27,6 +27,8 @@ export const listicleGuides: Guide[] = [
 | Samstag | Gemeinsamer Ausflug | Wetter und Anreise prüfen | Sam |
 | Sonntag | Wochenblick | Nächste Woche gemeinsam abstimmen | Beide |
 
+Wechselt der Dienstplan? Rechnet für jede Schicht die [späteste Abfahrt zur Kita](/ratgeber/wochenplanung-berufstaetige-eltern#rueckwaerts) aus, bevor ihr eine Abholung zusagt.
+
 Wichtig ist die Trennung von **Termin** und **Vorbereitung**: Eine Erklärung am Dienstag kann für einen Ausflug am Donnerstag nötig sein. Eine zusätzliche Spalte für den Ablageort des Briefs hilft, wenn weitere Einzelheiten nachzulesen sind.`,
       },
       {

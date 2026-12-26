@@ -131,45 +131,100 @@ Fragt euch danach, ob die zweite Person die Antwort selbst finden konnte. Falls 
   },
   {
     slug: "wochenplanung-berufstaetige-eltern",
-    title: "Wochenplanung für berufstätige Eltern",
-    topic: "Job und Familie",
+    title: "Schichtarbeit mit Kindern – wer bringt, wer holt ab?",
+    topic: "Wochenplanung für berufstätige Eltern",
     description:
-      "So passen Frühdienst, Meetings und Kita-Abholung in eine Woche. Mit einer Rechnung für den Heimweg und einer klaren Übergabe bei Verspätung.",
+      "Plant die Kinderbetreuung bei Früh- und Spätdienst. Zwei Beispielwochen zeigen, wann ihr losmüsst, wer einspringt und wie ihr einen Schichttausch klärt.",
     updated: "2026-12-26",
     answer:
-      "Rechnet von der Abholzeit zurück. Zieht Fußweg, Fahrzeit und einen Puffer ab. Erst dann seht ihr, wann die Arbeit spätestens enden muss. Tragt für jeden knappen Tag eine zuständige Person und eine bestätigte Vertretung ein.",
+      "Prüft bei jedem Schichtwechsel zwei Wege. Wer kann das Kind nach Öffnung der Kita bringen und pünktlich zur Arbeit kommen? Wer schafft die Abholung inklusive Fahrt und Puffer? Tragt für jede Lücke ein, wer bis wann eine Vertretung klärt. Erst wenn jemand zugesagt hat und abholen darf, steht der Plan.",
     sections: [
       {
         id: "rueckwaerts",
-        title: "Wann muss ich wirklich aus dem Büro?",
-        body: `Die Kita schließt um 16:30 Uhr. Vom Bahnhof braucht Sam zehn Minuten zu Fuß. Die Bahn fährt 22 Minuten, der Weg vom Büro zum Gleis dauert acht. Mit zehn Minuten Reserve bleiben **50 Minuten** für den Weg.
+        title: "Die Kita schließt um 16:30 Uhr. Wann muss ich los?",
+        body: `Sam hat um 16 Uhr Feierabend. Die Bahn braucht 22 Minuten. Passt doch? Zum Gleis sind es noch acht Minuten, vom Bahnhof zur Kita zehn. Selbst mit einer Bahn genau zur richtigen Zeit käme Sam erst um 16:40 Uhr an.
 
-16:30 Uhr minus 50 Minuten ergibt 15:40 Uhr. Das ist die späteste rechnerische Abfahrt aus dem Büro. Fährt die passende Bahn schon um 15:44 Uhr, muss Sam um 15:36 Uhr los. Im Kalender blockt Sam den Weg ab 15:30 Uhr. So kann das Meeting davor ein paar Minuten länger dauern.`,
+**Rechnet von dem Zeitpunkt zurück, an dem ihr an der Tür sein müsst.** Im Beispiel soll die Familie die Kita bis 16:30 Uhr verlassen haben. Sam plant zehn Minuten für Jacke, Schuhe und ein kurzes Gespräch ein. Die folgenden Zeiten sind erfunden.
+
+1. Um **16:20 Uhr** an der Kita sein.
+2. Zehn Minuten Fußweg, 22 Minuten Bahnfahrt, acht Minuten zum Gleis und zehn Minuten Reserve abziehen. Das sind **50 Minuten**.
+3. Spätestens um **15:30 Uhr** im Büro aufbrechen. Fährt die passende Bahn um 15:34 Uhr, muss Sam schon um **15:26 Uhr** los.
+
+Auch morgens zählt der ganze Weg. Die Kita öffnet um 7:30 Uhr. Nach zehn Minuten fürs Ankommen und 35 Minuten Fahrt ist Sam frühestens um 8:15 Uhr im Büro. Ein Dienst um 8 Uhr lässt sich damit nicht erreichen.`,
       },
       {
         id: "uebergabe",
-        title: "Wie kann eine Woche mit wechselnden Diensten aussehen?",
-        body: `| Tag | Engpass | Absprache am Sonntag |
-| --- | --- | --- |
-| Montag | Alex hat Frühdienst | Sam bringt, Alex holt ab |
-| Dienstag | Sam ist im Büro | Abfahrt um 15:30 Uhr, Alex ist erreichbar |
-| Mittwoch | Beide haben Spätdienst | Oma hat zugesagt, Abholberechtigung ist geprüft |
-| Donnerstag | Teamsitzung bis 16 Uhr | Alex arbeitet von zu Hause und holt ab |
-| Freitag | Dienstplan für nächste Woche kommt | Sam prüft ihn und schlägt die Übergaben vor |
+        title: "Wie sehen zwei Wochen mit Früh- und Spätdienst aus?",
+        body: `Alex arbeitet im Frühdienst von 6 bis 14 Uhr oder im Spätdienst von 14 bis 22 Uhr. Sam beginnt um 8:45 Uhr. In Woche A endet Sams Arbeit um 16 Uhr, in Woche B ist mit dem Team für die meisten Tage ein früherer Feierabend um 15:15 Uhr vereinbart. Die Tabellen zeigen die Übergaben an der Kita. Alle Namen und Dienstzeiten sind Beispiele.
 
-Geht nur die Tage durch, an denen es eng wird. Für den Rest reicht eure normale Aufteilung. Eine leere Version könnt ihr aus der [Wochenplan-Vorlage](/ratgeber/wochenplan-familie) übernehmen.`,
+**Woche A · Alex hat Frühdienst.** Sam bringt morgens. Alex braucht nach Dienstschluss 30 Minuten zur Kita und holt ab. Am Mittwoch übernimmt Alex ausnahmsweise den Spätdienst, der Donnerstag ist frei.
+
+| Tag | Bringen | Abholen |
+| --- | --- | --- |
+| Mo, Di | Sam 7:30 | Alex 14:45 |
+| Mi · Spätdienst | Alex 8:30 | Jo 16:10, zugesagt |
+| Do · Alex hat frei | Alex 8:30 | Alex 14:45 |
+| Fr | Sam 7:30 | Alex 14:45 |
+
+Am Mittwoch bleibt Jo nach der Abholung mit dem Kind zusammen, bis Sam um 17 Uhr übernimmt. Die Kita weiß Bescheid und Jo darf abholen. Sam kümmert sich an diesem Tag auch um Rückfragen. Am Samstag prüft Alex die nächste Woche und klärt den kurzen Freitag.
+
+**Woche B · Alex hat Spätdienst.** Die morgendliche Fahrt wechselt zu Alex. Jetzt lohnt sich der Blick auf Sams tatsächliche Abfahrten.
+
+| Tag | Bringen | Abholen |
+| --- | --- | --- |
+| Mo bis Mi | Alex 8:30 | Sam bis 16:20 |
+| Do · Sitzung bis 16 Uhr | Alex 8:30 | Noch offen |
+| Fr · Kita schließt um 14 Uhr | Alex 8:30 | Sam bis 13:50 |
+
+Für Freitag hat Sam frei genommen. Donnerstag ist die einzige Lücke. Sam bittet Jo um eine Antwort bis Dienstagabend und bespricht andernfalls am Mittwochmorgen mit dem Team, wer die Sitzung übernehmen kann.
+
+Für beide Wochen gilt hier, dass am Wochenende alle frei haben. Arbeitet ihr samstags oder sonntags, plant bei geschlossener Kita die ganze Zeit von der Abfahrt bis zur Rückkehr. Nehmt nach einem Nachtdienst auch die Zeit zum Schlafen aus dem Plan. Im [Familienwochenplan](/ratgeber/wochenplan-familie#helfer) könnt ihr alle sieben Tage eintragen.`,
+      },
+      {
+        id: "schichttausch",
+        title: "Was muss nach einem Schichttausch geklärt sein?",
+        body: `Am Montag in Woche A erfährt Alex vom Spätdienst am Mittwoch. Im Kalender steht noch „Alex holt um 14:45 Uhr ab“. Wer jetzt nur den Dienst ändert, lässt eine falsche Zusage stehen.
+
+1. **Den alten Eintrag ändern.** „Mittwoch · Abholung offen · Sam fragt Jo und wartet bis 18 Uhr auf Antwort.“ Prüft auch die Erinnerung zum alten Termin.
+2. **Den ganzen Zeitraum anfragen.** „Kannst du am Mittwoch um 16:10 Uhr abholen und bis 17 Uhr bei uns bleiben? Ich löse dich dann ab. Sag bitte bis heute 18 Uhr Bescheid, auch wenn es nicht klappt.“
+3. **Die Antwort eintragen.** Nach Jos Zusage klärt Sam die Abholberechtigung mit der Kita und schreibt in den [Familienkalender](/ratgeber/familienkalender-organisieren) „Mi · Jo holt 16:10 Uhr · Sam übernimmt 17 Uhr zu Hause“. Bei einer Absage prüft Alex noch am Montag, ob ein anderer Dienst möglich ist.
+
+**Zum Kopieren**
+
+Am [Tag] bringt [Name] um [Uhrzeit]. Abholen darf [Name] um [Uhrzeit]. Danach betreut [Name] bis [Uhrzeit]. Die Zusage fehlt noch von [Name]. Bis [Frist] fragt [Name] nach. Ohne Zusage kümmert sich [Name] um [Alternative].
+
+Beim nächsten Wechsel übernimmt Alex die Rückfragen. Zum [Teilen von Mental Load](/ratgeber/mental-load-familie) gehört auch, dass jemand an die ausstehende Antwort denkt.`,
       },
       {
         id: "ausfall",
-        title: "Was schreiben wir, wenn die Bahn ausfällt?",
-        body: `**„Mein Zug fällt aus. Kannst du Mia heute bis 16:30 Uhr abholen? Bitte bestätige bis 15:45 Uhr. Sonst rufe ich die Kita an.“**
+        title: "Was passiert, wenn die Bahn ausfällt?",
+        body: `Am Dienstag in Woche B sieht Sam um 15:15 Uhr, dass die Bahn ausfällt. Die abholberechtigte Vertretung braucht 25 Minuten von zu Hause zur Kita und möchte zehn Minuten Reserve. Sie muss also spätestens um **15:45 Uhr** los, um bis 16:20 Uhr da zu sein.
 
-Eine abgeschickte Nachricht ist noch keine Übergabe. Bis zur Zusage bleibt Sam verantwortlich. Klärt mit der Kita vorab, wen ihr bei Verspätungen erreicht und welche Personen abholen dürfen.
+**„Mein Zug fällt aus. Kannst du heute bis 16:20 Uhr abholen? Bitte ruf mich bis 15:30 Uhr zurück. Ich komme danach direkt zu dir.“**
 
-Wer die Vertretung organisiert, übernimmt auch die Rückfragen. Wechselt euch beim Prüfen des neuen Dienstplans ab. Das ist eine kleine Möglichkeit, [Mental Load zu teilen](/ratgeber/mental-load-familie).`,
+Ist die Abholung gefährdet, ruft Sam sofort in der Kita an und klärt das weitere Vorgehen. Eine Nachricht allein überträgt die Verantwortung nicht. Sam bleibt erreichbar, bis feststeht, wer das Kind wann übernimmt.`,
+      },
+      {
+        id: "allein",
+        title: "Wie plane ich allein, wenn niemand einspringen kann?",
+        body: `Schreib den genauen Zeitraum auf, den du nicht abdecken kannst. „Donnerstags brauche ich jemanden, der um 16:10 Uhr an der Kita ist und bis 17 Uhr bleibt“ lässt sich leichter besprechen als „Ich brauche Hilfe im Spätdienst“.
+
+Wenn niemand zugesagt hat, markiere den Termin als offen. Sprich vor dem nächsten Dienstplan mit der Einsatzplanung. Eine mögliche Bitte ist **„Donnerstags muss ich um 15:26 Uhr los. Kann ich an diesem Tag früher anfangen oder die letzte Stunde mit jemandem tauschen?“**
+
+Bei wiederkehrenden Lücken kannst du beim örtlichen Jugendamt oder der zuständigen Beratungsstelle nach Angeboten zu euren Zeiten fragen. [§ 24 Absatz 6 SGB VIII](https://www.gesetze-im-internet.de/sgb_8/__24.html) beschreibt die Information und Beratung zur Auswahl. Ob vor Ort ein Platz zu deinen Schichtzeiten frei ist, musst du dort klären.
+
+Weitere [Beispiele für Alleinerziehende](/ratgeber/mental-load-alleinerziehend) helfen dir, auch die Vorbereitung und das Nachfragen abzugeben.`,
       },
     ],
-    sources: [mental, calendar],
+    sources: [
+      {
+        title: "§ 24 SGB VIII · Förderung in Tageseinrichtungen und Kindertagespflege",
+        url: "https://www.gesetze-im-internet.de/sgb_8/__24.html",
+        note: "Absatz 6 behandelt die örtliche Auskunft und Beratung. Die Dienstpläne, Fahrtzeiten und Nachrichten sind eigene Beispiele von Ordilo.",
+      },
+      mental,
+      calendar,
+    ],
     related: [
       "wochenplan-familie",
       "mental-load-familie",

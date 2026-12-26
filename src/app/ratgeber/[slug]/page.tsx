@@ -234,7 +234,7 @@ export default async function GuidePage({ params }: Props) {
                 components={{
                   table: ({ children }) => (
                     <div className="overflow-x-auto rounded-ordilo-sm border border-border">
-                      <table className="w-full min-w-[32rem] text-left text-sm [&_td]:border-t [&_td]:border-border [&_td]:p-3 [&_th]:bg-muted [&_th]:p-3">
+                      <table className="w-full text-left text-sm has-[thead_th:nth-child(4)]:min-w-[32rem] max-sm:[&_:is(th,td)]:p-2 [&_td]:border-t [&_td]:border-border [&_td]:p-3 [&_th]:bg-muted [&_th]:p-3">
                         {children}
                       </table>
                     </div>
