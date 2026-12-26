@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { converse } from "../assistant";
+import { publicProfile } from "../conversation";
 import { runLoop } from "../loop";
 import { travelTime } from "../travel-time";
 
@@ -12,7 +13,7 @@ const next = (text: string) => ({ text, at });
 const port = "Wir sind um 16:42 Uhr am Bahnhof. Die Fähre geht um 16:50 Uhr.";
 const path = "Vom Bahnsteig sind es mindestens zwölf Minuten zu Fuß bis zum Steg.";
 const take = "Dann nehmen wir die Fähre um zehn vor fünf, ja?";
-const profile = { preferences: {}, revision: null };
+const profile = { preferences: publicProfile({ version: 1, notes: [] }), revision: null };
 const request = { actor: "actor", text: leave, received, profile, reads: { list: vi.fn(), get: vi.fn() } };
 const previous = {
   question: train,
