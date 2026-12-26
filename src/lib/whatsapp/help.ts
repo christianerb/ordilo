@@ -1,0 +1,32 @@
+import "server-only";
+import { archiveEnabled } from "./selected-archive";
+
+export function whatsappHelp(input: string, binding: string) {
+  const match = /^(?:hilfe|support)(?: (dateien|dokumente|aufträge|gedächtnis))?[?!.]?$/iu.exec(input.trim());
+  if (!match) return;
+  const topic = match[1]?.toLowerCase();
+  if (topic === "dateien" || topic === "dokumente") return [
+    "Schick mir im Einzelchat ein PDF, JPG oder PNG bis 4 MB. Mit deiner KI-Einwilligung lege ich es automatisch für eure Familie ab. Schreib deine Frage direkt unter das Foto. „Privat:“ oder „Nicht speichern“ als Bildunterschrift verhindert die Ablage.",
+    "Auch Jahre später kannst du fragen „Zeig mir nochmal den Vertrag von 2022“. Oder schreib „Suche in meinen Dateien nach Schulfahrt“. Mit „Die von 2021“ oder „Nächster Treffer“ suchst du weiter.",
+    "Du kannst auch die ursprüngliche Datei oder meine Eingangsbestätigung zitieren und zum Beispiel fragen „Bis wann muss ich kündigen?“",
+    archiveEnabled(binding) ? "Für freigegebene Familiendokumente aus anderen Quellen schreib „Suche im Archiv nach Schulfahrt“." : "",
+    "Schick keine Zugangsdaten. Die Suche braucht die gespeicherte Datei und die passende Freigabe.",
+  ].filter(Boolean).join("\n\n");
+  if (topic === "aufträge") return [
+    "„Übernimm für mich den Sommerurlaub“ startet die private Planung. Mit „Autonomie“ legst du fest, wie weit ich bei solchen Aufträgen gehen darf.",
+    "Frag „Wie weit bist du mit dem Sommerurlaub?“ oder schreib „Bei Sommerurlaub ist Schritt 1 fertig“. Ich buche nichts.",
+    "„Ich warte noch auf die Erstattung“ hilft beim Nachfassen. Für Hinweise im Chat schalte „Morgenbriefing an“ ein. Mit „Morgenbriefing aus“ pausierst du sie.",
+    "„Aktionsverlauf“ zeigt die letzten protokollierten Rückmeldungen.",
+  ].join("\n\n");
+  if (topic === "gedächtnis") return [
+    "Mit den passenden Freigaben kann ich mir wichtige Familieninfos aus Text und Sprache merken. Frag „Was hast du dir gemerkt?“ oder „Meine Freigaben“.",
+    "„Privat: Geschenk für Samstag“ bleibt als Notiz in diesem Chat. „Meine privaten Notizen“ zeigt sie dir. Mit „Bitte nicht merken“ vor einer Frage fragst du ohne gespeichertes Wissen.",
+    "Fotos und PDFs lege ich mit deiner KI-Einwilligung automatisch für die Familie ab. Mit „Hilfe Dateien“ findest du Beispiele.",
+  ].join("\n\n");
+  return [
+    "Schreib oder sprich einfach ganz normal mit mir. Probier „Offene Aufgaben“, „Was steht morgen an?“ oder „Was habe ich vergessen?“",
+    "Schick mir ein Foto oder PDF bis 4 MB. Mit deiner KI-Einwilligung lege ich es automatisch für eure Familie ab. Frag später „Zeig mir nochmal den Vertrag von 2022“. „Hilfe Dateien“ zeigt dir mehr.",
+    "„Mach meinen Kopf frei“ sortiert deine Gedanken. „Hilfe Aufträge“ zeigt, wie ich dranbleibe. Änderungen an Aufgaben und Terminen bestätigst du über einen Button.",
+    "„Hilfe Gedächtnis“ erklärt persönliche und geteilte Infos. Mit „Stopp“ trennst du WhatsApp. Hilfe bekommst du bei info@ordilo.de.",
+  ].join("\n\n");
+}

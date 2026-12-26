@@ -45,6 +45,11 @@ const faqItems = [
       "Mit deiner Freigabe merkt sich Ordilo wichtige Infos aus euren Nachrichten von selbst, etwa Trainingszeiten oder wo die Schwimmbrille liegt. Frag „Was hast du dir gemerkt?“ und prüfe die Antwort. Eine persönliche Textnotiz mit „Privat:“ bleibt auf diese WhatsApp-Verbindung beschränkt.",
   },
   {
+    question: "Wie finde ich einen alten Brief aus WhatsApp wieder?",
+    answer:
+      "Schick Ordilo ein Foto oder PDF bis 4 MB im verbundenen Einzelchat. Mit deiner Lesefreigabe und KI-Einwilligung legt Ordilo die Datei automatisch für eure Familie ab und liest den Text. Auch Jahre später kannst du nach dem Inhalt suchen, solange die Datei und deine Freigabe noch da sind. Schreib zum Beispiel „Suche in meinen Dateien nach Schulfahrt“.",
+  },
+  {
     question: "Kann Ordilo für mich im Internet suchen?",
     answer:
       "Ja. Frag zum Beispiel per WhatsApp „Was können wir am Samstag bei Regen in Hamburg mit Kindern machen?“ Ordilo kann öffentliche Informationen nachschlagen, Möglichkeiten vergleichen und dir einen Ausflug vorschlagen. Eintrittskarten buchst du selbst.",

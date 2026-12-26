@@ -26,7 +26,7 @@ const expired = reply("Diese Auswahl ist abgelaufen. Schick mir die Datei bitte 
 const consent = reply("Für die Texterkennung brauche ich deine KI-Einwilligung in Ordilo.");
 const saved = (fileRef: string, searchable: boolean) => ({
   ...reply("Die Datei ist im Familienposteingang angekommen. Ich lese sie ein und lege sie für eure Familie ab." +
-    (searchable ? " Antworte hier mit deiner Frage oder suche später nach „Elternabend“." : "")),
+    (searchable ? " Antworte hier mit deiner Frage. Später geht auch „Suche in meinen Dateien nach Elternabend“." : "")),
   fileRef,
 });
 
