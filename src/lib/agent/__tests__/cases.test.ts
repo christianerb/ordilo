@@ -46,3 +46,18 @@ it("keeps all 16 entries when full", () => {
   expect(send("Warte auf: Noch einer", book).next).toBeUndefined();
   expect(send("Meine Vorgänge", book).text).toContain("#16 Antrag 16");
 });
+
+it("snoozes by local calendar day across DST, stops and never revives a cancelled check-in", () => {
+  const opened = send("Warte auf: Kaution").next!;
+  expect(send("Vorgang 1 in 53 Wochen nachfragen", opened).next).toBeUndefined();
+  const due = send("Vorgang 1 in 1 Tag nachfragen", opened).next!;
+  expect(due.cases?.entries[0].review).toBe("2026-03-30");
+  expect(send("Fällige Vorgänge", due).text).not.toContain("Kaution");
+  expect(send("Fällige Vorgänge", due, "2026-03-29T22:00:00Z").text).toContain("Kaution");
+  const later = send("Vorgang 1 in 2 Wochen nachfragen", due).next!;
+  expect(later.cases?.entries[0].review).toBe("2026-04-12");
+  expect(send("Vorgang 1 nachfragen aus", later).next?.cases?.entries[0].review).toBeUndefined();
+  const closed = send("Vorgang 1 erledigt", later).next!;
+  expect(send("Vorgang 1 in 2 Wochen nachfragen", closed).next).toBeUndefined();
+  expect(send("Vorgang 1 wieder öffnen", closed).next?.cases?.entries[0].review).toBeUndefined();
+});
