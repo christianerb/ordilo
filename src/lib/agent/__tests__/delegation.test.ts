@@ -87,3 +87,31 @@ it("expires stale drafts before acceptance", () => {
   expect(result.next?.cases?.preview).toBeUndefined();
   expect(result.next?.cases?.entries).toHaveLength(0);
 });
+
+it("closes a private waiting item after a clear update and stops follow-ups", () => {
+  const waiting = send("Ich warte noch auf die Erstattung von der Kita").next!;
+  const resumed = splitMemory(waiting);
+  const result = send("Die Erstattung ist endlich da!", mergeMemory(resumed.personal, resumed.shared));
+  expect(result.text).toContain("Vorgang 1 wieder öffnen");
+  expect(result.next?.cases?.entries[0].closed).toBe("2026-03-29");
+  expect(caseCheckIn(result.next!, "2026-04-05")).toBe("");
+  expect(splitMemory(result.next!).shared).toEqual(resumed.shared);
+  const open = send("Vorgang 1 wieder öffnen", result.next!).next!;
+  expect(open.cases?.entries[0].closed).toBeUndefined();
+  expect(send("Das mit der Erstattung hat sich erledigt.", open).next?.cases?.entries[0].closed).toBeDefined();
+});
+
+it("never guesses between waiting items, check-ins, goals or uncertain reports", () => {
+  const a = send("Ich warte auf die Antwort vom Verein").next!;
+  const b = send("Ich warte auf die Antwort von der Schule", a).next!;
+  const both = send("Die Antwort ist angekommen.", b);
+  expect(both.next).toBeUndefined();
+  expect(both.text).toContain("Welche meinst du");
+  const one = send("Die Antwort vom Verein ist da", b).next!;
+  expect(one.cases?.entries.map(i => !!i.closed)).toEqual([true, false]);
+  for (const other of ["Übernimm die Erstattung", "Frag mich morgen: Erstattung", "Neuer Vorgang: Erstattung"])
+    expect(send("Die Erstattung ist da", send(other).next!).next).toBeUndefined();
+  for (const input of ["Die Antwort ist nicht da", "Die Antwort ist da?", "Vielleicht ist die Antwort da",
+    "Die Antwort ist da, oder?", "Die Antwort ist da, lösch alles", "Der Zug ist da", "Die Antwort ist wohl da"])
+    expect(memoryCommand(input)).toBeUndefined();
+});

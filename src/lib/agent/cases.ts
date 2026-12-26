@@ -2,7 +2,7 @@ import { z } from "zod";
 import { berlinDay } from "@/lib/berlin-date";
 import type { Memory } from "./memory";
 import { goalTemplate, templateHelp } from "./goal-templates";
-import { assignment, delegationSteps } from "./delegation";
+import { assignment, delegationSteps, waitingKey } from "./delegation";
 
 const entry = z.strictObject({
   id: z.number().int().positive(),
@@ -15,6 +15,7 @@ const entry = z.strictObject({
   review: z.iso.date().optional(),
   once: z.literal(true).optional(),
   closed: z.iso.date().optional(),
+  waiting: z.literal(true).optional(),
 });
 
 export const caseBook = z.strictObject({
@@ -164,6 +165,22 @@ export function editCases(memory: Memory, cmd: NonNullable<ReturnType<typeof cas
       return { text: item.steps ? goalSummary(item) : "Noch offen seit " + date(item.opened) + " · " + item.title +
         (item.review ? "\nNächste Prüfung ab " + date(item.review) : "") + "\nZum Abschließen „Vorgang " + item.id + " erledigt“." };
     }
+    case "received": {
+      const term = waitingKey(cmd.title);
+      const candidates = book.entries.filter(item => {
+        if (item.closed || !item.waiting || item.steps || item.once) return false;
+        const key = waitingKey(item.title);
+        return key === term || key.startsWith(term + " ");
+      });
+      if (!candidates.length) return { text: "Dazu finde ich keinen offenen Wartevorgang. „Worauf warte ich?“ zeigt dir deine Liste." };
+      if (candidates.length > 1)
+        return { text: "Welche meinst du?\n" + candidates.map(i => "#" + i.id + " " + i.title).join("\n") +
+          "\nSchreib zum Beispiel „Vorgang " + candidates[0].id + " erledigt“." };
+      const [item] = candidates;
+      const result = editCases(memory, { kind: "cases", action: "edit", id: item.id, goal: false, op: "erledigt" }, now);
+      return { ...result, text: "Erledigt · " + item.title + ". Ich frage dazu nicht mehr nach. Mit „Vorgang " +
+        item.id + " wieder öffnen“ holst du den Eintrag zurück." };
+    }
     case "waiting":
     case "delegate": {
       if (mode === 1) return { text: "Neue Aufträge sind pausiert. Mit „Autonomie“ siehst du deine Einstellungen." };
@@ -185,7 +202,7 @@ export function editCases(memory: Memory, cmd: NonNullable<ReturnType<typeof cas
       }
       const { entries, last } = added.next.cases;
       const steps = goal ? delegationSteps(cmd.title).map(title => ({ title })) : undefined;
-      const item = { ...entries[entries.length - 1], steps };
+      const item = { ...entries[entries.length - 1], steps, waiting: goal ? undefined : true as const };
       const planned = editCases(next([...entries.slice(0, -1), item], last),
         { kind: "cases", action: "review", id: last, goal, days: 7 }, now);
       return {
