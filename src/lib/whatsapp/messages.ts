@@ -56,6 +56,7 @@ export const replySchema = z.object({
   statusFile: z.uuid().optional(),
   deferred: z.boolean().optional(),
   permissionStatus: z.boolean().optional(),
+  spokenId: z.string().regex(/^\d{1,32}$/).optional(),
   activityRead: z.boolean().optional(),
   personalLookup: z.boolean().optional(),
   sourceRead: z.strictObject({ source: sourceId.or(z.literal("apple-calendar")), revision: z.uuid() }).optional(),

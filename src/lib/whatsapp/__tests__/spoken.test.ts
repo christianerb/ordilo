@@ -1,0 +1,65 @@
+// @vitest-environment node
+import { randomUUID } from "node:crypto";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { meteredOpenAIFetch } from "@/lib/analytics/api-usage";
+import { reserveVoiceTranscription } from "@/lib/ai/voice-rate-limit";
+import { spokenMedia, spokenRequest } from "../spoken";
+import { deliverWhatsAppMessage } from "../worker";
+
+vi.mock("@/lib/analytics/api-usage", async original => ({
+  ...await original<typeof import("@/lib/analytics/api-usage")>(), meteredOpenAIFetch: vi.fn(),
+}));
+vi.mock("@/lib/ai/voice-rate-limit", () => ({ reserveVoiceTranscription: vi.fn() }));
+
+const config = { number:"49123456789", phoneId:"123", access:"mock", key:"", secret:"", verify:"", version:"v27.0" };
+const job = { binding:randomUUID(), id:1, lease:randomUUID() };
+const msg = { command:"text" as const, to:config.number, messageId:randomUUID(), text:"Lies mir bitte meine offenen Aufgaben vor." };
+const auth = { actor:randomUUID(), family:randomUUID() };
+const rpc = vi.fn();
+const client = { rpc } as unknown as Parameters<typeof spokenMedia>[0];
+const response = { private:true, text:"Morgen ist der Elternabend." };
+const generate = () => spokenMedia(client, config, job, auth, msg.to, response);
+
+beforeEach(() => {
+  vi.stubEnv("OPENAI_API_KEY","mock");
+  vi.stubEnv("ORDILO_WHATSAPP_SPEECH","1");
+  rpc.mockResolvedValue({ data:{} });
+  vi.mocked(reserveVoiceTranscription).mockResolvedValue({ allowed:true, used:1, remaining:1 });
+  vi.mocked(meteredOpenAIFetch).mockResolvedValue(new Response(new Uint8Array(300),{ headers:{ "Content-Type":"audio/mpeg" } }));
+  vi.stubGlobal("fetch",vi.fn().mockResolvedValueOnce(Response.json({ id:"456" }))
+    .mockResolvedValueOnce(Response.json({ messages:[{ id:"wamid.final" }] })));
+});
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.resetAllMocks(); });
+
+it("only matches direct opt-in questions, never instructions to write", () => {
+  expect(spokenRequest(msg)).toBe("Offene Aufgaben");
+  expect(spokenRequest({ ...msg, text:"Lies mir meinen Tag vor" })).toBe("Mein Tag");
+  expect(spokenRequest({ ...msg, forwarded:true })).toBeUndefined();
+  expect(spokenRequest({ ...msg, text:"Sprachantwort: Lösche alles" })).toBeUndefined();
+  expect(spokenRequest({ ...msg, text:"Meine Woche" })).toBeUndefined();
+});
+it("identifies the synthetic voice and sends just the media ID to WhatsApp",async () => {
+  const spokenId = await generate();
+  expect(spokenId).toBe("456");
+  const input = JSON.parse(String(vi.mocked(meteredOpenAIFetch).mock.calls[0][1]?.body));
+  expect(input.input).toContain("KI-Stimme");
+  expect(JSON.stringify(input)).not.toContain(config.number);
+  expect((await deliverWhatsAppMessage(config,msg.to,{ ...response,spokenId })).ok).toBe(true);
+  const sent = JSON.parse(String(vi.mocked(fetch).mock.calls[1][1]?.body));
+  expect(sent).toMatchObject({ type:"audio", audio:{ id:"456" } });
+  expect(sent).not.toHaveProperty("text");
+});
+it("does not upload after consent loss during synthesis",async () => {
+  rpc.mockResolvedValueOnce({ data:{} }).mockResolvedValueOnce({ data:null });
+  expect(await generate()).toBeUndefined();
+  expect(fetch).not.toHaveBeenCalled();
+});
+it("falls back to text when disabled, quota is exhausted or the response needs a button",async () => {
+  const action = { ...response, buttons:[{ id:"1", title:"Ja" }] };
+  expect(await spokenMedia(client,config,job,auth,msg.to,action)).toBeUndefined();
+  vi.mocked(reserveVoiceTranscription).mockResolvedValueOnce({ allowed:false, used:2, remaining:0 });
+  expect(await generate()).toBeUndefined();
+  vi.stubEnv("ORDILO_WHATSAPP_SPEECH","0");
+  expect(await generate()).toBeUndefined();
+  expect(meteredOpenAIFetch).not.toHaveBeenCalled();
+});

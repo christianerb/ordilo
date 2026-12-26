@@ -22,6 +22,7 @@ import {proposalHint} from "./initiative";
 import { watchDispatch } from "@/lib/agent/watch";
 import { decideReminder, watchRequest, watchesEnabled } from "./reminders";
 import { placesAllowed, placesReply } from "./places";
+import { spokenMedia, spokenRequest, speechAllowed } from "./spoken";
 import { activityReply } from "./activity";
 import { personalSourceReply, sourceStillLinked } from "./personal-sources";
 import { holidays } from "./holidays";
@@ -262,7 +263,9 @@ export async function deliverWhatsAppMessage(
 ): Promise<{ ok: true; sentDigest: string } | { ok: false; outsideWindow: boolean; uncertain?: boolean }> {
   let status: number | null = null;
   try {
-    const messagePayload = response.template
+    const messagePayload = response.spokenId && !response.buttons && !response.template
+      ? { type: "audio", audio: { id: response.spokenId } }
+      : response.template
       ? {
           type: "template",
           template: {
@@ -390,10 +393,17 @@ async function processJob(client: Backend, config: Config, job: Job) {
         measurement = recordVoiceTiming(client, job, sample);
       };
       let transcript:string | undefined;
-      let [response] = await Promise.all([reply(config, client, job, msg, auth, timing, text=>{transcript=text;}), receipt]);
+      const spoken = auth?.scopes.includes("tasks.read") && !job.research_parent ? spokenRequest(msg) : undefined;
+      const request = spoken ? { ...msg, text: spoken } : msg;
+      let [response] = await Promise.all([reply(config, client, job, request, auth, timing, text=>{transcript=text;}), receipt]);
       await measurement;
       if (!response) return; // A split or memory edit already checkpointed the job.
-      if (auth && job.binding && shouldStageLearning(job, msg, response, transcript)) {
+      if (spoken && auth) {
+        const spokenId = await spokenMedia(client, config, job, auth, msg.to, response);
+        if (spokenId) response = { ...response, spokenId, expires: new Date(Math.min(
+          response.expires ? Date.parse(response.expires) : Infinity, Date.now()+120000)).toISOString() };
+      }
+      if (!spoken && auth && job.binding && shouldStageLearning(job, msg, response, transcript)) {
         try {
           if (!msg.voice || (transcript && (process.env.ORDILO_AGENT_VOICE_CONFIRM !== "1" || response.text.length+transcript.length<900))) {
             const button=await stageLearning(client,config,{...job,binding:job.binding},auth,msg,transcript, initial => {
@@ -513,6 +523,8 @@ async function processJob(client: Backend, config: Config, job: Job) {
     }
     if (job.research_parent && (!job.binding || !conversationalPilot(job.binding, output.to) ||
         !webSearchEnabled())) return drop("research_disabled");
+    if (output.spokenId && (!recipient?.scopes.includes("tasks.read") || !output.expires ||
+        !await speechAllowed(client, job, output.to))) return drop("authorization");
     if (output.activityRead) {
       if (!job.binding || !output.personalLookup || !output.private || !output.expires ||
           !conversationalPilot(job.binding, output.to)) return drop("authorization");

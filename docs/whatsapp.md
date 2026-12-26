@@ -50,3 +50,7 @@ Lokale Abnahme mit `supabase/tests/whatsapp_documents.sql` und dem signierten Te
 `bash scripts/test-whatsapp.sh` startet eine eigene lokale Supabase-Instanz mit temporärer Projektkennung auf den Ports 57420–57422. Benötigt werden Docker, Supabase CLI 2.75.0, jq und die installierten npm-Pakete. Die CI führt alle sieben WhatsApp-SQL-Verträge sowie den signierten Test mit simulierten externen Diensten aus. Die lokale Kopie der Scheduler-Migration verweist auf Loopback. Die Testdatenbank wird nach dem Lauf entfernt.
 
 Bei ausbleibenden Antworten zuerst nach `whatsapp.queue_failed` suchen. Bei `claim` die Datenbankverbindung und Migrationen prüfen, bei `process` oder `checkpoint` die betroffene Phase und Versuchszahl. Für `whatsapp.delivery_failed` den Status und numerischen Meta-Fehler prüfen. Keine Nachrichteninhalte oder Nummern protokollieren. Bei unklarem Versandstatus keine manuelle Wiederholung auslösen. Eine nach dem Versand unterbrochene Verbindung kann zu einer doppelten Antwort führen.
+
+## Gesprochene Antworten
+
+Bei aktiviertem ORDILO_WHATSAPP_SPEECH=1 und KI-Einwilligung sind direkte Textfragen wie „Lies mir meine offenen Aufgaben vor“, „Lies mir meinen Tag vor“ und „Lies mir meine Woche vor“ möglich. Die Ausgabe kündigt die KI-Stimme an. Der maskierte Kurztext geht an den Sprachdienst und die MP3-Datei an WhatsApp. Die Funktion verwendet das tägliche Sprachkontingent der Familie. Persönliche Postfächer, Dokumente, Links und Antworten mit Aktionsbuttons bleiben Text. Bei einem Fehler vor dem Versand bleibt die Textantwort erhalten.
