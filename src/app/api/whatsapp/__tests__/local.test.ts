@@ -257,7 +257,7 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
   vi.stubGlobal("fetch", (input: string, init?: RequestInit) => {
     if (String(input) === "https://api.resend.com/emails") {
       daycareMail.push(JSON.parse(String(init?.body)));
-      return Response.json({ id: randomUUID() });
+      return Promise.resolve(Response.json({ id: randomUUID() }));
     }
     if (failWelcome && String(input).includes("/rpc/wa_welcome_outbox")) {
       failWelcome=false;
@@ -1282,11 +1282,13 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
           interactive: { type: "button_reply", button_reply: preview!.action.buttons[0].reply } };
         await send(confirm);
         expect(daycareMail).toHaveLength(1);
+        expect(replies.at(-1)?.text?.body).toContain("Maildienst hat die Abmeldung angenommen");
         expect(daycareMail[0].to).toBe("kita@example.org");
         expect(daycareMail[0].text).toContain("Mia");
         expect(daycareMail[0].text).not.toContain("krank");
         await send(confirm);
         expect(daycareMail).toHaveLength(1);
+        expect(replies.at(-1)?.text?.body).toContain("nicht mehr gültig");
       } finally { weekCall = undefined; }
       await admin.from("family_memberships").delete().eq("family_id",family).eq("user_id",partner.actor).throwOnError();
       await expect(readWeek(admin,partner)).rejects.toBeInstanceOf(Denied);
