@@ -16,6 +16,15 @@ export const practicalGuides: Guide[] = [
       "Mental Load meint die unsichtbare Denk- und Organisationsarbeit hinter dem Alltag: bemerken, was ansteht, Informationen sammeln, entscheiden und daran denken, ob etwas erledigt wurde. Wer nur die letzte Handlung übernimmt, übernimmt nicht automatisch diese Verantwortung. Drei Ansatzpunkte sind: Arbeit sichtbar machen, vollständige Vorgänge verteilen und Aufgaben gemeinsam vereinfachen.",
     sections: [
       {
+        id: "praxis",
+        title: "Wie lesen wir den Check, wenn unsere Antworten abweichen?",
+        body: `Bei „Termine“ kreuzen beide „Ich“ an. Das kann stimmen. Eine Person ruft die Praxis an, die andere prüft den Kalender, organisiert die Fahrt und besorgt die Überweisung. Schreibt beide Abläufe mit dem letzten echten Termin auf. An welcher Stelle haben beide dieselbe Arbeit gemacht? Welche Aufgabe hätte sonst niemand bemerkt?
+
+**Ein Versuch für sieben Tage**
+
+Gebt einer Person den nächsten Termin von der Buchung bis zur Rückfrage. Legt vorab fest, wann ihr euch abstimmt. Wer allein plant, kann eine feste Vertretung für genau einen Weg suchen oder den Termin mit einem ohnehin nötigen Weg verbinden. Die Zahl der Kreuze sagt nichts über die Belastung durch einen einzelnen Vorgang aus.`,
+      },
+      {
         id: "bedeutung",
         title: "Was ist Mental Load – und was ist daran unsichtbar?",
         body: `Ein Kind zum Sport bringen ist sichtbar. Zu wissen, wann der Kurs beginnt, ob die Schuhe noch passen und wer bei einer Änderung informiert werden muss, ist weniger sichtbar. Auch diese Vorbereitung kostet Aufmerksamkeit. Der Begriff Mental Load hilft dabei, über diese Arbeit zu sprechen.
@@ -122,6 +131,9 @@ Dieser Guide richtet sich auf Alltagsorganisation. Er verspricht keine bestimmte
       },
     ],
     related: [
+      "mental-load-gespraech",
+      "mental-load-alleinerziehend",
+      "familienrat-ablauf",
       "familienalltag-organisieren-tipps",
       "wochenplan-familie",
       "familienorganisation-was-tun-wenn",

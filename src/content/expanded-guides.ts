@@ -8,10 +8,17 @@ export const expandedGuides: Guide[] = [
     description:
       "Papier oder digital? Ein Familienkalender mit klaren Einträgen, einer Entscheidungshilfe und einer kostenlosen Termin-Vorlage zum Kopieren.",
     topic: "Gemeinsame Termine",
-    updated: "2026-10-21",
+    updated: "2026-12-26",
     answer:
       "Ein Familienkalender hilft, wenn alle den aktuellen Stand sehen und ein Eintrag mehr enthält als eine Uhrzeit. Haltet Anlass, Ort, Vorbereitung und Zuständigkeit fest. Klärt Änderungen ausdrücklich mit den betroffenen Personen. Ob Papier oder digital besser passt, hängt davon ab, wo ihr den Kalender tatsächlich braucht.",
     sections: [
+      {
+        id: "praxis",
+        title: "Wie prüfen wir einen kurzfristig geänderten Termin?",
+        body: `Mittags kommt eine Nachricht vom Sportverein. Treffpunkt ist heute die Nebenhalle. Ändert zuerst den Ort im bestehenden Termin. Schickt dann der fahrenden Person die Änderung und bittet um eine kurze Bestätigung. Wenn sie unterwegs ist, nutzt euren vereinbarten sicheren Kontaktweg.
+
+Kontrolliert am Abend, ob nur der heutige Termin oder die ganze Serie geändert wurde. Ein falscher Serienort fällt oft erst in der nächsten Woche auf.`,
+      },
       {
         id: "auswahl",
         title: "Papier oder digital: Welcher Familienkalender passt?",
@@ -46,6 +53,8 @@ export const expandedGuides: Guide[] = [
       },
     ],
     related: [
+      "familienkalender-apps-vergleich",
+      "wechselmodell-uebergabe",
       "wochenplan-familie",
       "kita-schulbriefe-organisieren",
       "haushaltsplan-familie",
@@ -58,10 +67,22 @@ export const expandedGuides: Guide[] = [
     description:
       "Ein Haushaltsplan mit Aufgaben, Verantwortung und Vertretung. Mit ausfüllbarer Vorlage und einem Beispiel für Wäsche, Einkaufen und Familienpost.",
     topic: "Aufgaben verteilen",
-    updated: "2026-10-21",
+    updated: "2026-12-26",
     answer:
       "Ein Haushaltsplan legt fest, welche wiederkehrenden Aufgaben anstehen, wer sie vollständig übernimmt und wann eine neue Absprache nötig ist. Verteilt nach verfügbarer Zeit, Aufwand und Möglichkeiten statt nur nach der Zahl der Aufgaben. Startet mit wenigen Vorgängen und überprüft nach einer Woche, ob die Verteilung funktioniert.",
     sections: [
+      {
+        id: "praxis",
+        title: "Wie teilen wir Aufgaben bei wechselnden Schichten?",
+        body: `Schreibt neben jede Aufgabe, ob sie eine feste Uhrzeit hat. Eine Waschmaschine lässt sich später starten. Die Kita schließt trotzdem pünktlich. Verteilt zuerst die festen Zeiten und dann die beweglichen Arbeiten.
+
+| Schicht | Fester Termin | Bewegliche Aufgabe | Wer prüft Änderungen? |
+| --- | --- | --- | --- |
+| Frühdienst | Jo holt ab | Kim plant den Einkauf | Jo liest die Kita-Post |
+| Spätdienst | Kim holt ab | Jo kocht vor | Kim liest die Kita-Post |
+
+Besprecht beim Dienstplanwechsel auch die freie Zeit. Wer nach dem Abholen noch die komplette Abendroutine trägt, hat einen anderen Spielraum als jemand mit einem freien Nachmittag.`,
+      },
       {
         id: "umfang",
         title: "Was gehört in einen Haushaltsplan?",
@@ -96,6 +117,8 @@ export const expandedGuides: Guide[] = [
       },
     ],
     related: [
+      "einkaufsliste-whatsapp",
+      "kinder-haushalt-aufgaben",
       "mental-load-familie",
       "putzplan-vorlage",
       "familienkalender-organisieren",

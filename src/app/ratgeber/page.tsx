@@ -1,4 +1,4 @@
-import { helpers } from "@/content/helpers";
+import { helpers, type Helper } from "@/content/helpers";
 import Image from "next/image";
 import { covers } from "@/content/magazine";
 import Link from "next/link";
@@ -21,6 +21,7 @@ export const metadata = publicMetadata(
 );
 
 export default function GuidesPage() {
+  const tools = Object.keys(helpers) as Helper[];
   const ordered = [
     ...magazineFeatures,
     ...guides.filter((guide) => !covers[guide.slug]),
@@ -69,19 +70,21 @@ export default function GuidesPage() {
           Direkt ausprobieren und als PDF drucken. Ohne Anmeldung.
         </p>
         <ul className="mt-5 grid gap-x-8 sm:grid-cols-2">
-          {guides.map(
-            ({ slug, helper }) =>
-              helper && (
-                <li key={slug}>
+          {tools.map((helper) => {
+            const guide = guides.find((entry) => entry.helper === helper);
+            return (
+              guide && (
+                <li key={helper}>
                   <Link
-                    href={`/ratgeber/${slug}#helfer`}
+                    href={`/ratgeber/${guide.slug}#helfer`}
                     className="focus-ring block border-t border-border py-3 font-medium text-primary underline-offset-4 hover:underline"
                   >
                     {helpers[helper]}
                   </Link>
                 </li>
-              ),
-          )}
+              )
+            );
+          })}
         </ul>
       </section>
       <div className="mt-10 divide-y divide-border border-y border-border">

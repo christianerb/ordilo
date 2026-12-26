@@ -626,6 +626,8 @@ Ordilo kündigt nicht für dich. Du kannst dir aber eine Erinnerung vor dem Vert
       },
     ],
     related: [
+      "kuendigungsfrist-verpasst",
+      "abo-kosten-berechnen",
       "mahnung-erhalten-was-tun",
       "unterlagen-aufbewahren-wie-lange",
       "ordnerstruktur-private-dokumente",
@@ -735,6 +737,10 @@ Ordilo sagt dir nicht verbindlich, ob du ein Dokument löschen darfst. Du kannst
       },
     ],
     related: [
+      "unterlagen-aussortieren",
+      "kontoauszuege-aufbewahren",
+      "gehaltsabrechnungen-aufbewahren",
+      "versicherungsunterlagen-aufbewahren",
       "ordnerstruktur-private-dokumente",
       "steuerbescheid-pruefen",
       "private-dokumente-digitalisieren",
