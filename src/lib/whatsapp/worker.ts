@@ -1,5 +1,5 @@
 import { temporaryRequest, temporaryAnswer } from "@/lib/agent/temporary";
-import { capturePreview, captureRequest } from "@/lib/agent/capture";
+import { capturePreview, captureRequest, captureSelection } from "@/lib/agent/capture";
 import { caseCommand } from "@/lib/agent/cases";
 import { privateNoteCommand } from "@/lib/agent/private-notes";
 import { interruptedExchange } from "@/lib/agent/conversation";
@@ -25,7 +25,7 @@ import { documentRequest } from "@/lib/agent/document-plan";
 import { fileDialog } from "./documents";
 import { renderList } from "@/lib/agent/replies";
 import { dialogueIdentity, familyDialogue } from "@/lib/agent/family-dialogue";
-import { readContext, storeContext } from "./context";
+import { readCapture, readContext, storeContext } from "./context";
 import { channelTaskReads } from "@/lib/channels/tasks";
 import { digest, open, seal, whatsappConfig, type Config } from "./config";
 import { stageLearning, runLearning, confirmTranscript } from "./learning";
@@ -60,6 +60,21 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
     return info("Öffne in Ordilo die Verbindungen und aktualisiere die Liste. Prüfe deine Nummer. Mit Lesefreigabe und KI-Einwilligung kann Ordilo auch Familienprofile, Termine und Dokumente lesen und sich Infos für deine Familie merken. Gib den Zugriff nur frei, wenn du das möchtest. https://ordilo.de/datenschutz");
   }
   if (!auth || !job.binding) return info("Öffne in Ordilo die Einstellungen und verbinde WhatsApp unter „Verbindungen“.");
+  const selection = msg.command === "text" ? captureSelection(msg.text) : undefined;
+  if (selection) {
+    const invalid = { private: true, text: "Bitte antworte direkt auf die aktuelle Vorschau mit „Als Vorgänge: 1, 2“ und gültigen Nummern. Ich habe nichts gespeichert." };
+    if (!selection.length || !msg.context || !msg.messageId || msg.run || msg.forwarded || msg.part || msg.afterFile ||
+        job.research_parent || !auth.scopes.includes("tasks.read") || !conversationalPilot(job.binding, msg.to)) return invalid;
+    const { data, error } = await client.rpc("wa_agent_context", {
+      job: job.id, claim: job.lease, reply_to: digest(config, "sent", msg.context),
+    });
+    const quotes = !error && data ? readCapture(config, job.binding, auth, data) : undefined;
+    if (!quotes || selection.some(n => n > quotes.length)) return invalid;
+    const { memoryStore } = await import("./memory");
+    return memoryStore(client, config, { ...job, binding: job.binding }, auth).handle({
+      kind: "cases", action: "selection", titles: selection.map(n => quotes[n - 1]),
+    }, msg.to);
+  }
   async function oneOff(input: string): Promise<Reply> {
     if (!auth || !job.binding || !auth.scopes.includes("tasks.read") || !conversationalPilot(job.binding, msg.to) ||
         !msg.messageId || msg.context || msg.run || msg.forwarded || msg.part || msg.afterFile || job.research_parent)
@@ -90,7 +105,12 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
       return { private: true, text: "Bitte schick deine Gedanken direkt im verbundenen Chat." };
     if (await getAiDataSharingStatus(auth.actor, client) !== "granted")
       return { private: true, text: "Zum Sortieren brauche ich deine KI-Einwilligung in Ordilo." };
-    return { private: true, conversational: true, text: await isolatedAnswer(client, job, auth, input, capturePreview) };
+    let capture: string[] | undefined;
+    const text = await isolatedAnswer(client, job, auth, input, (actor, value, unavailable) =>
+      capturePreview(actor, value, unavailable, rows => { capture = rows; }));
+    return { private: true, conversational: true, text, refs: capture ? {
+      capture, visible: [], more: false, filter: { match: null, from: null, through: null },
+    } : undefined };
   }
   const thoughts = msg.command === "text" ? captureRequest(msg.text) : undefined;
   if (thoughts !== undefined) return sortThoughts(thoughts);
@@ -123,6 +143,7 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
       return current?.actor === auth.actor && current.family === auth.family;
     }, timing);
     if ("error" in result) return privateReply(result.error);
+    if (captureSelection(result.text)) return privateReply("Bitte wähle die Nummern direkt als Textantwort auf die Vorschau aus.");
     const once = temporaryRequest(result.text);
     if (once !== undefined) return oneOff(once);
     if (caseCommand(result.text)) return privateReply("Bitte schick Vorgänge direkt als Text.");
@@ -309,6 +330,7 @@ export function shouldStageLearning(
 ) {
   if (!job.binding || job.research_parent) return false;
   if (temporaryRequest(transcript ?? msg.text ?? "") !== undefined) return false;
+  if (captureSelection(transcript ?? msg.text ?? "")) return false;
   if (captureRequest(transcript ?? msg.text ?? "") !== undefined) return false;
   if (response.fileSearch || response.deferred || response.archiveDoc) return false;
   if (msg.command !== "text" && !(msg.voice && transcript)) return false;
