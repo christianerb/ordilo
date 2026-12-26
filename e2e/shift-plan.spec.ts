@@ -76,6 +76,9 @@ test("families can check the train and print their plan on a narrow phone", asyn
   ).toBeLessThanOrEqual(1);
   await page.emulateMedia({ media: "print" });
   await expect(page.locator("h1")).toBeHidden();
+  await expect(
+    planner.getByText("Wer klärt bis wann die Vertretung?"),
+  ).toBeVisible();
   await expect(planner.getByText("15:32 Uhr", { exact: true })).toBeVisible();
   await expect(planner.getByRole("status")).toContainText("15:26 Uhr");
   await page.emulateMedia({ media: "screen" });

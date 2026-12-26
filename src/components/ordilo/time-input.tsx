@@ -59,6 +59,7 @@ export function normalizeTimeText(value: string): string {
 
 export interface TimeInputProps {
   id?: string;
+  placeholder?: string;
   /** "HH:MM" value, or an empty string when unset. */
   value: string;
   onChange: (value: string) => void;

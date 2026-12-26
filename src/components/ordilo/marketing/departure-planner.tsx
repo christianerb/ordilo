@@ -46,6 +46,7 @@ export function DeparturePlanner() {
         <div className="print:hidden">
           {isTime ? (
             <TimeInput
+              placeholder="HH:MM"
               id={id}
               value={value}
               onChange={change}
@@ -91,7 +92,7 @@ export function DeparturePlanner() {
 
   return (
     <>
-      <p>
+      <p className="print:hidden">
         Wann musst du los, damit noch Zeit für Jacke, Schuhe und ein Gespräch
         bleibt? Passe die Beispielwerte an. Alle Zeiten gelten für denselben
         Tag.
@@ -173,6 +174,11 @@ export function DeparturePlanner() {
             )}
           </>
         )}
+      </div>
+      <div className="pickup-notes hidden print:block">
+        <p>Abholtag und Uhrzeit</p>
+        <p>Wer holt ab?</p>
+        <p>Wer klärt bis wann die Vertretung?</p>
       </div>
       {plan?.kind === "ok" && (plan.margin === null || plan.margin >= 0) && (
         <div className="space-y-2 print:hidden">

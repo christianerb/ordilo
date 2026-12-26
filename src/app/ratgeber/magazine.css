@@ -247,6 +247,9 @@
   line-height: 1.14;
   text-wrap: pretty;
 }
+.journal-prints h3 {
+  font-size: clamp(1.25rem, 1.93vw, 1.58rem);
+}
 .journal-prints li > p,
 .journal-stories h3 + p {
   color: var(--quiet);
@@ -724,5 +727,29 @@
 @media (min-width: 371px) and (max-width: 980px) {
   .journal-tools li:last-child:nth-child(odd) {
     grid-column: span 2;
+  }
+}
+
+@media print {
+  [data-kind="departure"] .widget-heading h2 {
+    margin: 4mm 0 6mm;
+    font-size: 25pt;
+  }
+  [data-kind="departure"] .widget-body > .grid {
+    row-gap: 4mm;
+  }
+  .pickup-result {
+    margin-block: 7mm;
+    border-block: 1pt solid;
+    padding-block: 6mm;
+    break-inside: avoid;
+  }
+  .pickup-notes {
+    break-inside: avoid;
+  }
+  .pickup-notes p {
+    margin-top: 6mm;
+    padding-bottom: 7mm;
+    border-bottom: 0.6pt solid;
   }
 }
