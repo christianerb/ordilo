@@ -25,6 +25,7 @@ import { digest, open, proactiveTemplates, seal, whatsappConfig, type Config } f
 import { loadFamily, loadTaskAssignees } from "./family";
 import { decodeMergedMemory, memoryKey } from "./memory";
 import type { Reply } from "./messages";
+import { monitorHint } from "./web-monitor";
 import { deliverWhatsAppMessage } from "./worker";
 
 type Client = ReturnType<typeof createClient>;
@@ -512,7 +513,9 @@ export async function runProactiveWhatsApp(
       const checkIn = raw.grants.includes("tasks.read") ? caseCheckIn(memory, day) : "";
       const body = result.text.length + review.length <= 3800 ? result.text + review : result.text;
       const text = checkIn.length + body.length <= 4000 ? checkIn + body : body;
-      const outcome = await sendProactiveItem(client, config, raw, to, "morning", day, text, now, sender);
+      const notice = text.length <= 3850 && raw.grants.includes("tasks.read")
+        ? await monitorHint(client,config,{ binding:raw.binding,actor:auth.actor },now) : "";
+      const outcome = await sendProactiveItem(client, config, raw, to, "morning", day, notice + text, now, sender);
       if (outcome !== "skipped") {
         summary.morning++;
         if (outcome === "whatsapp_template") summary.templates++;

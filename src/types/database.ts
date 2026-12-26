@@ -1924,6 +1924,11 @@ export type Database = {
         Args: { p_actor: string; p_binding: string; p_operation: "start" | "refresh" | "stop" | "check"; p_device?: string; p_sealed?: string };
         Returns: boolean;
       };
+      wa_monitor: {
+        Args: { p_actor: string; p_binding: string; p_op: "read" | "start" | "stop" | "poll" | "checkpoint" | "valid";
+          p_sealed?: string; p_version?: string; p_job?: number; p_claim?: string };
+        Returns: { sealed?: string; revision?: string; expires?: string } | null;
+      };
       wa_read_activity: {
         Args: { job: number; claim: string; erase: boolean };
         Returns: { items: { kind: string; stamp: string }[] } | null;

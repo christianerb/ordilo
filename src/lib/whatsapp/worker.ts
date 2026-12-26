@@ -23,6 +23,7 @@ import { watchDispatch } from "@/lib/agent/watch";
 import { decideReminder, watchRequest, watchesEnabled } from "./reminders";
 import { placesAllowed, placesReply } from "./places";
 import { spokenMedia, spokenRequest, speechAllowed } from "./spoken";
+import { monitorReply } from "./web-monitor";
 import { activityReply } from "./activity";
 import { personalSourceReply, sourceStillLinked } from "./personal-sources";
 import { holidays } from "./holidays";
@@ -139,6 +140,8 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
     const { dialog } = await import("./dialog");
     return dialog(client, config, { ...job, binding: job.binding }, auth, msg);
   }
+  const monitor = await monitorReply(client,config,{ ...job,binding:job.binding },auth,msg);
+  if (monitor) return monitor;
   const activity = await activityReply(client, job, msg, auth.scopes);
   if (activity) return activity;
   if (msg.voice || msg.unsupported === "audio") {
@@ -525,6 +528,13 @@ async function processJob(client: Backend, config: Config, job: Job) {
         !webSearchEnabled())) return drop("research_disabled");
     if (output.spokenId && (!recipient?.scopes.includes("tasks.read") || !output.expires ||
         !await speechAllowed(client, job, output.to))) return drop("authorization");
+    if (output.monitorRevision) {
+      if (!job.binding || !recipient || !output.personalLookup || !output.expires ||
+          !conversationalPilot(job.binding,output.to)) return drop("authorization");
+      const check = await client.rpc("wa_monitor", { p_op:"valid", p_binding:job.binding, p_actor:recipient.actor,
+        p_job:job.id, p_claim:job.lease, p_version:output.monitorRevision });
+      if (check.error || check.data?.revision !== output.monitorRevision) return drop("authorization");
+    }
     if (output.activityRead) {
       if (!job.binding || !output.personalLookup || !output.private || !output.expires ||
           !conversationalPilot(job.binding, output.to)) return drop("authorization");
