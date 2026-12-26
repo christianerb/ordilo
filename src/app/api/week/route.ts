@@ -32,6 +32,9 @@ const write = query.extend({
     }),
   ]),
 });
+function isEdit(input:z.infer<typeof query>): input is z.infer<typeof write> {
+  return "command" in input;
+}
 const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
 async function run(request: Request, edit: boolean) {
@@ -44,7 +47,7 @@ async function run(request: Request, edit: boolean) {
     : query.safeParse(Object.fromEntries(new URL(request.url).searchParams));
   if (!parsed.success) return json({ error: "Bitte prüfe deine Eingaben." }, 400);
   const input = parsed.data;
-  const update = "command" in input ? input : undefined;
+  const update = isEdit(input) ? input : undefined;
   try {
     const actor = auth.user.id,
       db = createClient(),
