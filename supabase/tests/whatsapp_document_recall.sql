@@ -9,6 +9,7 @@ declare
   second_actor uuid:=gen_random_uuid(); second_family uuid:=gen_random_uuid(); private_file uuid:=gen_random_uuid();
   p text:=f||'/'||v||'/'||gen_random_uuid()||'/WhatsApp.pdf';
   body text:='Die Überweisung für die Schulfahrt ist bis 12. Mai fällig.';
+  first_page uuid[];
   vec vector(1536):=(array[1]||array_fill(0,array[1535]))::vector;
 begin
   insert into auth.users(id) values(a),(second_actor);
@@ -33,6 +34,17 @@ begin
     values('ask',h,b,now(),now()+interval '60 seconds',l,g) returning id into n;
   assert exists(select from public.semantic_search(vec,f,10) where document_id=v and score>0.95);
   assert not exists(select from public.semantic_search(vec,second_family,10) where document_id=v);
+  assert not has_function_privilege('authenticated','public.wa_upload_matches(bigint,uuid,text,vector,uuid[],uuid[])','execute');
+  update public.documents set title='Schullandheim' where id=v;
+  assert exists(select from public.wa_upload_matches(n,l,'Schullandheim',null,null,'{}')
+    where document_id=v and excerpt is null and source_title='Schullandheim' and uploaded_at<now()-interval '1 year');
+  assert exists(select from public.wa_upload_matches(n,l,'',vec,null,'{}')
+    where document_id=v and excerpt=body and source_title='Schullandheim');
+  assert not exists(select from public.wa_upload_matches(n,l,'Schulfahrt',null,null,array[v]));
+  assert not exists(select from public.wa_upload_matches(n,l,'',vec,null,array[v]));
+  assert not exists(select from public.wa_upload_matches(n,l,'Schullandheim',null,'{}','{}'));
+  assert not exists(select from public.wa_upload_matches(n,l,'Foreign',null,array[private_file],'{}'));
+  assert not exists(select from public.wa_upload_matches(n,gen_random_uuid(),'Schullandheim',null,null,'{}'));
   assert (select count(*)=1 from public.wa_document_matches(n,l,true,'Schulfahrt',null,null));
   assert (select count(*)=0 from public.wa_document_matches(n,l,true,'Klassenfahrt',null,null));
   assert (select document_id=v and excerpt=body from public.wa_document_matches(n,l,true,'',vec,null));
@@ -60,9 +72,21 @@ begin
   assert public.wa_file_context(n,l,'search-hit')->>'document'=v::text;
   assert public.wa_file_edit(n,l,'reference','ask','search-hit',null,v,null,null);
   assert public.wa_file_access(n,l,v);
+  -- More than one result page, including a source older than all new ones.
+  with extra as (
+    insert into public.documents(family_id,uploaded_by,status,ocr_text,document_type,file_url)
+      select f,a,'confirmed',body,'other',gen_random_uuid()::text from generate_series(1,12)
+      returning id
+  )
+  insert into public.wa_document_links(document_id,binding) select id,b from extra;
+  select array_agg(document_id) into first_page from public.wa_upload_matches(n,l,'Schulfahrt',null,null,'{}');
+  assert cardinality(first_page)=10 and not (v=any(first_page));
+  assert (select count(*)=3 and bool_or(document_id=v) and not bool_or(document_id=any(first_page))
+      from public.wa_upload_matches(n,l,'Schulfahrt',null,null,first_page));
   update public.user_consents set ai_data_sharing='declined' where user_id=a;
   assert (select count(*)=0 from public.wa_document_matches(n,l,false,'',vec,null));
   assert not public.wa_file_access(n,l,v);
+  assert not exists(select from public.wa_upload_matches(n,l,'Schullandheim',null,null,'{}'));
   assert not public.wa_open_upload(n,l,v);
 end $$;
 rollback;

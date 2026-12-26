@@ -6,15 +6,16 @@ import type { createClient } from "@/lib/supabase/admin";
 import type { Database } from "@/types/database";
 
 type Client = ReturnType<typeof createClient>;
-type Matches = Database["public"]["Functions"]["wa_document_matches"]["Returns"];
-type Scope = { personal: true; allowed?: string[] } | { personal: false; allowed: string[] | null };
+type Match = Database["public"]["Functions"]["wa_document_matches"]["Returns"][number];
+type Hit = Match & { source_title?: string | null; uploaded_at?: string | null };
+type Scope = { personal: true; allowed?: string[]; seen: string[] } | { personal: false; allowed: string[] | null };
 
 // Only embed a masked question after checking live membership, consent and
 // scopes. Never put document text, identifiers or raw queries in logs.
 export async function similarDocuments(
   client: Client, job: { id: number; lease: string }, actor: string, question: string,
   scope: Scope, deadline?: AbortSignal,
-): Promise<Matches> {
+): Promise<Hit[]> {
   const lease = { job: job.id, claim: job.lease };
   const timeout = AbortSignal.timeout(3500);
   const signal = deadline ? AbortSignal.any([deadline, timeout]) : timeout;
@@ -26,10 +27,10 @@ export async function similarDocuments(
     const embedding = await withUsageScope({ operation: "search", userId: actor }, () =>
       generateQueryEmbedding(masked, signal));
     signal.throwIfAborted();
-    const { data, error } = await client.rpc("wa_document_matches", {
-      ...lease, personal: scope.personal, allowed: scope.allowed ?? null,
-      needle: "", query_vector: embeddingToVectorString(embedding),
-    }).abortSignal(signal);
+    const args = { ...lease, allowed: scope.allowed ?? null, needle: "", query_vector: embeddingToVectorString(embedding) };
+    const { data, error } = scope.personal
+      ? await client.rpc("wa_upload_matches", { ...args, seen: scope.seen }).abortSignal(signal)
+      : await client.rpc("wa_document_matches", { ...args, personal: false }).abortSignal(signal);
     if (error || !data) return [];
     return data.filter(hit => hit.document_id && hit.excerpt && (hit.score ?? 0) >= 0.35);
   } catch {

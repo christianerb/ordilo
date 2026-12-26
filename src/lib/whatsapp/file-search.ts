@@ -1,4 +1,5 @@
 import "server-only";
+import { redactPII, redactSecretsForStorage } from "@/lib/ai/pii-redact";
 import { berlinDay } from "@/lib/berlin-date";
 import { similarDocuments } from "./document-recall";
 import { passages } from "@/lib/agent/document-answer";
@@ -105,30 +106,50 @@ async function lookup(client: Client, job: SearchJob, auth: Owner, term: string,
     allowed = ids.data;
     term = clue.term;
   }
-  const literal = await client.rpc("wa_document_matches", {
-    ...lease, personal: true, needle: term, allowed: allowed ?? null, query_vector: null,
+  const literal = await client.rpc("wa_upload_matches", {
+    ...lease, seen, needle: term, allowed: allowed ?? null, query_vector: null,
   }).abortSignal(deadline);
   if (literal.error || !literal.data) throw Error("File lookup failed");
 
   const needle = term.toLocaleLowerCase("de");
   for (const exact of [true, false]) {
     const hits = exact ? literal.data :
-      await similarDocuments(client, job, auth.actor, term, { personal: true, allowed }, deadline);
+      await similarDocuments(client, job, auth.actor, term, { personal: true, allowed, seen }, deadline);
     for (const hit of hits) {
       deadline.throwIfAborted();
       const doc = hit.document_id;
-      if (!doc || seen.includes(doc) || !hit.excerpt || (allowed && !allowed.includes(doc))) continue;
+      if (!doc || seen.includes(doc) || (allowed && !allowed.includes(doc))) continue;
+      const title = safeTitle(hit.source_title);
+      const titleMatch = exact && title?.toLocaleLowerCase("de").includes(needle);
       const match = passages([{ page_number: hit.page_no, ocr_markdown: hit.excerpt }], term)
         .find(line => !exact || line.text.toLocaleLowerCase("de").includes(needle));
-      if (!match) continue;
+      if (!match && !titleMatch) continue;
       const link = await client.rpc("wa_open_upload", { ...lease, doc }).abortSignal(deadline);
       if (link.error || !link.data) return reply("Ich konnte die Datei gerade nicht mehr öffnen.");
       const intro = exact ? "Gefunden" : "Das könnte passen";
-      const page = match.page ? " auf Seite " + match.page : "";
-      return { ...reply(intro + page + " – „" + match.text + "“\nFrag mich nach Details."), fileRef: doc };
+      const page = match?.page ? " auf Seite " + match.page : "";
+      const date = hit.uploaded_at && berlinDay(new Date(hit.uploaded_at)).split("-").reverse().join(".");
+      const source = [title, date && "abgelegt am " + date].filter(Boolean).join(" · ");
+      const lines = [
+        intro + page + (source ? " – " + source : ""),
+        match && "„" + match.text + "“",
+        "In Ordilo öffnen https://ordilo.de/dokumente?doc=" + encodeURIComponent(doc),
+        "Frag mich nach Details.",
+      ];
+      return { ...reply(lines.filter(Boolean).join("\n")), fileRef: doc };
     }
   }
   if (seen.length) return reply("Ich finde keinen weiteren passenden Treffer. Hast du noch ein Stichwort oder ein Jahr?");
   return reply(literal.data.some(hit => hit.pending) ? "Ich lese noch Dateien ein. Versuch es gleich noch mal." :
     "In deinen WhatsApp-Dateien finde ich dazu nichts. Hast du ein anderes Stichwort?");
+}
+
+
+// The link points at an authenticated app route, never at the storage object.
+// Titles are untrusted metadata and must not introduce a second link.
+function safeTitle(raw?: string | null) {
+  if (!raw) return;
+  const title = redactPII(redactSecretsForStorage(raw)).replace(/[\p{Cf}\p{Cc}]/gu, " ").trim();
+  if (!title || /[.@:/\\]|passwort|kennwort|zugang|\bpin\b|token|geheimcode/iu.test(title)) return;
+  return title.slice(0, 100);
 }

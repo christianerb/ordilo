@@ -39,7 +39,7 @@ const job = { id: 8, binding: "binding", lease: "claim" };
 const owner = { actor: "actor", family: "family", scopes: ["tasks.read"] };
 const excerpt = "Die Überweisung für die Schulfahrt ist bis 12. Mai fällig.";
 
-function fixture(authorized = true, uploads = ["old-upload"]) {
+function fixture(authorized = true, uploads = ["old-upload"], title = "Brief zur Schulfahrt") {
   const from = vi.fn((table: string) => {
     expect(table).toBe("user_consents");
     return { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), abortSignal: vi.fn().mockReturnThis(),
@@ -48,10 +48,12 @@ function fixture(authorized = true, uploads = ["old-upload"]) {
   const rpc = vi.fn((name: string, args: Record<string, unknown>) => ({
     abortSignal: async () => {
       if (name === "wa_upload_year") return { data: uploads };
-      if (name === "wa_document_matches") {
-        expect(args).toMatchObject({ personal: true, job: job.id, claim: job.lease });
+      if (name === "wa_upload_matches") {
+        expect(args).toMatchObject({ seen: expect.any(Array), job: job.id, claim: job.lease });
+        const source = { source_title: title, uploaded_at: "2019-03-30T23:30:00Z", document_id: "old-upload" };
+        if (args.needle === title) return { data: [{ ...source, excerpt: null, score: 1 }] };
         return { data: args.query_vector || args.needle === "Schulfahrt"
-          ? [{ document_id: "old-upload", excerpt, score: 0.82, page_no: 7 }] : [] };
+          ? [{ ...source, excerpt, score: 0.82, page_no: 7 }] : [] };
       }
       return { data: name === "wa_open_upload" ? authorized : true };
     },
@@ -65,6 +67,8 @@ it("searches the durable upload index and opens an answerable reference", async 
   expect(result.fileRef).toBe("old-upload");
   expect(result.text).toContain(excerpt);
   expect(result.text).toContain("Seite 7");
+  expect(result.text).toContain("Brief zur Schulfahrt · abgelegt am 31.03.2019");
+  expect(result.text).toContain("https://ordilo.de/dokumente?doc=old-upload");
   expect(rpc).toHaveBeenLastCalledWith("wa_open_upload", { job: 8, claim: "claim", doc: "old-upload" });
 });
 
@@ -73,6 +77,7 @@ it("uses exact results without a provider call and withholds quotes on revocatio
   const result = await searchFiles(client, job, owner, "Schulfahrt");
   expect(rpc).toHaveBeenCalledTimes(2);
   expect(result.text).not.toContain(excerpt);
+  expect(result.text).not.toContain("ordilo.de");
   expect(result.fileRef).toBeUndefined();
 });
 
@@ -102,7 +107,7 @@ it("applies the same explicit period before lexical and semantic ranking", async
   const result = await searchFiles(client, job, owner, "Brief, den ich dir 2022 geschickt habe");
   expect(result.fileRef).toBe("old-upload");
   expect(rpc.mock.calls[0]).toEqual(["wa_upload_year", { job: 8, claim: "claim", target_year: 2022, sent_only: true }]);
-  const lookups = rpc.mock.calls.filter(([name]) => name === "wa_document_matches");
+  const lookups = rpc.mock.calls.filter(([name]) => name === "wa_upload_matches");
   expect(lookups).toHaveLength(2);
   expect(lookups.every(([, args]) => JSON.stringify(args.allowed) === '["old-upload"]')).toBe(true);
 });
@@ -152,4 +157,22 @@ it("binds the encrypted search to the same actor, family, channel and direct fol
   const next = await refineFiles(api,config,job,owner,msg);
   expect(next?.refs?.fileQuery?.seen).toEqual([hidden,"old-upload"]);
   expect(sealed).not.toContain("Schulfahrt");
+});
+
+it("labels a title-only hit without fabricating a quote or using a model", async () => {
+  const { client, rpc } = fixture();
+  const result = await searchFiles(client, job, owner, "Brief zur Schulfahrt");
+  expect(result.text).toContain("Gefunden – Brief zur Schulfahrt");
+  expect(result.text).not.toContain(excerpt);
+  expect(rpc.mock.calls.map(([name]) => name)).toEqual(["wa_upload_matches", "wa_open_upload"]);
+});
+
+it("keeps unsafe titles out of results and skips seen files before ranking", async () => {
+  const { client, rpc } = fixture(true, [], "Login https://untrusted.invalid Passwort: Secret");
+  const result = await searchFiles(client, job, owner, "Fahrt", ["seen"]);
+  expect(result.text).toContain(excerpt);
+  expect(result.text).not.toMatch(/untrusted|Secret/);
+  const hits = rpc.mock.calls.filter(([name]) => name === "wa_upload_matches");
+  expect(hits).toHaveLength(2);
+  for (const [, args] of hits) expect(args.seen).toEqual(["seen"]);
 });
