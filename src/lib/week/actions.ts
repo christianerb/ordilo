@@ -1,0 +1,209 @@
+import { z } from "zod";
+import {
+  ingredient,
+  lot,
+  offer,
+  receipt,
+  slot,
+  recipe,
+  foodRules,
+  feedback,
+  transport,
+  occasion,
+  label,
+  portions,
+  type Planner,
+  WeekError,
+  weekDays,
+  shift,
+} from "./model";
+import { fill, mealAt, cook, place, removeMeal } from "./plan";
+import { receive, reversePurchase, shopping } from "./shopping";
+import { findRecipe } from "./catalog";
+import { keyFor } from "./food";
+import type { Schedule } from "./schedule";
+
+const position = { day: z.iso.date(), slot };
+export const command = z.discriminatedUnion("type", [
+  z.strictObject({
+    type: z.literal("add"),
+    items: z.array(ingredient).min(1).max(50),
+    reason: label.optional(),
+  }),
+  z.strictObject({ type: z.literal("remove"), id: label }),
+  z.strictObject({ type: z.literal("buy"), items: z.array(ingredient).min(1).max(60) }),
+  z.strictObject({
+    type: z.literal("stock"),
+    items: z
+      .array(lot.omit({ id: true, bought: true }))
+      .min(1)
+      .max(80),
+  }),
+  z.strictObject({
+    type: z.literal("adjust"),
+    id: label,
+    amount: z.number().min(0).max(100000),
+    expires: z.iso.date().optional(),
+  }),
+  z.strictObject({
+    type: z.literal("receipt"),
+    value: receipt.omit({ id: true, reserved: true }),
+    replace: z.array(label).max(100).optional(),
+  }),
+  z.strictObject({ type: z.literal("undoBuy"), id: label }),
+  z.strictObject({ type: z.literal("offer"), value: offer.omit({ id: true }) }),
+  z.strictObject({ type: z.literal("deleteOffer"), id: label }),
+  z.strictObject({ type: z.literal("fill") }),
+  z.strictObject({ type: z.literal("day"), value: occasion }),
+  z.strictObject({ type: z.literal("settings"), value: foodRules }),
+  z.strictObject({ type: z.literal("ride"), value: transport }),
+  z.strictObject({
+    type: z.literal("put"),
+    ...position,
+    id: label,
+    people: portions,
+    extra: z.number().int().min(0).max(40),
+  }),
+  z.strictObject({ type: z.enum(["swap", "lock", "cook", "clear"]), ...position }),
+  z.strictObject({ type: z.literal("recipe"), value: recipe.omit({ id: true }) }),
+  z.strictObject({ type: z.literal("review"), value: feedback }),
+]);
+export type Command = z.infer<typeof command>;
+export type Context = Schedule & { start: string; today: string; actor: string; id: string };
+export function apply(p: Planner, c: Command, ctx: Context): string {
+  const { today, start, events, id, actor } = ctx;
+  const days = weekDays(start);
+  if (
+    ("day" in c && !days.includes(c.day)) ||
+    ((c.type === "day" || c.type === "ride") && !days.includes(c.value.day))
+  )
+    throw new WeekError("Bitte wähle einen Tag in dieser Woche.");
+  switch (c.type) {
+    case "add":
+      p.manual.push(
+        ...c.items.map((item, k) => ({ ...item, id: id + "-" + k, by: actor, reason: c.reason })),
+      );
+      return "Auf eurer gemeinsamen Liste.";
+    case "remove":
+      p.manual = p.manual.filter((i) => i.id !== c.id);
+      return "Von der Liste gestrichen.";
+    case "buy": {
+      const cart = shopping(p, today, days[6]);
+      const keys = new Set<string>();
+      for (const i of c.items) {
+        const key = keyFor(i);
+        if (keys.has(key) || cart.list.find((r) => r.key === key)?.amount !== i.amount)
+          throw new WeekError("Eure Liste hat sich geändert. Bitte prüfe die offenen Mengen.");
+        keys.add(key);
+      }
+      receive(p, { id, day: today, store: "Abgehakt", lines: c.items }, today);
+      return "Einkauf abgehakt.";
+    }
+    case "stock":
+      p.pantry.push(...c.items.map((item, k) => ({ ...item, id: id + "-" + k })));
+      return "Im Vorrat ergänzt.";
+    case "adjust": {
+      const l = p.pantry.find((i) => i.id === c.id);
+      if (!l) throw new WeekError("Dieser Vorrat ist nicht mehr da.");
+      l.amount = c.amount;
+      l.expires = c.expires;
+      p.pantry = p.pantry.filter((i) => i.amount > 0);
+      return "Bestand korrigiert.";
+    }
+    case "receipt":
+      for (const rid of c.replace ?? []) {
+        const old = p.receipts.find((b) => b.id === rid);
+        if (
+          !old ||
+          old.store !== "Abgehakt" ||
+          old.day !== c.value.day ||
+          old.lines.some((l) => !c.value.lines.some((i) => keyFor(i) === keyFor(l)))
+        )
+          throw new WeekError("Diese Käufe passen nicht zu dem Bon.");
+        reversePurchase(p, rid);
+      }
+      receive(p, { ...c.value, id }, today);
+      return "Einkauf und Vorrat aktualisiert.";
+    case "undoBuy":
+      reversePurchase(p, c.id);
+      return "Einkauf zurückgenommen.";
+    case "offer":
+      p.offers.push({ ...c.value, id });
+      return "Angebot ist im Preisvergleich.";
+    case "deleteOffer":
+      p.offers = p.offers.filter((o) => o.id !== c.id);
+      return "Angebot entfernt.";
+    case "fill": {
+      if (days[6] < today) throw new WeekError("Diese Woche ist schon vorbei.");
+      const open = fill(p, start, today, events);
+      return open.length ? "Kein passendes Rezept für " + open.join(", ") + "." : "Euer Essensplan steht.";
+    }
+    case "day": {
+      const v = c.value;
+      p.days = [...p.days.filter((d) => d.day !== v.day), v];
+      for (const m of p.meals.filter((m) => m.day === v.day && !m.cooked)) {
+        if (!v.people || (v.lunch && m.slot === "Mittag")) {
+          removeMeal(p, v.day, m.slot);
+          continue;
+        }
+        if (m.leftFrom) {
+          const source = mealAt(p, m.leftFrom, m.slot);
+          if (!source || (source.cooked && source.extra < v.people))
+            throw new WeekError("Für so viele Personen reichen die geplanten Reste nicht.");
+          if (!source.cooked) source.extra = v.people;
+        }
+        m.people = v.people;
+      }
+      return v.people
+        ? "Portionen für " + v.people + " Personen angepasst."
+        : "Für diesen Tag ist kein Essen eingeplant.";
+    }
+    case "settings":
+      p.settings = c.value;
+      return "Eure Essensregeln sind gespeichert.";
+    case "ride": {
+      const v = c.value;
+      if (
+        !events.some((e) => e.id === v.event && e.day === v.day) ||
+        [v.bring, v.collect].some((mid) => mid && !ctx.members.some((m) => m.id === mid))
+      )
+        throw new WeekError("Termin oder Person nicht gefunden.");
+      p.rides = [...p.rides.filter((r) => r.event !== v.event || r.day !== v.day), v];
+      return "Fahrt und Packliste gespeichert.";
+    }
+    case "put":
+      if (
+        c.extra &&
+        (p.days.find((d) => d.day === shift(c.day, 1))?.people === 0 || !days.includes(shift(c.day, 1)))
+      )
+        throw new WeekError("Der Folgetag ist nicht verfügbar.");
+      place(p, c.day, c.slot, c.id, c.people, true, c.extra);
+      return "Essen fest eingeplant.";
+    case "swap":
+      fill(p, start, today, events, c);
+      return "Essen getauscht.";
+    case "clear":
+      removeMeal(p, c.day, c.slot);
+      return "Essen aus dem Plan genommen.";
+    case "cook":
+      cook(p, c.day, c.slot, today);
+      return "Als gekocht markiert und vom Vorrat abgezogen.";
+    case "lock": {
+      const m = mealAt(p, c.day, c.slot);
+      if (!m) throw new WeekError("Für diesen Platz fehlt ein Essen.");
+      const master = m.leftFrom ? mealAt(p, m.leftFrom, m.slot) : m;
+      if (!master) throw new WeekError("Der Vortag fehlt.");
+      master.fixed = !master.fixed;
+      const next = p.meals.find((n) => n.leftFrom === master.day && n.slot === master.slot);
+      if (next) next.fixed = master.fixed;
+      return master.fixed ? "Bleibt beim Neuplanen stehen." : "Wieder frei für Änderungen.";
+    }
+    case "recipe":
+      p.recipes.push({ ...c.value, id });
+      return "Rezept im Familienkochbuch gespeichert.";
+    case "review":
+      if (!findRecipe(p, c.value.recipe)) throw new WeekError("Rezept nicht gefunden.");
+      p.reviews = [...p.reviews.filter((f) => f.recipe !== c.value.recipe), c.value];
+      return "Beim nächsten Plan berücksichtige ich das.";
+  }
+}
