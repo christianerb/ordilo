@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 
 import { LandingPage } from "../landing-page";
 import { APP_STORE_URL } from "@/lib/marketing";
@@ -7,10 +7,15 @@ import { APP_STORE_URL } from "@/lib/marketing";
 describe("LandingPage", () => {
   it("offers the live iPhone app and keeps the browser entry available", () => {
     render(<LandingPage />);
-    expect(screen.getAllByText(/Dokumenten-App/).length).toBeGreaterThan(0);
+
     const cta = screen.getByTestId("landing-cta-hero");
-    expect(cta.textContent).toContain("Kostenlos im App Store laden");
-    expect(cta.getAttribute("href")).toBe(APP_STORE_URL);
+    expect(cta.textContent).toContain("WhatsApp einrichten");
+    expect(cta.getAttribute("href")).toBe("#verbinden");
+    expect(
+      screen
+        .getByRole("link", { name: "Kostenlos im App Store laden" })
+        .getAttribute("href"),
+    ).toBe(APP_STORE_URL);
     expect(
       screen
         .getByRole("link", { name: "Im Browser starten" })
@@ -18,27 +23,55 @@ describe("LandingPage", () => {
     ).toMatch(/^\/login(\?|$)/);
   });
 
-  it("renders the mobile scan-to-answer journey", () => {
+  it("introduces the agent and shows interactive WhatsApp examples", () => {
     const { container } = render(<LandingPage />);
-    expect(screen.getByText("Brief scannen")).toBeDefined();
-    expect(screen.getByText("Ordilo versteht ihn")).toBeDefined();
-    expect(screen.getByText("Du bleibst entspannt")).toBeDefined();
-    expect(screen.getByText(/Kündigungsfrist in 30 Tagen/)).toBeDefined();
-    expect(container.querySelector(".landing-phone-enter")).not.toBeNull();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain(
+      "WhatsApp",
+    );
+    expect(screen.getByText("Beispiele ansehen").getAttribute("href")).toBe(
+      "#whatsapp",
+    );
     expect(
-      container.querySelector(".landing-app-reveal--answer"),
-    ).not.toBeNull();
+      screen.getByText(/Merk dir: Mia hat donnerstags/, {
+        selector: "#whatsapp p",
+      }),
+    ).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Eine Woche später" }));
+    expect(screen.getByText("Donnerstags um 15 Uhr.")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Tagesplan" }));
+    expect(screen.getByText("Morgenbriefing an um 7:30")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Schulbrief" }));
+    expect(screen.getByText(/vor der Turnhalle/)).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Erinnerung" }));
+    expect(screen.getByText(/Soll ich dich heute um 14:30/)).toBeDefined();
+    expect(
+      screen.getByText("Erinnerungen richtig einstellen").getAttribute("href"),
+    ).toBe("/ratgeber/whatsapp-erinnerung-einstellen");
+    expect(container.querySelectorAll("#dokumente img")).toHaveLength(3);
     expect(container.querySelector(".landing-wordmark")).not.toBeNull();
   });
 
-  it("keeps supporting mascots still and gives FAQ state visible continuity", () => {
+  it("keeps visible FAQs consistent with their structured answers", () => {
     const { container } = render(<LandingPage />);
-
-    expect(container.querySelectorAll(".landing-mascot-static")).toHaveLength(
-      3,
+    const graph = JSON.parse(
+      container.querySelector('script[type="application/ld+json"]')!
+        .textContent!,
+    )["@graph"];
+    const faq = graph.find(
+      (item: { "@type": string }) => item["@type"] === "FAQPage",
     );
-    expect(container.querySelectorAll(".landing-faq-answer")).toHaveLength(6);
-    expect(container.querySelectorAll(".landing-faq-chevron")).toHaveLength(6);
+    const questions = container.querySelectorAll("#faq details");
+    expect(questions.length).toBeGreaterThan(0);
+    expect(faq.mainEntity).toEqual(
+      Array.from(questions, (item) => ({
+        "@type": "Question",
+        name: item.querySelector("summary")?.textContent,
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: item.querySelector("p")?.textContent,
+        },
+      })),
+    );
   });
 
   it("renders the privacy promise with concrete trust facts", () => {
@@ -84,16 +117,11 @@ describe("LandingPage", () => {
     expect(cta.getAttribute("href")).toMatch(/^\/login(\?|$)/);
   });
 
-  it("names the persona who carries the paperwork", () => {
+  it("shows the journey from school letter to reminder", () => {
     render(<LandingPage />);
-    expect(
-      screen.getByText(/Für die Person, die sonst alles im Kopf hat/),
-    ).toBeDefined();
-  });
-
-  it("frames one document as a complete mobile workflow", () => {
-    render(<LandingPage />);
-    expect(screen.getByText("Ein Brief. Drei Sorgen weniger.")).toBeDefined();
+    expect(screen.getByText(/Montag · Foto schicken/)).toBeDefined();
+    expect(screen.getByText(/Montag · Frist prüfen/)).toBeDefined();
+    expect(screen.getByText(/Donnerstag · Unterschreiben/)).toBeDefined();
   });
 
   it("offers a quiet login link in the header", () => {
@@ -105,7 +133,7 @@ describe("LandingPage", () => {
   it("repeats the CTA at the bottom", () => {
     render(<LandingPage />);
     expect(screen.getByTestId("landing-cta-bottom").getAttribute("href")).toBe(
-      APP_STORE_URL,
+      "#verbinden",
     );
   });
 
@@ -116,8 +144,12 @@ describe("LandingPage", () => {
         name: "Vergleich von Cloud-Ordner, KI-Chat und Ordilo",
       }),
     ).toBeDefined();
-    expect(screen.getAllByRole("img", { name: /^Ordilo/ }).length).toBeGreaterThanOrEqual(4);
-    expect(screen.getByText("Echte App-Ansichten mit erfundenen Beispieldaten.")).toBeDefined();
+    expect(
+      screen.getAllByRole("img", { name: /^Ordilo/ }).length,
+    ).toBeGreaterThanOrEqual(4);
+    expect(
+      screen.getByText("Echte App-Ansichten mit erfundenen Beispieldaten."),
+    ).toBeDefined();
   });
 
   it("publishes one connected entity graph for search and AI answers", () => {
@@ -143,7 +175,9 @@ describe("LandingPage", () => {
   it("links to every guide via the guide index instead of listing all", () => {
     render(<LandingPage />);
     expect(
-      screen.getByRole("link", { name: /Alle \d+ Ratgeber ansehen/ }).getAttribute("href"),
+      screen
+        .getByRole("link", { name: /Alle \d+ Ratgeber ansehen/ })
+        .getAttribute("href"),
     ).toBe("/ratgeber");
   });
 });

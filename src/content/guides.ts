@@ -1,3 +1,4 @@
+import { agentGuides } from "./agent-guides";
 import { listicleGuides } from "./listicle-guides";
 import { expandedGuides } from "./expanded-guides";
 import { practicalGuides } from "./practical-guides";
@@ -18,6 +19,7 @@ export interface Guide {
 }
 
 export const guides: Guide[] = [
+  ...agentGuides,
   {
     slug: "papierkram-organisieren-familie",
     title: "Papierkram organisieren: eine Ablage für die Familie",

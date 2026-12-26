@@ -6,7 +6,7 @@ export const APP_STORE_URL =
 
 export const DEFAULT_OG_IMAGE = {
   url: `${SITE_URL}/opengraph-image`,
-  alt: "Ordilo – Dokumente für die Familie",
+  alt: "Ordilo – Familienalltag organisieren per WhatsApp",
 };
 
 export function publicMetadata(
@@ -71,7 +71,7 @@ export const publisher = {
   logo: `${SITE_URL}/icons/icon-512.png`,
   email: "info@ordilo.de",
   description:
-    "Ordilo ist eine Dokumenten-App für Familien: Sie liest Briefe, Rechnungen und Verträge, beantwortet Fragen mit Fundstelle und erinnert an Fristen.",
+    "Ordilo hilft Familien, ihren Alltag per WhatsApp zu organisieren. Ordilo merkt sich Familieninfos, beantwortet Fragen zu Dokumenten und erinnert an Aufgaben und Fristen.",
   founder: { "@id": founder["@id"] },
   address: {
     "@type": "PostalAddress",
@@ -162,8 +162,11 @@ export const softwareApplication = {
   installUrl: APP_STORE_URL,
   publisher: { "@id": publisher["@id"] },
   description:
-    "Ordilo ist die Dokumenten-App für Familien. Sie liest Briefe, Rechnungen und Verträge, beantwortet Fragen mit Fundstelle und erinnert an Fristen.",
+    "Ordilo hilft Familien, ihren Alltag per WhatsApp zu organisieren. Ordilo merkt sich Familieninfos, beantwortet Fragen zu Dokumenten und erinnert an Aufgaben und Fristen.",
   featureList: [
+    "Familieninfos im WhatsApp-Chat merken und wiederfinden",
+    "Fotos, PDFs und Sprachnachrichten per WhatsApp nach Freigabe",
+    "Tages- und Wochenüberblicke auf Wunsch",
     "Briefe und mehrseitige Dokumente scannen",
     "Angaben wie Beträge, Fristen und Vertragsnummern erkennen",
     "Fragen an eigene Unterlagen mit Fundstelle beantworten",

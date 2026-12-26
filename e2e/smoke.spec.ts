@@ -44,10 +44,11 @@ test("unauthenticated visit to / shows the landing page", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByTestId("landing-cta-hero")).toBeVisible();
-  await expect(page.getByTestId("landing-cta-hero")).toHaveAttribute(
-    "href",
-    /apps\.apple\.com\/de\/app\/.*6805133943/,
-  );
+  await page.getByTestId("landing-cta-hero").click();
+  await expect(page.locator("#verbinden")).toBeInViewport();
+  await expect(
+    page.getByRole("link", { name: "Kostenlos im App Store laden" }),
+  ).toHaveAttribute("href", /apps\.apple\.com\/de\/app\/.*6805133943/);
   // Browser users retain a separate route into the web app.
   await page
     .getByRole("link", { name: "Im Browser starten", exact: true })

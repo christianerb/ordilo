@@ -75,19 +75,6 @@
     }
   }
 
-  /* The landing phone demonstrates the mobile workflow once: the device
-     settles, then evidence arrives in the order Ordilo creates it. */
-  @keyframes landing-phone-enter {
-    from {
-      opacity: 0;
-      transform: translateY(8%) scale(0.97);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0) scale(1);
-    }
-  }
-
   @keyframes landing-app-reveal {
     from {
       opacity: 0;
@@ -1115,32 +1102,16 @@
 
 /* The landing choreography is unlayered so Tailwind cannot tree-shake these
    page-specific selectors while compiling the global utility layer. */
-.landing-phone-enter {
-  animation: landing-phone-enter 680ms var(--ease-out) backwards;
-}
-
 .landing-app-reveal {
   animation: landing-app-reveal 420ms var(--ease-out) backwards;
 }
 
-.landing-app-reveal--notice {
-  animation-delay: 260ms;
-}
-
-.landing-app-reveal--document {
-  animation-delay: 340ms;
-}
-
 .landing-app-reveal--question {
-  animation-delay: 460ms;
+  animation-delay: 100ms;
 }
 
 .landing-app-reveal--answer {
-  animation-delay: 570ms;
-}
-
-.landing-app-reveal--nav {
-  animation-delay: 650ms;
+  animation-delay: 350ms;
 }
 
 .landing-mascot-static .ordilo-mascot-greet {
@@ -1305,7 +1276,6 @@
   .animate-status-settle,
   .animate-upload-phase,
   .animate-status-line,
-  .landing-phone-enter,
   .landing-app-reveal,
   .group[open] .landing-faq-answer {
     animation: reduced-fade 200ms ease;
@@ -1332,5 +1302,30 @@
 
   html {
     scroll-behavior: auto;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .landing-underline {
+    animation: ordilo-underline 520ms var(--ease-out) 250ms backwards;
+  }
+
+  @keyframes ordilo-underline {
+    from { clip-path: inset(0 100% 0 0); }
+    to { clip-path: inset(0); }
+  }
+
+  @supports (animation-timeline: view()) {
+    .landing-trail {
+      stroke-dasharray: 1;
+      animation: ordilo-draw linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 35%;
+    }
+
+    @keyframes ordilo-draw {
+      from { stroke-dashoffset: 1; }
+      to { stroke-dashoffset: 0; }
+    }
   }
 }
