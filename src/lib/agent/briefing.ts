@@ -10,6 +10,7 @@ import { displayDate, displayTitle, taskTools, type TaskReads } from "./tasks";
 export type BriefingBirthday = { name: string; age?: number };
 export type BriefingPlan = { person?: string; statement: string };
 export type BriefingExtras = {
+  calendarReminders?: (titles: string[]) => string[];
   birthdays?: BriefingBirthday[];
   plans?: BriefingPlan[];
   resolveTaskAssignees?: (taskIds: readonly string[]) => Promise<ReadonlyMap<string, string>>;
@@ -145,6 +146,10 @@ export async function dailyBriefing(
   const lines = [style.warm && !style.compact ?
     "Am "+displayDate(day)+(planning?" würde ich so anfangen.":" steht bei euch Folgendes an.") :
     title + displayDate(day)];
+  if (extras?.calendarReminders) {
+    const reminders = extras.calendarReminders((calendarEntries ?? []).map(item => item.title));
+    if (reminders.length) lines.push("", "Deine Erinnerungen", ...reminders.map(value => "• " + value));
+  }
   if (extras?.birthdays?.length) {
     lines.push("", "Geburtstage", ...extras.birthdays.slice(0, 6).map(b => "• " + formatBirthday(b)));
   }

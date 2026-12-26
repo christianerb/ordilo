@@ -19,7 +19,7 @@ export function permissions(binding: string, recipient: string, scopes: readonly
   if (consent && (tasks.update || tasks.complete)) lines.push("Ändern und Abhaken musst du ebenfalls bestätigen.");
   if (chat) {
     lines.push(profilesAllowed(binding, recipient) ? "Ich darf Namen, Beziehungen und Geburtstage aus euren Familienprofilen lesen." : "Familienprofile sind gesperrt.");
-    lines.push("Erinnerungen, einmalige Briefings und die Ablage von Dateien bestätigst du einzeln.");
+    lines.push("Gesendete PDFs und Fotos lege ich automatisch für eure Familie ab. Erinnerungen und einmalige Briefings bestätigst du einzeln.");
     if (webSearchEnabled()) lines.push("Ich kann auf öffentlichen Seiten recherchieren.");
     if (calendarReadEnabled(binding)) lines.push("Ich darf eure Termine im Familienkalender lesen.");
     if (calendarWrites(binding,recipient,scopes)) lines.push("Kalenderänderungen brauchen deine Bestätigung. Verschieben und Löschen geht nur für eigene Einzeltermine aus diesem Chat.");

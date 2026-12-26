@@ -1,26 +1,32 @@
+import { caseBook, caseCommand, editCases } from "./cases";
 import { privateNoteCommand, editPrivateNotes } from "./private-notes";
 import { planGrant, planCommand, controlPlans, decisionsAt } from "./plan-history";
 import { isEverydayAllowed, everydayGrant, everydayKind, everydayCommand, everydayStatus, controlEveryday } from "./everyday";
 import {currentDetails,activeDetails,noteKey,detailSchema,detailCommand,editDetail,showDetails} from "./personal-details";
+import { familyRequests, requestCommand, editRequests } from "./family-requests";
 import { authorizedMember, controlLearning, learningCommand, learningSchema, recallEducation } from "./learning";
 import { topicCommand, topicSchema, topicTurn } from "./topics";
 import { key, profileAnswer, type FamilyGraph } from "./family-graph";
 import { type KnowledgeGap, familyAnswer, familyQuestion } from "./family-context";
+import { shoppingCommand, shoppingList, editShopping } from "./shopping";
 import { z } from "zod";
 
 import { maxNotes, maxDetails } from "@/lib/family-memory/limits";
 export { maxNotes };
 export const memorySchema = z.strictObject({
   version: z.literal(1),
+  cases: caseBook.optional(),
   privateNotes: z.array(z.string().min(1).max(160)).max(20).optional(),
   learningOff: z.boolean().optional(),
   disabledPlans: z.array(z.uuid()).max(16).optional(),
   disabledEducation: z.array(z.uuid()).max(16).optional(),
   disabledEveryday: z.array(z.strictObject({ memberId: z.uuid(), field: everydayKind })).max(32).optional(),
+  shopping: shoppingList.optional(),
   learning: learningSchema.optional(),
   plans:z.array(planGrant).max(8).optional(),
   everyday:z.array(everydayGrant).max(20).optional(),
   details:z.array(detailSchema).max(maxDetails).optional(),
+  requests: familyRequests.optional(),
   topics: z.array(topicSchema).max(5).optional(),
   notes: z.array(z.string().min(1).max(160)).max(maxNotes),
   emojis: z.boolean().optional(),
@@ -31,6 +37,7 @@ export const memorySchema = z.strictObject({
 });
 export const personalMemorySchema = z.strictObject({
   version: z.literal(1),
+  cases: caseBook.optional(),
   privateNotes: z.array(z.string().min(1).max(160)).max(20).optional(),
   learningOff: z.boolean().optional(),
   disabledPlans: z.array(z.uuid()).max(16).optional(),
@@ -45,10 +52,12 @@ export const personalMemorySchema = z.strictObject({
 
 export const sharedFamilyMemorySchema = z.strictObject({
   version: z.literal(1),
+  shopping: shoppingList.optional(),
   learning: learningSchema.optional(),
   plans: z.array(planGrant).max(8).optional(),
   everyday: z.array(everydayGrant).max(20).optional(),
   details: z.array(detailSchema).max(maxDetails).optional(),
+  requests: familyRequests.optional(),
   topics: z.array(topicSchema).max(5).optional(),
   notes: z.array(z.string().min(1).max(160)).max(maxNotes),
 });
@@ -61,6 +70,7 @@ export type Preferences = Pick<Memory, "short" | "emojis" | "tone">;
 export function splitMemory(memory: Memory): { personal: PersonalMemory; shared: SharedFamilyMemory } {
   const personal: PersonalMemory = {
     version: 1,
+    ...(memory.cases ? { cases: memory.cases } : {}),
     ...(memory.privateNotes?.length ? { privateNotes: memory.privateNotes } : {}),
     ...(memory.learningOff !== undefined ? { learningOff: memory.learningOff } : {}),
     ...(memory.disabledPlans?.length ? { disabledPlans: memory.disabledPlans } : {}),
@@ -75,10 +85,12 @@ export function splitMemory(memory: Memory): { personal: PersonalMemory; shared:
   const shared: SharedFamilyMemory = {
     version: 1,
     notes: memory.notes,
+    ...(memory.shopping?.length ? { shopping: memory.shopping } : {}),
     ...(memory.learning?.length ? { learning: memory.learning } : {}),
     ...(memory.plans?.length ? { plans: memory.plans } : {}),
     ...(memory.everyday?.length ? { everyday: memory.everyday } : {}),
     ...(memory.details?.length ? { details: memory.details } : {}),
+    ...(memory.requests?.length ? { requests: memory.requests } : {}),
     ...(memory.topics?.length ? { topics: memory.topics } : {}),
   };
   return { personal, shared };
@@ -93,15 +105,18 @@ export function mergeMemory(
   const source: SharedFamilyMemory = shared ?? {
     version: 1,
     notes: legacy?.notes ?? [],
+    shopping: legacy?.shopping,
     learning: legacy?.learning,
     plans: legacy?.plans,
     everyday: legacy?.everyday,
     details: legacy?.details,
+    requests: legacy?.requests,
     topics: legacy?.topics,
   };
 
   return memorySchema.parse({
     version: 1,
+    ...(base.cases ? { cases: base.cases } : {}),
     ...(base.privateNotes?.length ? { privateNotes: base.privateNotes } : {}),
     ...(base.learningOff !== undefined ? { learningOff: base.learningOff } : {}),
     ...(base.disabledPlans?.length ? { disabledPlans: base.disabledPlans } : {}),
@@ -113,20 +128,24 @@ export function mergeMemory(
     ...(base.tone !== undefined ? { tone: base.tone } : {}),
     ...(base.short !== undefined ? { short: base.short } : {}),
     notes: source.notes,
+    ...(source.shopping?.length ? { shopping: source.shopping } : {}),
     ...(source.learning?.length ? { learning: source.learning } : {}),
     ...(source.plans?.length ? { plans: source.plans } : {}),
     ...(source.everyday?.length ? { everyday: source.everyday } : {}),
     ...(source.details?.length ? { details: source.details } : {}),
+    ...(source.requests?.length ? { requests: source.requests } : {}),
     ...(source.topics?.length ? { topics: source.topics } : {}),
   });
 }
 
 export function hasSharedMemoryData(shared: SharedFamilyMemory): boolean {
   return shared.notes.length > 0 ||
+    Boolean(shared.shopping?.length) ||
     Boolean(shared.learning?.length) ||
     Boolean(shared.plans?.length) ||
     Boolean(shared.everyday?.length) ||
     Boolean(shared.details?.length) ||
+    Boolean(shared.requests?.length) ||
     Boolean(shared.topics?.length);
 }
 
@@ -143,7 +162,7 @@ export function compactMemory(memory: Memory, now: Date, dropEnded = false): Mem
 }
 
 export function memoryCommand(input: string) {
-  const personal = privateNoteCommand(input);
+  const personal = privateNoteCommand(input) ?? caseCommand(input);
   if (personal) return personal;
   const text = input.trim().replace(/^bitte +/i, "");
   if (/^(was hast du dir(?: über (?:mich|uns))? gemerkt|was weißt du über (?:mich|uns)|zeige? (?:mir )?(?:meine|unsere) notizen)[?!.]*$/i.test(text))
@@ -151,6 +170,8 @@ export function memoryCommand(input: string) {
   if (/^vergiss alles(?:,? was du dir gemerkt hast)?[.!]*$/i.test(text)) return { kind: "clear" } as const;
   const page = /^(?:zeige? (?:mir )?)?(?:meine |unsere )?notizen seite ([1-9]\d?)[?!.]*$/i.exec(text);
   if (page) return {kind:"show", page:Number(page[1])} as const;
+  const request = requestCommand(text);
+  if (request) return request;
   const detail=detailCommand(text);
   if (detail) return detail;
   const plan=planCommand(text);
@@ -159,6 +180,8 @@ export function memoryCommand(input: string) {
   if (extra) return extra;
   const learning = learningCommand(text);
   if (learning) return learning;
+  const shopping = shoppingCommand(text);
+  if (shopping) return shopping;
   const topic = topicCommand(text);
   if (topic) return topic;
   const family = familyQuestion(text);
@@ -181,11 +204,25 @@ export function memoryCommand(input: string) {
   const note = /^(?:antworte? bitte kurz[.!] +(?=merke? dir:))?(merk(?:e)? dir(?: bitte(?=:))?|vergiss)\b[\s:,]*([\s\S]*)$/i.exec(text);
   if (note) return { kind: /^v/i.test(text) ? "remove" : "add", note: note[2].trim() } as const;
 }
-export type MemoryCommand = NonNullable<ReturnType<typeof memoryCommand>>;
+export type MemoryCommand = NonNullable<ReturnType<typeof memoryCommand>> |
+  { kind: "cases"; action: "selection"; titles: string[] };
 
 export function editMemory(current: Memory, command: MemoryCommand, now: Date = new Date(), graph?: FamilyGraph): { text: string; schoolMember?:string; gap?: KnowledgeGap; next?: Memory | null } {
   const { notes, short, emojis } = current;
   switch (command.kind) {
+    case "cases": {
+      if (command.action !== "selection") return editCases(current, command, now);
+      const invalid = { text: "Nichts gespeichert. Wähle nur neue, kurze Zeilen bis 120 Zeichen ohne Zugangsdaten. Unter „Meine Vorgänge“ siehst du die belegten Plätze." };
+      if (!command.titles.length || command.titles.length > 16) return invalid;
+      let next = current;
+      for (const title of command.titles) {
+        const result = editCases(next, { kind: "cases", action: "create", title: title.trim().normalize("NFC") }, now);
+        if (!result.next) return invalid;
+        next = result.next;
+      }
+      return { next, text: "Privat gespeichert unter „Meine Vorgänge“\n" +
+        next.cases!.entries.slice(-command.titles.length).map(i => "#" + i.id + " " + i.title).join("\n") };
+    }
     case "privateNotes": return editPrivateNotes(current,command);
     case "detail": {
       if (command.renew) {
@@ -209,6 +246,7 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
     }
     case "planPermission": return controlPlans(current,command,now,graph);
     case "everydayPermission": return controlEveryday(current,command,now,graph);
+    case "familyRequest": return editRequests(current, command, now, graph);
     case "learningOff":
     case "learningOn":
     case "learningStatus":
@@ -232,6 +270,10 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
       }
       return result.updated ? {text:result.text, next:{...current,learning:result.updated}} : {text:result.text};
     }
+    case "topicChanges":
+    case "topicOverview":
+    case "topicHistory":
+    case "progress":
     case "topics":
     case "checkpoint":
     case "resume":
@@ -272,6 +314,10 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
       }
       return { text: hits.length === 1 ? "Du hast mir das hier gesagt\n„" + hits[0] + "“"
         : "Das habe ich mir dazu gemerkt\n• " + hits.join("\n• ") };
+    }
+    case "shopping": {
+      const result = editShopping(current.shopping ?? [], command);
+      return result.updated ? { text: result.text, next: { ...current, shopping: result.updated } } : { text: result.text };
     }
     case "show": {
       const items = [...notes];

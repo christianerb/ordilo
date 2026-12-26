@@ -227,11 +227,15 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
   async function handle(command: MemoryCommand, to: string, continuation?: { focus: Focus; current: string }, current = "", offer?:{graph:string;memory:string|null}): Promise<Reply | null> {
     const row = await load();
     const { revision } = row;
+    if (command.kind === "familyRequest" && row.family_revision === undefined)
+      return { private: true, text: "Die gemeinsame Ablage ist noch nicht verfügbar." };
     const ctxRev = contextRev(row);
     // An explicit reset also works after a key rotation.
-    const control = !!offer || command.kind==="planPermission" || command.kind==="everydayPermission" || command.kind==="detail" || command.kind==="show" || command.kind === "learningStatus" || command.kind === "educationPermission";
+    const control = !!offer || command.kind === "familyRequest" || command.kind==="planPermission" || command.kind==="everydayPermission" || command.kind==="detail" || command.kind==="show" || command.kind === "learningStatus" || command.kind === "educationPermission";
     const family = control || command.kind === "profiles" || command.kind === "family" || command.kind === "lookup"
       ? await loadFamily(client,config,job.binding,to,auth) : undefined;
+    if (command.kind === "shopping" && row.family_revision === undefined)
+      return { private: true, text: "Die gemeinsame Einkaufsliste ist noch nicht verfügbar." };
     // Never persist the filtered read view when editing unrelated preferences.
     const memory = command.kind === "clear" ? { version: 1 as const, notes: [] }
       : command.kind === "show" ? decode(row) : decodeMergedMemory(config, key, auth.family, row);
@@ -283,12 +287,12 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     if (result.next === undefined) return { ...response, ...snapshot(row) };
     const supportsShared = row.family_revision !== undefined;
     const content = seal(config, "outbox:" + job.event_key, { ...response, to });
-    if (command.kind==="privateNotes" && result.next) {
+    if ((command.kind==="privateNotes" || command.kind==="cases") && result.next) {
       // Preserve any legacy unsplit record until a regular shared write migrates it.
       const prior=decodePersonalBlob(config,key,row.sealed);
-      const value=prior && "notes" in prior ? {...prior,privateNotes:result.next.privateNotes} : splitMemory(result.next).personal;
+      const value=prior && "notes" in prior ? {...prior,privateNotes:result.next.privateNotes,cases:result.next.cases} : splitMemory(result.next).personal;
       const cipher=seal(config,key,value);
-      if (cipher.length>8192) return {private:true,text:"Dein privater Speicher ist voll. Bitte lösche zuerst eine private Notiz."};
+      if (cipher.length>8192) return {private:true,text:"Dein privater Speicher ist voll. Bitte lösche zuerst eine private Notiz oder einen Vorgang."};
       const {data,error}=await client.rpc("wa_memory_save",{...lease,expected:revision,sealed_value:cipher,content,update_family:false});
       if (error || !data) throw Error("Private checkpoint failed");
       return null;

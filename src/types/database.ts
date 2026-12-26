@@ -146,6 +146,13 @@ export type Database = {
     Tables: {
       // Read-only projection. Mutations require the lease-checked RPCs.
       wa_introduced: {Row:{binding:string};Insert:never;Update:never;Relationships:[]};
+      wa_personal_sources: {
+        Row: { binding: string; source: string; revision: string; sealed: string | null;
+          challenge: string | null; expires_at: string | null };
+        Insert: never;
+        Update: { sealed: string };
+        Relationships: [];
+      };
       wa_jobs: {
         Row: {
           id: number; binding: string | null; phase: string; event_key: string;
@@ -1913,6 +1920,24 @@ export type Database = {
       wa_expired_uploads: { Args: Record<string, never>; Returns: string[] };
       wa_removed_uploads: { Args: { paths: string[] }; Returns: undefined };
       wa_holiday: { Args: { job: number; claim: string; operation: string; offer?: Record<string, unknown>; source_key?: string; reply_to?: string }; Returns: Record<string, unknown> | null };
+      wa_apple_snapshot: {
+        Args: { p_actor: string; p_binding: string; p_operation: "start" | "refresh" | "stop" | "check"; p_device?: string; p_sealed?: string };
+        Returns: boolean;
+      };
+      wa_monitor: {
+        Args: { p_actor: string; p_binding: string; p_op: "read" | "start" | "stop" | "poll" | "checkpoint" | "valid";
+          p_sealed?: string; p_version?: string; p_job?: number; p_claim?: string };
+        Returns: { sealed?: string; revision?: string; expires?: string } | null;
+      };
+      wa_read_activity: {
+        Args: { job: number; claim: string; erase: boolean };
+        Returns: { items: { kind: string; stamp: string }[] } | null;
+      };
+      wa_source_edit: {
+        Args: { p_actor: string; p_binding: string; p_operation: "begin" | "finish" | "list" | "disconnect";
+          p_source?: string; p_challenge?: string; p_sealed?: string };
+        Returns: { linked: string[] } | null;
+      };
       wa_file_context: { Args: { job: number; claim: string; reply_to?: string }; Returns: { source: string; offer: string | null; document: string | null } | null };
       wa_series: { Args: { job: number; claim: string; content: string; items: { due: string; key: string; body: string }[] }; Returns: boolean };
       wa_remind: { Args: { job: number; claim: string; operation: string; content: string; due_at?: string; next_event?: string; body?: string; original?: string; reply_to?: string }; Returns: boolean };
@@ -1923,6 +1948,22 @@ export type Database = {
       wa_wait_for_file: { Args: { job: number; claim: string; doc: string; next_key: string; sealed: string; acknowledgement: string }; Returns: boolean };
       wa_release_files: { Args: Record<string, never>; Returns: undefined };
       wa_file_status_allowed: { Args: { job: number; claim: string; doc: string }; Returns: boolean };
+      wa_archive_year: {
+        Args: { job: number; claim: string; target_year: number; sent_only: boolean; allowed: string[] | null };
+        Returns: string[];
+      };
+      wa_upload_year: { Args: { job: number; claim: string; target_year: number; sent_only: boolean }; Returns: string[] };
+      wa_upload_matches: {
+        Args: { job: number; claim: string; needle: string; query_vector: string | null; allowed: string[] | null; seen: string[] };
+        Returns: { document_id: string | null; excerpt: string | null; score: number | null; page_no: number | null;
+          pending: boolean; source_title: string | null; uploaded_at: string | null }[];
+      };
+      wa_document_matches: {
+        Args: { job: number; claim: string; personal: boolean; needle: string; query_vector: string | null; allowed: string[] | null };
+        Returns: { document_id: string | null; excerpt: string | null; score: number | null; page_no: number | null; pending: boolean }[];
+      };
+      wa_quoted_upload: { Args: { job: number; claim: string; inbound_key: string; receipt_key: string }; Returns: string | null };
+      wa_open_upload: { Args: { job: number; claim: string; doc: string }; Returns: boolean };
       wa_file_access: { Args: { job: number; claim: string; doc: string }; Returns: boolean };
       wa_file_edit: { Args: { job: number; claim: string; kind: string; source_key: string | null; reply_to: string | null; sealed: string | null; doc: string | null; path: string | null; mime: string | null }; Returns: boolean };
       wa_stage_learning: { Args: { job:number; claim:string; expected_revision:string | null; cipher:string;voice:boolean; prior?:string; initial_memory?:string | null; expected_family?:string | null; initial_family_memory?:string | null }; Returns:boolean };

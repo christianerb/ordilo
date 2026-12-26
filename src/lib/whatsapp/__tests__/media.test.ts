@@ -59,3 +59,24 @@ it("acknowledges abandoned uploads only after successful storage cleanup", async
   expect(remove).toHaveBeenCalledTimes(2);
   expect(rpc).toHaveBeenLastCalledWith("wa_removed_uploads", { paths });
 });
+
+it.each([
+  ["Bis wann muss ich bezahlen?", false, { question: "Bis wann muss ich bezahlen?" }],
+  ["Was muss ich mitbringen?", true, undefined],
+  ["Termin aus dem Brief: Klassenfahrt", false, undefined],
+  ["Führe eine Zahlung aus?", false, undefined],
+  ["Nicht speichern", true, { skip: true }],
+  ["Privat: Rechnung", false, { skip: true }],
+  ["Bitte nicht speichern", false, { skip: true }],
+] as const)("isolates media captions from commands: %s", (caption, forwarded, expected) => {
+  const [row] = parseMessages(config, { object: "whatsapp_business_account", entry: [{ changes: [{
+    field: "messages", value: { messaging_product: "whatsapp", metadata: { phone_number_id: config.phoneId },
+      messages: [{ from: config.number, id: "file", timestamp: "1800000000", type: "document",
+        context: { forwarded }, document: { ...media, caption } }] },
+  }] }] });
+  expect(row.command).toBe("other");
+  expect(JSON.stringify(row)).not.toContain(caption);
+  const input = open(config, "inbox:" + row.event_id, row.sealed);
+  expect(input).toMatchObject({ media, text: "", command: "other" });
+  expect((input as { caption?: unknown }).caption).toEqual(expected);
+});

@@ -12,10 +12,20 @@ export function storeContext(config: Config, binding: string, event: string, aut
   return seal(config, label(binding, event, auth), references.parse(refs));
 }
 
-export function readContext(config: Config, binding: string, auth: Access, data: { source: string; sealed: string }) {
+function decodeContext(config: Config, binding: string, auth: Access, data: { source: string; sealed: string }) {
   try {
     return references.parse(open(config, label(binding, data.source, auth), data.sealed));
   } catch {
     return undefined;
   }
+}
+
+// A quoted thought preview is not a conversation turn or a pending task.
+export function readContext(...args: Parameters<typeof decodeContext>) {
+  const refs = decodeContext(...args);
+  return refs?.capture ? undefined : refs;
+}
+
+export function readCapture(...args: Parameters<typeof decodeContext>) {
+  return decodeContext(...args)?.capture;
 }

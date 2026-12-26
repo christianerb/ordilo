@@ -2,6 +2,8 @@ import { plannedIntent } from "@/lib/agent/contracts";
 import { z } from "zod";
 import { digest, seal, type Config } from "./config";
 
+import { documentCaption } from "@/lib/agent/document-followup";
+import { sourceId } from "@/lib/personal-sources/catalog";
 import { attachment, voiceNote } from "./media";
 
 const spoken = voiceNote.extend({ voice: z.literal(true) });
@@ -27,6 +29,7 @@ export const inbound = z.object({
   to: z.string(), text: z.string(), command: z.enum(["pair", "stop", "text", "button", "other"]),
   messageId: message.shape.id.optional(),
   forwarded: z.boolean().optional(),
+  caption: z.union([z.strictObject({ skip: z.literal(true) }), z.strictObject({ question: z.string().max(500) })]).optional(),
   media: attachment.optional(), voice: voiceNote.optional(),
   unsupported: z.enum(["audio", "file"]).optional(),
   run: z.object({
@@ -47,11 +50,17 @@ export const replySchema = z.object({
   }).optional(),
   archiveMember: z.uuid().optional(),
   archiveDoc: z.uuid().optional(),
+  placeLookup: z.boolean().optional(),
   fileSearch: z.boolean().optional(),
   fileRef: z.uuid().optional(),
   statusFile: z.uuid().optional(),
   deferred: z.boolean().optional(),
   permissionStatus: z.boolean().optional(),
+  spokenId: z.string().regex(/^\d{1,32}$/).optional(),
+  monitorRevision: z.uuid().optional(),
+  activityRead: z.boolean().optional(),
+  personalLookup: z.boolean().optional(),
+  sourceRead: z.strictObject({ source: sourceId.or(z.literal("apple-calendar")), revision: z.uuid() }).optional(),
   proposedSlot:z.strictObject({day:z.iso.date(),at:z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/)}).optional(),
   watch: z.boolean().optional(),
   learnedPlan: z.boolean().optional(),
@@ -86,14 +95,21 @@ export function parseMessages(config: Config, body: unknown) {
         : button ? "button" : text && text.length <= 1500 ? "text" : "other";
       const event_id = digest(config, "inbound", msg.id);
       const file = msg.type === "image" || msg.type === "document";
-      const media = file ? attachment.safeParse(msg.type === "document" ? msg.document : msg.image).data : undefined;
+      const source = msg.type === "document" ? msg.document : msg.image;
+      const media = file ? attachment.safeParse(source).data : undefined;
+      const parsedCaption = media
+        ? documentCaption(z.object({ caption: z.unknown() }).safeParse(source).data?.caption) : undefined;
+      // Honor an explicit opt-out even on forwarded media. A forwarded
+      // question may never trigger processing on the sender's behalf.
+      const forwarded = msg.context?.forwarded || msg.context?.frequently_forwarded || undefined;
+      const caption = forwarded && !parsedCaption?.skip ? undefined : parsedCaption;
       const voice = msg.type === "audio" ? spoken.safeParse(msg.audio).data : undefined;
       const input: Inbound = {
-        media, voice, messageId: voice || media || command === "text" ? msg.id : undefined,
+        media, caption, voice, messageId: voice || media || command === "text" ? msg.id : undefined,
         unsupported: file && !media ? "file" : msg.type === "audio" && !voice ? "audio" : undefined,
         to: msg.from, command, text: command === "text" ? text : "", button,
         context: msg.context?.id,
-        forwarded: msg.context?.forwarded || msg.context?.frequently_forwarded || undefined,
+        forwarded,
       };
       return [{
         event_id, sender: digest(config, "sender", msg.from), command,

@@ -1,3 +1,6 @@
+import { temporaryRequest, temporaryAnswer } from "@/lib/agent/temporary";
+import { capturePreview, captureRequest, captureSelection } from "@/lib/agent/capture";
+import { caseCommand } from "@/lib/agent/cases";
 import { settingsUrl, weekReply, greeting } from "./week";
 import { privateNoteCommand } from "@/lib/agent/private-notes";
 import { interruptedExchange } from "@/lib/agent/conversation";
@@ -5,8 +8,11 @@ import { getAiDataSharingStatus } from "@/lib/ai/consent";
 import "server-only";
 import { z } from "zod";
 import { taskSummarySchema, scopesSchema } from "@ordilo/action-contract";
+import { taskReview } from "@/lib/agent/forgotten";
+import { berlinDay } from "@/lib/berlin-date";
 import type { createClient } from "@/lib/supabase/admin";
 import { calendarReadEnabled, calendarWriteFeatureEnabled, conversationalPilot, extendedPilot, learningFeatureEnabled, webSearchEnabled, whatsappPilot } from "@/lib/agent/capabilities";
+import { isolatedReply } from "./isolated-answer";
 import { transcribeNote, type VoiceTiming } from "./voice";
 import { loadFamily, loadTaskAssignees } from "./family";
 import { permissions, calendarWrites, calendarPrefix } from "./permissions";
@@ -15,12 +21,18 @@ import { researchCommand } from "./background";
 import {proposalHint} from "./initiative";
 import { watchDispatch } from "@/lib/agent/watch";
 import { decideReminder, watchRequest, watchesEnabled } from "./reminders";
+import { placesAllowed, placesReply } from "./places";
+import { spokenMedia, spokenRequest, speechAllowed } from "./spoken";
+import { monitorReply } from "./web-monitor";
+import { whatsappHelp } from "./help";
+import { activityReply } from "./activity";
+import { personalSourceReply, sourceStillLinked } from "./personal-sources";
 import { holidays } from "./holidays";
 import { documentRequest } from "@/lib/agent/document-plan";
 import { fileDialog } from "./documents";
 import { renderList } from "@/lib/agent/replies";
 import { dialogueIdentity, familyDialogue } from "@/lib/agent/family-dialogue";
-import { readContext, storeContext } from "./context";
+import { readCapture, readContext, storeContext } from "./context";
 import { channelTaskReads } from "@/lib/channels/tasks";
 import { digest, open, seal, whatsappConfig, type Config } from "./config";
 import { stageLearning, runLearning, confirmTranscript } from "./learning";
@@ -46,25 +58,73 @@ async function authority(client: Backend, job: Job) {
 async function reply(config: Config, client: Backend, job: Job, msg: Inbound, auth: Access | undefined,
   timing: (sample: VoiceTiming) => void, capture:(text:string)=>void): Promise<Reply | null> {
   const info = (text: string) => ({ text, private: false });
-  if (/^(hilfe|support)[?!.]?$/i.test(msg.text) && job.binding && auth?.scopes.includes("tasks.read") && conversationalPilot(job.binding, msg.to)) {
-    return { private: true, text: "Schreib oder sprich einfach ganz normal mit mir, ohne feste Befehle.\n\nIch helfe euch bei offenen Aufgaben, Familienkalender, Erinnerungen, Dokumenten (PDF oder Foto bis 4 MB) sowie Tages- und Wochenüberblicken. Wichtige Familieninfos wie Kinderarzt, Ablageorte oder Routinen merke ich mir automatisch mit; Änderungen an Aufgaben oder Terminen speichere ich immer erst nach deinem Tipp auf den Button.\n\nMit „Privat: …“ speicherst du eine Notiz nur für diese WhatsApp-Verbindung. „Meine privaten Notizen“ zeigt sie dir. Mit „Stopp“ trennst du WhatsApp jederzeit. Bei Fragen erreichst du uns unter info@ordilo.de." };
+  if (msg.command === "text" && !msg.afterFile && !msg.run && !msg.part &&
+      job.binding && auth?.scopes.includes("tasks.read") && conversationalPilot(job.binding,msg.to)) {
+    const help = whatsappHelp(msg.text, job.binding);
+    if (help) return { private:true, personalLookup:true, text:help };
   }
   if (/^(hilfe|support)[?!.]?$/i.test(msg.text)) return info("Schreib „Offene Aufgaben“ oder „Stopp“ zum Trennen. Hilfe bekommst du bei info@ordilo.de.");
   if (msg.command === "stop") return info("WhatsApp ist getrennt.");
   if (msg.command === "pair" && job.binding && !auth) {
-    return info("Prüfe deine Nummer unter „Verbindungen“ und gib den Zugriff dort frei: " + settingsUrl + "\nMit Lesefreigabe und KI-Einwilligung kann Ordilo auch Familienprofile, Termine und Dokumente lesen und sich Infos für deine Familie merken. Gib den Zugriff nur frei, wenn du das möchtest. https://ordilo.de/datenschutz");
+    return info("Prüfe deine Nummer unter „Verbindungen“ und gib den Zugriff dort frei: " + settingsUrl + "\nMit Lesefreigabe und KI-Einwilligung kann Ordilo auch Familienprofile, Termine und Dokumente lesen und sich Infos für deine Familie merken. PDFs und Fotos werden dann automatisch für eure Familie abgelegt. Gib den Zugriff nur frei, wenn du das möchtest. https://ordilo.de/datenschutz");
   }
   if (!job.binding || !auth) {
     return info("Hallo! Zum Kennenlernen schreib „" + greeting + "“ oder verbinde dein Konto. Schick persönliche Infos bitte erst nach der Freigabe. " + settingsUrl);
   }
-  const personal = msg.command==="text" && privateNoteCommand(msg.text);
+  const selection = msg.command === "text" ? captureSelection(msg.text) : undefined;
+  if (selection) {
+    const invalid = { private: true, text: "Bitte antworte direkt auf die aktuelle Vorschau mit „Als Vorgänge: 1, 2“ und gültigen Nummern. Ich habe nichts gespeichert." };
+    if (!selection.length || !msg.context || !msg.messageId || msg.run || msg.forwarded || msg.part || msg.afterFile ||
+        job.research_parent || !auth.scopes.includes("tasks.read") || !conversationalPilot(job.binding, msg.to)) return invalid;
+    const { data, error } = await client.rpc("wa_agent_context", {
+      job: job.id, claim: job.lease, reply_to: digest(config, "sent", msg.context),
+    });
+    const quotes = !error && data ? readCapture(config, job.binding, auth, data) : undefined;
+    if (!quotes || selection.some(n => n > quotes.length)) return invalid;
+    const { memoryStore } = await import("./memory");
+    return memoryStore(client, config, { ...job, binding: job.binding }, auth).handle({
+      kind: "cases", action: "selection", titles: selection.map(n => quotes[n - 1]),
+    }, msg.to);
+  }
+  async function oneOff(input: string): Promise<Reply> {
+    if (!auth || !job.binding || !auth.scopes.includes("tasks.read") || !conversationalPilot(job.binding, msg.to) ||
+        !msg.messageId || msg.context || msg.run || msg.forwarded || msg.part || msg.afterFile || job.research_parent)
+      return { private: true, text: "Bitte schick eine einzelne eigene Nachricht ohne Zitat." };
+    if (privateNoteCommand(input) || caseCommand(input))
+      return { private: true, text: "Ich habe keinen Eintrag gespeichert. Stell deine Frage bitte ohne Notiz- oder Vorgangsbefehl." };
+    if (await getAiDataSharingStatus(auth.actor, client) !== "granted")
+      return { private: true, text: "Für eine Antwort ohne Gedächtnis brauche ich deine KI-Einwilligung." };
+    return isolatedReply(client, job, auth, input, temporaryAnswer);
+  }
+  const temporary = msg.command === "text" ? temporaryRequest(msg.text) : undefined;
+  if (temporary !== undefined) return oneOff(temporary);
+  const personal = msg.command==="text" && (privateNoteCommand(msg.text) ?? caseCommand(msg.text));
   if (personal) {
     if (!msg.messageId || msg.context || msg.run || msg.forwarded || msg.part || msg.afterFile || job.research_parent ||
         !auth.scopes.includes("tasks.read") || !conversationalPilot(job.binding,msg.to))
-      return {private:true,text:"Bitte schreib mir private Notizen direkt im verbundenen Chat."};
+      return {private:true,text:personal.kind === "cases" ? "Bitte schick Vorgänge direkt als Text im verbundenen Chat." : "Bitte schreib mir private Notizen direkt im verbundenen Chat."};
     const { memoryStore } = await import("./memory");
-    return memoryStore(client,config,{...job,binding:job.binding},auth).handle(personal,msg.to);
+    const answer = await memoryStore(client,config,{...job,binding:job.binding},auth).handle(personal,msg.to);
+    if (!answer || personal.kind !== "cases" || personal.action !== "forgotten") return answer;
+    const reads = channelTaskReads(client, { binding: job.binding, provider: "whatsapp", digest: job.subject });
+    const tasks = await taskReview(reads, berlinDay());
+    return { ...answer, conversational: true, text: tasks + "\n\n" + answer.text };
   }
+  async function sortThoughts(input: string): Promise<Reply> {
+    if (!auth || !job.binding || !auth.scopes.includes("tasks.read") || !conversationalPilot(job.binding, msg.to) ||
+        !msg.messageId || msg.context || msg.run || msg.forwarded || msg.part || msg.afterFile || job.research_parent)
+      return { private: true, text: "Bitte schick deine Gedanken direkt im verbundenen Chat." };
+    if (await getAiDataSharingStatus(auth.actor, client) !== "granted")
+      return { private: true, text: "Zum Sortieren brauche ich deine KI-Einwilligung in Ordilo." };
+    let capture: string[] | undefined;
+    const answer = await isolatedReply(client, job, auth, input, (actor, value, unavailable) =>
+      capturePreview(actor, value, unavailable, rows => { capture = rows; }));
+    return { ...answer, refs: capture ? {
+      capture, visible: [], more: false, filter: { match: null, from: null, through: null },
+    } : undefined };
+  }
+  const thoughts = msg.command === "text" ? captureRequest(msg.text) : undefined;
+  if (thoughts !== undefined) return sortThoughts(thoughts);
   if (!job.research_parent) {
     const watch=await watchRequest(client,config,{...job,binding:job.binding},msg,auth.scopes.includes("tasks.read"));
     if (watch!==undefined) return watch;
@@ -83,6 +143,10 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
     const { dialog } = await import("./dialog");
     return dialog(client, config, { ...job, binding: job.binding }, auth, msg);
   }
+  const monitor = await monitorReply(client,config,{ ...job,binding:job.binding },auth,msg);
+  if (monitor) return monitor;
+  const activity = await activityReply(client, job, msg, auth.scopes);
+  if (activity) return activity;
   if (msg.voice || msg.unsupported === "audio") {
     const privateReply = (text: string) => ({ private: true, text });
     if (!conversationalPilot(job.binding, msg.to) || !auth.scopes.includes("tasks.read")) {
@@ -94,10 +158,20 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
       return current?.actor === auth.actor && current.family === auth.family;
     }, timing);
     if ("error" in result) return privateReply(result.error);
+    if (captureSelection(result.text)) return privateReply("Bitte wähle die Nummern direkt als Textantwort auf die Vorschau aus.");
+    const once = temporaryRequest(result.text);
+    if (once !== undefined) return oneOff(once);
+    if (caseCommand(result.text)) return privateReply("Bitte schick Vorgänge direkt als Text.");
     if (privateNoteCommand(result.text)) return privateReply("Bitte schick private Notizen direkt als Text.");
+    const spoken = captureRequest(result.text);
+    if (spoken !== undefined) return sortThoughts(spoken);
     capture(result.text);
     msg = { command: "text", text: result.text, to: msg.to, context: msg.context, forwarded:msg.forwarded };
   }
+  const place = await placesReply(client, job, msg, auth.scopes);
+  if (place) return place;
+  const personalSource = await personalSourceReply(client, job, auth, msg);
+  if (personalSource) return personalSource;
   if (msg.command === "text" && researchCommand(msg.text)) {
     const { dialog } = await import("./dialog");
     return dialog(client, config, { ...job, binding: job.binding }, auth, msg);
@@ -195,7 +269,9 @@ export async function deliverWhatsAppMessage(
 ): Promise<{ ok: true; sentDigest: string } | { ok: false; outsideWindow: boolean; uncertain?: boolean }> {
   let status: number | null = null;
   try {
-    const messagePayload = response.template
+    const messagePayload = response.spokenId && !response.buttons && !response.template
+      ? { type: "audio", audio: { id: response.spokenId } }
+      : response.template
       ? {
           type: "template",
           template: {
@@ -269,12 +345,15 @@ async function recordVoiceTiming(client: Backend, job: Job, sample: VoiceTiming)
 
 export function shouldStageLearning(
   job: Pick<Job, "binding" | "research_parent">,
-  msg: Pick<Inbound, "command" | "voice">,
-  response: Pick<Reply, "buttons" | "fileSearch" | "deferred" | "archiveDoc">,
+  msg: Pick<Inbound, "command" | "voice"> & { text?: string },
+  response: Pick<Reply, "buttons" | "personalLookup" | "fileSearch" | "deferred" | "archiveDoc">,
   transcript?: string,
 ) {
   if (!job.binding || job.research_parent) return false;
-  if (response.fileSearch || response.deferred || response.archiveDoc) return false;
+  if (temporaryRequest(transcript ?? msg.text ?? "") !== undefined) return false;
+  if (captureSelection(transcript ?? msg.text ?? "")) return false;
+  if (captureRequest(transcript ?? msg.text ?? "") !== undefined) return false;
+  if (response.personalLookup || response.fileSearch || response.deferred || response.archiveDoc) return false;
   if (msg.command !== "text" && !(msg.voice && transcript)) return false;
   if (response.buttons && msg.voice && process.env.ORDILO_AGENT_VOICE_CONFIRM === "1") return false;
   return true;
@@ -320,10 +399,17 @@ async function processJob(client: Backend, config: Config, job: Job) {
         measurement = recordVoiceTiming(client, job, sample);
       };
       let transcript:string | undefined;
-      let [response] = await Promise.all([reply(config, client, job, msg, auth, timing, text=>{transcript=text;}), receipt]);
+      const spoken = auth?.scopes.includes("tasks.read") && !job.research_parent ? spokenRequest(msg) : undefined;
+      const request = spoken ? { ...msg, text: spoken } : msg;
+      let [response] = await Promise.all([reply(config, client, job, request, auth, timing, text=>{transcript=text;}), receipt]);
       await measurement;
       if (!response) return; // A split or memory edit already checkpointed the job.
-      if (auth && job.binding && shouldStageLearning(job, msg, response, transcript)) {
+      if (spoken && auth) {
+        const spokenId = await spokenMedia(client, config, job, auth, msg.to, response);
+        if (spokenId) response = { ...response, spokenId, expires: new Date(Math.min(
+          response.expires ? Date.parse(response.expires) : Infinity, Date.now()+120000)).toISOString() };
+      }
+      if (!spoken && auth && job.binding && shouldStageLearning(job, msg, response, transcript)) {
         try {
           if (!msg.voice || (transcript && (process.env.ORDILO_AGENT_VOICE_CONFIRM !== "1" || response.text.length+transcript.length<900))) {
             const button=await stageLearning(client,config,{...job,binding:job.binding},auth,msg,transcript, initial => {
@@ -397,6 +483,10 @@ async function processJob(client: Backend, config: Config, job: Job) {
     if (output.private && !recipient) return drop("authorization");
     if (Date.now() >= Date.parse(job.received_at) + 86400000 - 10000) return drop("expired");
     if (output.expires && Date.parse(output.expires) <= Date.now()) return drop("expired");
+    if (output.placeLookup && (!output.private || !output.personalLookup || !output.expires ||
+        !await placesAllowed(client, job, output.to))) return drop("authorization");
+    if (output.sourceRead && (!output.private || !output.personalLookup || !output.expires ||
+        !await sourceStillLinked(client, job, output.to, output.sourceRead))) return drop("authorization");
     if (output.permissionStatus) {
       const current = await authority(client, job);
       if (!job.binding || !current) return drop("authorization");
@@ -439,6 +529,21 @@ async function processJob(client: Backend, config: Config, job: Job) {
     }
     if (job.research_parent && (!job.binding || !conversationalPilot(job.binding, output.to) ||
         !webSearchEnabled())) return drop("research_disabled");
+    if (output.spokenId && (!recipient?.scopes.includes("tasks.read") || !output.expires ||
+        !await speechAllowed(client, job, output.to))) return drop("authorization");
+    if (output.monitorRevision) {
+      if (!job.binding || !recipient || !output.personalLookup || !output.expires ||
+          !conversationalPilot(job.binding,output.to)) return drop("authorization");
+      const check = await client.rpc("wa_monitor", { p_op:"valid", p_binding:job.binding, p_actor:recipient.actor,
+        p_job:job.id, p_claim:job.lease, p_version:output.monitorRevision });
+      if (check.error || check.data?.revision !== output.monitorRevision) return drop("authorization");
+    }
+    if (output.activityRead) {
+      if (!job.binding || !output.personalLookup || !output.private || !output.expires ||
+          !conversationalPilot(job.binding, output.to)) return drop("authorization");
+      const check = await client.rpc("wa_memory_read", { job: job.id, claim: job.lease });
+      if (check.error || !check.data) return drop("consent");
+    }
     if (output.calendarRead && (!job.binding || !calendarReadEnabled(job.binding))) return drop("calendar_disabled");
     if (output.calendarWrite) {
       if (!job.binding || !calendarWriteFeatureEnabled(job.binding) ||
@@ -478,6 +583,7 @@ async function processJob(client: Backend, config: Config, job: Job) {
       const current = await authority(client, job);
       if (!current || !job.binding || !await archiveAllowed(client, { ...job, binding: job.binding }, current,
         output.archiveDoc, output.text, output.archiveMember)) return drop("archive");
+      if (!output.archiveMember) output.text += "\nIm Familienarchiv öffnen https://ordilo.de/dokumente?doc=" + output.archiveDoc;
     }
     if (output.statusFile) {
       const status = await client.rpc("wa_file_status_allowed", { job: job.id, claim: job.lease, doc: output.statusFile });

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { generateQueryEmbedding } from "@/lib/ai/embeddings";
 import type { createClient } from "@/lib/supabase/admin";
 import {
   archiveAllowed,
@@ -10,7 +11,11 @@ import {
   searchFamilyArchive,
 } from "../selected-archive";
 
-afterEach(() => vi.unstubAllEnvs());
+vi.mock("@/lib/ai/embeddings", async importOriginal => ({
+  ...await importOriginal<typeof import("@/lib/ai/embeddings")>(),
+  generateQueryEmbedding: vi.fn(async () => [0, 1]),
+}));
+afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks(); });
 
 type FakeDoc = {
   id: string;
@@ -37,20 +42,27 @@ function makeClient(opts: {
   facts?: FakeFact[];
   lexical?: { document_id: string; score: number }[];
   consent?: boolean;
+  period?: string[];
+  vectors?: { document_id: string; score: number; excerpt: string }[];
 }) {
   const docs = opts.docs ?? [];
   const facts = opts.facts ?? [];
   const lexical = opts.lexical ?? [];
   const consent = opts.consent ?? true;
 
-  const rpc = vi.fn(async (name: string) => {
-    if (name === "wa_memory_read") {
-      return consent ? { data: { revision: randomUUID() }, error: null } : { data: null, error: null };
-    }
-    if (name === "lexical_search") {
-      return { data: lexical, error: null };
-    }
-    return { data: null, error: null };
+  const rpc = vi.fn((name: string) => {
+    const read = async () => {
+      if (name === "wa_archive_year") return { data: opts.period ?? [], error: null };
+      if (name === "wa_document_matches") return { data: opts.vectors ?? [], error: null };
+      if (name === "wa_memory_read") {
+        return consent ? { data: { revision: randomUUID() }, error: null } : { data: null, error: null };
+      }
+      if (name === "lexical_search") {
+        return { data: lexical, error: null };
+      }
+      return { data: null, error: null };
+    };
+    return Object.assign(read(), { abortSignal: read });
   });
 
   const from = vi.fn((table: string) => {
@@ -226,5 +238,64 @@ describe("selected-archive default-on family document search", () => {
 
     const result = await searchFamilyArchive(client, job, owner, "Mietvertrag");
     expect(result).toEqual({ documents: [], totalMatches: 0 });
+    expect(generateQueryEmbedding).not.toHaveBeenCalled();
+  });
+
+  it("finds synonyms beyond the latest fifty documents with a live, quotable source", async () => {
+    const id = randomUUID();
+    const excerpt = "Die Überweisung für die Schulfahrt ist bis 12. Mai fällig.";
+    const doc = { id, family_id: family, status: "confirmed", document_type: "letter",
+      title: "Schulpost", summary: null, secret: null, ocr_text: excerpt + "\n![Logo](logo.png)\n\nSchulpost." };
+    const recent = Array.from({ length: 60 }, () => ({ ...doc, id: randomUUID(), ocr_text: "Unrelated" }));
+    const client = makeClient({ docs: [...recent, doc], vectors: [{ document_id: id, score: 0.8, excerpt: excerpt + "\n\nSchulpost." }] });
+    const result = await searchFamilyArchive(client, job, owner, "Klassenfahrt bezahlen");
+    expect(result.documents).toHaveLength(1);
+    expect(result.documents[0].passages).toContain(excerpt);
+    const reply = await archiveSearch(client, job, owner, "Archiv, Klassenfahrt bezahlen");
+    expect(reply).toMatchObject({ archiveDoc: id, text: "„" + excerpt + "“" });
+    expect(await archiveAllowed(client, job, owner, id, reply!.text)).toBe(true);
+    expect(generateQueryEmbedding).toHaveBeenCalled();
+  });
+
+  it("ignores stale, low-score, disallowed, secret and foreign vector matches", async () => {
+    const excerpt = "Die Überweisung ist bis 12. Mai fällig.";
+    const base = { family_id: family, status: "confirmed", document_type: "letter",
+      title: "Schulpost", summary: null, secret: null, ocr_text: excerpt };
+    const docs = [{ corrections_text: "Frist verlängert" }, { secret: "sealed" }, { document_type: "credentials" },
+      { family_id: randomUUID() }, { status: "analyzed" }, {}, {}].map(extra => ({ ...base, ...extra, id: randomUUID() }));
+    vi.stubEnv("ORDILO_AGENT_ARCHIVE_IDS", docs.slice(0, -1).map(d => d.id).join(","));
+    const vectors = docs.map((doc, i) => ({ document_id: doc.id, score: i === 5 ? 0.1 : 0.8, excerpt }));
+    const client = makeClient({ docs, vectors });
+    expect((await searchFamilyArchive(client, job, owner, "Klassenfahrt")).documents).toEqual([]);
+    expect((await archiveSearch(client, job, owner, "Archiv, Klassenfahrt"))?.archiveDoc).toBeUndefined();
+  });
+
+  it("applies an explicit family year before both lexical and semantic search", async () => {
+    const base = { family_id: family, status: "confirmed", document_type: "letter",
+      title: "Schulpost", summary: null, secret: null };
+    const recent = { ...base, id: randomUUID(), ocr_text: "Neue Rechnung für die Klassenfahrt" };
+    const old = { ...base, id: randomUUID(), ocr_text: "Alte Überweisung für die Schulfahrt" };
+    const client = makeClient({ docs: [recent, old], period: [old.id],
+      lexical: [{ document_id: recent.id, score: 1 }],
+      vectors: [recent, old].map(d => ({ document_id: d.id, score: 0.9, excerpt: d.ocr_text })) });
+    const answer = await archiveSearch(client, job, owner, "Haben wir noch die Rechnung für die Klassenfahrt von 2019?");
+    expect(answer?.archiveDoc).toBe(old.id);
+    expect(answer?.text).toContain("Alte Überweisung");
+    expect(answer?.fileRef).toBeUndefined();
+    expect(client.rpc).toHaveBeenCalledWith("wa_document_matches", expect.objectContaining({ allowed: [old.id] }));
+    expect(await archiveSearch(client, job, owner, "Haben wir die Rechnung bezahlt?")).toBeUndefined();
+    expect(await archiveSearch(client, job, owner, "Zeig mir meine Rechnung")).toBeUndefined();
+    const missing = makeClient({ docs: [recent], period: [] });
+    expect((await archiveSearch(missing, job, owner, "Suche im Archiv nach Rechnung von 2016"))?.text).toContain("2016");
+    expect(missing.from).not.toHaveBeenCalled();
+  });
+
+  it("checks a saved quote against current corrections before sending it", async () => {
+    const doc = { id: randomUUID(), family_id: family, status: "confirmed", document_type: "letter",
+      title: "Schulpost", summary: null, secret: null, ocr_text: "Der Elternabend ist Dienstag.",
+      corrections_text: "Der Elternabend ist Mittwoch." };
+    const client = makeClient({ docs: [doc] });
+    expect(await archiveAllowed(client, job, owner, doc.id, "„Der Elternabend ist Dienstag.“")).toBe(false);
+    expect((await archiveSearch(client, job, owner, "Archiv, Elternabend"))?.text).toContain("Mittwoch");
   });
 });

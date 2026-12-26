@@ -8,6 +8,7 @@ import {
   type DragEvent,
   type RefObject,
 } from "react";
+import { useMountEffect } from "@/lib/hooks/use-mount-effect";
 import { useAiConsent } from "@/lib/ai/consent-context";
 import { triggerOcr } from "@/lib/ocr";
 import { validateFile } from "@/lib/schemas/document";
@@ -51,6 +52,29 @@ export function useUploadQueue({
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const pdfInputRef = useRef<HTMLInputElement>(null);
   const dropZoneRef = useRef<HTMLDivElement>(null);
+
+  // Uploads can finish after navigation. A disposed queue must never
+  // schedule a status update or re-fetch into a different family's view.
+  const timers = useRef<Set<ReturnType<typeof setTimeout>> | null>(null);
+  useMountEffect(() => {
+    const active = new Set<ReturnType<typeof setTimeout>>();
+    timers.current = active;
+    return () => {
+      timers.current = null;
+      active.forEach(timer => clearTimeout(timer));
+      active.clear();
+    };
+  });
+
+  const later = useCallback((run: () => void, delay: number) => {
+    const active = timers.current;
+    if (!active) return;
+    const timer = setTimeout(() => {
+      active.delete(timer);
+      if (timers.current === active) run();
+    }, delay);
+    active.add(timer);
+  }, []);
 
   const handleFileUpload = useCallback(
     async (
@@ -145,7 +169,7 @@ export function useUploadQueue({
           ),
         );
 
-        setTimeout(() => {
+        later(() => {
           setUploads((prev) => prev.filter((upload) => upload.id !== uploadId));
         }, 1200);
 
@@ -176,7 +200,7 @@ export function useUploadQueue({
           allowAutoAnalyze: false,
         });
 
-        setTimeout(() => {
+        later(() => {
           if (documentsLoadedRef.current) {
             void fetchDocumentsRef.current(fid);
           }
@@ -204,6 +228,7 @@ export function useUploadQueue({
       }
     },
     [
+      later,
       ensureAiConsent,
       ensureFamilyId,
       familyIdRef,

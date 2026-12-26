@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { digest, type Config } from "../config";
+import { memoryKey } from "../memory";
+import { digest, seal, type Config } from "../config";
 import {
   handleProactiveCommand,
   isSessionWindowOpen,
@@ -261,6 +262,22 @@ describe("runProactiveWhatsApp delivery & fallback", () => {
     };
   }
   const clock = new Date("2026-06-15T05:35:00Z");
+  it.each([["2026-06-14", false], ["2026-06-15", true], ["2026-06-16", false], ["2026-06-22", true]] as const)(
+    "sends only an anonymous weekly check-in on %s", async (day, expected) => {
+      const row = morningRow();
+      const key = memoryKey(row.binding, { actor: row.actor_id, family: row.family_id, scopes: row.grants });
+      const entry = { id: 1, title: "Kaution", opened: "2026-06-01", review: "2026-06-15" };
+      const personal = seal(config, key, { version: 1, cases: { last: 1, entries: [entry] } });
+      const { client } = createProactiveClient([{ ...row, personal_sealed: personal, local_day: day }]);
+      const send = vi.fn<typeof import("../worker").deliverWhatsAppMessage>().mockResolvedValue({ ok: true, sentDigest: "sent" });
+      await runProactiveWhatsApp(client, clock, config, send);
+      expect(send).toHaveBeenCalledTimes(1);
+      const text = send.mock.calls[0][2].text;
+      expect(text.includes("Fällige Vorgänge")).toBe(expected);
+      expect(text).not.toContain(entry.title);
+    },
+  );
+
   it("still sends a weekly briefing after a simultaneous morning failure", async () => {
     const { client } = createProactiveClient([{ ...morningRow(), weekly_enabled: true, weekly_day: 1 }]);
     const send = vi.fn<typeof import("../worker").deliverWhatsAppMessage>()
