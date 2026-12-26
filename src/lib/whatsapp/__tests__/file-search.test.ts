@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { expect, it, vi } from "vitest";
-import { fileSearchTerm, searchFiles, yearClue } from "../file-search";
+import { randomBytes, randomUUID } from "node:crypto";
+import { storeContext } from "../context";
+import { fileSearchTerm, refineFiles, refineQuery, searchFiles, yearClue } from "../file-search";
 
 it("extracts a literal search term from typed and dictated requests", () => {
   expect(fileSearchTerm("Suche in meinen Dateien nach Elternabend.")).toBe("Elternabend");
@@ -111,4 +113,43 @@ it("does not silently widen a missing year", async () => {
   expect(answer.fileRef).toBeUndefined();
   expect(answer.text).toContain("2023");
   expect(rpc).toHaveBeenCalledTimes(1);
+});
+
+it("refines short messages while preserving the original year until corrected", () => {
+  const prior = { term:"Rechnung von 2023",seen:[randomUUID()] };
+  const detail = refineQuery(prior,"Vom Zahnarzt.");
+  expect(detail).toEqual({ term:"Rechnung Zahnarzt von 2023",seen:[] });
+  expect(refineQuery(detail!,"Nein, die von 2021")?.term).toBe("Rechnung Zahnarzt von 2021");
+  expect(refineQuery(prior,"Nächster Treffer")).toEqual(prior);
+  expect(refineQuery(prior,"Was steht morgen an?")).toBeUndefined();
+  expect(refineQuery(prior,"Privat: Geschenke")).toBeUndefined();
+});
+
+it("does not repeat seen matches when switching from literal to semantic lookup",async () => {
+  const { client,rpc } = fixture();
+  const result = await searchFiles(client,job,owner,"Schulfahrt",["old-upload"]);
+  expect(result.text).toContain("keinen weiteren");
+  expect(rpc.mock.calls.map(([name]) => name)).not.toContain("wa_open_upload");
+});
+
+it("binds the encrypted search to the same actor, family, channel and direct follow-up",async () => {
+  const config = { number:"49123456789",phoneId:"123",access:"",key:randomBytes(32).toString("hex"),secret:"",verify:"",version:"v27.0" };
+  const hidden = randomUUID();
+  const sealed = storeContext(config,job.binding,"query",owner,{
+    visible:[], filter:{ from:null, through:null, match:null }, more:false, fileQuery:{ term:"Schulfahrt",seen:[hidden] },
+  });
+  const { client,rpc } = fixture();
+  const stub = { ...client, rpc:vi.fn((name:string,args:Record<string,unknown>) =>
+    name === "wa_agent_context" ? { data:{ source:"query",sealed } } : rpc(name,args)) };
+  const api = stub as unknown as typeof client;
+  const msg = { command:"text" as const, to:config.number, text:"Nächster Treffer" };
+  for (const extra of [{ forwarded:true },{ context:"quote" }])
+    expect(await refineFiles(api,config,job,owner,{ ...msg,...extra })).toBeUndefined();
+  expect(stub.rpc).not.toHaveBeenCalled();
+  expect(await refineFiles(api,config,job,{ ...owner,family:"other" },msg)).toBeUndefined();
+  expect(await refineFiles(api,config,job,{ ...owner,actor:"other" },msg)).toBeUndefined();
+  expect(await refineFiles(api,config,{ ...job,binding:"other" },owner,msg)).toBeUndefined();
+  const next = await refineFiles(api,config,job,owner,msg);
+  expect(next?.refs?.fileQuery?.seen).toEqual([hidden,"old-upload"]);
+  expect(sealed).not.toContain("Schulfahrt");
 });
