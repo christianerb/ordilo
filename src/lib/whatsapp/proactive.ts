@@ -14,6 +14,7 @@ import { plansAt } from "@/lib/agent/plan-history";
 import { currentDetails } from "@/lib/agent/personal-details";
 import { days, reviewRoutine } from "@/lib/agent/recall";
 import { key as normalize, type FamilyGraph } from "@/lib/agent/family-graph";
+import { requestHint } from "@/lib/agent/family-requests";
 import { watchHint } from "@/lib/agent/watch";
 import { channelTaskReads } from "@/lib/channels/tasks";
 import { isPushQuietTime } from "@/lib/push";
@@ -487,7 +488,7 @@ export async function runProactiveWhatsApp(
       const birthdays: BriefingBirthday[] = family ? birthdaysOnDay(family.graph.members, day) : [];
       const resolveTaskAssignees = (taskIds: readonly string[]) =>
         loadTaskAssignees(client, raw.family_id, taskIds, family?.graph.members);
-      const result = await dailyBriefing(
+      const briefing = await dailyBriefing(
         day,
         reads,
         items,
@@ -497,6 +498,9 @@ export async function runProactiveWhatsApp(
         prefs,
         { birthdays, plans: activePlans, resolveTaskAssignees },
       );
+      const hint = family ? requestHint(memory, family.graph, now) : "";
+      const result = hint && briefing.text.length + hint.length <= 3800
+        ? { ...briefing, text: hint + briefing.text } : briefing;
       const review=family && learningFeatureEnabled(raw.binding)
         ? routineCheckIn(memory,family.graph,now,day,raw.timezone) : "";
       const text=result.text.length+review.length<=3800 ? result.text+review : result.text;
