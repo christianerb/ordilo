@@ -2,7 +2,7 @@
   {
     "id": "10-mental-load",
     "article": "/ratgeber/mental-load-familie",
-    "caption": "Wer kontrolliert eigentlich am Mittwochabend, ob der Zettel vom Montag schon wieder in der Schule ist? Genau da steckt oft die unsichtbare Arbeit.\n\nProbiert es mit einem einzigen Vorgang für sieben Tage. Unser kostenloses Arbeitsheft „Wer denkt eigentlich an alles?“ findet ihr auf ordilo.de im Ratgeber zu Mental Load. Fünf Seiten, ohne Anmeldung.\n\n#MentalLoad #Familienalltag #Elternsein #Ordilo",
+    "caption": "Wer kontrolliert eigentlich am Mittwochabend, ob der Zettel vom Montag schon wieder in der Schule ist? Genau da steckt oft die unsichtbare Arbeit.\n\nProbiert es mit einem einzigen Vorgang für sieben Tage. Unser kostenloses Arbeitsheft „Wer denkt hier an alles?“ findet ihr auf ordilo.de im Ratgeber zu Mental Load. Fünf Seiten, ohne Anmeldung.\n\n#MentalLoad #Familienalltag #Elternsein #Ordilo",
     "slides": [
       {
         "label": "Mental Load",
@@ -19,12 +19,13 @@
       {
         "label": "Dienstag",
         "title": "Die Unterschrift\nist drauf.",
-        "body": "Der wichtigste Handgriff dauert zehn Sekunden. Bis zur Abgabe muss trotzdem noch jemand an den Zettel denken."
+        "body": "Zehn Sekunden fürs Unterschreiben. Und jetzt? Der Zettel liegt noch auf dem Küchentisch.",
+        "example": "„Ich stecke ihn gleich in die Mappe und prüfe morgen, ob er abgegeben ist.“"
       },
       {
         "label": "Mittwoch",
         "title": "Eine Sache\nkomplett abgeben.",
-        "body": "Probiert diesen Satz beim nächsten Elternbrief.",
+        "body": "Probiert den Satz beim nächsten Brief.",
         "example": "„Übernimmst du den Ausflug bis zur Rückgabe? Wenn etwas Geld kostet, entscheiden wir zusammen.“"
       },
       {
@@ -50,7 +51,7 @@
       {
         "label": "Der Termin",
         "title": "Was fehlt bei\n„16 Uhr Sport“?",
-        "body": "Am Mittwoch trainiert die Gruppe ausnahmsweise auf dem Nebenplatz. Wer fährt und wer weiß davon?",
+        "body": "Diesmal ist Training auf dem Nebenplatz. Wer fährt und wer weiß davon?",
         "example": "Mittwoch · 15.45 Uhr · Jo fährt zum Nebenplatz."
       },
       {
@@ -62,7 +63,7 @@
       {
         "label": "Die Pause",
         "title": "Was lassen wir\nheute weg?",
-        "body": "Der Einkauf kann warten. Zum Abendessen gibt es, was noch im Schrank ist.",
+        "body": "Der Einkauf kann warten. Wir kochen heute aus dem Vorrat.",
         "example": "Lasst auf eurem Plan eine Zeile für das, was diese Woche ausfallen darf."
       },
       {
@@ -94,13 +95,13 @@
       {
         "label": "02 · Termine",
         "title": "Was hat sich\ngeändert?",
-        "body": "Nennt die neue Uhrzeit und den Ort. Sprecht direkt miteinander, damit das Kind keine Nachrichten überbringen muss.",
+        "body": "Klärt Zeit und Ort direkt miteinander. Euer Kind muss nichts ausrichten.",
         "example": "„Training beginnt Mittwoch um 17 Uhr in der Nebenhalle.“"
       },
       {
         "label": "03 · Rückmeldung",
         "title": "Wer antwortet\nbis wann?",
-        "body": "Für eine offene Sache reicht oft eine klare Bitte.",
+        "body": "Probiert eine konkrete Bitte.",
         "example": "„Übernimmst du die Anmeldung bis morgen? Sag mir bitte kurz, wenn sie raus ist.“"
       },
       {
