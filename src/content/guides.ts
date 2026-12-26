@@ -1,3 +1,5 @@
+import { familyGuides } from "./family-guides";
+import type { Helper } from "./helpers";
 import { covers, magazine } from "./magazine";
 import { agentGuides } from "./agent-guides";
 import { listicleGuides } from "./listicle-guides";
@@ -9,6 +11,7 @@ import { comparisonGuides } from "./comparison-guides";
 /** Editorial source of truth. Dates describe the text, not an invented review. */
 export interface Guide {
   slug: string;
+  helper?: Helper;
   title: string;
   description: string;
   topic: string;
@@ -21,6 +24,7 @@ export interface Guide {
 
 export const guides: Guide[] = [
   ...magazine,
+  ...familyGuides,
   ...agentGuides,
   {
     slug: "papierkram-organisieren-familie",
@@ -28,10 +32,17 @@ export const guides: Guide[] = [
     description:
       "Papierkram als Familie organisieren: mit einem Eingang, einfachen Kategorien und klaren Zuständigkeiten. Mit Beispiel und Checkliste für den Start.",
     topic: "Gemeinsame Ablage",
-    updated: "2026-10-21",
+    updated: "2026-12-26",
     answer:
       "Papierkram lässt sich als Familie mit drei festen Schritten organisieren: Neue Post an einem Ort sammeln, offene Aufgaben samt Termin festhalten und erledigte Unterlagen gemeinsam auffindbar ablegen. Entscheidend ist, dass beide wissen, wo ein Dokument liegt und wer sich darum kümmert. Eine App kann dabei helfen; die Absprachen ersetzt sie nicht.",
     sections: [
+      {
+        id: "praxis",
+        title: "Wie kann eine zweite Person die Ablage testen?",
+        body: `Wählt einen ungefährlichen Vorgang wie den Kauf einer Lampe. Eine Person sucht den Beleg, ohne die andere zu fragen. Stoppt dort, wo die Suche stockt. Liegt die Rechnung bei „Wohnen“, im E-Mail-Postfach oder bei den Garantien?
+
+Einigt euch auf einen Ort für das Original. Schreibt in die andere Kategorie einen kurzen Hinweis zum Fundort. Testet eine Woche später mit einem zweiten Beleg, ob dieselbe Regel noch funktioniert.`,
+      },
       {
         id: "ein-eingang",
         title: "Wo fängt man mit einem Stapel Papier an?",
@@ -101,6 +112,8 @@ Ein Scan ist außerdem kein pauschaler Grund, Papier wegzuwerfen. Klärt für da
       },
     ],
     related: [
+      "nach-geburt-unterlagen",
+      "notfallordner-familie",
       "kita-schulbriefe-organisieren",
       "dokumente-scannen-iphone",
       "unterlagen-aufbewahren-wie-lange",
@@ -112,10 +125,17 @@ Ein Scan ist außerdem kein pauschaler Grund, Papier wegzuwerfen. Klärt für da
     description:
       "Elternbriefe aus Kita und Schule im Blick behalten: Termin, Rückmeldung und Zuständigkeit festhalten. Mit einem Beispiel für den nächsten Ausflug.",
     topic: "Kita und Schule",
-    updated: "2026-10-21",
+    updated: "2026-12-26",
     answer:
       "Um Kita- und Schulbriefe zu organisieren, halte pro Brief vier Dinge fest: für welches Kind er gilt, was zu tun ist, bis wann und wer es übernimmt. Bewahre den vollständigen Brief gemeinsam auffindbar auf. Ein Kalendereintrag allein reicht nicht, wenn eine Unterschrift, Zahlung oder Rückmeldung vorher fällig ist.",
     sections: [
+      {
+        id: "praxis",
+        title: "Was passiert, wenn der Zettel zwischen zwei Wohnungen reist?",
+        body: `Legt fest, bei wem der Abschnitt im Original bleibt und wer ihn am nächsten Schultag abgibt. Falls beide ihn lesen dürfen, genügt für die Abstimmung oft die Nachricht „Ausflug am 14. Mai, Jo gibt die Unterschrift am Dienstag ab“. Namen und Angaben zu anderen Kindern gehören nicht in die Nachricht.
+
+Wenn das Kind schon gewechselt hat und der Abschnitt noch am Kühlschrank hängt, fragt die Schule, welche Form der Rückgabe sie akzeptiert. Schickt eine kurze Bestätigung, sobald die Rückgabe erledigt ist.`,
+      },
       {
         id: "vier-fragen",
         title: "Was sollte man aus jedem Elternbrief festhalten?",
@@ -182,6 +202,8 @@ Wenn ihr erst eine gemeinsame Ablage aufbauen wollt, beginnt mit der [Papierkram
       },
     ],
     related: [
+      "schulanfang-checkliste",
+      "brief-mit-ki-verstehen",
       "papierkram-organisieren-familie",
       "dokumente-scannen-iphone",
       "kita-gebuehrenbescheid-verstehen",

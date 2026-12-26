@@ -1,5 +1,5 @@
 // Render original text layouts; no external services or private data are used.
-// Usage: node scripts/render-marketing-carousels.cjs /absolute/output/directory
+// Usage: node scripts/render-marketing-carousels.cjs /absolute/output/directory [source.json]
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const React = require("react");
@@ -12,7 +12,7 @@ async function main() {
   if (!output || !path.isAbsolute(output))
     throw new Error("Provide an absolute output directory");
   const packs = JSON.parse(
-    await fs.readFile("docs/marketing/instagram-listicles.json", "utf8"),
+    await fs.readFile(process.argv[3] ?? "docs/marketing/instagram-listicles.json", "utf8"),
   );
   const font = await fs.readFile("src/assets/fonts/Figtree.ttf");
   const previews = [];
@@ -25,7 +25,7 @@ async function main() {
       pack.slides
         .map(
           (slide, i) =>
-            `${i + 1}. ${slide.title.replaceAll("\n", " ")} ${slide.body.replaceAll("\n", " ")} ${slide.example || ""}`,
+            `${i + 1}. ${slide.title.replaceAll("\n", " ")} ${slide.body.replaceAll("\n", " ")} ${slide.example || ""}`.trimEnd(),
         )
         .join("\n\n"),
     );

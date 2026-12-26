@@ -1495,3 +1495,22 @@
     100% { opacity: 1; transform: none; }
   }
 }
+
+@media print {
+  /* Limit the worksheet to its own branch of the public page. */
+  body:has(#helfer[aria-labelledby="helper-heading"])
+    :is(header, footer, main > nav, main > article > :not(#helfer)) {
+    display: none !important;
+  }
+  main:has(#helper-heading),
+  #helfer:has(#helper-heading) {
+    padding: 0;
+    margin: 0;
+    background: white;
+    color: black;
+    font-size: 11pt;
+  }
+  #helfer label {
+    break-inside: avoid;
+  }
+}

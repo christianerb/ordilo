@@ -1,3 +1,4 @@
+import { printables } from "@/content/printables";
 import { guides } from "@/content/guides";
 import { APP_STORE_URL, SITE_URL } from "@/lib/marketing";
 
@@ -29,10 +30,17 @@ Fakten:
 - [Über Ordilo](${SITE_URL}/ueber-uns): Anbieter, Grundsätze, wie Ratgeber entstehen
 - [Datenschutzerklärung](${SITE_URL}/datenschutz)
 
+## Kostenlose PDF-Vorlagen für Familien
+
+${printables.map((item) => `- [${item.name}](${SITE_URL}${item.href}): ${item.description}`).join("\n")}
+
 ## Ratgeber
 
 ${guides
-  .map((guide) => `- [${guide.title}](${SITE_URL}/ratgeber/${guide.slug}): ${guide.description}`)
+  .map(
+    (guide) =>
+      `- [${guide.title}](${SITE_URL}/ratgeber/${guide.slug}): ${guide.description}`,
+  )
   .join("\n")}
 
 ## Optional

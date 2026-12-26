@@ -267,7 +267,12 @@ Für einen regelmäßigen Überblick über mehrere Aufgaben kannst du ein [Morge
       },
     ],
     sources: [access, privacy],
-    related: [setup, briefing, "familienkalender-organisieren"],
+    related: [
+      "sprachnachricht-aufgabe",
+      setup,
+      briefing,
+      "familienkalender-organisieren",
+    ],
   },
   {
     slug: briefing,
