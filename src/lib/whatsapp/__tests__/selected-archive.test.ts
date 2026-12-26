@@ -243,9 +243,9 @@ describe("selected-archive default-on family document search", () => {
     const id = randomUUID();
     const excerpt = "Die Überweisung für die Schulfahrt ist bis 12. Mai fällig.";
     const doc = { id, family_id: family, status: "confirmed", document_type: "letter",
-      title: "Schulpost", summary: null, secret: null, ocr_text: excerpt };
+      title: "Schulpost", summary: null, secret: null, ocr_text: excerpt + "\n![Logo](logo.png)\n\nSchulpost." };
     const recent = Array.from({ length: 60 }, () => ({ ...doc, id: randomUUID(), ocr_text: "Unrelated" }));
-    const client = makeClient({ docs: [...recent, doc], vectors: [{ document_id: id, score: 0.8, excerpt }] });
+    const client = makeClient({ docs: [...recent, doc], vectors: [{ document_id: id, score: 0.8, excerpt: excerpt + "\n\nSchulpost." }] });
     const result = await searchFamilyArchive(client, job, owner, "Klassenfahrt bezahlen");
     expect(result.documents).toHaveLength(1);
     expect(result.documents[0].passages).toContain(excerpt);

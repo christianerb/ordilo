@@ -1,6 +1,7 @@
 import { documentFollowup } from "@/lib/agent/document-followup";
 import { archiveEnabled } from "./selected-archive";
 import "server-only";
+import { contractAnswer, contractQuestion } from "@/lib/agent/contract-date";
 import { conversationalPilot } from "@/lib/agent/capabilities";
 import { filePassages, fileSearchTerm, searchFiles } from "./file-search";
 import { memoryCommand } from "@/lib/agent/memory";
@@ -85,6 +86,7 @@ async function question(client: Client, auth: Access, lease: Lease, event: strin
   const choices = await filePassages(client, doc, data.ocr_text, text, AbortSignal.timeout(15000));
   if (!choices.length) return reply("Ich finde in dieser Datei keine lesbare Textstelle.");
   if (draft) return draft(choices);
+  if (contractQuestion(text)) return { ...reply(contractAnswer(choices)), fileRef: doc };
   if (wantsPlan(text)) return { ...reply(documentPlan(choices)), fileRef: doc };
   const budget = await client.rpc("wa_reserve", { ...lease, budget: DAILY_MESSAGE_LIMIT });
   if (budget.error || !budget.data || budget.data.limited) return reply("Ich kann gerade keine weitere Frage beantworten.");
@@ -143,6 +145,17 @@ export async function fileDialog(client: Client, config: Config, job: Job, auth:
   const context = msg.context ? digest(config, "sent", msg.context) : undefined;
   const { data, error } = await client.rpc("wa_file_context", { ...lease, reply_to: context });
   if (error) throw new Error("Cannot load file context");
+  if (searchable && msg.context && context && !msg.forwarded && !action && !request && !wants &&
+      auth.scopes?.includes("tasks.read") && (!data || data.source === job.event_key)) {
+    const old = await client.rpc("wa_quoted_upload", {
+      ...lease, inbound_key: digest(config, "inbound", msg.context), receipt_key: context,
+    });
+    if (old.error) throw Error("Cannot check quoted upload");
+    if (old.data) {
+      const result = await question(client, auth, lease, job.event_key, old.data, msg.text);
+      return result && { ...result, fileSearch: true };
+    }
+  }
   if (!data) {
     if (action) return expired;
     if (request) return quote;

@@ -1935,10 +1935,12 @@ export type Database = {
       wa_wait_for_file: { Args: { job: number; claim: string; doc: string; next_key: string; sealed: string; acknowledgement: string }; Returns: boolean };
       wa_release_files: { Args: Record<string, never>; Returns: undefined };
       wa_file_status_allowed: { Args: { job: number; claim: string; doc: string }; Returns: boolean };
+      wa_upload_year: { Args: { job: number; claim: string; target_year: number; sent_only: boolean }; Returns: string[] };
       wa_document_matches: {
         Args: { job: number; claim: string; personal: boolean; needle: string; query_vector: string | null; allowed: string[] | null };
         Returns: { document_id: string | null; excerpt: string | null; score: number | null; page_no: number | null; pending: boolean }[];
       };
+      wa_quoted_upload: { Args: { job: number; claim: string; inbound_key: string; receipt_key: string }; Returns: string | null };
       wa_open_upload: { Args: { job: number; claim: string; doc: string }; Returns: boolean };
       wa_file_access: { Args: { job: number; claim: string; doc: string }; Returns: boolean };
       wa_file_edit: { Args: { job: number; claim: string; kind: string; source_key: string | null; reply_to: string | null; sealed: string | null; doc: string | null; path: string | null; mime: string | null }; Returns: boolean };

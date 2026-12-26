@@ -2,6 +2,7 @@ import { bindingFeatureEnabled, calendarReadEnabled } from "@/lib/agent/capabili
 import { containsTerms, uniqueDocumentLine, type FamilyDocument } from "@/lib/agent/family-document";
 import { resolveSubject } from "@/lib/agent/family-path";
 import { redactPII, redactSecretsForStorage } from "@/lib/ai/pii-redact";
+import { cleanOcrForEmbedding } from "@/lib/ai/embeddings";
 import { similarDocuments } from "./document-recall";
 import { loadFamily } from "./family";
 import type { Config } from "./config";
@@ -199,7 +200,11 @@ async function archiveVectors(client: Client, job: Job, owner: Owner, query: str
 function verifiedExcerpt(doc: EligibleDoc, excerpt: string | null | undefined) {
   // Corrections supersede stale OCR evidence from the vector index.
   const source = doc.corrections_text?.trim() || doc.ocr_text;
-  return excerpt && source?.includes(excerpt) ? excerpt : undefined;
+  if (!excerpt || !source) return;
+  if (source.includes(excerpt)) return excerpt;
+  if (!cleanOcrForEmbedding(source).includes(excerpt)) return;
+  // Only return unchanged source lines, never join text across a removed image.
+  return excerpt.split("\n").filter(line => source.includes(line)).join("\n");
 }
 
 export async function searchFamilyArchive(

@@ -40,6 +40,12 @@ begin
   assert (select document_id=other from public.wa_document_matches(n,l,false,'',vec,array[other]));
   assert (select count(*)=0 from public.wa_document_matches(n,l,false,'',vec,'{}'));
   assert (select count(*)=0 from public.wa_document_matches(n,gen_random_uuid(),true,'',vec,null));
+  update public.documents set ocr_text=body||E'\n![Schullogo](bild.png)\n\nBitte beachten.' where id=v;
+  update public.document_embeddings set chunk_text=body||E'\n\nBitte beachten.' where document_id=v and chunk_text=body;
+  assert exists(select from public.wa_document_matches(n,l,true,'',vec,null) where document_id=v and excerpt=body||E'\n\nBitte beachten.');
+  update public.documents set ocr_text='Überholt' where id=v;
+  assert not exists(select from public.wa_document_matches(n,l,true,'',vec,null));
+  update public.documents set ocr_text=body where id=v;
   assert not public.wa_open_upload(n,l,private_file);
   assert not public.wa_open_upload(n,l,other);
   assert public.wa_open_upload(n,l,v);
