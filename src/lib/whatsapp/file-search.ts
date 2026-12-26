@@ -1,4 +1,5 @@
 import "server-only";
+import { similarDocuments } from "./document-recall";
 import { passages } from "@/lib/agent/document-answer";
 import type { createClient } from "@/lib/supabase/admin";
 import type { Reply } from "./messages";
@@ -10,7 +11,7 @@ export function fileSearchTerm(text: string) {
 
 type Client = ReturnType<typeof createClient>;
 type SearchJob = { id: number; lease: string; binding: string };
-type Owner = { actor: string; family: string };
+type Owner = { actor: string; family: string; scopes?: readonly string[] };
 
 const reply = (text: string) => ({ private: true, text, fileSearch: true });
 
@@ -33,42 +34,35 @@ export async function searchFiles(client: Client, job: SearchJob, auth: Owner, t
 
 async function lookup(client: Client, job: SearchJob, auth: Owner, term: string, deadline: AbortSignal) {
   const lease = { job: job.id, claim: job.lease };
-  if (term.length < 3 || term.length > 100) return reply("Nenn mir ein kurzes Stichwort aus der Datei.");
+  if (term.length < 3 || term.length > 160) return reply("Nenn mir ein kurzes Stichwort aus der Datei.");
   const consent = await client.from("user_consents").select("ai_data_sharing").eq("user_id", auth.actor)
     .abortSignal(deadline).maybeSingle();
   if (consent.error) throw Error("Consent unavailable");
   if (consent.data?.ai_data_sharing !== "granted") return reply("Prüfe bitte deine KI-Einwilligung in Ordilo.");
-  // Only delivered uploads from this binding. Never search the general family archive.
-  const recent = await client.from("wa_jobs").select("event_key,file_ref")
-    .eq("binding", job.binding).lt("id", job.id).eq("phase", "sent")
-    .not("file_ref", "is", null).not("sent_digest", "is", null)
-    .gt("received_at", new Date(Date.now() - 86400000).toISOString()).order("id", { ascending: false }).limit(50).abortSignal(deadline);
-  if (recent.error) throw Error("File lookup failed");
+  if (!auth.scopes?.includes("tasks.read")) return reply("Bitte erlaube in Ordilo zuerst den Familienassistenten.");
+  const literal = await client.rpc("wa_document_matches", {
+    ...lease, personal: true, needle: term, allowed: null, query_vector: null,
+  }).abortSignal(deadline);
+  if (literal.error || !literal.data) throw Error("File lookup failed");
+
   const needle = term.toLocaleLowerCase("de");
-  let pending = false;
-  for (const source of recent.data) {
-    deadline.throwIfAborted();
-    const doc = source.file_ref;
-    if (!doc) continue;
-    const access = await client.rpc("wa_file_access", { ...lease, doc }).abortSignal(deadline);
-    if (access.error) throw Error("File permission unavailable");
-    if (!access.data) continue;
-    const result = await client.from("documents").select("status,document_type,ocr_text,corrections_text")
-      .eq("family_id", auth.family).eq("uploaded_by", auth.actor).eq("id", doc).abortSignal(deadline).maybeSingle();
-    if (result.error) throw Error("Document unavailable");
-    const file = result.data;
-    if (!file || file.document_type === "credentials" || file.corrections_text || file.status === "failed") continue;
-    if (!["analyzed", "confirmed"].includes(file.status)) { pending = true; continue; }
-    const match = (await filePassages(client, doc, file.ocr_text, term, deadline))
-      .find(line => line.text.toLocaleLowerCase("de").includes(needle));
-    if (!match) continue;
-    const link = await client.rpc("wa_file_edit", {
-      ...lease, kind: "reference", source_key: source.event_key, reply_to: null,
-      doc, path: null, mime: null, sealed: null,
-    }).abortSignal(deadline);
-    if (link.error || !link.data) return reply("Ich konnte die Datei gerade nicht mehr öffnen.");
-    return { ...reply("Der neueste Treffer ist „" + match.text + "“\nAntworte hier, wenn du mehr dazu wissen willst."), fileRef: doc };
+  for (const exact of [true, false]) {
+    const hits = exact ? literal.data :
+      await similarDocuments(client, job, auth.actor, term, { personal: true }, deadline);
+    for (const hit of hits) {
+      deadline.throwIfAborted();
+      const doc = hit.document_id;
+      if (!doc || !hit.excerpt) continue;
+      const match = passages([{ page_number: hit.page_no, ocr_markdown: hit.excerpt }], term)
+        .find(line => !exact || line.text.toLocaleLowerCase("de").includes(needle));
+      if (!match) continue;
+      const link = await client.rpc("wa_open_upload", { ...lease, doc }).abortSignal(deadline);
+      if (link.error || !link.data) return reply("Ich konnte die Datei gerade nicht mehr öffnen.");
+      const intro = exact ? "Gefunden" : "Das könnte passen";
+      const page = match.page ? " auf Seite " + match.page : "";
+      return { ...reply(intro + page + " – „" + match.text + "“\nAntworte hier, wenn du mehr dazu wissen willst."), fileRef: doc };
+    }
   }
-  return reply(pending ? "Ich lese noch Dateien ein. Versuch es gleich noch mal." :
-    "In deinen WhatsApp-Dateien der letzten 24 Stunden finde ich dazu nichts. Hast du ein anderes Stichwort?");
+  return reply(literal.data.some(hit => hit.pending) ? "Ich lese noch Dateien ein. Versuch es gleich noch mal." :
+    "In deinen WhatsApp-Dateien finde ich dazu nichts. Hast du ein anderes Stichwort?");
 }

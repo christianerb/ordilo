@@ -325,6 +325,7 @@ function getOpenAIClient(): OpenAI {
  */
 export async function generateEmbeddings(
   chunks: TextChunk[],
+  signal?: AbortSignal,
 ): Promise<number[][]> {
   if (chunks.length === 0) return [];
 
@@ -342,7 +343,7 @@ export async function generateEmbeddings(
         model: EMBEDDINGS_MODEL,
         input: inputs,
         dimensions: EMBEDDING_DIMENSIONS,
-      });
+      }, ...(signal ? [{ signal, maxRetries: 0 }] : []));
     } catch (err) {
       if (err instanceof OpenAI.APIError) {
         const status = err.status ?? undefined;
@@ -637,6 +638,7 @@ const DOCUMENT_TYPE_QUESTION_LABELS: Record<string, string> = {
  */
 export async function generateQueryEmbedding(
   query: string,
+  signal?: AbortSignal,
 ): Promise<number[]> {
   if (!query || !query.trim()) {
     throw new EmbeddingError(
@@ -646,7 +648,7 @@ export async function generateQueryEmbedding(
   }
 
   const chunks: TextChunk[] = [{ text: query.trim(), index: 0 }];
-  const embeddings = await generateEmbeddings(chunks);
+  const embeddings = await generateEmbeddings(chunks, signal);
   return embeddings[0];
 }
 
