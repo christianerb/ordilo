@@ -48,6 +48,20 @@ const plans = [
     "Krankenversicherung und Kinderarzt klären",
     "Unterstützung für die ersten Wochen planen",
   ]],
+  ["Erstattung", [
+    "Beleg und ursprünglichen Zahlungstermin heraussuchen",
+    "Ansprechpartner und Bedingungen prüfen",
+    "Antrag mit Beleg vorbereiten",
+    "Eingangsbestätigung und Rückmeldefrist prüfen",
+    "Geldeingang abgleichen",
+  ]],
+  ["Probetraining", [
+    "Alter, Trainingsort und passende Zeiten klären",
+    "Freie Plätze und Kosten beim Verein erfragen",
+    "Probetraining und Anfahrt abstimmen",
+    "Ausrüstung und Abholung organisieren",
+    "Nach dem Training gemeinsam entscheiden",
+  ]],
 ] as const;
 
 export const templateHelp = "Verfügbare Vorlagen: " + plans.map(([name]) => name).join(", ") +

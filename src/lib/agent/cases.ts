@@ -2,6 +2,7 @@ import { z } from "zod";
 import { berlinDay } from "@/lib/berlin-date";
 import type { Memory } from "./memory";
 import { goalTemplate, templateHelp } from "./goal-templates";
+import { assignment, delegationSteps } from "./delegation";
 
 const entry = z.strictObject({
   id: z.number().int().positive(),
@@ -30,6 +31,8 @@ export function caseCommand(input: string) {
     return { kind, action: "list", filter: "ziele" } as const;
   if (/^(?:zeige? (?:mir )?)?(?:zielvorlagen|vorlagen für ziele)[?!.]*$/iu.test(text))
     return { kind, action: "templates" } as const;
+  const delegated = assignment(text);
+  if (delegated) return delegated;
   const template = /^ziel #?([1-9]\d{0,8}) vorlage ([\p{L}]+)( übernehmen)?[.!]?$/iu.exec(text);
   if (template) return { kind, action: "template", id: Number(template[1]), name: template[2], apply: !!template[3] } as const;
   const check = /^frage? mich(?: bitte)? (morgen|übermorgen|in ([1-9]\d{0,2}) (tag(?:en)?|wochen?))[:,]\s*(.+)$/iu.exec(text);
@@ -107,6 +110,39 @@ export function editCases(memory: Memory, cmd: NonNullable<ReturnType<typeof cas
   switch (cmd.action) {
     case "goalHelp": return { text: goalHelp };
     case "checkHelp": return { text: checkHelp };
+    case "namedStep":
+    case "progress": {
+      const term = cmd.title.toLocaleLowerCase("de").replace(/^(?:dem|der|den|meinem|meiner|unserem|unserer) /u, "");
+      if (term.length < 3) return { text: "Wie heißt der Vorgang? „Meine Vorgänge“ zeigt dir alle." };
+      const items = book.entries.filter(item => !item.closed && item.title.toLocaleLowerCase("de").includes(term));
+      if (!items.length) return { text: "Dazu finde ich keinen offenen Vorgang. „Meine Vorgänge“ zeigt dir alle." };
+      if (items.length > 1) return { text: "Welchen meinst du?\n" + items.map(i => "#" + i.id + " " + i.title).join("\n") };
+      const [item] = items;
+      if (cmd.action === "namedStep")
+        return editCases(memory, { kind: "cases", action: "step", id: item.id, number: cmd.number, done: cmd.done }, now);
+      return { text: item.steps ? goalSummary(item) : "Noch offen seit " + date(item.opened) + " · " + item.title +
+        (item.review ? "\nNächste Prüfung ab " + date(item.review) : "") + "\nZum Abschließen „Vorgang " + item.id + " erledigt“." };
+    }
+    case "waiting":
+    case "delegate": {
+      if (/^(?:das|es|das für mich|für mich)$/iu.test(cmd.title) || cmd.title.includes("?"))
+        return { text: "Was genau soll ich für dich planen? Schreib zum Beispiel „Übernimm für mich den Sommerurlaub“." };
+      const goal = cmd.action === "delegate";
+      const added = editCases(memory, goal
+        ? { kind: "cases", action: "create", title: cmd.title, goal: true }
+        : { kind: "cases", action: "create", title: cmd.title }, now);
+      if (!added.next?.cases) return added;
+      const { entries, last } = added.next.cases;
+      const steps = goal ? delegationSteps(cmd.title).map(title => ({ title })) : undefined;
+      const item = { ...entries[entries.length - 1], steps };
+      const planned = editCases(next([...entries.slice(0, -1), item], last),
+        { kind: "cases", action: "review", id: last, goal, days: 7 }, now);
+      return {
+        text: (goal ? "Ich habe einen privaten Plan angelegt. Ich habe nichts verschickt oder gebucht.\n" + goalSummary(item)
+          : "Ich behalte „" + item.title + "“ hier privat im Blick. Wenn es geklärt ist, schreib „Vorgang " + last + " erledigt“.") +
+          "\n\n" + planned.text, next: planned.next,
+      };
+    }
     case "checkIn": {
       if (cmd.days > 365 || !cmd.title || cmd.title.length > 120 || unsafe.test(cmd.title)) return { text: checkHelp };
       const added = editCases(memory, { kind: "cases", action: "create", title: cmd.title }, now);
