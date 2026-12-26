@@ -1,3 +1,4 @@
+import { changeSchool, classes } from "./school";
 import { z } from "zod";
 import {
   ingredient,
@@ -11,6 +12,8 @@ import {
   settingsFor,
   euro,
   feedback,
+  schoolDay,
+  schoolBreak,
   transport,
   occasion,
   label,
@@ -65,8 +68,12 @@ export const command = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("deleteOffer"), id: label }),
   z.strictObject({ type: z.literal("planWeek"), rules: weekly, days: z.array(occasion).max(7) }),
   z.strictObject({ type: z.literal("fill") }),
+  z.strictObject({ type: z.literal("schoolLunch") }),
   z.strictObject({ type: z.literal("day"), value: occasion }),
   z.strictObject({ type: z.literal("settings"), value: foodRules }),
+  z.strictObject({ type: z.literal("school"), value: schoolDay }),
+  z.strictObject({ type: z.literal("forgetSchool"), member: z.uuid(), day: z.iso.date() }),
+  z.strictObject({ type: z.literal("holiday"), value: schoolBreak, remove: z.boolean() }),
   z.strictObject({ type: z.literal("ride"), value: transport }),
   z.strictObject({
     type: z.literal("put"),
@@ -187,6 +194,17 @@ function applyEdit(p: Planner, c: Command, ctx: Context): string {
         .filter(Boolean)
         .join(" · ");
     }
+    case "schoolLunch": {
+      if (days[6] < today || !p.lessons.some((l) => ctx.members.some((m) => m.id === l.member)))
+        throw new WeekError(
+          "Dafür brauche ich einen Stundenplan. Schreib zum Beispiel „Stundenplan Mia Montag 8:00–13:15, Sport“.",
+        );
+      p.schoolWeeks = [...new Set([...p.schoolWeeks.filter((d) => shift(d, 6) >= today), days[0]])];
+      const gaps = fill(p, start, today, events, undefined, ctx.members);
+      return gaps.length
+        ? "Keine passende Brotdose für " + gaps.join(", ")
+        : "Pausenbrot für eure Schultage geplant. Fixierte Brotdosen bleiben stehen.";
+    }
     case "fill": {
       if (days[6] < today) throw new WeekError("Diese Woche ist schon vorbei.");
       const open = fill(p, start, today, events);
@@ -206,7 +224,7 @@ function applyEdit(p: Planner, c: Command, ctx: Context): string {
             throw new WeekError("Für so viele Personen reichen die geplanten Reste nicht.");
           if (!source.cooked) source.extra = v.people;
         }
-        m.people = v.people;
+        if (!m.forSchool) m.people = v.people;
       }
       return v.people
         ? "Portionen für " + v.people + " Personen angepasst."
@@ -215,10 +233,24 @@ function applyEdit(p: Planner, c: Command, ctx: Context): string {
     case "settings":
       p.settings = { ...c.value, briefing: false };
       return "Eure Essensregeln sind gespeichert.";
+    case "school":
+    case "holiday":
+    case "forgetSchool": {
+      const result = changeSchool(p, ctx.members, today, c);
+      const notes: string[] = [];
+      for (const start of p.schoolWeeks) {
+        if (shift(start, 6) < today) continue;
+        const gaps = fill(p, start, today, events, undefined, ctx.members);
+        notes.push(...gaps);
+      }
+      return result + (notes.length ? " Brotdose offen für " + notes.join(", ") : "");
+    }
     case "ride": {
       const v = c.value;
       if (
-        !events.some((e) => e.id === v.event && e.day === v.day) ||
+        ![...events, ...classes(p, v.day, ctx.members).schedule].some(
+          (e) => e.id === v.event && e.day === v.day,
+        ) ||
         [v.bring, v.collect].some((mid) => mid && !ctx.members.some((m) => m.id === mid))
       )
         throw new WeekError("Termin oder Person nicht gefunden.");
@@ -288,6 +320,10 @@ export function apply(p: Planner, c: Command, ctx: Context): string {
     fill: "Woche geplant",
     day: "Portionen geändert",
     settings: "Essensregeln geändert",
+    schoolLunch: "Pausenbrot geplant",
+    school: "Stundenplan angepasst",
+    forgetSchool: "Unterricht entfernt",
+    holiday: "Schulferien geändert",
     ride: "Fahrt geändert",
     put: "Essen eingeplant",
     swap: "Essen getauscht",

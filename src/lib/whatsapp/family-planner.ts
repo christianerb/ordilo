@@ -39,7 +39,7 @@ function needsSchedule(text: string, choice?: string, prior?: Focus) {
       (prior?.view === "calendar" && choice.startsWith("offset"))
     );
   return (
-    /ich (?:hole?|bringe?) |(?:diese|nächste) woche|familienwoche|fahrdienst|fahrplan|packliste|familienlogistik|wer (bringt|holt)|wann |plane? |erstelle |mach |tausch|wechsel|ändere|sind wir |haben wir |essen wir |(?:mittag|abend|brotdose|frühstück)|koch|wochenmenü|essensplan|wochenessen|mensa|schulessen/iu.test(
+    /pausenbrot|stundenplan|schulfrei|ferien für|vorbereitung |einladung |ich (?:hole?|bringe?) |(?:diese|nächste) woche|familienwoche|fahrdienst|fahrplan|packliste|familienlogistik|wer (bringt|holt)|wann |plane? |erstelle |mach |tausch|wechsel|ändere|sind wir |haben wir |essen wir |(?:mittag|abend|brotdose|frühstück)|koch|wochenmenü|essensplan|wochenessen|mensa|schulessen/iu.test(
       text,
     ) || prior?.view === "calendar"
   );

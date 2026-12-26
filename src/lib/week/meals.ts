@@ -14,14 +14,16 @@ export function ride(p: Planner, c: Context, text: string, day: string): Intent 
   const title = norm(
     parts[0].replace(new RegExp("^(?:fahrdienst|fahrplan|packliste) (?:am )?" + dayWord + " ", "iu"), ""),
   );
-  const events = c.events.filter((e) => e.day === day && norm(e.title).includes(title));
+  const events = logistics(p, c.events, c.members, day).schedule.filter(
+    (e) => e.day === day && norm(e.title).includes(title),
+  );
   if (events.length !== 1)
     throw new WeekError("Bitte nenne den Tag und den eindeutigen Terminnamen aus „Familienwoche“.");
   const event = events[0].id;
   const current = p.rides.find((r) => r.day === day && r.event === event);
   const value = current
     ? { ...current }
-    : { day, event, bring: null, collect: null, travel: 0, pack: [] as string[] };
+    : { day, event, bring: null, collect: null, travel: 0, pack: events[0].schoolPack ?? ([] as string[]) };
   for (const part of parts.slice(1)) {
     const driver = /^(.+?) (bringt|holt)(?: ab)?$/iu.exec(part);
     const travel = /^(\d+) min(?:uten)?\.?$/iu.exec(part);

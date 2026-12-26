@@ -1,3 +1,4 @@
+import { schoolChat } from "./school-chat";
 import { planRequest, rideRequest } from "./requests";
 import { type Planner, planner, WeekError } from "./model";
 import { type Focus, type Choice, clean, targetSlot, targetDay } from "./talk";
@@ -54,6 +55,7 @@ export function converse(
     intent =
       provided ??
       (!button ? (planRequest(p, c, text) ?? rideRequest(p, c, text, card.day)) : undefined) ??
+      (!button ? schoolChat(p, c, text, card.day, calendar) : undefined) ??
       groceries(p, c, text, button, prior) ??
       ride(p, c, text, card.day) ??
       meals(p, c, card, text, button, prior);
@@ -62,7 +64,9 @@ export function converse(
     voice &&
     (undoing ||
       (intent.cmd &&
-        ["settings", "remove", "undoBuy", "adjust", "clear", "checked"].includes(intent.cmd.type)))
+        ["settings", "forgetSchool", "remove", "undoBuy", "adjust", "clear", "checked"].includes(
+          intent.cmd.type,
+        )))
   )
     throw new WeekError("Schreib mir diese Änderung bitte direkt als Text.");
   card.view = intent.view;

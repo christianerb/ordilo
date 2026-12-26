@@ -78,7 +78,11 @@ function Ride({ week, change, event: e }: Panel & { event: Day["schedule"][numbe
         </label>
         <label>
           Packliste
-          <Input placeholder="Schuhe, Wasser" name="pack" defaultValue={r?.pack.join(", ")} />
+          <Input
+            placeholder="Schuhe, Wasser"
+            name="pack"
+            defaultValue={(r?.pack ?? e.schoolPack ?? []).join(", ")}
+          />
         </label>
         <Button variant="outline">Fahrt speichern</Button>
       </form>
@@ -313,6 +317,9 @@ export function Agenda({ week, change }: Panel) {
             <Button className="col-span-2">Tag anpassen</Button>
           </form>
         </details>
+        {d.away?.map((a) => (
+          <p key={a}>{a}</p>
+        ))}
         {d.schedule.map((e) => (
           <Ride key={e.id} week={week} change={change} event={e} />
         ))}

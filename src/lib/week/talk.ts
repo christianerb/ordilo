@@ -50,7 +50,7 @@ export const clean = (text: string) =>
     .replace(/[, ]+bitte$/iu, "")
     .trim();
 export function targetDay(text: string, today: string, prior?: Focus) {
-  const raw = norm(text),
+  const raw = norm(text).replace(/(montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)s\b/gu, "$1"),
     next = /nächste[rns]? woche/u.test(raw);
   const mondayThis = monday(today);
   const match = new RegExp("(?:^|\\s)(" + dayWord + ")(?=\\s|$|[,.:])", "iu").exec(raw);
@@ -105,6 +105,12 @@ const follow =
   /^(?:doch |lieber |dann |und |dafür |noch |dazu |weniger |mehr |nur |ohne |mit |für |[0-9]+(?:$| )|das (?:erste|zweite|dritte)|geköchelt|gekocht|hat geschmeckt|war lecker|nie wieder|weitere?|weiter|zurück|nächster schritt|anderes|tauschen|fixieren|rückgängig|mach das rückgängig|alles gekauft|alles abgehakt|zutaten|anleitung|schritte|was brauche ich|wie geht das|kosten|reste|alternativen?|heute|morgen|übermorgen|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)/iu;
 export function candidate(text: string) {
   const t = clean(text);
+  if (
+    /^(?:pausenbrot|stundenplan|schulfrei|schulferien für|ferien für|wann (?:haben wir|sind wir) (?:alle )?frei|vorbereitung |einladung )/iu.test(
+      t,
+    )
+  )
+    return "direct";
   if (
     /^(?:ich (?:bringe?|hole?) .+ (?:vom|zum|zur|von der|von dem) |.*(?:diese|nächste) woche\b.*(?:vegetarisch|vegan|euro|€|auswärts|ohne |portionen))/iu.test(
       t,

@@ -42,6 +42,7 @@ const meal = z.strictObject({
   people: portions,
   extra: z.number().int().min(0).max(40).default(0),
   leftFrom: day.optional(),
+  forSchool: z.boolean().optional(),
   cooked: z.boolean().default(false),
   fixed: z.boolean().default(false),
 });
@@ -77,9 +78,19 @@ export const receipt = z.strictObject({
   reserved: z.array(errand).max(600).optional(),
   document: z.uuid().optional(),
 });
+const clock = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/u);
+export const schoolDay = z.strictObject({
+  member: z.uuid(),
+  from: day,
+  start: clock,
+  end: clock,
+  subjects: z.array(label).min(1).max(15),
+  pack: z.array(label).max(20),
+});
+export const schoolBreak = z.strictObject({ member: z.uuid(), from: day, until: day });
 export const transport = z.strictObject({
   day,
-  event: z.uuid(),
+  event: z.union([z.uuid(), z.string().regex(/^school-[0-9a-f-]{36}$/u)]),
   bring: z.uuid().nullable(),
   collect: z.uuid().nullable(),
   travel: z.number().int().min(0).max(720),
@@ -111,6 +122,9 @@ export const planner = z.strictObject({
   manual: z.array(errand).max(400),
   pantry: z.array(lot).max(2000),
   receipts: z.array(receipt).max(2000),
+  schoolWeeks: z.array(day).max(16).default([]),
+  lessons: z.array(schoolDay).max(700).default([]),
+  holidays: z.array(schoolBreak).max(400).default([]),
   rides: z.array(transport).max(900),
   days: z.array(occasion).max(730),
   reviews: z.array(feedback).max(600),
@@ -127,6 +141,7 @@ export const planner = z.strictObject({
 });
 export type Planner = z.infer<typeof planner>;
 export type PlanEvent = {
+  schoolPack?: string[];
   id: string;
   day: string;
   title: string;

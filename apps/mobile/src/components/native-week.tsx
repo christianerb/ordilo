@@ -257,11 +257,23 @@ export function NativeWeek({ actor, family }: { actor: string; family: string })
                 {["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"][k]} {shortDate(d.day)} ·{" "}
                 {d.people ? d.people + " am Tisch" : "auswärts"}
               </Text>
+              {d.away?.map((a) => (
+                <Text key={a} style={s.copy}>
+                  {a}
+                </Text>
+              ))}
               {d.schedule.map((e) => (
                 <View key={e.id}>
                   <Text style={s.title}>
                     {e.start ?? "Ganztags"} · {e.title}
                   </Text>
+                  {e.schoolPack && (
+                    <Text style={s.copy}>
+                      {[w.members.find((m) => m.id === e.attendees[0])?.name, ...(e.ride ? [] : e.schoolPack)]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </Text>
+                  )}
                   {e.ride && (
                     <Text style={s.copy}>
                       {[

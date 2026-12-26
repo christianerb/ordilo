@@ -35,16 +35,18 @@ export function eventLines(p: Planner, c: Context, day: string) {
   const d = logistics(p, c.events, c.members, day);
   const name = (id?: string | null) => c.members.find((m) => m.id === id)?.name;
   return [
+    ...d.away,
     ...d.schedule.flatMap((e) => {
       const line = (e.start ?? "Ganztags") + " " + e.title + (e.location ? " · " + e.location : "");
       const r = e.ride;
+      const pack = r?.pack ?? e.schoolPack ?? [];
       const details = [
         e.attendees.map(name).filter(Boolean).join(", "),
         name(e.owner) && "zuständig " + name(e.owner),
         e.depart && "los um " + e.depart,
         name(r?.bring) && "bringt " + name(r?.bring),
         name(r?.collect) && "holt " + name(r?.collect),
-        r?.pack.length && "mitnehmen " + r.pack.join(", "),
+        pack.length && "mitnehmen " + pack.join(", "),
       ]
         .filter(Boolean)
         .join(" · ");

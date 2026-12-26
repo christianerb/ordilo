@@ -1,3 +1,4 @@
+import { classes } from "./school";
 import { settingsFor } from "./model";
 import {
   type PlanEvent,
@@ -25,7 +26,8 @@ function clock(n: number) {
 }
 export function logistics(p: Planner, events: PlanEvent[], members: Member[], day: string) {
   const member = (id: string | null) => members.find((m) => m.id === id)?.name;
-  const schedule = events
+  const school = classes(p, day, members);
+  const schedule = [...events, ...school.schedule]
     .filter((e) => e.day === day)
     .map((e) => {
       const ride = p.rides.find((r) => r.day === day && r.event === e.id);
@@ -64,6 +66,7 @@ export function logistics(p: Planner, events: PlanEvent[], members: Member[], da
   return {
     day,
     schedule,
+    away: school.away,
     conflicts,
     free,
     busy,
@@ -192,6 +195,7 @@ export function fill(
   today: string,
   events: PlanEvent[],
   swap?: Pick<Meal, "day" | "slot">,
+  schoolOnly?: Member[],
 ) {
   const days = weekDays(start).filter((d) => d >= today && (!swap || d === swap.day));
   const history = prices(p).history;
@@ -199,18 +203,26 @@ export function fill(
   if (swap) removeMeal(p, swap.day, swap.slot);
   else
     for (const m of [...p.meals]) {
-      if (days.includes(m.day) && !m.fixed && !m.cooked && !m.leftFrom) removeMeal(p, m.day, m.slot);
+      if (
+        (schoolOnly ? m.slot === "Brotdose" : !m.forSchool) &&
+        days.includes(m.day) &&
+        !m.fixed &&
+        !m.cooked &&
+        !m.leftFrom
+      )
+        removeMeal(p, m.day, m.slot);
     }
   const open: string[] = [];
   const rules = settingsFor(p, start);
   let remaining = rules.budget;
   const options = cookbook(p).filter((r) => !exclusion(r, p, start));
   for (const day of days) {
-    const { people, limit, special } = logistics(p, events, [], day);
+    const { people: household, limit, special } = logistics(p, events, [], day);
+    const people = schoolOnly && household ? classes(p, day, schoolOnly).schedule.length : household;
     if (!people) continue;
     for (const s of slot.options) {
       if (
-        !(swap ? [swap.slot] : p.settings.slots).includes(s) ||
+        !(schoolOnly ? ["Brotdose"] : swap ? [swap.slot] : p.settings.slots).includes(s) ||
         mealAt(p, day, s) ||
         (s === "Mittag" && special?.lunch)
       )
@@ -240,6 +252,7 @@ export function fill(
       }
       const extra = prep && best.r.tags.includes("Vorkochen") ? next.people : 0;
       place(p, day, s, best.r.id, people, false, extra);
+      if (schoolOnly) mealAt(p, day, s)!.forSchool = true;
       for (const i of scaled(best.r, people + extra))
         remaining -= i.amount * (history.get(keyFor(i))?.at(-1)?.rate ?? 0);
     }

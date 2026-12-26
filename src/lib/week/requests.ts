@@ -1,3 +1,4 @@
+import { classes } from "./school";
 import { norm, weekDays, WeekError, type Planner, type PlanEvent } from "./model";
 import { type Context } from "./actions";
 import { cents, split, type Intent } from "./groceries";
@@ -116,7 +117,7 @@ export function rideRequest(p: Planner, c: Context, text: string, day: string): 
     throw new WeekError(
       "Ich brauche eindeutige Familienprofile für euch beide. Die Fahrt bleibt unverändert.",
     );
-  const events: PlanEvent[] = c.events.filter(
+  const events: PlanEvent[] = [...c.events, ...classes(p, day, c.members).schedule].filter(
     (e) => e.day === day && e.attendees.includes(child[0].id) && norm(e.title).includes(norm(m[4])),
   );
   if (events.length !== 1)
@@ -124,7 +125,9 @@ export function rideRequest(p: Planner, c: Context, text: string, day: string): 
   const event = events[0].id;
   const current = p.rides.find((r) => r.day === day && r.event === event);
   const kind = norm(m[1]).startsWith("bring") ? "bring" : "collect";
-  const value = current ? { ...current } : { day, event, bring: null, collect: null, travel: 0, pack: [] };
+  const value = current
+    ? { ...current }
+    : { day, event, bring: null, collect: null, travel: 0, pack: events[0].schoolPack ?? [] };
   if (value[kind] && value[kind] !== self[0].id)
     throw new WeekError("Diese Fahrt ist bereits vergeben. „Fahrdienst“ zeigt die Aufteilung.");
   value[kind] = self[0].id;

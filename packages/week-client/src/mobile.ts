@@ -14,6 +14,7 @@ export interface MobileWeek extends Snapshot {
   days: {
     day: string;
     people: number;
+    away: string[];
     conflicts: string[];
     free: string[];
     schedule: (PlanEvent & { ride?: Planner["rides"][number]; depart: string | null })[];
