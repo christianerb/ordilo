@@ -39,3 +39,27 @@ it("resolves explicit topics locally before looking up matching notes", () => {
   expect(turn("Was steht in meinen Notizen zum Thema Besuch?",state).text).toContain("Montag");
   expect(turn("Was hast du dir zum Thema Besuch gemerkt?",state).text).not.toContain("Kartons");
 });
+
+it("keeps explicitly appended progress separate from current answers and deletes all versions together", () => {
+  const first = turn("Speichere den Stand zu Umzug: Wohnung suchen").next!;
+  const second = turn("Notiere Fortschritt bei Umzug: Vertrag unterschrieben", first, "2027-03-03T11:00:00Z").next!;
+  const stored = memorySchema.parse(JSON.parse(JSON.stringify(second)));
+  expect(turn("Verlauf zu Umzug", stored).text).toMatch(/03\.03\.2027.*Vertrag.*\n01\.01\.2027.*Wohnung/);
+  expect(turn("Was beschäftigt uns gerade?", stored).text).toContain("Vertrag");
+  expect(turn("Was beschäftigt uns gerade?", stored).text).not.toContain("Wohnung");
+  expect(turn("Weiter mit Umzug", stored).text).not.toContain("Wohnung");
+  expect(turn("Notiere Fortschritt bei Umzug: Vertrag unterschrieben", stored).next).toBeUndefined();
+  expect(turn("Notiere Fortschritt bei Umzug: PIN 1234", stored).next).toBeUndefined();
+  expect(turn("Vergiss das Thema Umzug", stored).next?.topics).toHaveLength(0);
+});
+
+it("limits each timeline and preserves other topics and the meaning of corrections", () => {
+  let state = turn("Notiere Fortschritt bei Kita: Warteliste").next!;
+  for (let n = 1; n <= 8; n++) state = turn("Notiere Fortschritt bei Umbau: Schritt " + n, state).next!;
+  const corrected = turn("Speichere den Stand zu Umbau: Korrektur", state).next!;
+  const answer = turn("Verlauf zum Thema Umbau", corrected).text;
+  expect(answer).toContain("Korrektur");
+  expect(answer).toContain("Schritt 3");
+  expect(answer).not.toMatch(/Schritt [128]|Warteliste/);
+  expect(turn("Verlauf zu Kita", corrected).text).toContain("Warteliste");
+});
