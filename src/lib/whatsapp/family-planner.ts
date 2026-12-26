@@ -34,6 +34,12 @@ const duplicate = message(
 );
 
 function needsSchedule(text: string, choice?: string, prior?: Focus) {
+  if (
+    (choice === "undo" || /^(?:mach das )?rückgängig[.!]?$/iu.test(text.trim())) &&
+    prior &&
+    ["home", "check", "calendar"].includes(prior.view)
+  )
+    return true;
   if (choice)
     return (
       ["home", "calendar", "tomorrow", "fill", "swap"].includes(choice) ||

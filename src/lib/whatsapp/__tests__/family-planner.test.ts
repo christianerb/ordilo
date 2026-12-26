@@ -176,3 +176,66 @@ it("does not apply yesterday's shopping positions after midnight in Berlin", asy
   expect((await turn(text("Milch hab ich schon")))?.text).toContain("nicht mehr aktuell");
   expect(decode(family, { sealed, revision }).plan.manual).toHaveLength(2);
 });
+it("routes familiar shopping phrases to the same shared snapshot", async () => {
+  await list();
+  for (const phrase of [
+    "Unsere Einkaufsliste",
+    "Die Einkaufsliste",
+    "Was steht auf unserer Einkaufsliste?",
+    "Was müssen wir noch einkaufen?",
+  ]) {
+    expect((await turn(text(phrase)))?.text).toContain("Eier");
+  }
+  await turn(text("Eingekauft: Eier"));
+  const next = await turn(text("Unsere Einkaufsliste"));
+  expect(next?.text).toContain("Milch");
+  expect(next?.text).not.toContain("Eier");
+});
+it("loads the actual calendar before displaying a ride undo", async () => {
+  const tap = await list();
+  const day = "2026-03-23";
+  vi.stubEnv("ORDILO_AGENT_CALENDAR_BINDING", "1");
+  const calendar = await import("@/lib/week/schedule");
+  const schedule = vi.spyOn(calendar, "schedule").mockResolvedValue({
+    members: [],
+    events: [
+      {
+        id: randomUUID(),
+        title: "Training",
+        start: "17:00",
+        end: "18:00",
+        day,
+        owner: null,
+        location: null,
+        attendees: [],
+        document: null,
+      },
+    ],
+  });
+  prior = {
+    source: job.event_key,
+    sealed: storeContext(cfg, job.binding, job.event_key, auth, {
+      visible: [],
+      more: false,
+      filter: { match: null, from: null, through: null },
+      week: {
+        day,
+        slot: "Abend",
+        view: "calendar",
+        offset: 0,
+        revision,
+        legacy: null,
+        choices: ["undo"],
+        undo: JSON.stringify({ rides: [] }),
+      },
+    }),
+  };
+  try {
+    const reply = await turn(tap, digest(cfg, "inbound", "undo"));
+    expect(reply?.text).toContain("17:00 Training");
+    expect(reply?.text).not.toContain("Keine Termine");
+    expect(reply?.calendarRead).toBe(true);
+  } finally {
+    schedule.mockRestore();
+  }
+});
