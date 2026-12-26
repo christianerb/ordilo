@@ -1,3 +1,4 @@
+import { printables } from "@/content/printables";
 import { helpers, type Helper } from "@/content/helpers";
 import Image from "next/image";
 import { covers } from "@/content/magazine";
@@ -85,6 +86,25 @@ export default function GuidesPage() {
               )
             );
           })}
+        </ul>
+      </section>
+      <section id="vorlagen" className="mt-10 scroll-mt-6">
+        <h2 className="family-display text-3xl">PDFs zum Ausdrucken</h2>
+        <ul className="mt-5 grid gap-6 md:grid-cols-3">
+          {printables.map((item) => (
+            <li key={item.href} className="border-t border-border pt-4">
+              <a
+                href={item.href}
+                download
+                className="focus-ring font-semibold text-primary underline underline-offset-4"
+              >
+                {item.name} (PDF)
+              </a>
+              <p className="mt-2 leading-relaxed text-muted-foreground">
+                {item.description}
+              </p>
+            </li>
+          ))}
         </ul>
       </section>
       <div className="mt-10 divide-y divide-border border-y border-border">
