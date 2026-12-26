@@ -22,7 +22,7 @@ export async function GET(request: Request) {
   });
   if (error) return failure(503);
   const available = data ? sourceId.options.filter(id => provider(id)?.origin === url.origin) : [];
-  return Response.json({ linked: data?.linked ?? [], available }, { headers });
+  return Response.json({ linked: data?.linked.filter(id => sourceId.safeParse(id).success) ?? [], available }, { headers });
 }
 
 export async function POST(request: Request) {
@@ -42,7 +42,7 @@ export async function POST(request: Request) {
     p_challenge: start?.challenge,
   });
   if (error || !data) return failure(error ? 503 : 403);
-  if (!start) return Response.json({ linked: data.linked }, { headers });
+  if (!start) return Response.json({ linked: data.linked.filter(id => sourceId.safeParse(id).success) }, { headers });
   const result = NextResponse.json({ url: start.url }, { headers });
   result.cookies.set("__Host-ordilo-source", start.cookie, {
     secure: true, httpOnly: true, sameSite: "lax", path: "/", maxAge: 600,

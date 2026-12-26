@@ -28,3 +28,9 @@ Der Server fordert jede Quelle getrennt an. Microsoft erhält zusätzlich `offli
 - „Was steht morgen in meinem Google Kalender?“ oder „Outlook Kalender heute“ zeigt bis zu acht Termine für den Berliner Kalendertag.
 
 Fragen direkt als Text schicken. Weiterleitungen, Antworten auf andere Nachrichten und Sprachaufnahmen öffnen kein verbundenes Konto. Vor der Abfrage und vor der Auslieferung wird die Verbindung erneut geprüft. Bei einer Trennung oder einer neuen Freigabe verfällt die vorbereitete Antwort.
+
+## Kalender vom iPhone
+
+Migration 0139 und ein neues iOS-Binary mit expo-calendar sind erforderlich. Der Schlüssel ORDILO_CONNECT_KEY genügt für diese Quelle. Der native Kalenderdialog bestimmt genau einen Kalender. Die App sendet nur Titel, Beginn, Ende und Ganztagsmerkmal für den laufenden Tag und die kommende Woche. Die Auswahl bleibt auf dem Gerät. Bei einer Aktualisierung prüft die App zuerst die persönliche Freigabe und lädt erst dann die Termine. Der Hintergrunddienst entfernt die verschlüsselte Kopie nach fünf Tagen Inaktivität beim nächsten stündlichen Lauf. Nach einem Widerruf kann ein veraltetes Gerät keine neue Kopie anlegen.
+
+Zum Testen in den WhatsApp-Einstellungen der App einen Testkalender auswählen. „Was steht morgen in meinem iPhone-Kalender?“ zeigt den Stand der letzten Synchronisierung und Berliner Zeiten. Bei Änderungen die App erneut öffnen. Nach Trennung in Ordilo die Abfrage wiederholen. Keine Titel dürfen mehr erscheinen. Auf iOS erfordert der Kalenderzugriff die Systemfreigabe für vollständigen Zugriff. Ordilo schreibt keine Termine auf das Gerät.
