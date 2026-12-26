@@ -59,7 +59,8 @@ export function converse(
   if (
     voice &&
     (undoing ||
-      (intent.cmd && ["settings", "remove", "undoBuy", "adjust", "clear"].includes(intent.cmd.type)))
+      (intent.cmd &&
+        ["settings", "remove", "undoBuy", "adjust", "clear", "checked"].includes(intent.cmd.type)))
   )
     throw new WeekError("Schreib mir diese Änderung bitte direkt als Text.");
   card.view = intent.view;

@@ -325,6 +325,16 @@ export function display(p: Planner, c: Context, card: Card, calendar: boolean): 
           : p.days.find((d) => d.day === day)?.people || p.settings.people;
       const title = "*" + r.title + " · " + count + " Portionen*";
       const block = exclusion(r, p);
+      if (block === "Zutaten prüfen")
+        return pages(
+          r.ingredients.map(quantity),
+          5,
+          title +
+            "\nBitte prüfe alle Zutaten und Allergene. Danach zum Beispiel „Zutaten geprüft, vegetarisch“. Möglich sind auch vegan und gemischt.\n",
+          "",
+          menu,
+          week,
+        );
       if (block)
         return show(
           title + "\nBitte prüfen · " + block + "\n" + r.ingredients.map(quantity).join(", "),

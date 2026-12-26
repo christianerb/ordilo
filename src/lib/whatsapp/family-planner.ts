@@ -6,6 +6,7 @@ import { type Db, readWeek, saveWeek, Conflict } from "@/lib/week/store";
 import { WeekError, weekDays } from "@/lib/week/model";
 import { schedule } from "@/lib/week/schedule";
 import { candidate, focus, type Focus } from "@/lib/week/talk";
+import { draftRequest, draftCorrection } from "@/lib/week/draft";
 import { begin, converse } from "@/lib/week/conversation";
 import { mealLine, eventLines } from "@/lib/week/cards";
 import { profilesAllowed } from "./family";
@@ -52,7 +53,15 @@ export async function familyPlannerReply(
   voice = false,
 ): Promise<Reply | undefined> {
   const button = msg.command === "button" && msg.button?.startsWith("fw:");
-  const kind = msg.command === "text" ? candidate(msg.text) : undefined;
+  const importing = msg.command === "text" && draftRequest(msg.text);
+  const correction = msg.command === "text" && draftCorrection(msg.text);
+  const kind = importing
+    ? "direct"
+    : correction
+      ? "follow"
+      : msg.command === "text"
+        ? candidate(msg.text)
+        : undefined;
   if (!button && !kind) return;
   if (
     msg.part ||
@@ -73,7 +82,8 @@ export async function familyPlannerReply(
     });
     if (error) throw new Error("Missing context");
     const prior = data ? readWeekFocus(config, job.binding, auth, data) : undefined;
-    if (!prior && (kind === "follow" || msg.context)) return button ? stale : undefined;
+    if (correction && !prior?.draft) return;
+    if (!importing && !prior && (kind === "follow" || msg.context)) return button ? stale : undefined;
     let choice: string | undefined;
     if (button) {
       if (!prior || !data) return stale;
@@ -91,7 +101,52 @@ export async function familyPlannerReply(
     )
       return stale;
     const today = berlinDay(new Date(job.received_at));
-    const card = begin(msg.text, today, prior, choice);
+    const card = begin(importing ? "" : msg.text, today, prior, choice);
+    let intent: import("@/lib/week/groceries").Intent | undefined;
+    let fileRef: string | undefined;
+    if (importing || (prior?.draft && (choice || correction))) {
+      const { kitchenImport, draftTurn } = await import("./kitchen");
+      const source = importing
+        ? await kitchenImport(
+            db,
+            config,
+            { ...auth, job: job.id, claim: job.lease, event: job.event_key, today },
+            msg,
+          )
+        : prior?.draft;
+      if (!source) return stale;
+      fileRef = source.document;
+      if (fileRef) {
+        const access = await db.rpc("wa_open_upload", { job: job.id, claim: job.lease, doc: fileRef });
+        if (access.error || !access.data) return stale;
+      }
+      const result = draftTurn(
+        source,
+        snapshot.plan,
+        job.event_key,
+        today,
+        importing ? "" : msg.text,
+        choice,
+      );
+      if ("intent" in result) intent = result.intent;
+      else {
+        const scope = { revision: snapshot.revision, legacy: snapshot.legacy };
+        const week = focus.parse({
+          ...card,
+          ...scope,
+          draft: result.draft,
+          choices: result.choices.map(([, request]) => request),
+        });
+        return {
+          ...message(result.text),
+          fileRef,
+          weekVersion: { ...scope, profiles: false },
+          buttons: result.choices.map(([title], i) => ({ id: token(config, job.event_key, i), title })),
+          expires: new Date(Date.now() + 180000).toISOString(),
+          refs: { visible: [], more: false, filter: { match: null, from: null, through: null }, week },
+        };
+      }
+    }
     const allowed = calendarReadEnabled(job.binding);
     const calendar = allowed && needsSchedule(msg.text, choice, prior);
     const profiles = calendar && profilesAllowed(job.binding, msg.to);
@@ -101,7 +156,7 @@ export async function familyPlannerReply(
       ? await schedule(db, auth.family, dataForDay, profiles)
       : { members: [], events: [] };
     const context = { ...events, start: card.day, today, actor: auth.actor, id: job.event_key };
-    const out = converse(snapshot.plan, context, msg.text, allowed, prior, choice, voice);
+    const out = converse(snapshot.plan, context, msg.text, allowed, prior, choice, voice, intent);
     if (!out) return;
     const result = out.changed
       ? await saveWeek(db, credentials, { ...snapshot, plan: out.plan }, op)
@@ -117,6 +172,7 @@ export async function familyPlannerReply(
     const buttons = out.choices.map(([title], i) => ({ id: token(config, job.event_key, i), title }));
     return {
       ...message(out.text),
+      fileRef,
       buttons: buttons.length ? buttons : undefined,
       weekVersion: { ...scope, profiles },
       calendarRead: calendar || undefined,

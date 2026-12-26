@@ -1,3 +1,4 @@
+import { draft } from "./draft";
 import { z } from "zod";
 import { monday, shift, shortDate, slot, type Slot, norm } from "./model";
 
@@ -27,6 +28,7 @@ export const focus = z.strictObject({
   revision: z.uuid().nullable(),
   legacy: z.uuid().nullable(),
   choices: z.array(z.string().max(180)).max(3),
+  draft: draft.optional(),
   undo: z.string().max(34000).optional(),
 });
 export type Focus = z.infer<typeof focus>;

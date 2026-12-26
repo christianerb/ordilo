@@ -63,6 +63,11 @@ export function meals(
     cmd: { type: "put", ...position, id, people: value.people, extra },
   });
   if (button?.startsWith("put ")) return put(button.slice(4));
+  if (prior?.view === "recipe" && recipe && /^zutaten geprüft,? (vegan|vegetarisch|gemischt)$/u.test(t)) {
+    const diet = t.split(" ").at(-1);
+    if (diet === "vegan" || diet === "vegetarisch" || diet === "gemischt")
+      return { view: "recipe", recipe: recipe.id, cmd: { type: "checked", id: recipe.id, diet } };
+  }
   if (button === "put" && recipe) return put(recipe.id);
   if (
     button === "swap" ||
