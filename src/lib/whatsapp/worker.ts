@@ -1,3 +1,4 @@
+import { capturePreview, captureRequest } from "@/lib/agent/capture";
 import { caseCommand } from "@/lib/agent/cases";
 import { settingsUrl, weekReply, greeting } from "./week";
 import { privateNoteCommand } from "@/lib/agent/private-notes";
@@ -8,6 +9,7 @@ import { z } from "zod";
 import { taskSummarySchema, scopesSchema } from "@ordilo/action-contract";
 import type { createClient } from "@/lib/supabase/admin";
 import { calendarReadEnabled, calendarWriteFeatureEnabled, conversationalPilot, extendedPilot, learningFeatureEnabled, webSearchEnabled, whatsappPilot } from "@/lib/agent/capabilities";
+import { isolatedReply } from "./isolated-answer";
 import { transcribeNote, type VoiceTiming } from "./voice";
 import { loadFamily, loadTaskAssignees } from "./family";
 import { permissions, calendarWrites, calendarPrefix } from "./permissions";
@@ -48,7 +50,7 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
   timing: (sample: VoiceTiming) => void, capture:(text:string)=>void): Promise<Reply | null> {
   const info = (text: string) => ({ text, private: false });
   if (/^(hilfe|support)[?!.]?$/i.test(msg.text) && job.binding && auth?.scopes.includes("tasks.read") && conversationalPilot(job.binding, msg.to)) {
-    return { private: true, text: "Schreib oder sprich einfach ganz normal mit mir, ohne feste Befehle.\n\nIch helfe euch bei offenen Aufgaben, Familienkalender, Erinnerungen, Dokumenten (PDF oder Foto bis 4 MB) sowie Tages- und Wochenüberblicken. Wichtige Familieninfos wie Kinderarzt, Ablageorte oder Routinen merke ich mir automatisch mit; Änderungen an Aufgaben oder Terminen speichere ich immer erst nach deinem Tipp auf den Button.\n\nMit „Warte auf: Erstattung“ legst du einen persönlichen Vorgang an. „Meine Vorgänge“ zeigt die Liste. Mit „Privat: …“ speicherst du eine Notiz nur für diese WhatsApp-Verbindung. „Meine privaten Notizen“ zeigt sie dir. Mit „Stopp“ trennst du WhatsApp jederzeit. Bei Fragen erreichst du uns unter info@ordilo.de." };
+    return { private: true, text: "Schreib oder sprich einfach ganz normal mit mir, ohne feste Befehle.\n\nIch helfe euch bei offenen Aufgaben, Familienkalender, Erinnerungen, Dokumenten (PDF oder Foto bis 4 MB) sowie Tages- und Wochenüberblicken. Wichtige Familieninfos wie Kinderarzt, Ablageorte oder Routinen merke ich mir automatisch mit; Änderungen an Aufgaben oder Terminen speichere ich immer erst nach deinem Tipp auf den Button.\n\n„Mach meinen Kopf frei“ am Anfang einer Nachricht sortiert deine Gedanken als Vorschau. Mit „Warte auf: Erstattung“ legst du einen persönlichen Vorgang an. „Meine Vorgänge“ zeigt die Liste. Mit „Privat: …“ speicherst du eine Notiz nur für diese WhatsApp-Verbindung. „Meine privaten Notizen“ zeigt sie dir. Mit „Stopp“ trennst du WhatsApp jederzeit. Bei Fragen erreichst du uns unter info@ordilo.de." };
   }
   if (/^(hilfe|support)[?!.]?$/i.test(msg.text)) return info("Schreib „Offene Aufgaben“ oder „Stopp“ zum Trennen. Hilfe bekommst du bei info@ordilo.de.");
   if (msg.command === "stop") return info("WhatsApp ist getrennt.");
@@ -66,6 +68,16 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
     const { memoryStore } = await import("./memory");
     return memoryStore(client,config,{...job,binding:job.binding},auth).handle(personal,msg.to);
   }
+  async function sortThoughts(input: string): Promise<Reply> {
+    if (!auth || !job.binding || !auth.scopes.includes("tasks.read") || !conversationalPilot(job.binding, msg.to) ||
+        !msg.messageId || msg.context || msg.run || msg.forwarded || msg.part || msg.afterFile || job.research_parent)
+      return { private: true, text: "Bitte schick deine Gedanken direkt im verbundenen Chat." };
+    if (await getAiDataSharingStatus(auth.actor, client) !== "granted")
+      return { private: true, text: "Zum Sortieren brauche ich deine KI-Einwilligung in Ordilo." };
+    return isolatedReply(client, job, auth, input, capturePreview);
+  }
+  const thoughts = msg.command === "text" ? captureRequest(msg.text) : undefined;
+  if (thoughts !== undefined) return sortThoughts(thoughts);
   if (!job.research_parent) {
     const watch=await watchRequest(client,config,{...job,binding:job.binding},msg,auth.scopes.includes("tasks.read"));
     if (watch!==undefined) return watch;
@@ -97,6 +109,8 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
     if ("error" in result) return privateReply(result.error);
     if (caseCommand(result.text)) return privateReply("Bitte schick Vorgänge direkt als Text.");
     if (privateNoteCommand(result.text)) return privateReply("Bitte schick private Notizen direkt als Text.");
+    const spoken = captureRequest(result.text);
+    if (spoken !== undefined) return sortThoughts(spoken);
     capture(result.text);
     msg = { command: "text", text: result.text, to: msg.to, context: msg.context, forwarded:msg.forwarded };
   }
@@ -271,11 +285,12 @@ async function recordVoiceTiming(client: Backend, job: Job, sample: VoiceTiming)
 
 export function shouldStageLearning(
   job: Pick<Job, "binding" | "research_parent">,
-  msg: Pick<Inbound, "command" | "voice">,
+  msg: Pick<Inbound, "command" | "voice"> & { text?: string },
   response: Pick<Reply, "buttons" | "fileSearch" | "deferred" | "archiveDoc">,
   transcript?: string,
 ) {
   if (!job.binding || job.research_parent) return false;
+  if (captureRequest(transcript ?? msg.text ?? "") !== undefined) return false;
   if (response.fileSearch || response.deferred || response.archiveDoc) return false;
   if (msg.command !== "text" && !(msg.voice && transcript)) return false;
   if (response.buttons && msg.voice && process.env.ORDILO_AGENT_VOICE_CONFIRM === "1") return false;
