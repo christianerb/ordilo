@@ -185,3 +185,17 @@ it("does not discard an identical value in another preference category",async()=
   const changed=save(both,"Jos Lieblingsfarbe ist jetzt Lila statt Orange.","Lila","Orange");
   expect(changed.details?.map(d=>[d.category,d.value])).toEqual([["Obst","Orange"],["Farbe","Lila"]]);
 });
+
+it("learns an explicit color and its correction only for an unambiguous enabled child",async()=>{
+  const {explicitColor,applyEveryday}=await import("../everyday");
+  const graph={...family.graph,members:family.graph.members.map(m=>m.id===child?{...m,name:"Mila"}:m)};
+  const apply=(text:string,state:Memory)=>applyEveryday(state,graph,child,text,explicitColor(graph,child,text),now,"text",now);
+  const first=apply("Milas Lieblingsfarbe ist Türkis.",base)!;
+  const query={field:"preference",person:"Mila",relative:null,activity:null,weekday:null} as const;
+  expect(readDetail(query,"Welche Farbe mag Mila am liebsten?",{...family,graph},first,revision,now)?.text).toBe("Türkis.");
+  const changed=apply("Milas Lieblingsfarbe ist jetzt Pink statt Türkis.",first)!;
+  expect(readDetail(query,"Was ist Milas Lieblingsfarbe?",{...family,graph},changed,revision,now)?.text).toBe("Pink.");
+  expect(apply("Milas Lieblingsfarbe ist Türkis.",{...base,learningOff:true})).toBeUndefined();
+  expect(explicitColor(graph,child,"Milas Lieblingsfarbe ist nicht Rot.")).toBeUndefined();
+  expect(explicitColor({...graph,members:[...graph.members,{...graph.members[0],name:"Milas"}]},child,"Milas Lieblingsfarbe ist Rot.")).toBeUndefined();
+});
