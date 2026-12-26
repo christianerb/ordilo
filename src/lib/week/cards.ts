@@ -1,3 +1,4 @@
+import { settingsFor } from "./model";
 import { type Planner, type Slot, weekDays, shortDate, euro, shift, WeekError, slot } from "./model";
 import { type Choice, type Page, when, weekday } from "./talk";
 import { claim, who } from "./household";
@@ -18,7 +19,7 @@ export function mealLine(p: Planner, day: string, s: Slot) {
   if (!m) return "";
   const r = findRecipe(p, m.recipe);
   if (!r) return "Rezept fehlt";
-  const block = exclusion(r, p);
+  const block = exclusion(r, p, day);
   if (block && !m.cooked) return "Bitte tauschen · " + block;
   return (
     r.title +
@@ -220,7 +221,7 @@ export function display(p: Planner, c: Context, card: Card, calendar: boolean): 
           euro(total) +
           "\nDavon in der gewählten Woche insgesamt " +
           euro(spend) +
-          (p.settings.budget ? " von " + euro(p.settings.budget) : "") +
+          (settingsFor(p, day).budget ? " von " + euro(settingsFor(p, day).budget) : "") +
           "\nOffener Einkauf ca. " +
           euro(estimate) +
           (unknown ? " plus " + unknown + " ohne Preis" : "") +
@@ -265,9 +266,11 @@ export function display(p: Planner, c: Context, card: Card, calendar: boolean): 
         ["Ausgaben", "money"],
       );
     case "rules": {
-      const r = p.settings;
+      const r = settingsFor(p, day);
       return show(
-        "*Eure Essensregeln*\n" +
+        (p.weeks.some((w) => w.start === days[0])
+          ? "*Für die Woche ab " + shortDate(days[0]) + "*\n"
+          : "*Eure Essensregeln*\n") +
           r.people +
           " Personen · " +
           r.diet +
@@ -306,7 +309,7 @@ export function display(p: Planner, c: Context, card: Card, calendar: boolean): 
       return pages(
         cookbook(p).map(
           (r, n) =>
-            n + 1 + ". " + r.title + " · " + r.minutes + " Min." + (exclusion(r, p) ? " · prüfen" : ""),
+            n + 1 + ". " + r.title + " · " + r.minutes + " Min." + (exclusion(r, p, day) ? " · prüfen" : ""),
         ),
         6,
         "*Kochbuch*\n„Rezept 2“ öffnet ein Gericht. „Rezept für Dienstag“ zeigt euer geplantes Essen.\n",
@@ -324,9 +327,9 @@ export function display(p: Planner, c: Context, card: Card, calendar: boolean): 
       const count =
         m?.recipe === r.id
           ? m.people + m.extra
-          : p.days.find((d) => d.day === day)?.people || p.settings.people;
+          : p.days.find((d) => d.day === day)?.people || settingsFor(p, day).people;
       const title = "*" + r.title + " · " + count + " Portionen*";
-      const block = exclusion(r, p);
+      const block = exclusion(r, p, day);
       if (block === "Zutaten prüfen")
         return pages(
           r.ingredients.map(quantity),

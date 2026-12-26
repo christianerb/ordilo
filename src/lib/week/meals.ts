@@ -1,3 +1,4 @@
+import { settingsFor } from "./model";
 import { WeekError, norm, type Planner, slot, shift } from "./model";
 import { cookbook, exclusion, findRecipe } from "./catalog";
 import { logistics, mealAt } from "./plan";
@@ -53,7 +54,7 @@ export function meals(
   const special = p.days.find((d) => d.day === day);
   const value = special ?? {
     day,
-    people: p.settings.people,
+    people: settingsFor(p, day).people,
     minutes: logistics(p, c.events, c.members, day).limit,
   };
   const current = prior?.recipe ?? m?.recipe;
@@ -110,7 +111,7 @@ export function meals(
       .filter(
         (r) =>
           r.slots.includes(s) &&
-          !exclusion(r, p) &&
+          !exclusion(r, p, day) &&
           r.minutes <= value.minutes &&
           p.reviews.find((f) => f.recipe === r.id)?.rating !== "meiden",
       )

@@ -119,3 +119,63 @@ describe("family chat", () => {
     expect(send("Vorrat 1 auf 0")).toContain("Noch kein Bestand");
   });
 });
+
+it("plans a single week from a whole message and undoes the entire edit", () => {
+  const { send, plan } = chat();
+  send("Essensregeln vegan, 2 Personen, ohne Sesam");
+  const before = plan();
+  const msg = send(
+    "Wir sind nächste Woche zu viert, Dienstag Training, Donnerstag bei Oma, vegetarisch, 80 Euro",
+    undefined,
+    true,
+  );
+  expect(msg).toContain("vegan");
+  expect(msg).toContain("80");
+  expect(plan().settings).toEqual(before.settings);
+  expect(plan().weeks[0]).toMatchObject({ start: "2026-03-30", people: 4, budget: 8000 });
+  expect(plan().days).toContainEqual(expect.objectContaining({ day: "2026-03-31", minutes: 15 }));
+  expect(plan().meals.some((m) => m.day === "2026-04-02")).toBe(false);
+  expect(plan().meals.every((m) => m.people === 4)).toBe(true);
+  send("Rückgängig");
+  expect(plan()).toEqual(before);
+});
+it("never guesses whether someone is away or silently applies a partial request", () => {
+  const { send, plan } = chat();
+  expect(() => send("Plane nächste Woche für vier, Dienstag Oma, vegetarisch, 90 Euro")).toThrow(/bedeutet/);
+  expect(() => send("Plane nächste Woche für vier, 3 Personen, vegetarisch")).toThrow(/zusammen/);
+  expect(plan()).toEqual(emptyPlan());
+});
+it("uses the actual speaker and the correct child's attendance for ride commitments", () => {
+  const parent = randomUUID(),
+    child = randomUUID(),
+    other = randomUUID(),
+    actor = randomUUID();
+  const c = {
+    actor,
+    start: training.day,
+    id: randomUUID(),
+    today,
+    events: [
+      { ...training, attendees: [child] },
+      { ...training, id: randomUUID(), attendees: [other] },
+    ],
+    members: [
+      { name: "Anna", id: parent, account: actor },
+      { name: "Mia", id: child },
+      { name: "Elias", id: other },
+    ],
+  };
+  const input = "Ich hole Mia am Dienstag vom Training ab";
+  expect(candidate(input)).toBe("direct");
+  const result = converse(emptyPlan(), c, input, true)!;
+  expect(result.plan.rides[0]).toMatchObject({ event: training.id, collect: parent });
+  expect(() => converse(emptyPlan(), { ...c, actor: "foreign" }, input, true)).toThrow(/Familienprofile/);
+  expect(() => converse(emptyPlan(), { ...c, events: [] }, input, true)).toThrow(/eindeutigen Termin/);
+});
+it("checks out numbered positions only once even with missing spaces", () => {
+  const { send, plan } = chat();
+  send("Familieneinkauf: Reis, Brot, Bananen");
+  send("1,1,3");
+  expect(plan().receipts[0].lines).toHaveLength(2);
+  expect(plan().manual).toHaveLength(1);
+});

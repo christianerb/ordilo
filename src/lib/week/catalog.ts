@@ -1,3 +1,4 @@
+import { settingsFor } from "./model";
 import { parseFood } from "./food";
 import { recipe, type Planner, type Recipe, type Slot } from "./model";
 
@@ -209,6 +210,15 @@ const families = [
   [
     "nuss",
     "nüsse",
+    "schalenfrüchte",
+    "erdnüsse",
+    "haselnüsse",
+    "walnüsse",
+    "mandeln",
+    "cashews",
+    "pistazien",
+    "paranuss",
+    "macadamia",
     "schalenfrucht",
     "erdnuss",
     "mandel",
@@ -221,14 +231,28 @@ const families = [
   ["milch", "laktose", "lactose", "käse", "joghurt", "sahne", "quark", "butter"],
   ["weizen", "gluten", "dinkel", "gerste", "roggen", "hafer"],
   ["soja", "tofu", "soya"],
-  ["ei", "eier", "hühnerei", "hühnereier"],
+  [
+    "ei",
+    "eier",
+    "hühnerei",
+    "hühnereier",
+    "eipulver",
+    "eiklar",
+    "eigelb",
+    "vollei",
+    "eiernudel",
+    "spiegelei",
+    "rührei",
+    "mayonnaise",
+  ],
   ["sesam", "tahin", "hummus"],
 ];
-export function exclusion(r: Recipe, p: Planner) {
+export function exclusion(r: Recipe, p: Planner, day?: string) {
+  const rules = day ? settingsFor(p, day) : p.settings;
   const fields = [r.title, ...r.allergens, ...r.ingredients.map((i) => i.name)].map((s) =>
     s.toLocaleLowerCase("de").normalize("NFC"),
   );
-  for (const blocked of p.settings.exclude) {
+  for (const blocked of rules.exclude) {
     const b = blocked.toLocaleLowerCase("de").normalize("NFC");
     const terms = families.find((g) => g.includes(b)) ?? [b];
     if (
@@ -241,7 +265,7 @@ export function exclusion(r: Recipe, p: Planner) {
       return blocked;
   }
   if (!r.checked || r.suitable === "unbekannt") return "Zutaten prüfen";
-  const diet = p.settings.diet;
+  const diet = rules.diet;
   if ((diet === "vegan" && r.suitable !== "vegan") || (diet === "vegetarisch" && r.suitable === "gemischt"))
     return "Ernährungsweise";
   return null;

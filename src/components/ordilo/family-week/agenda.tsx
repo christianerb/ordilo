@@ -4,7 +4,7 @@ import Link from "next/link";
 import { CalendarDays, ChefHat, Lock, LockOpen, RefreshCw, Volume2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { shortDate, slot, type Slot, norm } from "@/lib/week/model";
+import { euro, shortDate, slot, type Slot, norm } from "@/lib/week/model";
 import { weekday } from "@/lib/week/talk";
 import { quantity } from "@/lib/week/food";
 import { scaled } from "@/lib/week/shopping";
@@ -221,6 +221,20 @@ export function Agenda({ week, change }: Panel) {
           </Button>
         )}
       </div>
+      {week.weekRules && (
+        <p className="rounded-xl bg-muted p-3 text-sm">
+          Nur diese Woche ·{" "}
+          {[
+            week.weekRules.people + " Personen",
+            week.weekRules.diet,
+            week.weekRules.minutes + " Min.",
+            week.weekRules.budget ? "Ziel " + euro(week.weekRules.budget) : null,
+            week.weekRules.exclude.length ? "Ohne " + week.weekRules.exclude.join(", ") : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
+      )}
       <div className="grid grid-cols-7 gap-1">
         {week.days.map((x) => (
           <button

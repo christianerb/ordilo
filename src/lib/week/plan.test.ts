@@ -107,3 +107,25 @@ it("flags travel collisions for shared drivers and ignores a deleted event", () 
   expect(d.conflicts).toEqual(["Anna · Arzt / Training"]);
   expect(logistics(p, [other], members, tu).conflicts).toHaveLength(0);
 });
+
+it("applies extra exclusions only to the requested week and keeps stronger family constraints", () => {
+  const p = emptyPlan();
+  p.settings.diet = "vegan";
+  p.settings.exclude = ["Sesam"];
+  p.weeks = [{ start: mo, diet: "vegetarisch", exclude: ["Erdnüsse", "Ei"] }];
+  const sample = {
+    ...baseRecipes[0],
+    suitable: "vegan" as const,
+    allergens: [],
+    title: "Test",
+    ingredients: [parseFood("Erdnussmus")],
+  };
+  expect(exclusion(sample, p, mo)).toBe("Erdnüsse");
+  expect(exclusion(sample, p, "2026-03-30")).toBeNull();
+  expect(exclusion({ ...sample, ingredients: [parseFood("Eiernudeln")] }, p, mo)).toBe("Ei");
+  expect(exclusion({ ...sample, ingredients: [parseFood("Reis")] }, p, mo)).toBeNull();
+  expect(exclusion({ ...sample, ingredients: [parseFood("Tahini")] }, p, mo)).toBe("Sesam");
+  expect(exclusion({ ...sample, ingredients: [parseFood("Reis")], suitable: "vegetarisch" }, p, mo)).toBe(
+    "Ernährungsweise",
+  );
+});

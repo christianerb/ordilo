@@ -106,7 +106,7 @@ export function groceries(
   };
   if (button?.startsWith("buy ")) return buy([byIndex(Number(button.slice(4)))]);
   if (prior?.view === "shopping" && /^\d+(?:\s*(?:,|und)\s*\d+)*$/u.test(t))
-    return buy(split(t).map((s) => byIndex(+s - 1)));
+    return buy([...new Set(t.split(/\s*(?:,|und)\s*/u).map(Number))].map((n) => byIndex(n - 1)));
   const legacy = shoppingCommand(text);
   const done =
     /^(?:ich habe |ich hab )?(.+?) (?:hab(?:e)? ich|haben wir) (?:schon|gekauft|besorgt)$/iu.exec(text) ??

@@ -7,6 +7,9 @@ import {
   slot,
   recipe,
   foodRules,
+  weekly,
+  settingsFor,
+  euro,
   feedback,
   transport,
   occasion,
@@ -60,6 +63,7 @@ export const command = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("undoBuy"), id: label }),
   z.strictObject({ type: z.literal("offer"), value: offer.omit({ id: true }) }),
   z.strictObject({ type: z.literal("deleteOffer"), id: label }),
+  z.strictObject({ type: z.literal("planWeek"), rules: weekly, days: z.array(occasion).max(7) }),
   z.strictObject({ type: z.literal("fill") }),
   z.strictObject({ type: z.literal("day"), value: occasion }),
   z.strictObject({ type: z.literal("settings"), value: foodRules }),
@@ -159,6 +163,30 @@ function applyEdit(p: Planner, c: Command, ctx: Context): string {
     case "deleteOffer":
       p.offers = p.offers.filter((o) => o.id !== c.id);
       return "Angebot entfernt.";
+    case "planWeek": {
+      if (c.rules.start !== days[0] || days[6] < today)
+        throw new WeekError("Bitte wähle eine aktuelle Woche.");
+      p.weeks = [...p.weeks.filter((w) => w.start !== days[0]), c.rules];
+      for (const d of c.days) {
+        if (!days.includes(d.day) || d.day < today)
+          throw new WeekError("Dieser Tag gehört nicht zur offenen Woche.");
+        if (!d.people && p.meals.some((m) => m.day === d.day && (m.cooked || m.fixed)))
+          throw new WeekError("An einem Auswärtstag steht ein festes Essen. Bitte löse erst die Fixierung.");
+        applyEdit(p, { type: "day", value: d }, ctx);
+      }
+      const result = applyEdit(p, { type: "fill" }, ctx);
+      const rules = settingsFor(p, start);
+      return [
+        "Nur diese Woche · " + rules.people + " Personen",
+        rules.diet,
+        rules.budget ? "Ziel " + euro(rules.budget) : null,
+        rules.exclude.length ? "Ohne " + rules.exclude.join(", ") : null,
+        ...c.days.map((d) => d.note),
+        result,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    }
     case "fill": {
       if (days[6] < today) throw new WeekError("Diese Woche ist schon vorbei.");
       const open = fill(p, start, today, events);
@@ -256,6 +284,7 @@ export function apply(p: Planner, c: Command, ctx: Context): string {
     undoBuy: "Einkauf zurückgenommen",
     offer: "Angebot hinzugefügt",
     deleteOffer: "Angebot entfernt",
+    planWeek: "Woche mit Vorgaben geplant",
     fill: "Woche geplant",
     day: "Portionen geändert",
     settings: "Essensregeln geändert",

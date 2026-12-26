@@ -98,9 +98,14 @@ export const feedback = z.strictObject({
   note: z.string().trim().max(300),
 });
 export const offer = ingredient.extend({ id: label, store: label, until: day, cents: money.positive() });
+export const weekly = foodRules
+  .pick({ people: true, minutes: true, budget: true, diet: true, exclude: true })
+  .partial()
+  .extend({ start: day });
 export const planner = z.strictObject({
   schema: z.literal(1),
   settings: foodRules,
+  weeks: z.array(weekly).max(260).default([]),
   meals: z.array(meal).max(3000),
   recipes: z.array(recipe).max(400),
   manual: z.array(errand).max(400),
@@ -163,3 +168,21 @@ export const euro = (cents: number) =>
 export const norm = (value: string) =>
   value.trim().normalize("NFC").toLocaleLowerCase("de").replace(/\s+/gu, " ");
 export class WeekError extends Error {}
+
+export function settingsFor(p: Planner, day: string) {
+  const override = p.weeks.find((w) => w.start === monday(day));
+  if (!override) return p.settings;
+  const diets = foodRules.shape.diet.options;
+  const diet =
+    override.diet && diets.indexOf(override.diet) < diets.indexOf(p.settings.diet)
+      ? override.diet
+      : p.settings.diet;
+  return {
+    ...p.settings,
+    people: override.people ?? p.settings.people,
+    minutes: override.minutes ?? p.settings.minutes,
+    budget: override.budget ?? p.settings.budget,
+    diet,
+    exclude: Array.from(new Set([...p.settings.exclude, ...(override.exclude ?? [])])),
+  };
+}

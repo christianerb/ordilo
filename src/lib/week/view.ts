@@ -4,7 +4,7 @@ import { createHmac } from "node:crypto";
 import { resolveFamilyMemoryKey } from "@/lib/family-memory/store";
 import type { Snapshot } from "./store";
 import type { Context } from "./actions";
-import { weekDays, slot, shift } from "./model";
+import { settingsFor, weekDays, slot, shift } from "./model";
 import { cookbook, exclusion } from "./catalog";
 import { logistics, mealAt } from "./plan";
 import { shopping } from "./shopping";
@@ -18,7 +18,7 @@ export function weekView({ plan: p, revision, legacy }: Snapshot, c: Context, no
       .reduce((a, r) => a + r.lines.reduce((sum, l) => sum + (l.cents ?? 0), 0), 0);
   const recipes = cookbook(p).map((r) => ({
     ...r,
-    blocked: exclusion(r, p),
+    blocked: exclusion(r, p, c.start),
     rating: p.reviews.find((f) => f.recipe === r.id),
   }));
   const cart = shopping(p, c.today, days[6]);
@@ -53,6 +53,7 @@ export function weekView({ plan: p, revision, legacy }: Snapshot, c: Context, no
     start: days[0],
     through: days[6],
     settings: p.settings,
+    weekRules: p.weeks.some((w) => w.start === days[0]) ? settingsFor(p, c.start) : undefined,
     members: c.members.map(({ id, name }) => ({ id, name })),
     changes: activity(p, c.members, c.actor).reverse().slice(0, 12),
     briefing: p.briefings.includes(c.actor),

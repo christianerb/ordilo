@@ -69,7 +69,7 @@ export function shopping(p: Planner, today: string, through: string) {
     .filter((m) => m.day >= today && m.day <= through && !m.cooked && !m.leftFrom)
     .sort((a, b) => a.day.localeCompare(b.day))) {
     const r = findRecipe(p, meal.recipe);
-    if (!r || exclusion(r, p)) continue;
+    if (!r || exclusion(r, p, meal.day)) continue;
     for (const i of scaled(r, meal.people + meal.extra)) {
       const amount = consume(stock, i, meal.day);
       if (amount) add({ ...i, amount }, shortDate(meal.day) + " " + r.title);

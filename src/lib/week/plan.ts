@@ -1,3 +1,4 @@
+import { settingsFor } from "./model";
 import {
   type PlanEvent,
   type Planner,
@@ -67,8 +68,8 @@ export function logistics(p: Planner, events: PlanEvent[], members: Member[], da
     free,
     busy,
     special,
-    people: special?.people ?? p.settings.people,
-    limit: special?.minutes ?? Math.min(p.settings.minutes, busy ? 15 : 180),
+    people: special?.people ?? settingsFor(p, day).people,
+    limit: special?.minutes ?? Math.min(settingsFor(p, day).minutes, busy ? 15 : 180),
   };
 }
 
@@ -89,10 +90,10 @@ export function removeMeal(p: Planner, day: string, s: Slot) {
   }
   p.meals = p.meals.filter((m) => m !== prev);
 }
-function requireDish(p: Planner, id: string) {
+function requireDish(p: Planner, id: string, day: string) {
   const dish = findRecipe(p, id);
   if (!dish) throw new WeekError("Dieses Rezept fehlt.");
-  const block = exclusion(dish, p);
+  const block = exclusion(dish, p, day);
   if (block) throw new WeekError("Das passt nicht zu euren Regeln. Grund – " + block);
   return dish;
 }
@@ -105,7 +106,7 @@ export function place(
   fixed: boolean,
   extra = 0,
 ) {
-  requireDish(p, id);
+  requireDish(p, id, day);
   removeMeal(p, day, s);
   if (extra && mealAt(p, shift(day, 1), s))
     throw new WeekError("Für morgen ist schon etwas geplant. Bitte zuerst den Platz freimachen.");
@@ -126,7 +127,7 @@ export function cook(p: Planner, day: string, s: Slot, today: string) {
   const meal = mealAt(p, day, s);
   if (!meal || meal.cooked || day > today)
     throw new WeekError("Diesen Eintrag kannst du gerade nicht abhaken.");
-  const r = requireDish(p, meal.recipe);
+  const r = requireDish(p, meal.recipe, day);
   if (meal.leftFrom) {
     if (!mealAt(p, meal.leftFrom, s)?.cooked)
       throw new WeekError("Das Essen vom Vortag ist noch nicht gekocht.");
@@ -177,7 +178,7 @@ function score(
     if (price === undefined) unknown++;
     else known += need * price;
   }
-  if (p.settings.budget) {
+  if (settingsFor(p, day).budget) {
     value -= known / 150 + unknown * 2;
     if (known > remaining) value -= 50;
   }
@@ -201,8 +202,9 @@ export function fill(
       if (days.includes(m.day) && !m.fixed && !m.cooked && !m.leftFrom) removeMeal(p, m.day, m.slot);
     }
   const open: string[] = [];
-  let remaining = p.settings.budget;
-  const options = cookbook(p).filter((r) => !exclusion(r, p));
+  const rules = settingsFor(p, start);
+  let remaining = rules.budget;
+  const options = cookbook(p).filter((r) => !exclusion(r, p, start));
   for (const day of days) {
     const { people, limit, special } = logistics(p, events, [], day);
     if (!people) continue;
@@ -213,7 +215,7 @@ export function fill(
         (s === "Mittag" && special?.lunch)
       )
         continue;
-      const max = s === "Abend" ? limit : Math.min(p.settings.minutes, s === "Mittag" ? 45 : 15);
+      const max = s === "Abend" ? limit : Math.min(rules.minutes, s === "Mittag" ? 45 : 15);
       const tomorrow = shift(day, 1);
       const next = logistics(p, events, [], tomorrow);
       const prep =
