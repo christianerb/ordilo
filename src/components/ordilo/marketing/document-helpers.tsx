@@ -1,3 +1,4 @@
+import { subscriptionRows, noticeInput } from "@/lib/schemas/guide-helpers";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { SignupLink } from "./signup-link";
@@ -11,14 +12,9 @@ const money = new Intl.NumberFormat("de-DE", {
 
 export function Fees() {
   const [rows, setRows] = useState([{ amount: "", annual: false }]);
-  const valid = rows.every(
-    (row) => !row.amount || /^\d{1,7}([.,]\d{1,2})?$/.test(row.amount),
-  );
-  const cents = rows.reduce(
-    (sum, row) =>
-      sum +
-      Math.round(Number(row.amount.replace(",", ".")) * 100) *
-        (row.annual ? 1 : 12),
+  const parsed = subscriptionRows.safeParse(rows);
+  const cents = parsed.data?.reduce(
+    (sum, row) => sum + row.amount * (row.annual ? 1 : 12),
     0,
   );
   return (
@@ -73,7 +69,7 @@ export function Fees() {
         Abo hinzufügen
       </Button>
       <p role="status" className="font-semibold">
-        {valid
+        {cents !== undefined
           ? money.format(cents / 100) +
             " pro Jahr · im Schnitt " +
             money.format(cents / 1200) +
@@ -86,14 +82,10 @@ export function Fees() {
 
 // Only count explicit calendar days. Never approximate contractual months.
 export function noticeDate(end: string, days: string) {
-  if (!/^[1-9]\d{0,2}$/.test(days) || !/^\d{4}-\d{2}-\d{2}$/.test(end)) return;
-  const date = new Date(end + "T00:00:00Z");
-  if (
-    !Number.isFinite(date.getTime()) ||
-    date.toISOString().slice(0, 10) !== end
-  )
-    return;
-  date.setUTCDate(date.getUTCDate() - Number(days));
+  const parsed = noticeInput.safeParse({ end, days });
+  if (!parsed.success) return;
+  const date = new Date(parsed.data.end + "T00:00:00Z");
+  date.setUTCDate(date.getUTCDate() - parsed.data.days);
   return date.toLocaleDateString("de-DE", {
     timeZone: "UTC",
     dateStyle: "long",
