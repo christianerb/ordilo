@@ -518,16 +518,19 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
             return await familyPlannerReply(client, config, job, auth, msg, transcribed, tool) ?? stale;
           }
           if (!profilesAllowed(job.binding, msg.to)) return stale;
-          if (transcribed) return reply("Bitte schick mir die Anfrage oder die Abmeldung als Text, damit ich keine Namen verwechsle.");
           if (tool.kind === "daycareDraft") {
             const { daycarePreview } = await import("./daycare");
-            return daycarePreview(client, config, job, auth, msg, tool.input);
+            return daycarePreview(client, config, job, auth, msg, tool.input, transcribed);
           }
           const store = memoryStore(client, config, job, auth);
           const { action, person, excerpt } = tool.input;
           if (action === "list") return store.handle({ kind: "familyRequest", action }, msg.to);
           if (!person || !mentionsName(msg.text, person) || !excerpt || !msg.text.includes(excerpt))
             return reply("Wen soll ich was fragen? Nenn mir bitte den Namen und deine Frage.");
+          if (transcribed) {
+            const { previewRequest } = await import("./spoken-request");
+            return previewRequest(client, config, job, auth, msg, person, excerpt);
+          }
           return store.handle({ kind: "familyRequest", action, name: person, text: excerpt }, msg.to);
         }
         if (answer?.proactiveCommand) {

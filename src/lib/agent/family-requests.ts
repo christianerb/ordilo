@@ -75,7 +75,7 @@ export function editRequests(memory: Memory, cmd: NonNullable<ReturnType<typeof 
     const id = crypto.randomUUID().slice(0, 8);
     if (all.some(r => r.id === id)) return stale;
     const entry = { id, from: { actor: graph.actor, member: self[0].id }, to, text: cmd.text, created: now.toISOString() };
-    return { text: "Die Anfrage an " + result.member.name.slice(0, 70) + " ist für 14 Tage gespeichert. Noch keine Zusage. Eine direkte Nachricht ist nur mit aktiven Familienhinweisen außerhalb der Ruhezeit möglich.",
+    return { text: "Die Anfrage an " + result.member.name.slice(0, 70) + " ist für 14 Tage gespeichert. Noch keine Zusage.",
       next: { ...memory, requests: [...all, entry] } };
   }
   if (cmd.action === "list") {

@@ -67,9 +67,12 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
   if (/^(hilfe|support)[?!.]?$/i.test(msg.text)) return info("Schreib „Offene Aufgaben“ oder „Stopp“ zum Trennen. Hilfe bekommst du bei info@ordilo.de.");
   if (msg.command === "stop") return info("WhatsApp ist getrennt.");
   if (msg.command === "pair" && job.binding && !auth) {
-    return info("Prüfe deine Nummer unter „Verbindungen“ und gib den Zugriff dort frei: " + settingsUrl + "\nMit Lesefreigabe und KI-Einwilligung kann Ordilo auch Familienprofile, Termine und Dokumente lesen und sich Infos für deine Familie merken. PDFs und Fotos werden dann automatisch für eure Familie abgelegt. Gib den Zugriff nur frei, wenn du das möchtest. https://ordilo.de/datenschutz");
+    const { pairingChoice } = await import("./nudge-choice");
+    return pairingChoice(config, job.binding, msg.to, "Prüfe deine Nummer unter „Verbindungen“ und gib den Zugriff dort frei: " + settingsUrl + "\nMit Lesefreigabe und KI-Einwilligung kann Ordilo auch Familienprofile, Termine und Dokumente lesen und sich Infos für deine Familie merken. PDFs und Fotos werden dann automatisch für eure Familie abgelegt. Gib den Zugriff nur frei, wenn du das möchtest. https://ordilo.de/datenschutz");
   }
   if (!job.binding || !auth) {
+    if (msg.button?.startsWith("nudge-choice:"))
+      return info("Bitte gib WhatsApp zuerst unter „Verbindungen“ in Ordilo frei und tippe dann noch einmal auf deine Auswahl.");
     return info("Hallo! Zum Kennenlernen schreib „" + greeting + "“ oder verbinde dein Konto. Schick persönliche Infos bitte erst nach der Freigabe. " + settingsUrl);
   }
   if (job.binding && msg.to) {
@@ -77,6 +80,14 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
     await touchProactiveInbound(client, config, job.binding, msg.to, job.received_at);
   }
   if (msg.command === "button" && !job.research_parent) {
+    if (msg.button?.startsWith("nudge-choice:")) {
+      const { answerChoice } = await import("./nudge-choice");
+      return answerChoice(client, config, { ...job, binding: job.binding }, msg);
+    }
+    if (msg.button?.startsWith("spoken-request:")) {
+      const { decideRequest } = await import("./spoken-request");
+      return decideRequest(client, config, { ...job, binding: job.binding }, auth, msg);
+    }
     if (msg.button?.startsWith("daycare:")) {
       const { decideDaycare } = await import("./daycare");
       return decideDaycare(client, config, { ...job, binding: job.binding }, auth, msg);
@@ -287,6 +298,7 @@ export async function deliverWhatsAppMessage(
   to: string,
   response: Reply,
   attempt?: number,
+  deliveryTicket?: string,
 ): Promise<{ ok: true; sentDigest: string } | { ok: false; outsideWindow: boolean; uncertain?: boolean }> {
   let status: number | null = null;
   try {
@@ -322,7 +334,7 @@ export async function deliverWhatsAppMessage(
     const result = await fetch(`https://graph.facebook.com/${config.version}/${config.phoneId}/messages`, {
       method: "POST", redirect: "error", signal: AbortSignal.timeout(8000),
       headers: { Authorization: "Bearer " + config.access, "Content-Type": "application/json" },
-      body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to, ...messagePayload }),
+      body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to, ...messagePayload, biz_opaque_callback_data: deliveryTicket }),
     });
     status = result.status;
     const body: unknown = await result.json().catch((err: unknown) => {
@@ -515,6 +527,14 @@ async function processJob(client: Backend, config: Config, job: Job) {
         !await placesAllowed(client, job, output.to))) return drop("authorization");
     if (output.sourceRead && (!output.private || !output.personalLookup || !output.expires ||
         !await sourceStillLinked(client, job, output.to, output.sourceRead))) return drop("authorization");
+    if (output.partnerNotice) {
+      if (!job.binding || !recipient?.scopes.includes("tasks.read")) return drop("authorization");
+      const consent = await client.rpc("wa_memory_read", { job: job.id, claim: job.lease });
+      if (consent.error || !consent.data) return drop("consent");
+      const { deliveryStatus, statusText } = await import("./partner");
+      const { ticket, name } = output.partnerNotice;
+      output.text += "\n" + await deliveryStatus(client, ticket, job.binding, name).catch(() => statusText(null, name));
+    }
     if (output.permissionStatus) {
       const current = await authority(client, job);
       if (!job.binding || !current) return drop("authorization");

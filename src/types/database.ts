@@ -153,6 +153,16 @@ export type Database = {
         Update: { sealed: string };
         Relationships: [];
       };
+      wa_partner_outbox: {
+        Row: {
+          ticket: string; origin: string; destination: string | null; recipient_digest: string | null;
+          state: "waiting" | "sending" | "accepted" | "delivered" | "failed" | "unknown";
+          template: boolean; sent_digest: string | null; created_at: string; due: string; report: boolean;
+        };
+        Update: Partial<Database["public"]["Tables"]["wa_partner_outbox"]["Row"]>;
+        Insert: never;
+        Relationships: [];
+      };
       wa_jobs: {
         Row: {
           id: number; binding: string | null; phase: string; event_key: string;
@@ -1999,6 +2009,12 @@ export type Database = {
       wa_defer_learning: { Args: { job: number; claim: string }; Returns: boolean };
       wa_complete_learning: { Args: {job:number; claim:string; cipher:string|null; family_cipher?:string|null}; Returns:boolean };
       wa_memory_read: { Args: { job: number; claim: string }; Returns: { learning_pending?: boolean; revision: string | null; context_revision?: string | null; sealed: string | null; family_revision?: string | null; family_context_revision?: string | null; family_sealed?: string | null } | null };
+      wa_partner_save: { Args: {
+        job: number; claim: string; expected: string | null; sealed_value: string | null; content: string;
+        expected_family: string | null; family_sealed: string; target: string; ticket_key: string; asking: boolean;
+      }; Returns: boolean };
+      wa_partner_claim: { Args: { ticket_key: string; reporting: boolean; cipher: string; version_at: string; use_template: boolean }; Returns: boolean };
+      wa_partner_receipt: { Args: { ticket_key: string; recipient: string; sent: string; delivered: boolean }; Returns: boolean };
       wa_memory_save: { Args: { job: number; claim: string; expected: string | null; sealed_value: string | null; content: string; expected_family?: string | null; family_sealed?: string | null; update_family?: boolean }; Returns: boolean };
       wa_revise: { Args: { job: number; claim: string; source_key: string; patch: Record<string, unknown>; reply_to?: string }; Returns: Record<string, unknown> | null };
       wa_agent_context: { Args: { job: number; claim: string; reply_to?: string }; Returns: { source: string; sealed: string } | null };

@@ -27,9 +27,14 @@ export const exchange = z.strictObject({
 export type Exchange = z.infer<typeof exchange>;
 
 export const references = z.strictObject({
+  spokenRequest: z.strictObject({
+    member: z.uuid(), actor: z.uuid(), name: z.string().max(70), text: z.string().max(160), expires: z.iso.datetime(),
+  }).optional(),
   absence: z.strictObject({
     member: z.uuid(), child: z.string().min(1).max(70), day: z.iso.date(),
-    contact: z.uuid(), email: z.email(), expires: z.iso.datetime(), body: z.string().max(400),
+    contact: z.uuid(), facility: z.string().max(86), email: z.email(), expires: z.iso.datetime(),
+    stage: z.enum(["attendance", "send"]), body: z.string().max(400).optional(),
+    parent: z.string().max(86), sender: z.uuid(), replyTo: z.email(),
   }).optional(),
   capture: z.array(z.string().min(1).max(1500)).min(1).max(24).optional(),
   fileQuery: z.strictObject({

@@ -1,0 +1,63 @@
+import "server-only";
+import { editRequests } from "@/lib/agent/family-requests";
+import { resolveFamilyAssignee } from "@/lib/agent/family-names";
+import { digest, equals, type Config } from "./config";
+import { readSpokenRequest } from "./context";
+import { loadFamily, profilesAllowed } from "./family";
+import { memoryStore } from "./memory";
+import type { Inbound, Reply } from "./messages";
+
+type Args = Parameters<typeof memoryStore>;
+const stale: Reply = { private: true, personalLookup: true, text: "Diese Anfrage ist nicht mehr aktuell. Ich habe niemanden gefragt." };
+const token = (config: Config, event: string, yes: boolean) =>
+  "spoken-request:" + digest(config, "spoken-request", JSON.stringify([event, yes]));
+
+export async function previewRequest(client: Args[0], config: Config, job: Args[2], auth: Args[3],
+  msg: Inbound, name: string, text: string): Promise<Reply> {
+  if (!auth.scopes.includes("tasks.propose") || !auth.scopes.includes("tasks.read") || msg.forwarded ||
+      msg.part || msg.context || msg.run || msg.afterFile || !profilesAllowed(job.binding, msg.to)) return stale;
+  const consent = await client.rpc("wa_memory_read", { job: job.id, claim: job.lease });
+  if (consent.error || !consent.data) return stale;
+  const family = await loadFamily(client, config, job.binding, msg.to, auth);
+  if (!family) return stale;
+  const candidate = editRequests({ version: 1, notes: [] }, { kind: "familyRequest", action: "ask", name, text },
+    new Date(), family.graph);
+  const target = candidate.next?.requests?.[0]?.to;
+  if (!target) return { ...stale, text: candidate.text };
+  const fullName = family.graph.members.find(m => m.id === target.member)?.name;
+  if (!fullName || fullName.length > 70) return stale;
+  const expires = new Date(Date.now() + 600000).toISOString();
+  return {
+    private: true, personalLookup: true, conversational: true, expires,
+    memoryRevision: consent.data.revision ?? undefined, familyRevision: family.revision,
+    text: "Soll ich " + fullName + " wirklich fragen?\n„" + text + "“\nIch habe noch nichts verschickt.",
+    buttons: [{ id: token(config, job.event_key, true), title: "Ja, so fragen" },
+      { id: token(config, job.event_key, false), title: "Verwerfen" }],
+    refs: { visible: [], more: false, filter: { match: null, from: null, through: null },
+      spokenRequest: { ...target, name: fullName, text, expires } },
+  };
+}
+
+export async function decideRequest(client: Args[0], config: Config, job: Args[2], auth: Args[3],
+  msg: Inbound): Promise<Reply | null> {
+  if (msg.command !== "button" || !msg.context || !msg.button || msg.forwarded || msg.run || msg.part ||
+      msg.afterFile || !auth.scopes.includes("tasks.propose") || !auth.scopes.includes("tasks.read") ||
+      !profilesAllowed(job.binding, msg.to)) return stale;
+  const lease = { job: job.id, claim: job.lease };
+  const [quoted, latest] = await Promise.all([
+    client.rpc("wa_agent_context", { ...lease, reply_to: digest(config, "sent", msg.context) }),
+    client.rpc("wa_agent_context", lease),
+  ]);
+  if (quoted.error || latest.error || !quoted.data || quoted.data.source !== latest.data?.source) return stale;
+  const draft = readSpokenRequest(config, job.binding, auth, quoted.data);
+  if (!draft || Date.parse(draft.expires) <= Date.now()) return stale;
+  if (equals(msg.button, token(config, quoted.data.source, false))) return { ...stale, text: "Verworfen. Ich habe niemanden gefragt." };
+  if (!equals(msg.button, token(config, quoted.data.source, true))) return stale;
+  const family = await loadFamily(client, config, job.binding, msg.to, auth);
+  const consent = await client.rpc("wa_memory_read", lease);
+  if (!family || consent.error || !consent.data) return stale;
+  const target = resolveFamilyAssignee(draft.name, family.graph.members);
+  if (target.status !== "matched" || target.member.id !== draft.member || target.member.linked_user_id !== draft.actor) return stale;
+  return memoryStore(client, config, job, auth).handle({ kind: "familyRequest", action: "ask", name: draft.name,
+    text: draft.text }, msg.to, undefined, "", { graph: family.revision, memory: consent.data.revision });
+}

@@ -4,7 +4,7 @@ import type { Context } from "./actions";
 import { suggestMeals } from "./alternatives";
 import { type Planner, WeekError, settingsFor, weekDays, norm } from "./model";
 import { logistics } from "./plan";
-import { product } from "./food";
+import { product, quantity } from "./food";
 import { claim } from "./household";
 import { shopping } from "./shopping";
 import { plain, type Intent } from "./groceries";
@@ -41,8 +41,14 @@ export function toolIntent(p: Planner, c: Context, tool: WeekTool, current: stri
     return matches[0];
   });
   if (action === "bought") {
-    if (rows.some((r,i) => r.amount !== items[i].amount || r.unit !== items[i].unit))
+    if (rows.some((r,i) => r.amount !== items[i].amount || r.unit !== items[i].unit)) {
+      if (rows.length === 1) return {
+        view: "shopping", only: true,
+        note: "Ihr braucht noch " + quantity(rows[0]) + ". Soll ich die ganze Menge abhaken?",
+        choices: [["Alles davon", "buy " + cart.indexOf(rows[0])], ["Liste zeigen", "shopping"]],
+      };
       throw new WeekError("Bitte prüfe die offenen Mengen. Ich habe noch nichts abgehakt.");
+    }
     return { view: "shopping", cmd: { type: "buy", items: rows.map(plain) } };
   }
   return { view: "shopping", cmd: { type: "claim", keys: rows.map(r => r.key), release: action === "release" } };
