@@ -42,6 +42,7 @@ function makeClient(opts: {
   facts?: FakeFact[];
   lexical?: { document_id: string; score: number }[];
   consent?: boolean;
+  period?: string[];
   vectors?: { document_id: string; score: number; excerpt: string }[];
 }) {
   const docs = opts.docs ?? [];
@@ -51,6 +52,7 @@ function makeClient(opts: {
 
   const rpc = vi.fn((name: string) => {
     const read = async () => {
+      if (name === "wa_archive_year") return { data: opts.period ?? [], error: null };
       if (name === "wa_document_matches") return { data: opts.vectors ?? [], error: null };
       if (name === "wa_memory_read") {
         return consent ? { data: { revision: randomUUID() }, error: null } : { data: null, error: null };
@@ -266,5 +268,34 @@ describe("selected-archive default-on family document search", () => {
     const client = makeClient({ docs, vectors });
     expect((await searchFamilyArchive(client, job, owner, "Klassenfahrt")).documents).toEqual([]);
     expect((await archiveSearch(client, job, owner, "Archiv, Klassenfahrt"))?.archiveDoc).toBeUndefined();
+  });
+
+  it("applies an explicit family year before both lexical and semantic search", async () => {
+    const base = { family_id: family, status: "confirmed", document_type: "letter",
+      title: "Schulpost", summary: null, secret: null };
+    const recent = { ...base, id: randomUUID(), ocr_text: "Neue Rechnung für die Klassenfahrt" };
+    const old = { ...base, id: randomUUID(), ocr_text: "Alte Überweisung für die Schulfahrt" };
+    const client = makeClient({ docs: [recent, old], period: [old.id],
+      lexical: [{ document_id: recent.id, score: 1 }],
+      vectors: [recent, old].map(d => ({ document_id: d.id, score: 0.9, excerpt: d.ocr_text })) });
+    const answer = await archiveSearch(client, job, owner, "Haben wir noch die Rechnung für die Klassenfahrt von 2019?");
+    expect(answer?.archiveDoc).toBe(old.id);
+    expect(answer?.text).toContain("Alte Überweisung");
+    expect(answer?.fileRef).toBeUndefined();
+    expect(client.rpc).toHaveBeenCalledWith("wa_document_matches", expect.objectContaining({ allowed: [old.id] }));
+    expect(await archiveSearch(client, job, owner, "Haben wir die Rechnung bezahlt?")).toBeUndefined();
+    expect(await archiveSearch(client, job, owner, "Zeig mir meine Rechnung")).toBeUndefined();
+    const missing = makeClient({ docs: [recent], period: [] });
+    expect((await archiveSearch(missing, job, owner, "Suche im Archiv nach Rechnung von 2016"))?.text).toContain("2016");
+    expect(missing.from).not.toHaveBeenCalled();
+  });
+
+  it("checks a saved quote against current corrections before sending it", async () => {
+    const doc = { id: randomUUID(), family_id: family, status: "confirmed", document_type: "letter",
+      title: "Schulpost", summary: null, secret: null, ocr_text: "Der Elternabend ist Dienstag.",
+      corrections_text: "Der Elternabend ist Mittwoch." };
+    const client = makeClient({ docs: [doc] });
+    expect(await archiveAllowed(client, job, owner, doc.id, "„Der Elternabend ist Dienstag.“")).toBe(false);
+    expect((await archiveSearch(client, job, owner, "Archiv, Elternabend"))?.text).toContain("Mittwoch");
   });
 });

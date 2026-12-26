@@ -583,6 +583,7 @@ async function processJob(client: Backend, config: Config, job: Job) {
       const current = await authority(client, job);
       if (!current || !job.binding || !await archiveAllowed(client, { ...job, binding: job.binding }, current,
         output.archiveDoc, output.text, output.archiveMember)) return drop("archive");
+      if (!output.archiveMember) output.text += "\nIm Familienarchiv öffnen https://ordilo.de/dokumente?doc=" + output.archiveDoc;
     }
     if (output.statusFile) {
       const status = await client.rpc("wa_file_status_allowed", { job: job.id, claim: job.lease, doc: output.statusFile });
