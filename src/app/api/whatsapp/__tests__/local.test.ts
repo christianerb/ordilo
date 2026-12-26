@@ -1063,6 +1063,11 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
     expect(replies.at(-1)?.text?.body).toContain("keinen weiteren");
     await ask("Suche im Archiv nach Schulveranstaltung");
     expect(replies.at(-1)?.text?.body).toContain("19 Uhr");
+    expect(replies.at(-1)?.text?.body).toContain("https://ordilo.de/dokumente?doc=" + file.data.id);
+    await ask("Suche im Archiv nach Schulveranstaltung von 2018");
+    expect(replies.at(-1)?.text?.body).toContain("kein freigegebenes Dokument");
+    await ask("Suche im Archiv nach Schulveranstaltung von 2019");
+    expect(replies.at(-1)?.text?.body).toContain("19 Uhr");
     await ask("Archiv, wann beginnt der Elternabend?");
     expect(replies.at(-1)?.text?.body).toContain("19 Uhr");
     const secondDoc = await admin.from("documents").insert({ family_id: family, uploaded_by: actor,

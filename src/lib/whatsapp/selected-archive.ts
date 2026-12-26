@@ -3,6 +3,7 @@ import { containsTerms, uniqueDocumentLine, type FamilyDocument } from "@/lib/ag
 import { resolveSubject } from "@/lib/agent/family-path";
 import { redactPII, redactSecretsForStorage } from "@/lib/ai/pii-redact";
 import { cleanOcrForEmbedding } from "@/lib/ai/embeddings";
+import { yearClue } from "./file-search";
 import { similarDocuments } from "./document-recall";
 import { loadFamily } from "./family";
 import type { Config } from "./config";
@@ -69,7 +70,6 @@ export function archiveEnabled(binding: string) {
 function docBody(doc: Pick<EligibleDoc, "ocr_text" | "corrections_text">) {
   const corrected = doc.corrections_text?.trim();
   const ocr = doc.ocr_text?.trim();
-  if (corrected && ocr && corrected !== ocr) return `${corrected}\n${ocr}`;
   return corrected || ocr || "";
 }
 
@@ -190,11 +190,13 @@ function rankDocument(doc: EligibleDoc, terms: string[], lexScore: number, facts
   return score;
 }
 
-async function archiveVectors(client: Client, job: Job, owner: Owner, query: string) {
+async function archiveVectors(client: Client, job: Job, owner: Owner, query: string, period?: string[]) {
   const allow = configuredArchiveIds();
   if (!allow.valid || !archiveEnabled(job.binding) || !owner.scopes.includes("tasks.read")) return [];
-  return similarDocuments(client, job, owner.actor, query,
-    { personal: false, allowed: allow.restricted ? allow.ids : null });
+  const allowed = period ? period.filter(id => !allow.restricted || allow.ids.includes(id)) :
+    allow.restricted ? allow.ids : null;
+  if (allowed && !allowed.length) return [];
+  return similarDocuments(client, job, owner.actor, query, { personal: false, allowed });
 }
 
 function verifiedExcerpt(doc: EligibleDoc, excerpt: string | null | undefined) {
@@ -276,41 +278,59 @@ export async function searchFamilyArchive(
 
 export async function archiveSearch(client: Client, job: Job, owner: Owner, input: string): Promise<Reply | undefined> {
   const match = /^(?:suche? (?:in meinem |in unserem |im )?archiv nach |archiv[,:] )(.{1,160})$/iu.exec(input);
-  if (!match) return;
+  const shared = /^(?:haben wir (?:noch )?(?:die |den |das )?|(?:wo ist|hast du noch|zeig mir) unser(?:e[nr]?)? )(?:(?:alte[nr]?|damalige[nr]?) )?((?:rechnung|mietvertrag|vertrag|police|bescheid|steuerbescheid|zeugnis|urkunde|kaufvertrag|brief|elternbrief|beleg|quittung|schulbrief|dokument|pdf)\b.{0,125})$/iu.exec(input);
+  if (!match && (!shared || /(?:bezahlt|überwiesen|unterschrieben|gekündigt|erledigt|gelöscht|abgeschickt|bekommen|eingereicht|erhalten|verschickt|beantragt)/iu.test(input))) return;
+  const raw = (match?.[1] ?? shared?.[1] ?? "").trim().replace(/[?!.]+$/u, "");
   const reply = (text: string) => ({ private: true, fileSearch: true, text });
   if (!archiveEnabled(job.binding)) return reply("Dein Archiv ist für diesen Chat gesperrt.");
   if (!owner.scopes.includes("tasks.read")) return reply("Bitte prüfe deine Freigaben in Ordilo.");
-  const terms = extractTerms(match[1]);
+  const clue = yearClue(raw);
+  const query = clue?.term ?? raw;
+  const terms = extractTerms(query);
+  if (!terms.length && (shared || clue) && query.length >= 3) terms.push(query.toLowerCase());
   if (!terms.length) return reply("Nenn mir ein Stichwort aus dem Dokument.");
 
-  const lexScores = await lexicalCandidates(client, owner.family, match[1]);
-  const lexIds = [...lexScores.keys()];
+  let period: string[] | undefined;
+  if (clue) {
+    const allow = configuredArchiveIds();
+    const found = await client.rpc("wa_archive_year", {
+      job: job.id, claim: job.lease, target_year: clue.year, sent_only: clue.sentOnly,
+      allowed: allow.restricted ? allow.ids : null,
+    });
+    if (found.error || !found.data) return reply("Ich konnte das Jahr gerade nicht prüfen.");
+    if (!found.data.length) return reply("Für " + clue.year + " finde ich dazu kein freigegebenes Dokument.");
+    period = found.data;
+  }
+  const inPeriod = (id: string) => !period || period.includes(id);
+  const lexScores = await lexicalCandidates(client, owner.family, query);
+  const lexIds = [...lexScores.keys()].filter(inPeriod);
   const [lexDocs, recentDocs] = await Promise.all([
     lexIds.length ? eligible(client, job, owner, lexIds) : Promise.resolve([]),
-    eligible(client, job, owner),
+    eligible(client, job, owner, period?.slice(0, 50)),
   ]);
   const merged = new Map<string, EligibleDoc>();
   for (const doc of [...lexDocs, ...recentDocs]) merged.set(doc.id, doc);
 
   for (const doc of merged.values()) {
+    if (!inPeriod(doc.id)) continue;
     const body = docBody(doc);
     if (!body) continue;
-    const choices = passages([{ page_number: null, ocr_markdown: body.slice(0, 100000) }], match[1]);
+    const choices = passages([{ page_number: null, ocr_markdown: body.slice(0, 100000) }], query);
     const hit = choices.find(line =>
       terms.every(word => line.text.toLowerCase().match(/[\p{L}\d]+/gu)?.includes(word)) &&
       (body.includes(line.text) || mask(body).includes(line.text)),
     );
     if (hit) return { ...reply(quote(hit.text)), archiveDoc: doc.id };
   }
-  const similar = await archiveVectors(client, job, owner, match[1]);
+  const similar = await archiveVectors(client, job, owner, query, period);
   if (similar.length) {
     const docs = await eligible(client, job, owner, similar.flatMap(hit => hit.document_id ?? []));
     for (const hit of similar) {
       const doc = docs.find(item => item.id === hit.document_id);
-      if (!doc) continue;
+      if (!doc || !inPeriod(doc.id)) continue;
       const body = verifiedExcerpt(doc, hit.excerpt);
       if (!body) continue;
-      const line = passages([{ page_number: null, ocr_markdown: body }], match[1])
+      const line = passages([{ page_number: null, ocr_markdown: body }], query)
         .find(item => body.includes(item.text) || mask(body).includes(item.text));
       if (line) return { ...reply(quote(line.text)), archiveDoc: doc.id };
     }

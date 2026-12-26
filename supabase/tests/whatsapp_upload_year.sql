@@ -37,7 +37,20 @@ begin
   assert public.wa_upload_year(n,l,2021,false)='{}';
   assert public.wa_upload_year(n,gen_random_uuid(),2024,true)='{}';
   assert not has_function_privilege('authenticated','public.wa_upload_year(bigint,uuid,integer,boolean)','execute');
+  assert not has_function_privilege('authenticated','public.wa_archive_year(bigint,uuid,integer,boolean,uuid[])','execute');
+  insert into public.documents(id,family_id,uploaded_by,status,ocr_text,title,document_type,file_url,created_at)
+    values(other,f,a,'confirmed',body,'Brief 2018','letter','browser.pdf','2020-05-01'),
+      (private_file,second_family,second_actor,'confirmed',body,'Brief 2018','letter','private.pdf','2020-05-01');
+  assert public.wa_archive_year(n,l,2018,false,null)=array[v,other];
+  assert public.wa_archive_year(n,l,2018,false,array[other,private_file])=array[other];
+  assert public.wa_archive_year(n,l,2020,true,null)=array[other];
+  assert public.wa_archive_year(n,l,2018,true,null)='{}';
+  assert public.wa_archive_year(n,l,2018,false,'{}')='{}';
+  assert public.wa_archive_year(n,gen_random_uuid(),2020,true,null)='{}';
+  update public.documents set document_type='credentials' where id=other;
+  assert public.wa_archive_year(n,l,2018,false,null)=array[v];
   update public.user_consents set ai_data_sharing='declined' where user_id=a;
+  assert public.wa_archive_year(n,l,2018,false,null)='{}';
   assert public.wa_upload_year(n,l,2024,false)='{}';
 end $$;
 rollback;
