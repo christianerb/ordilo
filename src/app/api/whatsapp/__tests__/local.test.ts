@@ -50,6 +50,14 @@ vi.mock("@/lib/analytics/api-usage", () => ({
       if (String(_url).endsWith("/responses")) expect(request.store).toBe(false);
       return modelFetch(_url,{...init,redirect:"error"});
     }
+    if (String(_url).endsWith("/embeddings")) {
+      const embedding = Array.from({ length: 1536 }, (_, index) =>
+        Number(index === (String(request.input).includes("Schulveranstaltung") ? 0 : 1)));
+      const value = request.encoding_format === "base64"
+        ? Buffer.from(Float32Array.from(embedding).buffer).toString("base64")
+        : embedding;
+      return Response.json({ object: "list", data: [{ object: "embedding", index: 0, embedding: value }] });
+    }
     expect(request.store).toBe(false);
     if (measuring) {
       if (String(_url) !== "https://api.openai.com/v1/responses" || request.model !== CHAT_MODEL)
@@ -822,8 +830,12 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
     vi.stubEnv("ORDILO_AGENT_LOOP", "1");
     await ask("Wann geht es los?", saved);
     expect(replies.at(-1)?.text?.body).toContain("antworte ich dir");
-    await admin.from("documents").update({ status: "analyzed", ocr_text: "Der Elternabend beginnt um 19 Uhr." })
-      .eq("family_id", family).select("id").single().throwOnError();
+    await admin.from("documents").update({ status: "analyzing" }).eq("id", uploaded.data.id).throwOnError();
+    const indexed = await admin.from("documents").update({ status: "analyzed", ocr_text: "Der Elternabend beginnt um 19 Uhr." })
+      .eq("id", uploaded.data.id).select("status").single().throwOnError();
+    expect(indexed.data.status).toBe("confirmed");
+    expect((await admin.from("processing_jobs").select("id").eq("document_id", uploaded.data.id)
+      .eq("job_type", "reindex").throwOnError()).data).toHaveLength(1);
     const beforeAnalysis = replies.length;
     await admin.rpc("wa_release_files").throwOnError();
     await drainWhatsApp(admin);
@@ -1028,6 +1040,14 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
     vi.stubEnv("ORDILO_AGENT_ARCHIVE_IDS", file.data.id);
     await admin.from("documents").update({ status: "confirmed", document_type: "letter",
       ocr_text: "Der Elternabend beginnt um 19 Uhr." }).eq("id", file.data.id).throwOnError();
+    await admin.from("document_embeddings").insert({
+      document_id: file.data.id, family_id: family, chunk_text: "Der Elternabend beginnt um 19 Uhr.",
+      embedding: JSON.stringify(Array.from({ length: 1536 }, (_, index) => Number(index === 0))),
+    }).throwOnError();
+    await ask("Suche in meinen Dateien nach Schulveranstaltung");
+    expect(replies.at(-1)?.text?.body).toContain("19 Uhr");
+    await ask("Suche im Archiv nach Schulveranstaltung");
+    expect(replies.at(-1)?.text?.body).toContain("19 Uhr");
     await ask("Archiv, wann beginnt der Elternabend?");
     expect(replies.at(-1)?.text?.body).toContain("19 Uhr");
     const secondDoc = await admin.from("documents").insert({ family_id: family, uploaded_by: actor,

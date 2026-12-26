@@ -9,6 +9,8 @@ import { withUsageScope } from "@/lib/analytics/api-usage";
 
 const selection = z.strictObject({ passage: z.number().int().nullable() });
 const mask = (text: string) => redactPII(redactSecretsForStorage(text));
+// Keep written German dates ("12. Mai") in a single verifiable quote.
+const sentenceBreak = /\n+|(?<=[.!?])(?!\s+(?:Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember)\b)\s+/iu;
 type Page = { page_number: number | null; ocr_markdown: string | null };
 
 // Only the selected original passage may leave the server as an answer.
@@ -16,7 +18,7 @@ type Page = { page_number: number | null; ocr_markdown: string | null };
 export function passages(pages: Page[], question: string) {
   return pages.flatMap(page =>
     mask(readableQuote(selectEvidenceWindow(page.ocr_markdown ?? "", question, 4000)))
-      .split(/\n+|(?<=[.!?])\s+/u)
+      .split(sentenceBreak)
       .map(line => line.replace(/[\p{Cf}\p{Cc}]/gu, " ").trim())
       .filter(line => line.length >= 8 && line.length <= 550 &&
         !/passwort|kennwort|zugangsdaten|\bpin\b|https?:|www\.|token|geheimcode/iu.test(line))

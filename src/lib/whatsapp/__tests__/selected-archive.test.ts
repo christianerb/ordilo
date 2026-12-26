@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { generateQueryEmbedding } from "@/lib/ai/embeddings";
 import type { createClient } from "@/lib/supabase/admin";
 import {
   archiveAllowed,
@@ -10,7 +11,11 @@ import {
   searchFamilyArchive,
 } from "../selected-archive";
 
-afterEach(() => vi.unstubAllEnvs());
+vi.mock("@/lib/ai/embeddings", async importOriginal => ({
+  ...await importOriginal<typeof import("@/lib/ai/embeddings")>(),
+  generateQueryEmbedding: vi.fn(async () => [0, 1]),
+}));
+afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks(); });
 
 type FakeDoc = {
   id: string;
@@ -37,20 +42,25 @@ function makeClient(opts: {
   facts?: FakeFact[];
   lexical?: { document_id: string; score: number }[];
   consent?: boolean;
+  vectors?: { document_id: string; score: number; excerpt: string }[];
 }) {
   const docs = opts.docs ?? [];
   const facts = opts.facts ?? [];
   const lexical = opts.lexical ?? [];
   const consent = opts.consent ?? true;
 
-  const rpc = vi.fn(async (name: string) => {
-    if (name === "wa_memory_read") {
-      return consent ? { data: { revision: randomUUID() }, error: null } : { data: null, error: null };
-    }
-    if (name === "lexical_search") {
-      return { data: lexical, error: null };
-    }
-    return { data: null, error: null };
+  const rpc = vi.fn((name: string) => {
+    const read = async () => {
+      if (name === "wa_document_matches") return { data: opts.vectors ?? [], error: null };
+      if (name === "wa_memory_read") {
+        return consent ? { data: { revision: randomUUID() }, error: null } : { data: null, error: null };
+      }
+      if (name === "lexical_search") {
+        return { data: lexical, error: null };
+      }
+      return { data: null, error: null };
+    };
+    return Object.assign(read(), { abortSignal: read });
   });
 
   const from = vi.fn((table: string) => {
@@ -226,5 +236,35 @@ describe("selected-archive default-on family document search", () => {
 
     const result = await searchFamilyArchive(client, job, owner, "Mietvertrag");
     expect(result).toEqual({ documents: [], totalMatches: 0 });
+    expect(generateQueryEmbedding).not.toHaveBeenCalled();
+  });
+
+  it("finds synonyms beyond the latest fifty documents with a live, quotable source", async () => {
+    const id = randomUUID();
+    const excerpt = "Die Überweisung für die Schulfahrt ist bis 12. Mai fällig.";
+    const doc = { id, family_id: family, status: "confirmed", document_type: "letter",
+      title: "Schulpost", summary: null, secret: null, ocr_text: excerpt + "\n![Logo](logo.png)\n\nSchulpost." };
+    const recent = Array.from({ length: 60 }, () => ({ ...doc, id: randomUUID(), ocr_text: "Unrelated" }));
+    const client = makeClient({ docs: [...recent, doc], vectors: [{ document_id: id, score: 0.8, excerpt: excerpt + "\n\nSchulpost." }] });
+    const result = await searchFamilyArchive(client, job, owner, "Klassenfahrt bezahlen");
+    expect(result.documents).toHaveLength(1);
+    expect(result.documents[0].passages).toContain(excerpt);
+    const reply = await archiveSearch(client, job, owner, "Archiv, Klassenfahrt bezahlen");
+    expect(reply).toMatchObject({ archiveDoc: id, text: "„" + excerpt + "“" });
+    expect(await archiveAllowed(client, job, owner, id, reply!.text)).toBe(true);
+    expect(generateQueryEmbedding).toHaveBeenCalled();
+  });
+
+  it("ignores stale, low-score, disallowed, secret and foreign vector matches", async () => {
+    const excerpt = "Die Überweisung ist bis 12. Mai fällig.";
+    const base = { family_id: family, status: "confirmed", document_type: "letter",
+      title: "Schulpost", summary: null, secret: null, ocr_text: excerpt };
+    const docs = [{ corrections_text: "Frist verlängert" }, { secret: "sealed" }, { document_type: "credentials" },
+      { family_id: randomUUID() }, { status: "analyzed" }, {}, {}].map(extra => ({ ...base, ...extra, id: randomUUID() }));
+    vi.stubEnv("ORDILO_AGENT_ARCHIVE_IDS", docs.slice(0, -1).map(d => d.id).join(","));
+    const vectors = docs.map((doc, i) => ({ document_id: doc.id, score: i === 5 ? 0.1 : 0.8, excerpt }));
+    const client = makeClient({ docs, vectors });
+    expect((await searchFamilyArchive(client, job, owner, "Klassenfahrt")).documents).toEqual([]);
+    expect((await archiveSearch(client, job, owner, "Archiv, Klassenfahrt"))?.archiveDoc).toBeUndefined();
   });
 });

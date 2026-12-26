@@ -142,7 +142,7 @@ export async function fileDialog(client: Client, config: Config, job: Job, auth:
       const { dialog } = await import("./dialog");
       return dialog(client,config,{ ...job, subject: job.subject },{ ...auth, scopes: auth.scopes },msg,undefined,true);
     }
-    if (wants || asksAboutFile) return reply("Schick mir die Datei oder antworte direkt auf meine Ablagebestätigung aus den letzten 24 Stunden.");
+    if (wants || asksAboutFile) return reply("Schick mir die Datei oder suche danach, etwa mit „Suche in meinen Dateien nach Elternabend“.");
     return;
   }
   if (action === "store" && data.source === job.event_key && data.document) return saved(data.document, searchable);

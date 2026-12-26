@@ -2,6 +2,8 @@ import { bindingFeatureEnabled, calendarReadEnabled } from "@/lib/agent/capabili
 import { containsTerms, uniqueDocumentLine, type FamilyDocument } from "@/lib/agent/family-document";
 import { resolveSubject } from "@/lib/agent/family-path";
 import { redactPII, redactSecretsForStorage } from "@/lib/ai/pii-redact";
+import { cleanOcrForEmbedding } from "@/lib/ai/embeddings";
+import { similarDocuments } from "./document-recall";
 import { loadFamily } from "./family";
 import type { Config } from "./config";
 import "server-only";
@@ -188,6 +190,23 @@ function rankDocument(doc: EligibleDoc, terms: string[], lexScore: number, facts
   return score;
 }
 
+async function archiveVectors(client: Client, job: Job, owner: Owner, query: string) {
+  const allow = configuredArchiveIds();
+  if (!allow.valid || !archiveEnabled(job.binding) || !owner.scopes.includes("tasks.read")) return [];
+  return similarDocuments(client, job, owner.actor, query,
+    { personal: false, allowed: allow.restricted ? allow.ids : null });
+}
+
+function verifiedExcerpt(doc: EligibleDoc, excerpt: string | null | undefined) {
+  // Corrections supersede stale OCR evidence from the vector index.
+  const source = doc.corrections_text?.trim() || doc.ocr_text;
+  if (!excerpt || !source) return;
+  if (source.includes(excerpt)) return excerpt;
+  if (!cleanOcrForEmbedding(source).includes(excerpt)) return;
+  // Only return unchanged source lines, never join text across a removed image.
+  return excerpt.split("\n").filter(line => source.includes(line)).join("\n");
+}
+
 export async function searchFamilyArchive(
   client: Client,
   job: Job,
@@ -201,13 +220,16 @@ export async function searchFamilyArchive(
   const terms = extractTerms(query);
   if (!terms.length) return { documents: [], totalMatches: 0 };
 
-  const lexScores = await lexicalCandidates(client, owner.family, query);
-  const lexIds = [...lexScores.keys()];
+  const [lexScores, similar] = await Promise.all([
+    lexicalCandidates(client, owner.family, query), archiveVectors(client, job, owner, query),
+  ]);
+  const vectors = new Map(similar.map(hit => [hit.document_id, hit]));
+  const candidateIds = [...new Set([...lexScores.keys(), ...similar.flatMap(hit => hit.document_id ?? [])])];
 
   // Always enforce eligible() post-filter; supplement with recent confirmed family docs
   // so titles, newly confirmed scans, and documents without embeddings are still found.
   const [lexDocs, recentDocs] = await Promise.all([
-    lexIds.length ? eligible(client, job, owner, lexIds) : Promise.resolve([]),
+    candidateIds.length ? eligible(client, job, owner, candidateIds) : Promise.resolve([]),
     eligible(client, job, owner),
   ]);
 
@@ -219,17 +241,20 @@ export async function searchFamilyArchive(
   const factsByDoc = await eligibleFacts(client, owner.family, pool.map(d => d.id));
 
   const ranked = pool
-    .map(doc => ({
-      doc,
-      facts: factsByDoc.get(doc.id) ?? [],
-      score: rankDocument(doc, terms, lexScores.get(doc.id) ?? 0, factsByDoc.get(doc.id) ?? []),
-    }))
+    .map(doc => {
+      const match = vectors.get(doc.id);
+      const excerpt = verifiedExcerpt(doc, match?.excerpt);
+      const facts = factsByDoc.get(doc.id) ?? [];
+      const score = rankDocument(doc, terms, lexScores.get(doc.id) ?? 0, facts)
+        + (excerpt ? 4 * (match?.score ?? 0) : 0);
+      return { doc, facts, score, excerpt };
+    })
     .filter(item => item.score > 0)
     .sort((a, b) => b.score - a.score);
 
   const hits: ArchiveSearchHit[] = [];
   for (const item of ranked.slice(0, 4)) {
-    const body = docBody(item.doc);
+    const body = item.excerpt ?? docBody(item.doc);
     const extracted = body
       ? passages([{ page_number: null, ocr_markdown: body.slice(0, 100000) }], query)
           .slice(0, 4)
@@ -254,6 +279,7 @@ export async function archiveSearch(client: Client, job: Job, owner: Owner, inpu
   if (!match) return;
   const reply = (text: string) => ({ private: true, fileSearch: true, text });
   if (!archiveEnabled(job.binding)) return reply("Dein Archiv ist für diesen Chat gesperrt.");
+  if (!owner.scopes.includes("tasks.read")) return reply("Bitte prüfe deine Freigaben in Ordilo.");
   const terms = extractTerms(match[1]);
   if (!terms.length) return reply("Nenn mir ein Stichwort aus dem Dokument.");
 
@@ -275,6 +301,19 @@ export async function archiveSearch(client: Client, job: Job, owner: Owner, inpu
       (body.includes(line.text) || mask(body).includes(line.text)),
     );
     if (hit) return { ...reply(quote(hit.text)), archiveDoc: doc.id };
+  }
+  const similar = await archiveVectors(client, job, owner, match[1]);
+  if (similar.length) {
+    const docs = await eligible(client, job, owner, similar.flatMap(hit => hit.document_id ?? []));
+    for (const hit of similar) {
+      const doc = docs.find(item => item.id === hit.document_id);
+      if (!doc) continue;
+      const body = verifiedExcerpt(doc, hit.excerpt);
+      if (!body) continue;
+      const line = passages([{ page_number: null, ocr_markdown: body }], match[1])
+        .find(item => body.includes(item.text) || mask(body).includes(item.text));
+      if (line) return { ...reply(quote(line.text)), archiveDoc: doc.id };
+    }
   }
   return reply("In den freigegebenen Dokumenten finde ich dazu keine eindeutige Stelle. Hast du ein anderes Stichwort?");
 }
