@@ -71,6 +71,9 @@ export async function transcribeNote(client: ReturnType<typeof createClient>, co
     }
     // Speech recognition must never silently change preferences or account state.
     const memory = memoryCommand(text);
+    if (memory?.kind === "privateNotes") {
+      return { error: "Ich habe nichts mit der Familie geteilt. Für eine private Notiz schreib mir „Privat: …“ als Text." };
+    }
     if ((memory && memory.kind !== "shopping" && memory.kind !== "profiles" && memory.kind !== "lookup" && memory.kind !== "family" && memory.kind !== "resume" && memory.kind !== "topics") || /^(?:stopp?|ordilo\s+[\w-]{32})[.!?]?$/i.test(text)) {
       return { error: "Schreib mir das bitte als Text, damit ich nichts falsch verstehe." };
     }
