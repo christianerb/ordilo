@@ -3,8 +3,8 @@ import { LandingPage } from "./landing-page";
 import { publicMetadata } from "@/lib/marketing";
 
 export const metadata: Metadata = publicMetadata(
-  "Ordilo – Familienalltag organisieren per WhatsApp",
-  "Ordilo merkt sich Familieninfos, erinnert an Aufgaben und sucht im Internet nach Ausflugsideen. Schick Fotos, PDFs und Sprachnachrichten einfach per WhatsApp.",
+  "Ordilo – Eure Familienhilfe in WhatsApp",
+  "Weniger Mental Load im Familienalltag. Ordilo merkt sich in WhatsApp eure Pläne, erinnert an Aufgaben und sucht im Internet nach Ideen fürs Wochenende.",
   "/",
 );
 

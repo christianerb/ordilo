@@ -5,6 +5,7 @@ import {
   ArrowRight,
   BellRing,
   FileText,
+  CalendarClock,
   Search,
   Sunrise,
   Backpack,
@@ -25,6 +26,19 @@ const examples = [
     note: "Mit deiner Freigabe kann sich Ordilo solche Infos für eure Familie merken. Frag im Chat „Was hast du dir gemerkt?“",
     guide: "familienwissen-whatsapp",
     link: "Was sich Ordilo merkt und wie du es änderst",
+  },
+  {
+    label: "Mitdenken",
+    icon: CalendarClock,
+    message: "Hinweise an",
+    reply:
+      "Alles klar! Ich melde mich, falls sich Termine überschneiden oder am Nachmittag noch Aufgaben für heute offen sind.",
+    next: "Später am Nachmittag",
+    laterReply:
+      "Für heute ist noch eine Aufgabe offen. Denk an die Unterschrift für Mias Klassenfahrt.",
+    note: "Ordilo schickt dir höchstens einen solchen Hinweis am Tag und hält eure Ruhezeiten ein. Mit „Hinweise aus“ beendest du sie.",
+    guide: "mental-load-familie",
+    link: "So teilt ihr die Denkarbeit in der Familie",
   },
   {
     label: "Ideen finden",
@@ -93,11 +107,12 @@ export function AgentDemo() {
           id="whatsapp-heading"
           className="text-3xl font-semibold leading-tight tracking-[-0.03em] text-[var(--petrol-darker)] sm:text-5xl"
         >
-          Ein Chat für euren Familienalltag.
+          Weniger im Kopf behalten.
         </h2>
         <p className="mt-4 max-w-md text-lg leading-relaxed">
-          Probier aus, wie Ordilo etwas wiederfindet, dich erinnert oder dir
-          morgens von selbst schreibt.
+          Ein Foto vom Schulbrief, eine PDF oder eine Sprachnachricht reichen.
+          Ordilo hilft im Chat weiter und sucht für euch auch im Internet.
+          Probier die Beispiele aus.
         </p>
         <div
           role="group"

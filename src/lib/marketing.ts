@@ -6,7 +6,7 @@ export const APP_STORE_URL =
 
 export const DEFAULT_OG_IMAGE = {
   url: `${SITE_URL}/opengraph-image`,
-  alt: "Ordilo – Familienalltag organisieren per WhatsApp",
+  alt: "Ordilo – Eure Familienhilfe in WhatsApp",
 };
 
 export function publicMetadata(
@@ -71,7 +71,7 @@ export const publisher = {
   logo: `${SITE_URL}/icons/icon-512.png`,
   email: "info@ordilo.de",
   description:
-    "Ordilo hilft Familien, ihren Alltag per WhatsApp zu organisieren. Ordilo merkt sich Familieninfos, beantwortet Fragen zu Dokumenten und erinnert an Aufgaben und Fristen.",
+    "Ordilo ist eine digitale Familienhilfe in WhatsApp. Ordilo merkt sich Familieninfos, beantwortet Fragen zu Dokumenten und erinnert an Aufgaben und Fristen.",
   founder: { "@id": founder["@id"] },
   address: {
     "@type": "PostalAddress",
@@ -162,7 +162,7 @@ export const softwareApplication = {
   installUrl: APP_STORE_URL,
   publisher: { "@id": publisher["@id"] },
   description:
-    "Ordilo hilft Familien, ihren Alltag per WhatsApp zu organisieren. Ordilo merkt sich Familieninfos, beantwortet Fragen zu Dokumenten und erinnert an Aufgaben und Fristen.",
+    "Ordilo ist eine digitale Familienhilfe in WhatsApp. Ordilo merkt sich Familieninfos, beantwortet Fragen zu Dokumenten und erinnert an Aufgaben und Fristen.",
   featureList: [
     "Im Internet suchen und Ausflüge für Familien vorschlagen",
     "Familieninfos im WhatsApp-Chat merken und wiederfinden",

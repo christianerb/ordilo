@@ -31,7 +31,12 @@ const faqItems = [
   {
     question: "Was ist Ordilo?",
     answer:
-      "Ordilo ist ein gemeinsames Gedächtnis für eure Familie. Ihr schickt Fotos, PDFs oder Sprachnachrichten per WhatsApp. Ordilo merkt sich wichtige Infos, findet Antworten in euren Unterlagen und erinnert euch an Aufgaben. Eure Dokumente könnt ihr auch auf dem iPhone und im Browser verwalten.",
+      "Ordilo ist eure digitale Familienhilfe in WhatsApp. Ihr schickt Fotos, PDFs oder Sprachnachrichten per WhatsApp. Ordilo merkt sich wichtige Infos, findet Antworten in euren Unterlagen und erinnert euch an Aufgaben. Eure Dokumente könnt ihr auch auf dem iPhone und im Browser verwalten.",
+  },
+  {
+    question: "Wie hilft Ordilo gegen Mental Load in der Familie?",
+    answer:
+      "Wer an den Schwimmkurs denkt, hat oft auch die Uhrzeit, die Tasche und den Fahrdienst im Kopf. Ordilo kann sich solche Infos für euch merken. So können beide Eltern nachfragen. Mit „Hinweise an“ meldet sich Ordilo zum Beispiel, wenn Termine zusammenfallen oder am Nachmittag noch Aufgaben für heute offen sind.",
   },
   {
     question: "Was merkt sich Ordilo aus WhatsApp?",
@@ -191,14 +196,14 @@ export function LandingPage() {
               className="focus-ring inline-flex items-center gap-2 rounded-full bg-[var(--auth-sage-wash)] px-3 py-2 text-xs min-[360px]:text-sm font-semibold text-[var(--petrol-darker)] hover:underline"
             >
               <MessageCircle className="size-4" aria-hidden="true" />
-              Für alle, die an alles denken
+              Eure Familienhilfe in WhatsApp
               <ArrowRight className="size-4" aria-hidden="true" />
             </a>
             <h1 className="mt-5 text-[clamp(2.8rem,11vw,5.25rem)] font-semibold leading-[1.01] tracking-[-0.045em] text-[var(--petrol-darker)] lg:text-[clamp(4rem,6.6vw,5.25rem)]">
-              Sag’s Ordilo. <br />
-              Einfach per <br />
+              Du musst <br />
+              nicht an alles <br />
               <span className="relative inline-block">
-                WhatsApp.
+                denken.
                 <svg
                   aria-hidden="true"
                   viewBox="0 0 270 16"
@@ -209,9 +214,9 @@ export function LandingPage() {
               </span>
             </h1>
             <p className="mt-5 max-w-[28rem] sm:mt-7 text-lg leading-relaxed text-[var(--mist-dark)] sm:text-xl">
-              Schick ein Foto, eine PDF oder eine Sprachnachricht. Ordilo merkt
-              sich eure Termine, erinnert dich und sucht im Internet nach Ideen
-              fürs Wochenende.
+              Sag’s Ordilo. Mit deinem Okay merkt sich euer Elefantengedächtnis,
+              wann Training ist und wo die Schwimmbrille liegt. Auf Wunsch
+              meldet sich Ordilo von selbst.
             </p>
             <div className="mt-4 flex flex-wrap items-center sm:mt-7 gap-x-4 sm:gap-x-6 gap-y-1">
               <a

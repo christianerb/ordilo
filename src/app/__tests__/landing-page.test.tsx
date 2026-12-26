@@ -26,7 +26,7 @@ describe("LandingPage", () => {
   it("introduces the agent and shows interactive WhatsApp examples", () => {
     const { container } = render(<LandingPage />);
     expect(screen.getByRole("heading", { level: 1 }).textContent).toContain(
-      "WhatsApp",
+      "nicht an alles",
     );
     expect(screen.getByText("Beispiele ansehen").getAttribute("href")).toBe(
       "#whatsapp",
@@ -38,6 +38,13 @@ describe("LandingPage", () => {
     ).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "Eine Woche später" }));
     expect(screen.getByText("Donnerstags um 15 Uhr.")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Mitdenken" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Später am Nachmittag" }),
+    );
+    expect(
+      screen.getByText(/Für heute ist noch eine Aufgabe offen/),
+    ).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "Ideen finden" }));
     expect(screen.getByText(/Miniatur Wunderland/)).toBeDefined();
     fireEvent.click(

@@ -47,7 +47,7 @@ export async function renderOgImage({
         <div style={{ fontSize: 32, color: "#D3CEC5" }}>{subtitle}</div>
       </div>
       <div style={{ display: "flex", fontSize: 26, color: "#F0B4A0" }}>
-        Das Familiengedächtnis · ordilo.de
+        Ordilo · ordilo.de
       </div>
     </div>,
     {
