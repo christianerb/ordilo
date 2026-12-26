@@ -23,4 +23,12 @@ export const printables = [
       "Haltet fest, was mitreist, wer antwortet und welcher Termin sich geändert hat.",
     pages: 1,
   },
+  {
+    guide: "wochenplanung-berufstaetige-eltern",
+    href: "/ratgeber/vorlagen/schichtplan-eltern.pdf",
+    name: "Schichtplan für Eltern",
+    description:
+      "Rechnet eure Abfahrtszeit aus und plant zwei Wochen mit Kita, Schichten und Vertretung. Am Bildschirm ausfüllen oder ausdrucken.",
+    pages: 4,
+  },
 ];
