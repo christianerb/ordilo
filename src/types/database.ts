@@ -1920,6 +1920,11 @@ export type Database = {
       wa_expired_uploads: { Args: Record<string, never>; Returns: string[] };
       wa_removed_uploads: { Args: { paths: string[] }; Returns: undefined };
       wa_holiday: { Args: { job: number; claim: string; operation: string; offer?: Record<string, unknown>; source_key?: string; reply_to?: string }; Returns: Record<string, unknown> | null };
+      wa_monitor: {
+        Args: { p_actor: string; p_binding: string; p_op: "read" | "start" | "stop" | "poll" | "checkpoint" | "valid";
+          p_sealed?: string; p_version?: string; p_job?: number; p_claim?: string };
+        Returns: { sealed?: string; revision?: string; expires?: string } | null;
+      };
       wa_read_activity: {
         Args: { job: number; claim: string; erase: boolean };
         Returns: { items: { kind: string; stamp: string }[] } | null;

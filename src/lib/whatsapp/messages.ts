@@ -53,6 +53,7 @@ export const replySchema = z.object({
   statusFile: z.uuid().optional(),
   deferred: z.boolean().optional(),
   permissionStatus: z.boolean().optional(),
+  monitorRevision: z.uuid().optional(),
   activityRead: z.boolean().optional(),
   personalLookup: z.boolean().optional(),
   sourceRead: z.strictObject({ source: sourceId, revision: z.uuid() }).optional(),
