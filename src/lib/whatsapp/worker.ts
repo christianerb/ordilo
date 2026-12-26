@@ -12,7 +12,7 @@ import { taskReview } from "@/lib/agent/forgotten";
 import { berlinDay } from "@/lib/berlin-date";
 import type { createClient } from "@/lib/supabase/admin";
 import { calendarReadEnabled, calendarWriteFeatureEnabled, conversationalPilot, extendedPilot, learningFeatureEnabled, webSearchEnabled, whatsappPilot } from "@/lib/agent/capabilities";
-import { isolatedAnswer } from "./isolated-answer";
+import { isolatedReply } from "./isolated-answer";
 import { transcribeNote, type VoiceTiming } from "./voice";
 import { loadFamily, loadTaskAssignees } from "./family";
 import { permissions, calendarWrites, calendarPrefix } from "./permissions";
@@ -86,7 +86,7 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
       return { private: true, text: "Ich habe keinen Eintrag gespeichert. Stell deine Frage bitte ohne Notiz- oder Vorgangsbefehl." };
     if (await getAiDataSharingStatus(auth.actor, client) !== "granted")
       return { private: true, text: "Für eine Antwort ohne Gedächtnis brauche ich deine KI-Einwilligung." };
-    return { private: true, conversational: true, text: await isolatedAnswer(client, job, auth, input, temporaryAnswer) };
+    return isolatedReply(client, job, auth, input, temporaryAnswer);
   }
   const temporary = msg.command === "text" ? temporaryRequest(msg.text) : undefined;
   if (temporary !== undefined) return oneOff(temporary);
@@ -109,9 +109,9 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
     if (await getAiDataSharingStatus(auth.actor, client) !== "granted")
       return { private: true, text: "Zum Sortieren brauche ich deine KI-Einwilligung in Ordilo." };
     let capture: string[] | undefined;
-    const text = await isolatedAnswer(client, job, auth, input, (actor, value, unavailable) =>
+    const answer = await isolatedReply(client, job, auth, input, (actor, value, unavailable) =>
       capturePreview(actor, value, unavailable, rows => { capture = rows; }));
-    return { private: true, conversational: true, text, refs: capture ? {
+    return { ...answer, refs: capture ? {
       capture, visible: [], more: false, filter: { match: null, from: null, through: null },
     } : undefined };
   }

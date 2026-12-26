@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { beforeEach, expect, it, vi } from "vitest";
-import { isolatedAnswer } from "../isolated-answer";
+import { isolatedAnswer, isolatedReply } from "../isolated-answer";
 
 const quota = vi.hoisted(() => ({ billingEntitlementsEnabled: () => true,
   reserveMonthlyUsage: vi.fn(), releaseMonthlyUsage: vi.fn() }));
@@ -41,4 +41,17 @@ it("does not charge for local help", async () => {
   expect(await isolatedAnswer(client, job, auth, "", async () => "help")).toBe("help");
   expect(rpc).not.toHaveBeenCalled();
   expect(quota.reserveMonthlyUsage).not.toHaveBeenCalled();
+});
+
+it("binds isolated replies to the live delivery revision without reading the sealed history", async () => {
+  const revision = "c40668ef-92c7-41d3-9223-d3df0eff7575";
+  const respond = vi.fn(async () => "ok");
+  rpc.mockResolvedValueOnce({ data: { revision, get sealed() { throw Error("No history access"); } } });
+  expect(await isolatedReply(client, job, auth, "text", respond)).toEqual({
+    private: true, conversational: true, memoryRevision: revision, text: "ok",
+  });
+  expect(respond).toHaveBeenCalledWith(auth.actor, "text", expect.any(Function));
+  rpc.mockResolvedValueOnce({ error: true });
+  expect((await isolatedReply(client, job, auth, "text", respond)).text).toContain("Freigabe");
+  expect(respond).toHaveBeenCalledTimes(1);
 });
