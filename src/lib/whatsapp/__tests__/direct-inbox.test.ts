@@ -61,3 +61,25 @@ it("never promises storage when access changed or the quota ran out", async () =
   expect(result?.fileRef).toBeUndefined();
   expect(result?.text).toContain("nicht abgelegt");
 });
+
+it("resolves an old quoted message using only keyed digests and rechecks file access", async () => {
+  const document = randomUUID();
+  rpc.mockResolvedValueOnce({ data: null }).mockResolvedValueOnce({ data: document }).mockResolvedValueOnce({ data: false });
+  const result = await fileDialog(client, config, job, auth, {
+    command: "text", to: config.number, text: "Wie viel war das?", context: "wamid.previous",
+  });
+  expect(rpc.mock.calls.map(([name]) => name)).toEqual(["wa_file_context", "wa_quoted_upload", "wa_file_access"]);
+  const { inbound_key, receipt_key } = rpc.mock.calls[1][1];
+  expect(inbound_key).toMatch(/^[a-f0-9]{64}$/);
+  expect(receipt_key).not.toEqual(inbound_key);
+  expect(JSON.stringify(rpc.mock.calls)).not.toContain("wamid.previous");
+  expect(result?.fileRef).toBeUndefined();
+});
+
+it("does not revive an expired action or forwarded quote", async () => {
+  rpc.mockResolvedValue({ data: null });
+  const quoted = { to: config.number, text: "Was steht im Brief?", context: "wamid.previous" };
+  await fileDialog(client, config, job, auth, { ...quoted, command: "text", forwarded: true });
+  await fileDialog(client, config, job, auth, { ...quoted, command: "button", button: "store:expired" });
+  expect(rpc.mock.calls.map(([name]) => name)).not.toContain("wa_quoted_upload");
+});

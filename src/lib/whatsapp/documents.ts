@@ -133,6 +133,17 @@ export async function fileDialog(client: Client, config: Config, job: Job, auth:
   const context = msg.context ? digest(config, "sent", msg.context) : undefined;
   const { data, error } = await client.rpc("wa_file_context", { ...lease, reply_to: context });
   if (error) throw new Error("Cannot load file context");
+  if (searchable && msg.context && context && !msg.forwarded && !action && !request && !wants &&
+      auth.scopes?.includes("tasks.read") && (!data || data.source === job.event_key)) {
+    const old = await client.rpc("wa_quoted_upload", {
+      ...lease, inbound_key: digest(config, "inbound", msg.context), receipt_key: context,
+    });
+    if (old.error) throw Error("Cannot check quoted upload");
+    if (old.data) {
+      const result = await question(client, auth, lease, job.event_key, old.data, msg.text);
+      return result && { ...result, fileSearch: true };
+    }
+  }
   if (!data) {
     if (action) return expired;
     if (request) return quote;
