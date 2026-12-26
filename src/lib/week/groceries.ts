@@ -1,0 +1,199 @@
+import { shoppingCommand, shoppingList } from "@/lib/agent/shopping";
+import { type Planner, type Ingredient, WeekError, weekDays, norm, euro } from "./model";
+import { type Command, type Context } from "./actions";
+import { shopping } from "./shopping";
+import { keyFor, parseFood, product, quantity } from "./food";
+import type { Page, Focus, Choice } from "./talk";
+import { z } from "zod";
+
+export type Intent = {
+  view: Page;
+  cmd?: Command;
+  note?: string;
+  choices?: Choice[];
+  offset?: number;
+  recipe?: string;
+  only?: boolean;
+};
+export const split = (text: string) =>
+  text
+    .split(/;|\n|(?<!\d),|,(?!\d)|\s+und\s+/iu)
+    .map((s) => s.trim())
+    .filter(Boolean);
+export function foods(raw: string) {
+  const items = split(raw);
+  if (!items.length || !shoppingList.safeParse(items).success)
+    throw new WeekError("Bitte schick nur kurze Produktnamen und Mengen ohne Links oder Zugangsdaten.");
+  return items.map(parseFood);
+}
+export function localDate(value: string, today: string) {
+  const m = /^(\d\d?)\.(\d\d?)\.?(\d{4})?$/u.exec(value);
+  if (!m) throw new WeekError("Bitte nenne ein Datum wie 18.06.2027.");
+  const year = m[3] ?? today.slice(0, 4);
+  const suffix = "-" + m[2].padStart(2, "0") + "-" + m[1].padStart(2, "0");
+  const date = year + suffix;
+  return z.iso.date().parse(!m[3] && date < today ? String(Number(year) + 1) + suffix : date);
+}
+export function cents(raw: string) {
+  return Math.round(Number(raw.replace(",", ".")) * 100);
+}
+export const plain = ({ name, amount, unit }: Ingredient) => ({ name, amount, unit });
+export function groceries(
+  p: Planner,
+  c: Context,
+  text: string,
+  button?: string,
+  prior?: Focus,
+): Intent | undefined {
+  const t = norm(text),
+    today = c.today;
+  const cart = () => shopping(p, today, weekDays(c.start)[6]).list;
+  if (button === "numbers")
+    return {
+      view: "shopping",
+      note: "Schick mir die Nummern, zum Beispiel „1, 3 und 4“. Ich hake genau diese ab.",
+    };
+  const buy = (items: Ingredient[]): Intent => ({
+    view: "shopping",
+    cmd: { type: "buy", items: items.map(plain) },
+    note: "✓ " + items.map(quantity).join(", ") + " abgehakt.",
+  });
+  const byIndex = (index: number) => {
+    const row = cart()[index];
+    if (!row) throw new WeekError("Diese Nummer steht nicht auf eurer Liste.");
+    return row;
+  };
+  if (button?.startsWith("buy ")) return buy([byIndex(Number(button.slice(4)))]);
+  if (prior?.view === "shopping" && /^\d+(?:\s*(?:,|und)\s*\d+)*$/u.test(t))
+    return buy(split(t).map((s) => byIndex(+s - 1)));
+  const legacy = shoppingCommand(text);
+  const done =
+    /^(?:ich habe |ich hab )?(.+?) (?:hab(?:e)? ich|haben wir) (?:schon|gekauft|besorgt)$/iu.exec(text) ??
+    /^(?:ich habe|ich hab|wir haben) (.+?) (?:schon )?(?:gekauft|besorgt)$/iu.exec(text) ??
+    /^(?:gekauft|eingekauft)[: ]+(.+)$/iu.exec(text);
+  if (done || legacy?.op === "remove") {
+    const rows = cart();
+    return buy(
+      foods(done?.[1] ?? (legacy?.op === "remove" ? legacy.items.join(";") : "")).map((i) => {
+        const candidates = rows.filter((r) => product(r.name) === product(i.name));
+        const exact = candidates.filter((r) => keyFor(r) === keyFor(i) && i.amount === r.amount);
+        const match =
+          exact.length === 1
+            ? exact[0]
+            : candidates.length === 1 && i.unit === "Stück" && i.amount === 1
+              ? candidates[0]
+              : null;
+        if (!match)
+          throw new WeekError(
+            "Bei „" +
+              quantity(i) +
+              "“ ist die Menge oder der Eintrag unklar. Ich habe nichts abgehakt. Schreib „Einkaufsliste“ und dann die Nummern.",
+          );
+        return match;
+      }),
+    );
+  }
+  const why = /^(?:warum|wofür) (?:brauchen wir )?(.+)$/iu.exec(text);
+  if (why && prior?.view === "shopping") {
+    const row = cart().find((i) => product(i.name) === product(why[1]));
+    if (row)
+      return {
+        view: "shopping",
+        note:
+          quantity(row) +
+          " für " +
+          row.reasons.join(", ") +
+          (row.change
+            ? " · seit dem letzten Vergleich " +
+              euro(Math.abs(row.change)) +
+              (row.change > 0 ? " teurer" : " günstiger")
+            : ""),
+        only: true,
+        choices: [
+          ["Zur Liste", "shopping"],
+          ["Abhaken", "buy " + cart().findIndex((i) => i.key === row.key)],
+        ],
+      };
+  }
+  const add =
+    /^(?:setz(?:e)?|schreib(?:e)?|pack(?:e)?|tu|füg(?:e)?) (?:bitte )?(.+?) (?:bitte )?auf (?:die |unsere )?(?:einkaufs)?liste(?: hinzu)?$/iu.exec(
+      text,
+    ) ??
+    /^(.+?) (?:bitte )?auf (?:die |unsere )?(?:einkaufs)?liste$/iu.exec(text) ??
+    /^(?:familieneinkauf|einkaufsliste|einkauf)\s*[:+]\s*(.+)$/iu.exec(text) ??
+    (prior?.view === "shopping" ? /^(?:noch|dazu|und) (.+)$/iu.exec(text) : null);
+  if (add || legacy?.op === "add") {
+    if (/(?:\bnicht\b|\bkein(?:e|en)?\b|^was |^warum |^streich|^lösche|^ob |^soll )/iu.test(t))
+      throw new WeekError("Ich habe nichts ergänzt. Schreib zum Beispiel „Brot auf die Liste“.");
+    const items = foods(add?.[1] ?? (legacy?.op === "add" ? legacy.items.join(";") : ""));
+    return { view: "shopping", cmd: { type: "add", items }, note: "+ " + items.map(quantity).join(", ") };
+  }
+  if (
+    legacy?.op === "list" ||
+    /^(?:einkauf|einkaufsmodus|einkaufen|was (?:brauchen wir|fehlt)(?: noch)?(?: zum einkaufen)?|zeig(?:e)? (?:mir )?(?:die |unsere )?einkaufsliste)(?: für (?:diese|nächste) woche)?$/iu.test(
+      t,
+    )
+  )
+    return { view: "shopping" };
+  if (/^(?:vorrat|vorräte|kühlschrank|was (?:ist|haben wir) (?:noch )?im (?:vorrat|kühlschrank))$/iu.test(t))
+    return { view: "stock" };
+  const adjust = /^vorrat (\d+) auf (\d+(?:[,.]\d+)?)(?: bis (.+))?$/iu.exec(t);
+  if (adjust) {
+    const lot = [...p.pantry].sort((a, b) => (a.expires ?? "z").localeCompare(b.expires ?? "z"))[
+      +adjust[1] - 1
+    ];
+    if (!lot || prior?.view !== "stock")
+      throw new WeekError("Lass dir zuerst mit „Vorrat“ die aktuellen Nummern zeigen.");
+    return {
+      view: "stock",
+      cmd: {
+        type: "adjust",
+        id: lot.id,
+        amount: Number(adjust[2].replace(",", ".")),
+        expires: adjust[3] ? localDate(adjust[3], today) : lot.expires,
+      },
+    };
+  }
+  const pantry =
+    /^(?:vorrat\s*[:+]|im kühlschrank (?:ist|sind)|wir haben noch)\s*(.+?)(?: (?:haltbar )?bis (.+))?$/iu.exec(
+      text,
+    );
+  if (pantry) {
+    const expires = pantry[2] ? localDate(pantry[2], today) : undefined;
+    return { view: "stock", cmd: { type: "stock", items: foods(pantry[1]).map((i) => ({ ...i, expires })) } };
+  }
+  if (
+    /^(ausgaben|kosten|wochenbudget|was kostet (?:der |unser )?einkauf|wie viel haben wir (?:diesen monat )?ausgegeben)$/u.test(
+      t,
+    )
+  )
+    return { view: "money" };
+  const budget = /^wochenbudget (?:auf )?(\d+(?:[.,]\d{1,2})?)\s*(?:€|euro)?$/u.exec(t);
+  if (budget)
+    return { view: "money", cmd: { type: "settings", value: { ...p.settings, budget: cents(budget[1]) } } };
+  if (t === "angebote") return { view: "offers" };
+  const offer = /^angebot[: ]+([^,]+),\s*([^,]+),\s*(\d+(?:[.,]\d{1,2})?)\s*(?:€|euro)?,\s*bis (.+)$/iu.exec(
+    text,
+  );
+  if (offer)
+    return {
+      view: "offers",
+      cmd: {
+        type: "offer",
+        value: {
+          store: offer[1],
+          ...parseFood(offer[2]),
+          cents: cents(offer[3]),
+          until: localDate(offer[4], today),
+        },
+      },
+    };
+  const undo = /^einkauf (\d+) rückgängig$/iu.exec(text);
+  if (undo) {
+    const r = p.receipts.at(-Number(undo[1]));
+    if (!r || prior?.view !== "receipts" || Number(undo[1]) < 1)
+      throw new WeekError("Bitte rufe vorher „Einkäufe“ auf.");
+    return { view: "receipts", cmd: { type: "undoBuy", id: r.id } };
+  }
+  if (t === "einkäufe") return { view: "receipts" };
+}

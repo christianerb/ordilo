@@ -21,7 +21,30 @@ const units: Record<string, [Unit, number]> = {
 export const round = (n: number) => Math.round(n * 1000) / 1000;
 
 export function parseFood(raw: string): Ingredient {
-  const text = raw.trim().replace(/\s+/gu, " ");
+  const words = [
+    "ein",
+    "eine",
+    "einen",
+    "eins",
+    "zwei",
+    "drei",
+    "vier",
+    "fünf",
+    "sechs",
+    "sieben",
+    "acht",
+    "neun",
+    "zehn",
+    "elf",
+    "zwölf",
+  ];
+  const text = raw
+    .trim()
+    .replace(/\s+/gu, " ")
+    .replace(/^(\p{L}+) /u, (matched, word: string) => {
+      const i = words.indexOf(norm(word));
+      return i < 0 ? matched : String(Math.max(1, i - 2)) + " ";
+    });
   const m =
     /^(\d+(?:[.,]\d{1,3})?)\s*(kg|gramm|g|liter|ml|l|stück|stk\.?|x|packungen?|packung|bund|dosen?|el|tl)?\s+(.+)$/iu.exec(
       text,
@@ -57,6 +80,7 @@ const singular = new Map(
 export const product = (name: string) => singular.get(norm(name)) ?? norm(name);
 export const keyFor = (i: Ingredient) => i.unit + "|" + product(i.name);
 export function quantity({ name, amount, unit }: Ingredient) {
+  if (amount === 1 && unit === "Stück") return name;
   let display: string = unit;
   if (amount >= 1000 && (unit === "g" || unit === "ml")) {
     amount /= 1000;
