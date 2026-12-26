@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it, vi } from "vitest";
-import { fileSearchTerm, searchFiles } from "../file-search";
+import { fileSearchTerm, searchFiles, yearClue } from "../file-search";
 
 it("extracts a literal search term from typed and dictated requests", () => {
   expect(fileSearchTerm("Suche in meinen Dateien nach Elternabend.")).toBe("Elternabend");
@@ -37,7 +37,7 @@ const job = { id: 8, binding: "binding", lease: "claim" };
 const owner = { actor: "actor", family: "family", scopes: ["tasks.read"] };
 const excerpt = "Die Überweisung für die Schulfahrt ist bis 12. Mai fällig.";
 
-function fixture(authorized = true) {
+function fixture(authorized = true, uploads = ["old-upload"]) {
   const from = vi.fn((table: string) => {
     expect(table).toBe("user_consents");
     return { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), abortSignal: vi.fn().mockReturnThis(),
@@ -45,6 +45,7 @@ function fixture(authorized = true) {
   });
   const rpc = vi.fn((name: string, args: Record<string, unknown>) => ({
     abortSignal: async () => {
+      if (name === "wa_upload_year") return { data: uploads };
       if (name === "wa_document_matches") {
         expect(args).toMatchObject({ personal: true, job: job.id, claim: job.lease });
         return { data: args.query_vector || args.needle === "Schulfahrt"
@@ -79,4 +80,35 @@ it("keeps literal search available during an embedding outage", async () => {
   const { client } = fixture();
   expect((await searchFiles(client, job, owner, "Klassenfahrt")).fileRef).toBeUndefined();
   expect((await searchFiles(client, job, owner, "Schulfahrt")).text).toContain(excerpt);
+});
+
+it("understands natural requests and resolves relative years at Berlin midnight", () => {
+  const now = new Date("2026-12-31T23:10:00Z");
+  const input = fileSearchTerm("Zeig mir nochmal den Vertrag von vor drei Jahren.");
+  expect(yearClue(input!, now)).toEqual({ term: "Vertrag", year: 2024, sentOnly: false });
+  expect(yearClue("Brief aus dem Jahr 2016", now)?.year).toBe(2016);
+  expect(yearClue("Bescheid vom letzten Jahr", now)?.year).toBe(2026);
+  expect(yearClue("Rechnung vom vorletzten Jahr", now)?.year).toBe(2025);
+  expect(yearClue("Elternabend")).toBeUndefined();
+  expect(fileSearchTerm("Kannst du mir die Rechnung, die ich dir 2021 geschickt habe, zeigen?"))
+    .toBe("Rechnung, die ich dir 2021 geschickt habe");
+  expect(fileSearchTerm("Schick die Rechnung an Paul")).toBeUndefined();
+});
+
+it("applies the same explicit period before lexical and semantic ranking", async () => {
+  const { client, rpc } = fixture();
+  const result = await searchFiles(client, job, owner, "Brief, den ich dir 2022 geschickt habe");
+  expect(result.fileRef).toBe("old-upload");
+  expect(rpc.mock.calls[0]).toEqual(["wa_upload_year", { job: 8, claim: "claim", target_year: 2022, sent_only: true }]);
+  const lookups = rpc.mock.calls.filter(([name]) => name === "wa_document_matches");
+  expect(lookups).toHaveLength(2);
+  expect(lookups.every(([, args]) => JSON.stringify(args.allowed) === '["old-upload"]')).toBe(true);
+});
+
+it("does not silently widen a missing year", async () => {
+  const { client, rpc } = fixture(true, []);
+  const answer = await searchFiles(client, job, owner, "Schulfahrt von 2023");
+  expect(answer.fileRef).toBeUndefined();
+  expect(answer.text).toContain("2023");
+  expect(rpc).toHaveBeenCalledTimes(1);
 });
