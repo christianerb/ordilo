@@ -10,6 +10,7 @@ import {
   type BriefingPlan,
 } from "@/lib/agent/briefing";
 import { briefingCalendar, weeklyCalendarEntries } from "@/lib/agent/availability";
+import { remindersFor } from "@/lib/agent/calendar-rules";
 import { calendarReadEnabled, learningFeatureEnabled, proactiveFeatureEnabled } from "@/lib/agent/capabilities";
 import { plansAt } from "@/lib/agent/plan-history";
 import { currentDetails } from "@/lib/agent/personal-details";
@@ -485,6 +486,10 @@ export async function runProactiveWhatsApp(
     }
 
     if (raw.morning_due) await attempt(async () => {
+      const rules = calEnabled && raw.grants.includes("tasks.read") ? memory.cases?.rules : undefined;
+      const tomorrow = rules?.entries.some(r => r.tomorrow && !r.paused)
+        ? await briefingCalendar(client, raw.family_id, addDays(day, 1)).then(result => result.entries.map(e => e.title)).catch(() => [])
+        : [];
       const items = mergeRoutinesForDay(memory, day, family, now);
       const birthdays: BriefingBirthday[] = family ? birthdaysOnDay(family.graph.members, day) : [];
       const resolveTaskAssignees = (taskIds: readonly string[]) =>
@@ -497,7 +502,7 @@ export async function runProactiveWhatsApp(
         false,
         now,
         prefs,
-        { birthdays, plans: activePlans, resolveTaskAssignees },
+        { birthdays, plans: activePlans, resolveTaskAssignees, calendarReminders: titles => remindersFor(rules, titles, tomorrow) },
       );
       const hint = family ? requestHint(memory, family.graph, now) : "";
       const result = hint && briefing.text.length + hint.length <= 3800
