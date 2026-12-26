@@ -86,7 +86,7 @@ export function display(p: Planner, c: Context, card: Card, calendar: boolean): 
         reminders(p, c, day, calendar),
         5,
         "*Familiencheck · " + when(day) + "*" + (calendar ? "" : "\nKalender nicht freigegeben."),
-        "Keine Hinweise aus euren gespeicherten Angaben.",
+        "Im Plan sehe ich gerade nichts Dringendes.",
         list,
         calendar ? ["Fahrdienst", "calendar"] : week,
         ["Was koche ich?", "suggest"],
@@ -187,8 +187,7 @@ export function display(p: Planner, c: Context, card: Card, calendar: boolean): 
               .map((i) => i.name)
               .join(", ") +
             "\n"
-          : "") +
-        "„Milch hab ich schon“ oder „Warum Tomaten?“\n";
+          : "");
       const rows = items.map(
         (i, k) =>
           (k === offset || items[k - 1]?.group !== i.group ? "\n*" + i.group + "*\n" : "") +
@@ -204,7 +203,7 @@ export function display(p: Planner, c: Context, card: Card, calendar: boolean): 
         rows,
         5,
         header,
-        "Alles besorgt. Mit „Brot und Milch auf die Liste“ ergänzt du etwas.",
+        "Alles besorgt.",
         ...(first
           ? ([
               ["✓ " + first.name.slice(0, 16), "buy " + offset],

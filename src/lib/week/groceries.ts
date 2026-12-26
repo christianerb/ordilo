@@ -1,4 +1,5 @@
-import { claim, who, recent } from "./household";
+import { buyer } from "./shopping-questions";
+import { claim, recent } from "./household";
 import { shoppingCommand, shoppingList } from "@/lib/agent/shopping";
 import { type Planner, type Ingredient, WeekError, weekDays, norm, euro } from "./model";
 import { type Command, type Context } from "./actions";
@@ -59,35 +60,59 @@ export function groceries(
         ["Wochenessen", "meals"],
       ],
     };
-  if (/^(?:wer kauft was|was ist noch frei|was kaufe ich|was soll ich (?:noch )?einkaufen)$/u.test(t)) {
-    const lines = cart().flatMap((i) => {
-      const x = claim(p, today, i.key);
-      if ((t === "was ist noch frei" && x) || (t.includes("ich") && x?.actor !== c.actor)) return [];
-      return [(x ? who(c.members, c.actor, x.actor) : "Frei") + " · " + quantity(i)];
-    });
+  const take = button?.startsWith("take ") ? button.slice(5) : undefined;
+  const assign = /^ich (übernehme|kaufe|gebe) (?:beim einkauf )?(.+?)(?: wieder frei| frei)?$/iu.exec(text);
+  if (take || (assign && (prior?.view === "shopping" || t.includes("beim einkauf")))) {
+    const rows = cart();
+    if (
+      take &&
+      (!prior?.choices.includes("take " + take) ||
+        prior.asOf !== today ||
+        !rows.some((row) => row.key === take) ||
+        claim(p, today, take))
+    ) {
+      throw new WeekError("Die Liste hat sich geändert. Schau kurz nach, was noch fehlt.");
+    }
+    const keys = take
+      ? [take]
+      : foods(assign![2]).map((i) => {
+          const exact = rows.filter((row) => product(row.name) === product(i.name));
+          const matches = exact.length
+            ? exact
+            : rows.filter((row) => product(row.name) === product(i.name.replace(/^(?:den|die|das) /iu, "")));
+          if (matches.length !== 1)
+            throw new WeekError(
+              "Bei „" + i.name + "“ bin ich nicht sicher, was du meinst. Schau bitte kurz auf die Liste.",
+            );
+          return matches[0].key;
+        });
+    const release = !!assign && norm(assign[1]) === "gebe";
+    for (const row of rows.filter((i) => keys.includes(i.key))) {
+      const owner = claim(p, today, row.key);
+      if (!owner || owner.actor === c.actor) continue;
+      const available = rows.find((i) => !keys.includes(i.key) && !claim(p, today, i.key));
+      const offer = available && !release && keys.length === 1 ? available : undefined;
+      const choices: Choice[] = [["Einkaufsliste", "shopping"]];
+      if (offer) choices.unshift(["Ja, mach ich", "take " + offer.key]);
+      return {
+        view: "shopping",
+        only: true,
+        choices,
+        note:
+          buyer(c, owner.actor, row) +
+          (offer
+            ? " Kannst du stattdessen " + quantity(offer) + " besorgen?"
+            : keys.length > 1
+              ? " Ich habe die Aufteilung so gelassen."
+              : ""),
+      };
+    }
     return {
       view: "shopping",
       only: true,
-      note:
-        "*Eure Aufteilung*\n" +
-        (lines.join("\n") || "Keine passenden Positionen.") +
-        "\n\n„Ich übernehme Milch und Brot“ reserviert den Einkauf für dich.",
-      choices: [
-        ["Einkaufsliste", "shopping"],
-        ["Familienwoche", "home"],
-      ],
+      choices: [["Einkaufsliste", "shopping"]],
+      cmd: { type: "claim", keys, release },
     };
-  }
-  const assign = /^ich (übernehme|kaufe|gebe) (?:beim einkauf )?(.+?)(?: wieder frei| frei)?$/iu.exec(text);
-  if (assign && (prior?.view === "shopping" || t.includes("beim einkauf"))) {
-    const rows = cart();
-    const keys = foods(assign[2]).map((i) => {
-      const matches = rows.filter((row) => product(row.name) === product(i.name));
-      if (matches.length !== 1)
-        throw new WeekError("„" + i.name + "“ ist nicht eindeutig. Bitte schau auf die aktuelle Liste.");
-      return matches[0].key;
-    });
-    return { view: "shopping", cmd: { type: "claim", keys, release: norm(assign[1]) === "gebe" } };
   }
   if (prior?.view === "shopping") {
     const instead = /^(?:(?:doch )?lieber |doch )?(.+?) statt (.+)$/iu.exec(text);

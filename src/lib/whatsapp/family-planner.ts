@@ -1,3 +1,4 @@
+import { shoppingQuestion } from "@/lib/week/shopping-questions";
 import { linkedText } from "./week-presentation";
 import "server-only";
 import { z } from "zod";
@@ -8,7 +9,7 @@ import { calendarReadEnabled, conversationalPilot } from "@/lib/agent/capabiliti
 import { type Db, readWeek, saveWeek, Conflict } from "@/lib/week/store";
 import { WeekError, weekDays } from "@/lib/week/model";
 import { participants, schedule } from "@/lib/week/schedule";
-import { candidate, focus, type Focus } from "@/lib/week/talk";
+import { acceptsOffer, candidate, clean, focus, type Focus } from "@/lib/week/talk";
 import { draftRequest, draftCorrection } from "@/lib/week/draft";
 import { begin, converse } from "@/lib/week/conversation";
 import { mealLine, eventLines } from "@/lib/week/cards";
@@ -110,6 +111,8 @@ export async function familyPlannerReply(
     if (error) throw new Error("Missing context");
     const prior = data ? readWeekFocus(config, job.binding, auth, data) : undefined;
     if (correction && !prior?.draft) return;
+    if (!button && acceptsOffer(msg.text) && !prior?.choices.some((choice) => choice.startsWith("take ")))
+      return;
     if (!importing && !prior && (kind === "follow" || msg.context)) return button ? stale : undefined;
     let choice: string | undefined;
     if (button) {
@@ -154,9 +157,16 @@ export async function familyPlannerReply(
     const op = "wa:" + job.event_key;
     const snapshot = await readWeek(db, credentials, op);
     if (snapshot.duplicate) return duplicate;
+    const lookup =
+      !button &&
+      !msg.context &&
+      !importing &&
+      !correction &&
+      shoppingQuestion(clean(msg.text), prior?.view, msg.text.trim().endsWith("?"));
     if (
       prior &&
       !same(prior, snapshot) &&
+      !lookup &&
       !(
         !msg.context &&
         !button &&
@@ -214,7 +224,7 @@ export async function familyPlannerReply(
       }
     }
     const allowed = calendarReadEnabled(job.binding);
-    const calendar = allowed && needsSchedule(msg.text, choice, prior);
+    const calendar = !lookup && allowed && needsSchedule(msg.text, choice, prior);
     const names =
       calendar ||
       snapshot.plan.claims.length > 0 ||
@@ -228,6 +238,7 @@ export async function familyPlannerReply(
     const context = { ...events, start: card.day, today, actor: auth.actor, id: job.event_key };
     const out = converse(snapshot.plan, context, msg.text, allowed, prior, choice, voice, intent);
     if (!out) return;
+    if (lookup && out.changed) return stale;
     // The projected rows can change at Berlin midnight even without a write.
     // Never re-interpret an old checkout against today's list.
     if (
@@ -252,7 +263,7 @@ export async function familyPlannerReply(
     });
     const buttons = out.choices.map(([title], i) => ({ id: token(config, job.event_key, i), title }));
     return {
-      ...message(linkedText(out.text, out.card.view, out.card.day)),
+      ...message(out.compact ? out.text : linkedText(out.text, out.card.view, out.card.day)),
       fileRef,
       buttons: buttons.length ? buttons : undefined,
       weekVersion: { ...scope, profiles },

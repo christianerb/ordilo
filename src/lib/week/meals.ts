@@ -237,9 +237,11 @@ export function meals(
     return {
       view: "rules",
       cmd: { type: "briefing", enabled: t.endsWith("an") },
-      note: t.endsWith("an")
-        ? "Dein aktives Tagesbriefing enthält jetzt auch das Essen."
-        : "Essen im Tagesbriefing deaktiviert.",
+      only: true,
+      choices: [
+        ["Essensplan", "meals"],
+        ["Familienwoche", "home"],
+      ],
     };
   if (/^(?:familienwoche|zeig(?:e)? (?:mir )?(?:die |unsere )?familienwoche)/u.test(t))
     return { view: "home" };

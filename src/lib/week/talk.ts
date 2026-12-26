@@ -1,3 +1,4 @@
+import { shoppingQuestion } from "./shopping-questions";
 import { shoppingCommand } from "@/lib/agent/shopping";
 import { draft } from "./draft";
 import { z } from "zod";
@@ -108,8 +109,13 @@ const change = new RegExp(
 );
 const follow =
   /^(?:doch |lieber |dann |und |dafür |noch |dazu |weniger |mehr |nur |ohne |mit |für |[0-9]+(?:$| )|das (?:erste|zweite|dritte)|geköchelt|gekocht|hat geschmeckt|war lecker|nie wieder|weitere?|weiter|zurück|nächster schritt|anderes|tauschen|fixieren|rückgängig|mach das rückgängig|alles gekauft|alles abgehakt|zutaten|anleitung|schritte|was brauche ich|wie geht das|kosten|reste|alternativen?|heute|morgen|übermorgen|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)/iu;
+export const acceptsOffer = (text: string) =>
+  /^ja,? mach(?:e)? ich$/iu.test(clean(text)) && !text.trim().endsWith("?");
 export function candidate(text: string) {
+  if (acceptsOffer(text)) return "follow";
   const t = clean(text);
+  if (shoppingQuestion(t)) return "direct";
+  if (/^(?:und )?haben wir /iu.test(t)) return "follow";
   if (shoppingCommand(t)) return "direct";
   if (/^(?:streich(?:e)? |entferne? |ersetze? |tausch(?:e)? .+ gegen |.+ statt .+)/iu.test(t))
     return "follow";
@@ -134,7 +140,7 @@ export function candidate(text: string) {
   )
     return "direct";
   if (
-    /^(?:familienverlauf|was hat sich in der familienwoche geändert|wer kauft was|was ist noch frei|was kaufe ich|was soll ich (?:noch )?einkaufen|ich (?:übernehme|gebe|kaufe) beim einkauf .+)$/iu.test(
+    /^(?:familienverlauf|was hat sich in der familienwoche geändert|ich (?:übernehme|gebe|kaufe) beim einkauf .+)$/iu.test(
       t,
     )
   )

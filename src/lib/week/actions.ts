@@ -104,20 +104,29 @@ function applyEdit(p: Planner, c: Command, ctx: Context): string {
     case "briefing":
       p.briefings = p.briefings.filter((x) => x !== actor);
       if (c.enabled) p.briefings.push(actor);
-      return c.enabled ? "Essen im eigenen Briefing aktiviert." : "Essen im eigenen Briefing ausgeschaltet.";
+      return c.enabled
+        ? "Dein Tagesbriefing enthält jetzt auch den Essensplan."
+        : "Ich lasse den Essensplan in deinem Briefing wieder weg.";
     case "claim": {
       const list = shopping(p, today, days[6]).list;
       for (const key of c.keys) {
         const owner = claim(p, today, key);
-        if (!list.some((row) => row.key === key) || (owner && owner.actor !== actor) || (c.release && !owner))
-          throw new WeekError(
-            "Eine Position ist schon vergeben oder erledigt. Mit „Wer kauft was?“ siehst du die Aufteilung.",
-          );
+        const item = list.find((row) => row.key === key);
+        if (!item) throw new WeekError("Das steht nicht mehr auf der Einkaufsliste.");
+        if (owner && owner.actor !== actor) throw new WeekError("Das bringt schon jemand mit.");
+        if (c.release && !owner) throw new WeekError("Darum kümmert sich bisher niemand.");
       }
       p.claims = p.claims.filter((r) => !c.keys.includes(r.key) && r.through >= today);
       if (!c.release)
         p.claims.push(...Array.from(new Set(c.keys), (key) => ({ actor, key, through: days[6] })));
-      return c.release ? "Wieder frei für alle." : "Für dich vorgemerkt.";
+      const selected = list.filter((row) => c.keys.includes(row.key));
+      const items =
+        selected.length > 3
+          ? "die " + selected.length + " Sachen"
+          : new Intl.ListFormat("de-DE").format(selected.map(quantity));
+      return c.release
+        ? "Dann kann jemand anderes " + items + " mitbringen."
+        : "Dann bringst du " + items + " mit.";
     }
     case "add":
       p.manual.push(
@@ -159,7 +168,9 @@ function applyEdit(p: Planner, c: Command, ctx: Context): string {
     }
     case "stock":
       p.pantry.push(...c.items.map((item, k) => ({ ...item, id: id + "-" + k })));
-      return "Im Vorrat ergänzt.";
+      return c.items.length === 1
+        ? "Ich habe " + quantity(c.items[0]) + " zum Vorrat gezählt."
+        : "Die Sachen stehen jetzt im Vorrat.";
     case "adjust": {
       const l = p.pantry.find((i) => i.id === c.id);
       if (!l) throw new WeekError("Dieser Vorrat ist nicht mehr da.");

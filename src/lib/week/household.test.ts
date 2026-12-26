@@ -45,7 +45,7 @@ it("separates the personal follow-up and briefing from public commitments and sh
   }
   send(anna, "Ich übernehme Milch und Brot");
   expect(send(ben, "Wer kauft was?")).toContain("Anna · Milch");
-  expect(() => send(ben, "Ich übernehme Milch")).toThrow(/vergeben/);
+  expect(send(ben, "Ich übernehme Milch")).toContain("Anna bringt schon Milch mit.");
   expect(() => send(ben, "Streich Milch")).toThrow(/übernommen/);
   expect(send(ben, "Was ist noch frei?")).toContain("Birnen");
   const state = weekView({ plan, revision: null, legacy: null, duplicate: false }, ctx(anna));
