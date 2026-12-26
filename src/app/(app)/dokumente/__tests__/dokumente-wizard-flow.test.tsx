@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 
 // Mock the supabase browser client and the upload/ocr helpers so the
 // page can render without network calls.
@@ -150,6 +150,7 @@ describe("DokumentePage — scan wizard flow", () => {
       await screen.findByRole("button", { name: /dokument scannen/i }),
     );
 
+    await act(() => vi.dynamicImportSettled());
     expect(await screen.findByTestId("scan-wizard")).toBeDefined();
     expect(await screen.findByTestId("camera-step")).toBeDefined();
     // Let the camera-permission effect settle before the test ends.

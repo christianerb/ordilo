@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, within, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, within, fireEvent, waitFor } from "@testing-library/react";
 import { useMountEffect } from "@/lib/hooks/use-mount-effect";
 
 // --- Mocks -----------------------------------------------------------------
@@ -542,6 +542,7 @@ describe("AppShell", () => {
     fireEvent.click(actionsButton);
     const noteAction = await screen.findByTestId("composer-action-note");
     fireEvent.click(noteAction);
+    await act(() => vi.dynamicImportSettled());
     await waitFor(() => {
       expect(screen.getByTestId("create-note-sheet")).toBeDefined();
     });
