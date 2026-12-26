@@ -1,3 +1,4 @@
+import { documentFollowup } from "@/lib/agent/document-followup";
 import { archiveEnabled } from "./selected-archive";
 import "server-only";
 import { conversationalPilot } from "@/lib/agent/capabilities";
@@ -61,7 +62,11 @@ export async function waitForFile(client: Client, config: Config, job: Job, msg:
   const { data, error } = await client.rpc("wa_wait_for_file", {
     job: job.id, claim: job.lease, doc, next_key: next,
     sealed: seal(config, "inbox:" + next, { command: "other", text: msg.text, to: msg.to, afterFile: doc }),
-    acknowledgement: seal(config, "outbox:" + job.event_key, { ...reply(notice), to: msg.to, deferred: true, statusFile: doc }),
+    acknowledgement: seal(config, "outbox:" + job.event_key, {
+      ...reply(notice), to: msg.to, deferred: true,
+      // A caption belongs to this upload itself. A separate question has a previous source.
+      ...(msg.media ? { fileRef: doc } : { statusFile: doc }),
+    }),
   });
   if (error) throw Error("File follow-up checkpoint failed");
   return data ? null : expired;
@@ -112,23 +117,28 @@ export async function fileDialog(client: Client, config: Config, job: Job, auth:
   const button = (action: string, source: string) => action + ":" + source + ":" + digest(config, "file", action + ":" + source);
   const label = (source: string) => JSON.stringify(["file", job.binding, auth.actor, auth.family, source]);
   if (msg.media) {
+    if (msg.caption && "skip" in msg.caption) return reply("Ich habe diese Datei nicht in Ordilo gespeichert.");
     if (!auth.scopes?.includes("tasks.read")) return reply("Bitte erlaube in Ordilo zuerst den Familienassistenten.");
     if (!await hasAiDataSharingConsent(auth.actor, client)) return consent;
     // A worker can lose its lease after committing but before sending the receipt.
     const { data, error } = await client.rpc("wa_file_context", lease);
     if (error) throw new Error("Cannot check upload checkpoint");
-    if (data?.source === job.event_key && data.document) return saved(data.document, searchable);
-    return save(client, config, auth, lease, job.event_key, null, msg.media, searchable);
+    const receipt = data?.source === job.event_key && data.document
+      ? saved(data.document, searchable)
+      : await save(client, config, auth, lease, job.event_key, null, msg.media, searchable);
+    if (!searchable || !receipt.fileRef || !msg.caption || msg.forwarded) return receipt;
+    const pending = await waitForFile(client, config, job, { ...msg, text: msg.caption.question }, receipt.fileRef,
+      "Die Datei ist im Familienposteingang angekommen. Sobald ich sie gelesen habe, antworte ich auf deine Frage.");
+    return pending === null ? null : receipt;
   }
   // Old signed offers can still be answered during the rollout.
   const action = msg.command === "button" && /^(store|discard):/.exec(msg.button ?? "")?.[1];
   const wants = msg.command === "text" && /^(leg(e)? (das|es) (mal )?(an|ab)|speicher(e)? (das|es))[.!]?$/i.test(msg.text);
-  if (msg.command === "text" && !msg.context && wantsPlan(msg.text) && /brief|dokument/iu.test(msg.text)) {
-    return reply("Antworte bitte direkt auf die Ablagebestätigung, damit ich den richtigen Brief prüfe.");
-  }
+  const continuation = searchable && !msg.forwarded && !msg.context && msg.command === "text" &&
+    (documentFollowup(msg.text) || wantsPlan(msg.text));
   const asksAboutFile = /\b(dokument|datei|brief|pdf|schreiben|darin|da drin)\b/iu.test(msg.text) &&
     /^(wer|was|wieso|wann|wo|wie|bis|ab|welch|steht|ist|gibt)|\?$/iu.test(msg.text);
-  if (!action && (msg.command !== "text" || (!msg.context && !wants && !asksAboutFile))) return;
+  if (!action && (msg.command !== "text" || (!msg.context && !wants && !asksAboutFile && !continuation))) return;
   if (action && !msg.context) return expired;
   const context = msg.context ? digest(config, "sent", msg.context) : undefined;
   const { data, error } = await client.rpc("wa_file_context", { ...lease, reply_to: context });
@@ -136,6 +146,7 @@ export async function fileDialog(client: Client, config: Config, job: Job, auth:
   if (!data) {
     if (action) return expired;
     if (request) return quote;
+    if (continuation && wantsPlan(msg.text) && /brief|dokument/iu.test(msg.text)) return quote;
     if (asksAboutFile && !wants && !msg.context && job.subject && auth.scopes?.includes("tasks.read") &&
         archiveEnabled(job.binding)) {
       // Keep consent and quota checks in the normal dialog, without opening web research.

@@ -2,6 +2,7 @@ import { plannedIntent } from "@/lib/agent/contracts";
 import { z } from "zod";
 import { digest, seal, type Config } from "./config";
 
+import { documentCaption } from "@/lib/agent/document-followup";
 import { attachment, voiceNote } from "./media";
 
 const spoken = voiceNote.extend({ voice: z.literal(true) });
@@ -27,6 +28,7 @@ export const inbound = z.object({
   to: z.string(), text: z.string(), command: z.enum(["pair", "stop", "text", "button", "other"]),
   messageId: message.shape.id.optional(),
   forwarded: z.boolean().optional(),
+  caption: z.union([z.strictObject({ skip: z.literal(true) }), z.strictObject({ question: z.string().max(500) })]).optional(),
   media: attachment.optional(), voice: voiceNote.optional(),
   unsupported: z.enum(["audio", "file"]).optional(),
   run: z.object({
@@ -86,10 +88,13 @@ export function parseMessages(config: Config, body: unknown) {
         : button ? "button" : text && text.length <= 1500 ? "text" : "other";
       const event_id = digest(config, "inbound", msg.id);
       const file = msg.type === "image" || msg.type === "document";
-      const media = file ? attachment.safeParse(msg.type === "document" ? msg.document : msg.image).data : undefined;
+      const source = msg.type === "document" ? msg.document : msg.image;
+      const media = file ? attachment.safeParse(source).data : undefined;
+      const caption = media && !msg.context?.forwarded && !msg.context?.frequently_forwarded
+        ? documentCaption(z.object({ caption: z.unknown() }).safeParse(source).data?.caption) : undefined;
       const voice = msg.type === "audio" ? spoken.safeParse(msg.audio).data : undefined;
       const input: Inbound = {
-        media, voice, messageId: voice || media || command === "text" ? msg.id : undefined,
+        media, caption, voice, messageId: voice || media || command === "text" ? msg.id : undefined,
         unsupported: file && !media ? "file" : msg.type === "audio" && !voice ? "audio" : undefined,
         to: msg.from, command, text: command === "text" ? text : "", button,
         context: msg.context?.id,

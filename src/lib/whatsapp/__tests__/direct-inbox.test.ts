@@ -61,3 +61,35 @@ it("never promises storage when access changed or the quota ran out", async () =
   expect(result?.fileRef).toBeUndefined();
   expect(result?.text).toContain("nicht abgelegt");
 });
+
+it("queues the caption as an encrypted file-only question on the upload itself", async () => {
+  const { open } = await import("../config");
+  const question = "Was muss ich mitbringen?";
+  const result = await fileDialog(client, config, job, auth, { ...msg, caption: { question } });
+  expect(result).toBeNull();
+  const [name, args] = rpc.mock.calls.at(-1)!;
+  expect(name).toBe("wa_wait_for_file");
+  expect(JSON.stringify(args)).not.toContain(question);
+  expect(open(config, "inbox:" + args.next_key, args.sealed)).toMatchObject({
+    command: "other", afterFile: args.doc, text: question,
+  });
+  const receipt = open(config, "outbox:" + job.event_key, args.acknowledgement);
+  expect(receipt).toMatchObject({ fileRef: args.doc, deferred: true, private: true });
+  expect(receipt).not.toHaveProperty("statusFile");
+});
+
+it("respects a private caption before downloading or storing a photo", async () => {
+  const result = await fileDialog(client, config, job, auth, { ...msg, caption: { skip: true } });
+  expect(result?.text).toContain("nicht in Ordilo gespeichert");
+  expect(downloadMedia).not.toHaveBeenCalled();
+  expect(rpc).not.toHaveBeenCalled();
+});
+
+it("resolves only the adjacent upload for a short follow-up and falls through after a topic change", async () => {
+  const question = { command: "text" as const, to: msg.to, text: "Und bis wann?" };
+  rpc.mockResolvedValueOnce({ data: null });
+  expect(await fileDialog(client, config, job, auth, question)).toBeUndefined();
+  expect(rpc).toHaveBeenCalledWith("wa_file_context", { job: job.id, claim: job.lease, reply_to: undefined });
+  expect(await fileDialog(client, config, job, auth, { ...question, forwarded: true })).toBeUndefined();
+  expect(rpc).toHaveBeenCalledOnce();
+});
