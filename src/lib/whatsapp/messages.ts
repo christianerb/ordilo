@@ -3,6 +3,7 @@ import { z } from "zod";
 import { digest, seal, type Config } from "./config";
 
 import { documentCaption } from "@/lib/agent/document-followup";
+import { sourceId } from "@/lib/personal-sources/catalog";
 import { attachment, voiceNote } from "./media";
 
 const spoken = voiceNote.extend({ voice: z.literal(true) });
@@ -54,6 +55,8 @@ export const replySchema = z.object({
   statusFile: z.uuid().optional(),
   deferred: z.boolean().optional(),
   permissionStatus: z.boolean().optional(),
+  personalLookup: z.boolean().optional(),
+  sourceRead: z.strictObject({ source: sourceId, revision: z.uuid() }).optional(),
   proposedSlot:z.strictObject({day:z.iso.date(),at:z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/)}).optional(),
   watch: z.boolean().optional(),
   learnedPlan: z.boolean().optional(),
