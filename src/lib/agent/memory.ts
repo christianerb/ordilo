@@ -3,6 +3,7 @@ import { privateNoteCommand, editPrivateNotes } from "./private-notes";
 import { planGrant, planCommand, controlPlans, decisionsAt } from "./plan-history";
 import { isEverydayAllowed, everydayGrant, everydayKind, everydayCommand, everydayStatus, controlEveryday } from "./everyday";
 import {currentDetails,activeDetails,noteKey,detailSchema,detailCommand,editDetail,showDetails} from "./personal-details";
+import { familyRequests, requestCommand, editRequests } from "./family-requests";
 import { authorizedMember, controlLearning, learningCommand, learningSchema, recallEducation } from "./learning";
 import { topicCommand, topicSchema, topicTurn } from "./topics";
 import { key, profileAnswer, type FamilyGraph } from "./family-graph";
@@ -23,6 +24,7 @@ export const memorySchema = z.strictObject({
   plans:z.array(planGrant).max(8).optional(),
   everyday:z.array(everydayGrant).max(20).optional(),
   details:z.array(detailSchema).max(maxDetails).optional(),
+  requests: familyRequests.optional(),
   topics: z.array(topicSchema).max(5).optional(),
   notes: z.array(z.string().min(1).max(160)).max(maxNotes),
   emojis: z.boolean().optional(),
@@ -52,6 +54,7 @@ export const sharedFamilyMemorySchema = z.strictObject({
   plans: z.array(planGrant).max(8).optional(),
   everyday: z.array(everydayGrant).max(20).optional(),
   details: z.array(detailSchema).max(maxDetails).optional(),
+  requests: familyRequests.optional(),
   topics: z.array(topicSchema).max(5).optional(),
   notes: z.array(z.string().min(1).max(160)).max(maxNotes),
 });
@@ -83,6 +86,7 @@ export function splitMemory(memory: Memory): { personal: PersonalMemory; shared:
     ...(memory.plans?.length ? { plans: memory.plans } : {}),
     ...(memory.everyday?.length ? { everyday: memory.everyday } : {}),
     ...(memory.details?.length ? { details: memory.details } : {}),
+    ...(memory.requests?.length ? { requests: memory.requests } : {}),
     ...(memory.topics?.length ? { topics: memory.topics } : {}),
   };
   return { personal, shared };
@@ -101,6 +105,7 @@ export function mergeMemory(
     plans: legacy?.plans,
     everyday: legacy?.everyday,
     details: legacy?.details,
+    requests: legacy?.requests,
     topics: legacy?.topics,
   };
 
@@ -122,6 +127,7 @@ export function mergeMemory(
     ...(source.plans?.length ? { plans: source.plans } : {}),
     ...(source.everyday?.length ? { everyday: source.everyday } : {}),
     ...(source.details?.length ? { details: source.details } : {}),
+    ...(source.requests?.length ? { requests: source.requests } : {}),
     ...(source.topics?.length ? { topics: source.topics } : {}),
   });
 }
@@ -132,6 +138,7 @@ export function hasSharedMemoryData(shared: SharedFamilyMemory): boolean {
     Boolean(shared.plans?.length) ||
     Boolean(shared.everyday?.length) ||
     Boolean(shared.details?.length) ||
+    Boolean(shared.requests?.length) ||
     Boolean(shared.topics?.length);
 }
 
@@ -156,6 +163,8 @@ export function memoryCommand(input: string) {
   if (/^vergiss alles(?:,? was du dir gemerkt hast)?[.!]*$/i.test(text)) return { kind: "clear" } as const;
   const page = /^(?:zeige? (?:mir )?)?(?:meine |unsere )?notizen seite ([1-9]\d?)[?!.]*$/i.exec(text);
   if (page) return {kind:"show", page:Number(page[1])} as const;
+  const request = requestCommand(text);
+  if (request) return request;
   const detail=detailCommand(text);
   if (detail) return detail;
   const plan=planCommand(text);
@@ -215,6 +224,7 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
     }
     case "planPermission": return controlPlans(current,command,now,graph);
     case "everydayPermission": return controlEveryday(current,command,now,graph);
+    case "familyRequest": return editRequests(current, command, now, graph);
     case "learningOff":
     case "learningOn":
     case "learningStatus":
