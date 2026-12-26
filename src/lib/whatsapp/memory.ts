@@ -227,9 +227,11 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
   async function handle(command: MemoryCommand, to: string, continuation?: { focus: Focus; current: string }, current = "", offer?:{graph:string;memory:string|null}): Promise<Reply | null> {
     const row = await load();
     const { revision } = row;
+    if (command.kind === "familyRequest" && row.family_revision === undefined)
+      return { private: true, text: "Die gemeinsame Ablage ist noch nicht verfügbar." };
     const ctxRev = contextRev(row);
     // An explicit reset also works after a key rotation.
-    const control = !!offer || command.kind==="planPermission" || command.kind==="everydayPermission" || command.kind==="detail" || command.kind==="show" || command.kind === "learningStatus" || command.kind === "educationPermission";
+    const control = !!offer || command.kind === "familyRequest" || command.kind==="planPermission" || command.kind==="everydayPermission" || command.kind==="detail" || command.kind==="show" || command.kind === "learningStatus" || command.kind === "educationPermission";
     const family = control || command.kind === "profiles" || command.kind === "family" || command.kind === "lookup"
       ? await loadFamily(client,config,job.binding,to,auth) : undefined;
     // Never persist the filtered read view when editing unrelated preferences.

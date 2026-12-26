@@ -444,3 +444,16 @@ it("answers a draft status question and re-proposes date edits without deciding"
   expect(calls()).not.toContain("wa_decide");
   expect(understand).not.toHaveBeenCalled();
 });
+
+it("blocks forwarded, quoted and transcribed family decisions before a write", async () => {
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP", "1");
+  vi.stubEnv("ORDILO_AGENT_LOOP", "1");
+  for (const extra of [{ messageId: "a", forwarded: true }, { messageId: "b", context: "quote" }, {}]) {
+    const reply = await dialog(client, config, job, auth, {
+      command: "text", to: config.number, text: "Anfrage abcd1234 übernehmen", ...extra,
+    });
+    expect(reply?.text).toContain("direkt als Text");
+  }
+  expect(calls()).not.toContain("wa_memory_save");
+  expect(calls()).not.toContain("wa_reserve");
+});
