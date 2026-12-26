@@ -63,3 +63,28 @@ it("limits each timeline and preserves other topics and the meaning of correctio
   expect(answer).not.toMatch(/Schritt [128]|Warteliste/);
   expect(turn("Verlauf zu Kita", corrected).text).toContain("Warteliste");
 });
+
+it("compares the latest topic with the last known baseline before the requested period", () => {
+  let state = turn("Notiere Fortschritt bei Urlaub: Alt").next!;
+  state = turn("Notiere Fortschritt bei Umzug: Haus suchen", state).next!;
+  state = turn("Notiere Fortschritt bei Umzug: Haus gefunden", state, "2027-01-03T23:01:00Z").next!;
+  state = turn("Notiere Fortschritt bei Umzug: Eingezogen", state, "2027-01-04T22:00:00Z").next!;
+  const at = "2027-01-10T18:00:00Z";
+  for (const q of ["Was hat sich geändert?", "Was hat sich diese Woche geändert?"]) {
+    const report = turn(q, state, at);
+    expect(report.next).toBeUndefined();
+    expect(report.text).toContain("04.01.2027");
+    expect(report.text).toMatch(/Haus suchen.*\nStand .*Eingezogen/);
+    expect(report.text).not.toMatch(/Haus gefunden|Urlaub/);
+  }
+  expect(turn("Was hat sich seit gestern geändert?", state, at).text).toContain("keine neuen Stände");
+});
+
+it("uses Berlin days across the spring clock change without inventing a baseline", () => {
+  const state = turn("Notiere Fortschritt bei Kita: Start", empty, "2027-03-27T23:05:00Z").next!;
+  const at = "2027-03-28T22:05:00Z";
+  expect(turn("Was hat sich heute geändert?", state, at).text).not.toContain("Start");
+  const reply = turn("Was hat sich bei uns seit gestern geändert?", state, at);
+  expect(reply.text).toContain("Start");
+  expect(reply.text).not.toContain("Vorher");
+});
