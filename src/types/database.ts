@@ -1924,6 +1924,10 @@ export type Database = {
         Args: { p_actor: string; p_binding: string; p_operation: "start" | "refresh" | "stop" | "check"; p_device?: string; p_sealed?: string };
         Returns: boolean;
       };
+      wa_read_activity: {
+        Args: { job: number; claim: string; erase: boolean };
+        Returns: { items: { kind: string; stamp: string }[] } | null;
+      };
       wa_source_edit: {
         Args: { p_actor: string; p_binding: string; p_operation: "begin" | "finish" | "list" | "disconnect";
           p_source?: string; p_challenge?: string; p_sealed?: string };

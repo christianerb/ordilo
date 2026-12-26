@@ -22,6 +22,7 @@ import {proposalHint} from "./initiative";
 import { watchDispatch } from "@/lib/agent/watch";
 import { decideReminder, watchRequest, watchesEnabled } from "./reminders";
 import { placesAllowed, placesReply } from "./places";
+import { activityReply } from "./activity";
 import { personalSourceReply, sourceStillLinked } from "./personal-sources";
 import { holidays } from "./holidays";
 import { documentRequest } from "@/lib/agent/document-plan";
@@ -137,6 +138,8 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
     const { dialog } = await import("./dialog");
     return dialog(client, config, { ...job, binding: job.binding }, auth, msg);
   }
+  const activity = await activityReply(client, job, msg, auth.scopes);
+  if (activity) return activity;
   if (msg.voice || msg.unsupported === "audio") {
     const privateReply = (text: string) => ({ private: true, text });
     if (!conversationalPilot(job.binding, msg.to) || !auth.scopes.includes("tasks.read")) {
@@ -510,6 +513,12 @@ async function processJob(client: Backend, config: Config, job: Job) {
     }
     if (job.research_parent && (!job.binding || !conversationalPilot(job.binding, output.to) ||
         !webSearchEnabled())) return drop("research_disabled");
+    if (output.activityRead) {
+      if (!job.binding || !output.personalLookup || !output.private || !output.expires ||
+          !conversationalPilot(job.binding, output.to)) return drop("authorization");
+      const check = await client.rpc("wa_memory_read", { job: job.id, claim: job.lease });
+      if (check.error || !check.data) return drop("consent");
+    }
     if (output.calendarRead && (!job.binding || !calendarReadEnabled(job.binding))) return drop("calendar_disabled");
     if (output.calendarWrite) {
       if (!job.binding || !calendarWriteFeatureEnabled(job.binding) ||
