@@ -6,6 +6,8 @@ import { getAiDataSharingStatus } from "@/lib/ai/consent";
 import "server-only";
 import { z } from "zod";
 import { taskSummarySchema, scopesSchema } from "@ordilo/action-contract";
+import { taskReview } from "@/lib/agent/forgotten";
+import { berlinDay } from "@/lib/berlin-date";
 import type { createClient } from "@/lib/supabase/admin";
 import { calendarReadEnabled, calendarWriteFeatureEnabled, conversationalPilot, extendedPilot, learningFeatureEnabled, webSearchEnabled, whatsappPilot } from "@/lib/agent/capabilities";
 import { transcribeNote, type VoiceTiming } from "./voice";
@@ -62,7 +64,11 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
         !auth.scopes.includes("tasks.read") || !conversationalPilot(job.binding,msg.to))
       return {private:true,text:personal.kind === "cases" ? "Bitte schick Vorgänge direkt als Text im verbundenen Chat." : "Bitte schreib mir private Notizen direkt im verbundenen Chat."};
     const { memoryStore } = await import("./memory");
-    return memoryStore(client,config,{...job,binding:job.binding},auth).handle(personal,msg.to);
+    const answer = await memoryStore(client,config,{...job,binding:job.binding},auth).handle(personal,msg.to);
+    if (!answer || personal.kind !== "cases" || personal.action !== "forgotten") return answer;
+    const reads = channelTaskReads(client, { binding: job.binding, provider: "whatsapp", digest: job.subject });
+    const tasks = await taskReview(reads, berlinDay());
+    return { ...answer, conversational: true, text: tasks + "\n\n" + answer.text };
   }
   async function sortThoughts(input: string): Promise<Reply> {
     if (!auth || !job.binding || !auth.scopes.includes("tasks.read") || !conversationalPilot(job.binding, msg.to) ||
