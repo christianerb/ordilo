@@ -21,6 +21,7 @@ export function ShoppingLink() {
     let deadline: ReturnType<typeof setTimeout> | undefined;
     const controller = new AbortController();
     const close = () => {
+      if (token && location.hash === "#" + token) history.replaceState(history.state, "", location.pathname);
       token = "";
       update(null);
       end(true);
@@ -81,7 +82,10 @@ export function ShoppingLink() {
         edit = undefined;
         queue(null);
       } catch {
-        if (live) notify("Verbindung unterbrochen. Ich versuche es erneut.");
+        if (live) {
+          update(null);
+          notify("Verbindung unterbrochen. Ich versuche es erneut.");
+        }
       } finally {
         loading = false;
         if (live) mark(false);
@@ -106,7 +110,7 @@ export function ShoppingLink() {
     };
   });
   return (
-    <main className="mx-auto min-h-screen max-w-lg space-y-4 px-4 py-8">
+    <main data-sentry-block="" className="mx-auto min-h-screen max-w-lg space-y-4 px-4 py-8">
       <header className="rounded-3xl bg-primary p-6 text-primary-foreground">
         <div className="mb-6 flex items-center gap-2 text-sm">
           <ShoppingBasket size={19} /> Ordilo · Gemeinsamer Einkauf

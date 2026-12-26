@@ -22,6 +22,7 @@ it("needs no app session, never puts the secret in the network URL and clears re
   fireEvent.click(await screen.findByRole("button", { name: "1 l Milch" }));
   await waitFor(() => expect(screen.getByText("Link nicht mehr gültig")).toBeInTheDocument());
   expect(screen.queryByText("1 l Milch")).toBeNull();
+  expect(location.hash).toBe("");
   const [url, args] = request.mock.lastCall!;
   expect(url).toBe("/api/shopping-link");
   expect(args.credentials).toBe("omit");
