@@ -599,9 +599,10 @@ describe("HomeClient — Deine Dokumente (journal)", () => {
       name: "Dokument scannen",
     });
     fireEvent.click(cta);
-    await waitFor(() => {
-      expect(screen.getByTestId("scan-wizard")).toBeDefined();
-    });
+    // Wait for the real next/dynamic import before checking the rendered UI.
+    await act(() => vi.dynamicImportSettled());
+    expect(await screen.findByTestId("scan-wizard")).toBeDefined();
+    expect(screen.getByTestId("camera-step")).toBeDefined();
   });
 });
 
