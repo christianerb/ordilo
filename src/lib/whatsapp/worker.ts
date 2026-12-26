@@ -15,6 +15,7 @@ import { researchCommand } from "./background";
 import {proposalHint} from "./initiative";
 import { watchDispatch } from "@/lib/agent/watch";
 import { decideReminder, watchRequest, watchesEnabled } from "./reminders";
+import { personalSourceReply, sourceStillLinked } from "./personal-sources";
 import { holidays } from "./holidays";
 import { documentRequest } from "@/lib/agent/document-plan";
 import { fileDialog } from "./documents";
@@ -98,6 +99,8 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
     capture(result.text);
     msg = { command: "text", text: result.text, to: msg.to, context: msg.context, forwarded:msg.forwarded };
   }
+  const personalSource = await personalSourceReply(client, job, auth, msg);
+  if (personalSource) return personalSource;
   if (msg.command === "text" && researchCommand(msg.text)) {
     const { dialog } = await import("./dialog");
     return dialog(client, config, { ...job, binding: job.binding }, auth, msg);
@@ -270,11 +273,11 @@ async function recordVoiceTiming(client: Backend, job: Job, sample: VoiceTiming)
 export function shouldStageLearning(
   job: Pick<Job, "binding" | "research_parent">,
   msg: Pick<Inbound, "command" | "voice">,
-  response: Pick<Reply, "buttons" | "fileSearch" | "deferred" | "archiveDoc">,
+  response: Pick<Reply, "buttons" | "personalLookup" | "fileSearch" | "deferred" | "archiveDoc">,
   transcript?: string,
 ) {
   if (!job.binding || job.research_parent) return false;
-  if (response.fileSearch || response.deferred || response.archiveDoc) return false;
+  if (response.personalLookup || response.fileSearch || response.deferred || response.archiveDoc) return false;
   if (msg.command !== "text" && !(msg.voice && transcript)) return false;
   if (response.buttons && msg.voice && process.env.ORDILO_AGENT_VOICE_CONFIRM === "1") return false;
   return true;
@@ -397,6 +400,8 @@ async function processJob(client: Backend, config: Config, job: Job) {
     if (output.private && !recipient) return drop("authorization");
     if (Date.now() >= Date.parse(job.received_at) + 86400000 - 10000) return drop("expired");
     if (output.expires && Date.parse(output.expires) <= Date.now()) return drop("expired");
+    if (output.sourceRead && (!output.private || !output.personalLookup || !output.expires ||
+        !await sourceStillLinked(client, job, output.to, output.sourceRead))) return drop("authorization");
     if (output.permissionStatus) {
       const current = await authority(client, job);
       if (!job.binding || !current) return drop("authorization");

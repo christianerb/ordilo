@@ -21,3 +21,10 @@ Jede Freigabe gehört zu genau einer aktiven WhatsApp-Verbindung mit Lesezugriff
 | Outlook Kalender | Calendars.ReadBasic | Titel und Uhrzeit im Standardkalender |
 
 Der Server fordert jede Quelle getrennt an. Microsoft erhält zusätzlich `offline_access` für das Erneuern des Zugriffs. Eine Freigabe kann beim Anbieter weiter reichen als die in der Tabelle genannte Abfrage. Ordilo übernimmt keine Inhalte in die Familienablage. Bereits zugestellte Chatnachrichten bleiben in WhatsApp sichtbar.
+
+## Beispiele im verbundenen Chat
+
+- „Zeig mir neue Mails in Gmail“ oder „Was gibt es Neues bei Outlook?“ zeigt bis zu fünf ungelesene Betreffzeilen aus dem Posteingang.
+- „Was steht morgen in meinem Google Kalender?“ oder „Outlook Kalender heute“ zeigt bis zu acht Termine für den Berliner Kalendertag.
+
+Fragen direkt als Text schicken. Weiterleitungen, Antworten auf andere Nachrichten und Sprachaufnahmen öffnen kein verbundenes Konto. Vor der Abfrage und vor der Auslieferung wird die Verbindung erneut geprüft. Bei einer Trennung oder einer neuen Freigabe verfällt die vorbereitete Antwort.
