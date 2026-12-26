@@ -7,7 +7,7 @@ import type { Database } from "@/types/database";
 
 type Client = ReturnType<typeof createClient>;
 type Matches = Database["public"]["Functions"]["wa_document_matches"]["Returns"];
-type Scope = { personal: true } | { personal: false; allowed: string[] | null };
+type Scope = { personal: true; allowed?: string[] } | { personal: false; allowed: string[] | null };
 
 // Only embed a masked question after checking live membership, consent and
 // scopes. Never put document text, identifiers or raw queries in logs.
@@ -27,7 +27,7 @@ export async function similarDocuments(
       generateQueryEmbedding(masked, signal));
     signal.throwIfAborted();
     const { data, error } = await client.rpc("wa_document_matches", {
-      ...lease, personal: scope.personal, allowed: scope.personal ? null : scope.allowed,
+      ...lease, personal: scope.personal, allowed: scope.allowed ?? null,
       needle: "", query_vector: embeddingToVectorString(embedding),
     }).abortSignal(signal);
     if (error || !data) return [];

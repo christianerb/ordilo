@@ -1,4 +1,5 @@
 import "server-only";
+import { berlinDay } from "@/lib/berlin-date";
 import { similarDocuments } from "./document-recall";
 import { passages } from "@/lib/agent/document-answer";
 import type { createClient } from "@/lib/supabase/admin";
@@ -6,7 +7,21 @@ import type { Reply } from "./messages";
 
 export function fileSearchTerm(text: string) {
   const match = /^(?:bitte )?(?:such(?:e)?|finde?|durchsuche?) (?:mir )?(?:in )?(?:(?:meinen?|den|die) )?(?:whatsapp[ -]?)?(?:dateien|dokumenten?|pdfs|bildern?) (?:nach |mit |zu )?(.+)$/iu.exec(text.trim());
-  return match?.[1].replace(/^[„"“]+|[.“"?!]+$/gu, "").trim();
+  const natural = /^(?:(?:kannst du |könntest du )?mir (?:bitte )?|(?:finde?|such(?:e)?|zeig(?:e)?) (?:mir )?(?:bitte )?)(?:(?:noch ?mal|wieder) )?(?:(?:die|den|das|meine[nr]?) )?((?:rechnung|brief|vertrag|schreiben|elternbrief|bescheid|police|quittung|kassenbon|beleg|garantieschein)\b.{0,125})$/iu.exec(text.trim());
+  const term = match?.[1] ?? natural?.[1].replace(/,? (?:finden|zeigen|raussuchen|heraussuchen)[?!.]*$/iu, "");
+  return term?.replace(/^[„"“]+|[.“"?!]+$/gu, "").trim();
+}
+
+export function yearClue(term: string, now = new Date()) {
+  const match = /^(.+?)(?:,? (?:d(?:ie|en|as) ich dir )?(?:(?:aus|von|vom|im|aus dem jahr|von vor) )?((?:19|20|21)\d{2}|letzte[msn] jahr|vorletzte[msn] jahr|(?:vor )?(?:[1-9]|zwei|drei|vier|fünf) jahren)(?: (geschickt|gesendet|hochgeladen)(?: habe)?)?)$/iu.exec(term);
+  if (!match) return;
+  const clue = match[2].toLowerCase();
+  const current = Number(berlinDay(now).slice(0,4));
+  const n = clue.replace(/^vor /,"").split(" ")[0];
+  const relative = clue.startsWith("vorletzt") ? 2 : clue.startsWith("letzt") ? 1 :
+    Number(n) || ["","eins","zwei","drei","vier","fünf"].indexOf(n);
+  const year = /^\d{4}$/.test(clue) ? Number(clue) : current - relative;
+  return { term: match[1].trim(), year, sentOnly: Boolean(match[3]) };
 }
 
 type Client = ReturnType<typeof createClient>;
@@ -40,19 +55,30 @@ async function lookup(client: Client, job: SearchJob, auth: Owner, term: string,
   if (consent.error) throw Error("Consent unavailable");
   if (consent.data?.ai_data_sharing !== "granted") return reply("Prüfe bitte deine KI-Einwilligung in Ordilo.");
   if (!auth.scopes?.includes("tasks.read")) return reply("Bitte erlaube in Ordilo zuerst den Familienassistenten.");
+  const clue = yearClue(term);
+  let allowed: string[] | undefined;
+  if (clue && clue.term.length >= 3) {
+    const ids = await client.rpc("wa_upload_year", {
+      ...lease, target_year: clue.year, sent_only: clue.sentOnly,
+    }).abortSignal(deadline);
+    if (ids.error || !ids.data) throw Error("Period lookup failed");
+    if (!ids.data.length) return reply("Für " + clue.year + " finde ich dazu keine Datei. Versuch es auch ohne Jahresangabe.");
+    allowed = ids.data;
+    term = clue.term;
+  }
   const literal = await client.rpc("wa_document_matches", {
-    ...lease, personal: true, needle: term, allowed: null, query_vector: null,
+    ...lease, personal: true, needle: term, allowed: allowed ?? null, query_vector: null,
   }).abortSignal(deadline);
   if (literal.error || !literal.data) throw Error("File lookup failed");
 
   const needle = term.toLocaleLowerCase("de");
   for (const exact of [true, false]) {
     const hits = exact ? literal.data :
-      await similarDocuments(client, job, auth.actor, term, { personal: true }, deadline);
+      await similarDocuments(client, job, auth.actor, term, { personal: true, allowed }, deadline);
     for (const hit of hits) {
       deadline.throwIfAborted();
       const doc = hit.document_id;
-      if (!doc || !hit.excerpt) continue;
+      if (!doc || !hit.excerpt || (allowed && !allowed.includes(doc))) continue;
       const match = passages([{ page_number: hit.page_no, ocr_markdown: hit.excerpt }], term)
         .find(line => !exact || line.text.toLocaleLowerCase("de").includes(needle));
       if (!match) continue;
