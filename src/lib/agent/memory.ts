@@ -232,6 +232,7 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
       }
       return result.updated ? {text:result.text, next:{...current,learning:result.updated}} : {text:result.text};
     }
+    case "topicChanges":
     case "topicOverview":
     case "topicHistory":
     case "progress":

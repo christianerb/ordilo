@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { berlinDay } from "@/lib/berlin-date";
+import { berlinDay, startOfBerlinDayBefore, startOfBerlinWeek } from "@/lib/berlin-date";
 
 const checkpoint = z.strictObject({
   status: z.string().min(1).max(240),
@@ -18,6 +18,8 @@ export function topicCommand(text: string) {
   if (/^(?:meine themen|welche themen hast du dir gemerkt)[?!.]*$/iu.test(text)) return { kind: "topics" } as const;
   if (/^(?:was beschäftigt uns gerade|unsere themen im überblick)[?!.]*$/iu.test(text))
     return { kind: "topicOverview" } as const;
+  const changes = /^was hat sich(?: (?:bei uns|bei unseren themen))?(?: (heute|seit gestern|diese woche|in den letzten (?:sieben|7) tagen))? geändert[?!.]*$/iu.exec(text);
+  if (changes) return { kind: "topicChanges", period: changes[1]?.toLowerCase() } as const;
   const history = /^(?:zeige? (?:mir )?(?:den )?)?verlauf (?:zu|von|zum thema) ([\p{L} -]{1,48})[?!.]*$/iu.exec(text);
   if (history) return { kind: "topicHistory", name: history[1].trim() } as const;
   const progress = /^notiere? fortschritt (?:bei|zu|zum thema) ([^:]+):\s*(.*)$/iu.exec(text);
@@ -36,6 +38,22 @@ export function topicTurn(topics: Topic[], command: Command, now: Date): { text:
     "Deine Themen\n"+topics.map(t => "• "+t.name).join("\n")+"\nMit „Weiter mit“ und dem Thema rufst du den Stand ab." :
     "Du hast noch keine Themen gespeichert. Schreib zum Beispiel „Merk dir zum Thema Urlaub: Zugzeiten prüfen“." };
   const dated = (item: z.infer<typeof checkpoint>) => item.day.split("-").reverse().join(".") + " · „" + item.status + "“";
+  if (command.kind === "topicChanges") {
+    const period = command.period ?? "in den letzten sieben Tagen";
+    const start = period === "diese woche" ? startOfBerlinWeek(now.getTime()) :
+      startOfBerlinDayBefore(now.getTime(), period === "heute" ? 0 : period === "seit gestern" ? 1 : 6);
+    const since = berlinDay(new Date(start));
+    const today = berlinDay(now);
+    const rows = [...topics].reverse().filter(t => t.day >= since && t.day <= today).map(t => {
+      // Only compare with an actual recorded baseline. Earlier entries can be missing or pruned.
+      const before = [...(t.history ?? [])].reverse().find(item => item.day < since);
+      return "• " + t.name + "\n" + (before ? "Vorher " + dated(before) + "\n" : "") + "Stand " + dated(t);
+    });
+    const window = since === today ? "heute" : "seit dem " + since.split("-").reverse().join(".");
+    return { text: rows.length ? "Eure gespeicherten Themen " + window + "\n\n" + rows.join("\n\n") +
+      "\n\nZwischenstände findest du mit „Verlauf zu“ und dem Thema." :
+      "Für eure Themen habe ich " + window + " keine neuen Stände gespeichert." };
+  }
   if (command.kind === "topicOverview") return { text: topics.length ?
     "Eure letzten gespeicherten Stände\n" + [...topics].reverse().map(t => t.name + " · " + dated(t)).join("\n") +
     "\n\nMit „Notiere Fortschritt bei " + topics.at(-1)!.name + ": …“ ergänzt du den Verlauf für die Familie." :
