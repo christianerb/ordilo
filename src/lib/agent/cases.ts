@@ -6,6 +6,10 @@ const entry = z.strictObject({
   id: z.number().int().positive(),
   title: z.string().min(1).max(120),
   opened: z.iso.date(),
+  steps: z.array(z.strictObject({
+    title: z.string().min(1).max(100),
+    done: z.iso.date().optional(),
+  })).max(10).optional(),
   review: z.iso.date().optional(),
   closed: z.iso.date().optional(),
 });
@@ -18,6 +22,16 @@ export const caseBook = z.strictObject({
 export function caseCommand(input: string) {
   const text = input.trim().replace(/^bitte\s+/iu, "");
   const kind = "cases" as const;
+  const goal = /^(?:neues ziel|mein ziel|ziel)\s*:\s*([\s\S]*)$/iu.exec(text);
+  if (goal) return { kind, action: "create", title: goal[1].trim().normalize("NFC"), goal: true } as const;
+  if (/^(?:zeige? (?:mir )?)?meine ziele[?!.]*$/iu.test(text))
+    return { kind, action: "list", filter: "ziele" } as const;
+  const show = /^(?:(?:zeige? (?:mir )?|wie weit bin ich mit |was fehlt noch bei ))?ziel #?([1-9]\d{0,8})[?!.]*$/iu.exec(text);
+  if (show) return { kind, action: "showGoal", id: Number(show[1]) } as const;
+  const add = /^ziel #?([1-9]\d{0,8})[, ]+schritte?\s*:\s*([\s\S]*)$/iu.exec(text);
+  if (add) return { kind, action: "append", id: Number(add[1]), titles: add[2].split(/[;\n]/u).map(t => t.trim().normalize("NFC")) } as const;
+  const update = /^ziel #?([1-9]\d{0,8})[, ]+schritt ([1-9]|10) (erledigt|wieder öffnen)[.!]?$/iu.exec(text);
+  if (update) return { kind, action: "step", id: Number(update[1]), number: Number(update[2]), done: /^erledigt$/iu.test(update[3]) } as const;
   const list = /^(?:zeige? (?:mir )?)?(meine|offene|erledigte) vorgänge[?!.]*$/iu.exec(text);
   if (list) return { kind, action: "list", filter: list[1].toLowerCase() } as const;
   if (/^worauf warte ich[?!.]*$/iu.test(text)) return { kind, action: "list", filter: "offene" } as const;
@@ -25,13 +39,14 @@ export function caseCommand(input: string) {
   if (create) return { kind, action: "create", title: create[1].trim().normalize("NFC") } as const;
   if (/^(?:was ist heute fällig bei meinen vorgängen|fällige vorgänge)[?!.]*$/iu.test(text))
     return { kind, action: "list", filter: "fällige" } as const;
-  const review = /^vorgang #?([1-9]\d{0,8}) (?:in ([1-9]\d{0,2}) (tag(?:en)?|wochen?) nachfragen|nachfragen aus)[.!]?$/iu.exec(text);
+  const review = /^(?:vorgang|ziel) #?([1-9]\d{0,8}) (?:in ([1-9]\d{0,2}) (tag(?:en)?|wochen?) nachfragen|nachfragen aus)[.!]?$/iu.exec(text);
   if (review) {
     const days = review[2] ? Number(review[2]) * (/^w/iu.test(review[3]) ? 7 : 1) : 0;
-    return { kind, action: "review", id: Number(review[1]), days } as const;
+    return { kind, action: "review", goal: /^ziel/iu.test(text), id: Number(review[1]), days } as const;
   }
-  const edit = /^vorgang #?([1-9]\d{0,8}) (erledigt|wieder öffnen|löschen)[.!]?$/iu.exec(text);
-  if (edit) return { kind, action: "edit", id: Number(edit[1]), op: edit[2].toLowerCase() } as const;
+  const edit = /^(?:vorgang|ziel) #?([1-9]\d{0,8}) (erledigt|wieder öffnen|löschen)[.!]?$/iu.exec(text);
+  if (edit) return { kind, action: "edit", goal: /^ziel/iu.test(text), id: Number(edit[1]), op: edit[2].toLowerCase() } as const;
+  if (/^(?:(?:neues |mein )?ziel\s*:|ziel #?\d)/iu.test(text)) return { kind, action: "goalHelp" } as const;
   if (/^(?:(?:neuer )?vorgang\b|(?:ich )?warte auf\s*:)/iu.test(text)) return { kind, action: "help" } as const;
 }
 
@@ -52,6 +67,21 @@ export function caseCheckIn(memory: Memory, day: string) {
   return match ? "Gibt es schon eine Rückmeldung? Mit „Fällige Vorgänge“ siehst du, was noch offen ist.\n\n" : "";
 }
 
+const goalHelp = "Schreib „Neues Ziel: Umzug“ und dann z. B. „Ziel 1 Schritte: Angebote einholen; Kartons besorgen“. „Meine Ziele“ zeigt die Nummern.";
+const unsafe = /[\p{Cc}\p{Cf}]|passwort|kennwort|\bpin\b|token|geheim|code|\d{5,}|api[- ]?key/iu;
+
+function goalSummary(item: Case) {
+  const steps = item.steps ?? [];
+  const label = "Ziel " + item.id;
+  const rows = steps.map((step, index) => (index + 1) + ". " + step.title + (step.done ? " ✓ " + date(step.done) : ""));
+  const first = steps.findIndex(step => !step.done);
+  const hint = item.closed ? "Abgeschlossen am " + date(item.closed) :
+    !steps.length ? "Ergänze Schritte mit „" + label + " Schritte: Erster Schritt; Zweiter Schritt“." :
+    first < 0 ? "Ist das Ziel erreicht? Dann schreib „" + label + " erledigt“." :
+    "Als Nächstes: " + steps[first].title + ". Zum Abhaken „" + label + " Schritt " + (first + 1) + " erledigt“.";
+  return [label + " · " + item.title, ...rows, hint].join("\n");
+}
+
 export function editCases(memory: Memory, cmd: NonNullable<ReturnType<typeof caseCommand>>, now: Date) {
   const book = memory.cases ?? { last: 0, entries: [] };
   const today = berlinDay(now);
@@ -59,9 +89,35 @@ export function editCases(memory: Memory, cmd: NonNullable<ReturnType<typeof cas
     ...memory, cases: { last, entries },
   });
   switch (cmd.action) {
+    case "goalHelp": return { text: goalHelp };
+    case "showGoal":
+    case "append":
+    case "step": {
+      const item = book.entries.find(i => i.id === cmd.id);
+      if (!item?.steps) return { text: "Dieses Ziel finde ich nicht. " + goalHelp };
+      if (cmd.action === "showGoal") return { text: goalSummary(item) };
+      if (item.closed) return { text: "Das Ziel ist abgeschlossen. Zum Ändern „Ziel " + item.id + " wieder öffnen“." };
+      let steps = item.steps;
+      if (cmd.action === "append") {
+        if (steps.length + cmd.titles.length > 10 || cmd.titles.some(t => !t || t.length > 100 || unsafe.test(t)))
+          return { text: "Nimm bis zu zehn kurze Schritte ohne Zugangsdaten. Ich habe nichts ergänzt." };
+        const titles = [...steps.map(s => s.title), ...cmd.titles].map(t => t.toLowerCase());
+        if (new Set(titles).size !== titles.length) return { text: "Ein Schritt ist doppelt. Ich habe nichts ergänzt." };
+        steps = [...steps, ...cmd.titles.map(title => ({ title }))];
+      } else {
+        const step = steps[cmd.number - 1];
+        if (!step || !!step.done === cmd.done) return { text: goalSummary(item) };
+        steps = steps.map(s => s === step ? { ...s, done: cmd.done ? today : undefined } : s);
+      }
+      const updated = { ...item, steps };
+      return { text: goalSummary(updated), next: next(book.entries.map(i => i === item ? updated : i)) };
+    }
     case "help": return { text: help };
     case "list": {
-      const items = book.entries.filter(item => cmd.filter === "fällige" ? due(item, today) : cmd.filter === "meine" || !!item.closed === (cmd.filter === "erledigte"));
+      const items = book.entries.filter(item => cmd.filter === "ziele" ? !!item.steps : cmd.filter === "fällige" ? due(item, today) : cmd.filter === "meine" || !!item.closed === (cmd.filter === "erledigte"));
+      if (cmd.filter === "ziele") return { text: items.length ? items.map(i => "Ziel " + i.id + " · " + i.title +
+        (i.closed ? " ✓" : " · " + i.steps!.filter(s => s.done).length + "/" + i.steps!.length)).join("\n") +
+        "\n\nFür alle Schritte schreib „Ziel " + items[0].id + "“." : goalHelp };
       if (!items.length) return { text: "Keine passenden Vorgänge. Mit „Meine Vorgänge“ siehst du die ganze Liste." };
       const scheduled = items.find(i => i.review);
       const rows = items.map(i => "#" + i.id + " " + i.title + (i.closed
@@ -73,18 +129,21 @@ export function editCases(memory: Memory, cmd: NonNullable<ReturnType<typeof cas
     }
     case "create": {
       const title = cmd.title;
-      if (!title || title.length > 120 || /[\p{Cc}\p{Cf}]|passwort|kennwort|\bpin\b|token|geheim|code|\d{5,}|api[- ]?key/iu.test(title))
-        return { text: help };
+      if (!title || title.length > 120 || unsafe.test(title)) return { text: help };
       const existing = book.entries.find(i => !i.closed && i.title.toLowerCase() === title.toLowerCase());
       if (existing) return { text: "Vorgang " + existing.id + " ist schon offen." };
       if (book.entries.length >= 16) return { text: "Lösche zuerst einen alten Vorgang. „Meine Vorgänge“ zeigt alle Nummern." };
       const id = book.last + 1;
+      if ("goal" in cmd) {
+        const item = { id, title, opened: today, steps: [] };
+        return { text: "Nur in diesem Chat gespeichert. " + goalSummary(item), next: next([...book.entries, item], id) };
+      }
       return { text: "Vorgang " + id + " ist nur für diese WhatsApp-Verbindung gespeichert. Schreib „Vorgang " + id +
         " erledigt“, sobald es so weit ist. Für eine Rückfrage im Morgenbriefing schreib „Vorgang " + id + " in 7 Tagen nachfragen“.", next: next([...book.entries, { id, title, opened: today }], id) };
     }
     case "review": {
       const item = book.entries.find(i => i.id === cmd.id);
-      if (!item || item.closed) return { text: "Diesen offenen Vorgang finde ich nicht. Schreib „Offene Vorgänge“." };
+      if (!item || (cmd.goal && !item.steps) || item.closed) return { text: "Diesen offenen Vorgang finde ich nicht. Schreib „Offene Vorgänge“." };
       if (cmd.days > 365) return { text: "Wähle bitte höchstens 365 Tage." };
       const review = cmd.days ? new Date(Date.parse(today) + cmd.days * 86400000).toISOString().slice(0, 10) : undefined;
       const text = review ? "Ab " + date(review) + " frage ich wöchentlich im Morgenbriefing nach. " +
@@ -94,10 +153,11 @@ export function editCases(memory: Memory, cmd: NonNullable<ReturnType<typeof cas
     }
     case "edit": {
       const item = book.entries.find(i => i.id === cmd.id);
-      if (!item) return { text: "Diesen Vorgang finde ich nicht. Schreib „Meine Vorgänge“." };
-      const label = "Vorgang " + item.id;
+      if (!item || (cmd.goal && !item.steps)) return { text: "Diesen Vorgang finde ich nicht. Schreib „Meine Vorgänge“." };
+      const label = (item.steps ? "Ziel " : "Vorgang ") + item.id;
       if (cmd.op === "löschen") return { text: label + " ist gelöscht.", next: next(book.entries.filter(i => i !== item)) };
       const close = cmd.op === "erledigt";
+      if (close && item.steps?.some(step => !step.done)) return { text: "Es gibt noch offene Schritte. " + goalSummary(item) };
       if (!!item.closed === close) return { text: label + (close ? " ist schon erledigt." : " ist schon offen.") };
       return { text: label + (close ? " ist erledigt." : " ist wieder offen."),
         next: next(book.entries.map(i => i === item ? { ...i, review: undefined, closed: close ? today : undefined } : i)) };
