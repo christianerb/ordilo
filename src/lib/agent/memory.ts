@@ -1,3 +1,4 @@
+import { caseBook, caseCommand, editCases } from "./cases";
 import { privateNoteCommand, editPrivateNotes } from "./private-notes";
 import { planGrant, planCommand, controlPlans, decisionsAt } from "./plan-history";
 import { isEverydayAllowed, everydayGrant, everydayKind, everydayCommand, everydayStatus, controlEveryday } from "./everyday";
@@ -12,6 +13,7 @@ import { maxNotes, maxDetails } from "@/lib/family-memory/limits";
 export { maxNotes };
 export const memorySchema = z.strictObject({
   version: z.literal(1),
+  cases: caseBook.optional(),
   privateNotes: z.array(z.string().min(1).max(160)).max(20).optional(),
   learningOff: z.boolean().optional(),
   disabledPlans: z.array(z.uuid()).max(16).optional(),
@@ -31,6 +33,7 @@ export const memorySchema = z.strictObject({
 });
 export const personalMemorySchema = z.strictObject({
   version: z.literal(1),
+  cases: caseBook.optional(),
   privateNotes: z.array(z.string().min(1).max(160)).max(20).optional(),
   learningOff: z.boolean().optional(),
   disabledPlans: z.array(z.uuid()).max(16).optional(),
@@ -61,6 +64,7 @@ export type Preferences = Pick<Memory, "short" | "emojis" | "tone">;
 export function splitMemory(memory: Memory): { personal: PersonalMemory; shared: SharedFamilyMemory } {
   const personal: PersonalMemory = {
     version: 1,
+    ...(memory.cases ? { cases: memory.cases } : {}),
     ...(memory.privateNotes?.length ? { privateNotes: memory.privateNotes } : {}),
     ...(memory.learningOff !== undefined ? { learningOff: memory.learningOff } : {}),
     ...(memory.disabledPlans?.length ? { disabledPlans: memory.disabledPlans } : {}),
@@ -102,6 +106,7 @@ export function mergeMemory(
 
   return memorySchema.parse({
     version: 1,
+    ...(base.cases ? { cases: base.cases } : {}),
     ...(base.privateNotes?.length ? { privateNotes: base.privateNotes } : {}),
     ...(base.learningOff !== undefined ? { learningOff: base.learningOff } : {}),
     ...(base.disabledPlans?.length ? { disabledPlans: base.disabledPlans } : {}),
@@ -143,7 +148,7 @@ export function compactMemory(memory: Memory, now: Date, dropEnded = false): Mem
 }
 
 export function memoryCommand(input: string) {
-  const personal = privateNoteCommand(input);
+  const personal = privateNoteCommand(input) ?? caseCommand(input);
   if (personal) return personal;
   const text = input.trim().replace(/^bitte +/i, "");
   if (/^(was hast du dir(?: über (?:mich|uns))? gemerkt|was weißt du über (?:mich|uns)|zeige? (?:mir )?(?:meine|unsere) notizen)[?!.]*$/i.test(text))
@@ -186,6 +191,7 @@ export type MemoryCommand = NonNullable<ReturnType<typeof memoryCommand>>;
 export function editMemory(current: Memory, command: MemoryCommand, now: Date = new Date(), graph?: FamilyGraph): { text: string; schoolMember?:string; gap?: KnowledgeGap; next?: Memory | null } {
   const { notes, short, emojis } = current;
   switch (command.kind) {
+    case "cases": return editCases(current,command,now);
     case "privateNotes": return editPrivateNotes(current,command);
     case "detail": {
       if (command.renew) {

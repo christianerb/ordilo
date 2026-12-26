@@ -1,3 +1,4 @@
+import { caseCommand } from "@/lib/agent/cases";
 import { privateNoteCommand } from "@/lib/agent/private-notes";
 import { interruptedExchange } from "@/lib/agent/conversation";
 import { getAiDataSharingStatus } from "@/lib/ai/consent";
@@ -46,7 +47,7 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
   timing: (sample: VoiceTiming) => void, capture:(text:string)=>void): Promise<Reply | null> {
   const info = (text: string) => ({ text, private: false });
   if (/^(hilfe|support)[?!.]?$/i.test(msg.text) && job.binding && auth?.scopes.includes("tasks.read") && conversationalPilot(job.binding, msg.to)) {
-    return { private: true, text: "Schreib oder sprich einfach ganz normal mit mir, ohne feste Befehle.\n\nIch helfe euch bei offenen Aufgaben, Familienkalender, Erinnerungen, Dokumenten (PDF oder Foto bis 4 MB) sowie Tages- und Wochenüberblicken. Wichtige Familieninfos wie Kinderarzt, Ablageorte oder Routinen merke ich mir automatisch mit; Änderungen an Aufgaben oder Terminen speichere ich immer erst nach deinem Tipp auf den Button.\n\nMit „Privat: …“ speicherst du eine Notiz nur für diese WhatsApp-Verbindung. „Meine privaten Notizen“ zeigt sie dir. Mit „Stopp“ trennst du WhatsApp jederzeit. Bei Fragen erreichst du uns unter info@ordilo.de." };
+    return { private: true, text: "Schreib oder sprich einfach ganz normal mit mir, ohne feste Befehle.\n\nIch helfe euch bei offenen Aufgaben, Familienkalender, Erinnerungen, Dokumenten (PDF oder Foto bis 4 MB) sowie Tages- und Wochenüberblicken. Wichtige Familieninfos wie Kinderarzt, Ablageorte oder Routinen merke ich mir automatisch mit; Änderungen an Aufgaben oder Terminen speichere ich immer erst nach deinem Tipp auf den Button.\n\nMit „Warte auf: Erstattung“ legst du einen persönlichen Vorgang an. „Meine Vorgänge“ zeigt die Liste. Mit „Privat: …“ speicherst du eine Notiz nur für diese WhatsApp-Verbindung. „Meine privaten Notizen“ zeigt sie dir. Mit „Stopp“ trennst du WhatsApp jederzeit. Bei Fragen erreichst du uns unter info@ordilo.de." };
   }
   if (/^(hilfe|support)[?!.]?$/i.test(msg.text)) return info("Schreib „Offene Aufgaben“ oder „Stopp“ zum Trennen. Hilfe bekommst du bei info@ordilo.de.");
   if (msg.command === "stop") return info("WhatsApp ist getrennt.");
@@ -54,11 +55,11 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
     return info("Öffne in Ordilo die Verbindungen und aktualisiere die Liste. Prüfe deine Nummer. Mit Lesefreigabe und KI-Einwilligung kann Ordilo auch Familienprofile, Termine und Dokumente lesen und sich Infos für deine Familie merken. Gib den Zugriff nur frei, wenn du das möchtest. https://ordilo.de/datenschutz");
   }
   if (!auth || !job.binding) return info("Öffne in Ordilo die Einstellungen und verbinde WhatsApp unter „Verbindungen“.");
-  const personal = msg.command==="text" && privateNoteCommand(msg.text);
+  const personal = msg.command==="text" && (privateNoteCommand(msg.text) ?? caseCommand(msg.text));
   if (personal) {
     if (!msg.messageId || msg.context || msg.run || msg.forwarded || msg.part || msg.afterFile || job.research_parent ||
         !auth.scopes.includes("tasks.read") || !conversationalPilot(job.binding,msg.to))
-      return {private:true,text:"Bitte schreib mir private Notizen direkt im verbundenen Chat."};
+      return {private:true,text:personal.kind === "cases" ? "Bitte schick Vorgänge direkt als Text im verbundenen Chat." : "Bitte schreib mir private Notizen direkt im verbundenen Chat."};
     const { memoryStore } = await import("./memory");
     return memoryStore(client,config,{...job,binding:job.binding},auth).handle(personal,msg.to);
   }
@@ -91,6 +92,7 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
       return current?.actor === auth.actor && current.family === auth.family;
     }, timing);
     if ("error" in result) return privateReply(result.error);
+    if (caseCommand(result.text)) return privateReply("Bitte schick Vorgänge direkt als Text.");
     if (privateNoteCommand(result.text)) return privateReply("Bitte schick private Notizen direkt als Text.");
     capture(result.text);
     msg = { command: "text", text: result.text, to: msg.to, context: msg.context, forwarded:msg.forwarded };
