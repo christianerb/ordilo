@@ -591,7 +591,7 @@ it("routes a natural pickup request only to the named adult and stores the origi
     };
   } } as unknown as typeof client;
   rpc.mockImplementation((name,args) => name === "wa_memory_read" ?
-    { data: { revision: null, sealed: null, family_revision: null } } : base(name,args));
+    { data: { revision: null, sealed: null, family_revision: null } } : name === "wa_partner_save" ? { data: true } : base(name,args));
   const msg = { command: "text" as const, to: config.number, text: "Frag mal Ben, " + excerpt, messageId: "m" };
   try {
     await dialog(db, config, job, auth, { ...msg, forwarded: true });
@@ -601,9 +601,9 @@ it("routes a natural pickup request only to the named adult and stores the origi
     await dialog(db, config, job, auth, msg);
     run.mockResolvedValueOnce({ ...request, input: { ...request.input, excerpt: "Mia morgen um 18 Uhr holen" } });
     await dialog(db, config, job, auth, msg);
-    expect(calls()).not.toContain("wa_memory_save");
+    expect(calls()).not.toContain("wa_partner_save");
     expect(await dialog(db, config, job, auth, msg)).toBeNull();
-    const writes = rpc.mock.calls.filter(([name]) => name === "wa_memory_save");
+    const writes = rpc.mock.calls.filter(([name]) => name === "wa_partner_save");
     expect(writes).toHaveLength(1);
     const { decodeMergedMemory } = await import("../memory");
     const saved = decodeMergedMemory(config, "", auth.family, { sealed: null, family_sealed: writes[0][1].family_sealed });

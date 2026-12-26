@@ -1,4 +1,4 @@
-import { buttonDecision, notifyPartner, removeButton, requestButtons } from "./partner";
+import { buttonDecision, deliveryKey, statusText, drainPartnerNotices, removeButton, requestButtons } from "./partner";
 import { visibleRequests } from "@/lib/agent/family-requests";
 import { searchTerms } from "@/lib/family-memory/semantic";
 import { maxFamilyCipher } from "@/lib/family-memory/limits";
@@ -303,12 +303,35 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     }
     if (family && command.kind === "familyRequest" && command.action === "list") {
       const rows = visibleRequests(memory, family.graph, now);
-      const incoming = rows.find(r => !r.answer && r.to.actor === auth.actor);
-      const own = rows.find(r => r.from.actor === auth.actor);
-      const prompt = incoming ? "Kannst du „" + incoming.text + "“ übernehmen?"
+      const incoming = rows.slice().reverse().find(r => !r.answer && r.to.actor === auth.actor);
+      const own = rows.slice().reverse().find(r => r.from.actor === auth.actor);
+      const sender = family.graph.members.find(m => m.id === incoming?.from.member)?.name.slice(0, 70);
+      const prompt = incoming ? (sender ?? "Deine Familie") + " fragt dich. Kannst du „" + incoming.text + "“ übernehmen?"
         : own ? "Möchtest du „" + own.text + "“ entfernen?" : "";
-      const text = rows.length > 1 && prompt ? result.text + "\n\n" + prompt : result.text;
-      return { private: true, text: text.length > 950 && prompt ? prompt : text,
+      const sent = rows.filter(r => (r.answer ? r.to : r.from).actor === auth.actor);
+      const statuses = new Map<string, string>();
+      if (sent.length) {
+        const { data } = await client.from("wa_partner_outbox").select("ticket,state,template")
+          .eq("origin", job.binding).in("ticket", sent.map(r => deliveryKey(config, r)));
+        for (const r of sent) {
+          const member = (r.answer ? r.from : r.to).member;
+          const name = family.graph.members.find(m => m.id === member)?.name.slice(0, 70) ?? "die andere Person";
+          const receipt = data?.find(item => item.ticket === deliveryKey(config, r));
+          statuses.set(r.id, statusText(receipt ?? null, name));
+        }
+      }
+      const summary = result.text.split("\n\n").map((line, i) => {
+        const status = rows[i] && statuses.get(rows[i].id);
+        return status ? line + "\n" + status : line;
+      });
+      const suffix = rows.length > 1 && prompt ? "\n\n" + prompt : "";
+      const shown: string[] = [];
+      for (const line of summary.reverse()) {
+        if (shown.join("\n\n").length + line.length + suffix.length + 2 * shown.length > 925) break;
+        shown.push(line);
+      }
+      const text = shown.join("\n\n") + (shown.length < summary.length ? "\n… weitere Anfragen" : "") + suffix;
+      return { private: true, text,
         buttons: incoming ? requestButtons(config, job.binding, incoming)
           : own ? [removeButton(config, job.binding, own)] : undefined,
         familyRevision: family.revision, conversational: true, ...snapshot(row) };
@@ -337,22 +360,29 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       if (result.next && !split) {
         return { private: true, text: "Der Platz für deine Notizen ist voll. Kürze eine Notiz oder lösche eine mit „Vergiss“." };
       }
-      const { data, error } = await client.rpc("wa_memory_save", {
+      const args = {
         ...lease,
         expected: revision,
         sealed_value: split!.personalCipher,
-        content,
         expected_family: row.family_revision ?? null,
         family_sealed: split!.familyCipher,
-        update_family: true,
-      });
-      if (error || !data) throw new Error("Memory checkpoint failed");
-      if (command.kind === "familyRequest" && split?.familyCipher && result.next) {
-        const cmd = command;
-        const changed = cmd.action === "ask" ? result.next.requests?.at(-1)
-          : cmd.action === "decide" ? result.next.requests?.find(r => r.id === cmd.id && r.answer) : undefined;
-        if (changed) await notifyPartner(client, config, auth.family, changed, split.familyCipher)
-          .catch(() => console.warn("whatsapp.request_notification_failed"));
+      };
+      const cmd = command;
+      const changed = cmd.kind !== "familyRequest" ? undefined : cmd.action === "ask" ? result.next?.requests?.at(-1)
+        : cmd.action === "decide" ? result.next?.requests?.find(r => r.id === cmd.id && r.answer) : undefined;
+      if (changed && args.family_sealed && family) {
+        const ticket = deliveryKey(config, changed);
+        const target = changed.answer ? changed.from : changed.to;
+        const name = family.graph.members.find(m => m.id === target.member)?.name.slice(0, 70) ?? "die andere Person";
+        const { data, error } = await client.rpc("wa_partner_save", {
+          ...args, family_sealed: args.family_sealed, asking: !changed.answer, target: target.actor, ticket_key: ticket,
+          content: seal(config, "outbox:" + job.event_key, { ...response, to, partnerNotice: { ticket, name } }),
+        });
+        if (error || !data) throw new Error("Request checkpoint failed");
+        await drainPartnerNotices(client, config, ticket).catch(() => console.warn("whatsapp.request_notification_failed"));
+      } else {
+        const { data, error } = await client.rpc("wa_memory_save", { ...args, content, update_family: true });
+        if (error || !data) throw new Error("Memory checkpoint failed");
       }
       return null;
     }

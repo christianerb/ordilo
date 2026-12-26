@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import { after } from "next/server";
 import { createClient } from "@/lib/supabase/admin";
 import { equals, whatsappConfig } from "@/lib/whatsapp/config";
-import { parseMessages } from "@/lib/whatsapp/messages";
+import { parseMessages, parseReceipts } from "@/lib/whatsapp/messages";
 import { drainWhatsApp } from "@/lib/whatsapp/worker";
 
 export function GET(request: Request) {
@@ -24,13 +24,18 @@ export async function POST(request: Request) {
   let body: unknown;
   try { body = JSON.parse(raw.toString()); } catch { return new Response(null, { status: 400 }); }
   const rows = parseMessages(config, body);
-  if (rows.length) {
+  const statuses = parseReceipts(config, body);
+  if (rows.length || statuses.length) {
     const client = createClient();
+    for (const status of statuses) {
+      const { error } = await client.rpc("wa_partner_receipt", status);
+      if (error) return new Response(null, { status: 503 });
+    }
     for (const row of rows) {
       const { error } = await client.rpc("wa_enqueue", row);
       if (error) return new Response(null, { status: 503 });
     }
-    after(() => drainWhatsApp(client));
+    if (rows.length) after(() => drainWhatsApp(client));
   }
   return new Response(null, { status: 200 });
 }

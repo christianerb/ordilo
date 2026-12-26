@@ -56,6 +56,7 @@ export const replySchema = z.object({
   statusFile: z.uuid().optional(),
   deferred: z.boolean().optional(),
   permissionStatus: z.boolean().optional(),
+  partnerNotice: z.strictObject({ ticket: z.string().length(64), name: z.string().max(70) }).optional(),
   spokenId: z.string().regex(/^\d{1,32}$/).optional(),
   weekPass:z.string().regex(/^[a-f0-9]{64}$/).optional(),
   weekVersion: z.strictObject({revision:z.uuid().nullable(),legacy:z.uuid().nullable(),profiles:z.boolean()}).optional(),
@@ -119,6 +120,29 @@ export function parseMessages(config: Config, body: unknown) {
         masked: "•••• " + msg.from.slice(-4), code_digest: code ? digest(config, "link", code) : null,
         sealed: seal(config, "inbox:" + event_id, input),
       }];
+    });
+  }));
+}
+
+// Only called by the signature-verified webhook. Neither provider message
+// identifiers nor phone numbers enter the database in clear text.
+const receipt = z.object({
+  id: z.string().min(1).max(512), recipient_id: z.string().min(7).max(15),
+  status: z.enum(["delivered", "read", "failed"]), biz_opaque_callback_data: z.string().length(64),
+});
+const receiptChange = change.omit({ messages: true }).extend({ statuses: z.array(z.unknown()) });
+export function parseReceipts(config: Config, body: unknown) {
+  const data = envelope.safeParse(body);
+  if (!data.success) return [];
+  return data.data.entry.flatMap(entry => entry.changes.flatMap(item => {
+    const value = receiptChange.safeParse(item.value);
+    if (item.field !== "messages" || !value.success || value.data.group_id ||
+        value.data.metadata.phone_number_id !== config.phoneId) return [];
+    return value.data.statuses.flatMap(raw => {
+      const row = receipt.safeParse(raw);
+      if (!row.success) return [];
+      return [{ ticket_key: row.data.biz_opaque_callback_data, delivered: row.data.status !== "failed",
+        recipient: digest(config, "sender", row.data.recipient_id), sent: digest(config, "sent", row.data.id) }];
     });
   }));
 }

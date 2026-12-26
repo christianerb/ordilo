@@ -251,8 +251,8 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
   const receipts: unknown[] = [];
   let downloads = 0;
   let stored: { url: string; bytes: Buffer } | undefined;
-  const replies: { interactive?: { action: { buttons: { reply: { id: string } }[] } }; text?: { body: string } }[] = [];
-  const daycareMail: { to: string; text: string }[] = [];
+  const replies: { to?: string; biz_opaque_callback_data?: string; interactive?: { action: { buttons: { reply: { id: string } }[] } }; text?: { body: string } }[] = [];
+  const daycareMail: { to: string; reply_to: string; text: string }[] = [];
   let failWelcome=onboarding;
   vi.stubGlobal("fetch", (input: string, init?: RequestInit) => {
     if (String(input) === "https://api.resend.com/emails") {
@@ -1207,7 +1207,8 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
     const { readWeek, saveWeek, Denied, Conflict } = await import("@/lib/week/store");
     const { apply } = await import("@/lib/week/actions");
     const { parseFood } = await import("@/lib/week/food");
-    const adult = await admin.auth.admin.createUser({ email: randomUUID()+"@example.com", email_confirm:true });
+    const partnerLogin = { email: randomUUID()+"@example.com", password: randomUUID() };
+    const adult = await admin.auth.admin.createUser({ ...partnerLogin, email_confirm:true });
     expect(adult.error).toBeNull();
     const partner = { family, actor:adult.data.user!.id };
     try {
@@ -1261,22 +1262,33 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
         expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("Portionen");
 
         vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", binding.data);
+        const anna = randomUUID(), mia = randomUUID();
         await admin.from("family_members").insert([
-          { id: randomUUID(), family_id: family, name: "Anna", linked_user_id: actor },
+          { id: anna, family_id: family, name: "Anna", linked_user_id: actor },
           { id: randomUUID(), family_id: family, name: "Ben", linked_user_id: partner.actor },
-          { id: randomUUID(), family_id: family, name: "Mia" },
+          { id: mia, family_id: family, name: "Mia" },
         ]).throwOnError();
+        await admin.from("family_member_relations").insert({
+          member_id: mia, related_member_id: anna, family_id: family, role: "Tochter",
+        }).throwOnError();
         weekCall = ["partnerRequest", { action: "ask", person: "Ben", excerpt: "ob er Freitag Mia abholen kann" }];
         await ask("Frag mal Ben, ob er Freitag Mia abholen kann");
         expect(replies.at(-1)?.text?.body).toContain("Anfrage an Ben");
+        expect(replies.at(-1)?.text?.body).toContain("nicht erreichen");
         vi.stubEnv("RESEND_API_KEY", randomUUID());
         vi.stubEnv("DIGEST_FROM_EMAIL", "ordilo@example.org");
         await admin.from("contacts").insert({ family_id: family, name: "Sonnenhaus",
           email: "kita@example.org", role: "Kita", status: "confirmed" }).throwOnError();
         weekCall = ["daycareDraft", { child: "Mia", day: null }];
         await ask("Mia ist krank");
+        const question = replies.at(-1)?.interactive;
+        expect(JSON.stringify(question)).toContain("Geht Mia");
+        expect(JSON.stringify(question)).not.toContain("Guten Tag");
+        await send({ type: "interactive", context: { id: "sent-" + replies.length },
+          interactive: { type: "button_reply", button_reply: question!.action.buttons[0].reply } });
         const preview = replies.at(-1)?.interactive;
         expect(JSON.stringify(preview)).toContain("kita@example.org");
+        expect(JSON.stringify(preview)).toContain(login.email);
         expect(daycareMail).toHaveLength(0);
         const confirm = { type: "interactive", context: { id: "sent-" + replies.length },
           interactive: { type: "button_reply", button_reply: preview!.action.buttons[0].reply } };
@@ -1285,10 +1297,60 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
         expect(replies.at(-1)?.text?.body).toContain("Maildienst hat die Abmeldung angenommen");
         expect(daycareMail[0].to).toBe("kita@example.org");
         expect(daycareMail[0].text).toContain("Mia");
+        expect(daycareMail[0].text).toContain("Anna");
+        expect(daycareMail[0].reply_to).toBe(login.email);
         expect(daycareMail[0].text).not.toContain("krank");
         await send(confirm);
         expect(daycareMail).toHaveLength(1);
         expect(replies.at(-1)?.text?.body).toContain("nicht mehr gültig");
+
+        // A second authenticated adult, a separately sealed number and a real
+        // delivery reservation. Only the provider endpoints are simulated.
+        const { sealRecipient } = await import("@/lib/whatsapp/proactive");
+        const { drainPartnerNotices } = await import("@/lib/whatsapp/partner");
+        const benPhone = "4915777777777";
+        const ben = createClient(url, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, { auth: { persistSession: false } });
+        await ben.auth.signInWithPassword(partnerLogin);
+        await ben.from("user_consents").upsert({ user_id: partner.actor, ai_data_sharing:"granted" }).throwOnError();
+        const benLink = await admin.rpc("stage_channel", { actor: partner.actor, family, provider: "whatsapp",
+          digest: digest(config, "sender", benPhone), display_name: "Ben", scopes: ["tasks.read","tasks.propose"] }).throwOnError();
+        await ben.rpc("manage_channels", { family, operation: "allow", connection_id: benLink.data,
+          scopes: ["tasks.read","tasks.propose"] }).throwOnError();
+        vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", undefined);
+        for (const setting of ["ORDILO_AGENT_WHATSAPP_BINDINGS","ORDILO_AGENT_FAMILY_READ_BINDING","ORDILO_AGENT_PROACTIVE_BINDING"])
+          vi.stubEnv(setting, binding.data + "," + benLink.data);
+        for (const [connection, phone] of [[binding.data,number],[benLink.data,benPhone]]) {
+          await admin.from("wa_proactive_schedules").upsert({
+            binding: connection, nudges_enabled: true, quiet_start: "00:00", quiet_end: "00:00",
+            last_inbound_at: new Date(Date.now()-10000).toISOString(), sealed_recipient: sealRecipient(config, connection, phone),
+          }, { onConflict:"binding" }).throwOnError();
+        }
+        const offset = replies.length;
+        weekCall = ["partnerRequest", { action: "ask", person: "Ben", excerpt: "ob er Mia morgen abholen kann" }];
+        await ask("Kannst du Ben fragen, ob er Mia morgen abholen kann");
+        expect(replies[offset]?.to).toBe(benPhone);
+        expect(JSON.stringify(replies[offset]?.interactive)).toContain("Ja, mache ich");
+        expect(replies.at(-1)?.text?.body).toContain("noch nicht bestätigt");
+        const ticket = replies[offset]?.biz_opaque_callback_data;
+        expect(ticket).toHaveLength(64);
+        const sentId = "sent-" + (offset+1);
+        const body = JSON.stringify({ object: "whatsapp_business_account", entry: [{ changes: [{
+          field: "messages", value: { messaging_product: "whatsapp", metadata: { phone_number_id: config.phoneId },
+            statuses: [{ status: "delivered", recipient_id: benPhone, id: sentId, biz_opaque_callback_data: ticket }] },
+        }] }] });
+        const signature = "sha256=" + createHmac("sha256", config.secret).update(body).digest("hex");
+        expect((await POST(new Request(url, { method: "POST", body, headers: { "x-hub-signature-256": signature } }))).status).toBe(200);
+        await drainPartnerNotices(admin, config);
+        expect(replies.at(-1)?.to).toBe(number);
+        expect(replies.at(-1)?.text?.body).toContain("an Ben zugestellt");
+        const accept = { from: benPhone, type: "interactive", context: { id: sentId },
+          interactive: { type: "button_reply", button_reply: replies[offset]!.interactive!.action.buttons[0].reply } };
+        await send(accept);
+        expect(replies.at(-2)?.text?.body).toContain("Ben hat zugesagt");
+        expect(replies.at(-2)?.to).toBe(number);
+        expect(replies.at(-1)?.text?.body).toContain("Du hast zugesagt");
+        await send(accept);
+        expect(replies.at(-1)?.text?.body).toContain("nicht mehr offen");
       } finally { weekCall = undefined; }
       await admin.from("family_memberships").delete().eq("family_id",family).eq("user_id",partner.actor).throwOnError();
       await expect(readWeek(admin,partner)).rejects.toBeInstanceOf(Denied);

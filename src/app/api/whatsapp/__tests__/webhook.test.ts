@@ -322,3 +322,27 @@ it.each([null,id])("isolates Mia's week from real family data, binding=%s",async
   expect(JSON.parse(send.mock.calls[0][1].body).interactive.body.text).toContain("Mia und ihre Familie");
   expect(rpc.mock.calls.map(([name])=>name)).not.toContain("wa_memory_read");
 });
+
+it("only advances a matching partner ticket through signed delivery callbacks", async () => {
+  const config = whatsappConfig()!;
+  const ticket = "d".repeat(64);
+  async function send(status: string, phoneId = config.phoneId, valid = true) {
+    const body = JSON.stringify({ object: "whatsapp_business_account", entry: [{ changes: [{
+      field: "messages", value: { messaging_product: "whatsapp", metadata: { phone_number_id: phoneId },
+        statuses: [{ status, recipient_id: number, id: "wamid.example", biz_opaque_callback_data: ticket }] },
+    }] }] });
+    const signature = createHmac("sha256", secret).update(valid ? body : body + " ").digest("hex");
+    return POST(new Request(origin, { method: "POST", body, headers: { "x-hub-signature-256": "sha256=" + signature } }));
+  }
+  expect((await send("delivered", "123", false)).status).toBe(403);
+  await send("delivered", "wrong");
+  await send("sent");
+  expect(rpc).not.toHaveBeenCalled();
+  await send("delivered");
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("wa_partner_receipt", {
+    ticket_key: ticket, recipient: digest(config, "sender", number), sent: digest(config, "sent", "wamid.example"), delivered: true,
+  });
+  await send("failed");
+  expect(rpc.mock.calls.at(-1)?.[1].delivered).toBe(false);
+  expect(after).not.toHaveBeenCalled();
+});
