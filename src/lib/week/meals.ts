@@ -254,9 +254,9 @@ export function meals(
   if (/^essensbriefing (an|aus)$/u.test(t))
     return {
       view: "rules",
-      cmd: { type: "settings", value: { ...p.settings, briefing: t.endsWith("an") } },
+      cmd: { type: "briefing", enabled: t.endsWith("an") },
       note: t.endsWith("an")
-        ? "Eure aktiven Tagesbriefings enthalten jetzt auch das Essen."
+        ? "Dein aktives Tagesbriefing enthält jetzt auch das Essen."
         : "Essen im Tagesbriefing deaktiviert.",
     };
   if (/^(?:familienwoche|zeig(?:e)? (?:mir )?(?:die |unsere )?familienwoche)/u.test(t))

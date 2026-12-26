@@ -113,7 +113,7 @@ it("never guesses a reply source or follows a forwarded or untrusted action", as
 it("only adds the kitchen to an opted-in briefing", async () => {
   expect(await weekBriefing(db, job, auth, cfg.number, "2026-03-23", false)).toBeUndefined();
   const p = emptyPlan();
-  p.settings.briefing = true;
+  p.briefings.push(actor);
   p.meals.push({
     day: "2026-03-23",
     recipe: "rice",
@@ -147,4 +147,14 @@ it("requires a deliberate share request and sends only a revocable guest link", 
   rpc.mockClear();
   await turn({ ...text("Einkaufsliste teilen"), forwarded: true });
   expect(rpc).not.toHaveBeenCalled();
+});
+it("does not promote private qualifiers or another person's reply to a household action",async()=>{
+ const privateRequest=await turn(text("Familieneinkauf: Überraschung nur für mich"));
+ expect(privateRequest?.text).toContain("nichts mit der Familie geteilt");
+ expect(rpc).not.toHaveBeenCalled();
+ const tap=await list();
+ const other={...auth,actor:randomUUID()};
+ const response=await familyPlannerReply(db,cfg,job,other,tap);
+ expect(response?.text).toContain("nicht mehr aktuell");
+ expect(decode(family,{sealed,revision}).plan.manual).toHaveLength(2);
 });

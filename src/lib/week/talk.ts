@@ -106,6 +106,13 @@ const follow =
 export function candidate(text: string) {
   const t = clean(text);
   if (
+    /^(?:familienverlauf|was hat sich in der familienwoche geändert|wer kauft was|was ist noch frei|was kaufe ich|was soll ich (?:noch )?einkaufen|ich (?:übernehme|gebe|kaufe) beim einkauf .+)$/iu.test(
+      t,
+    )
+  )
+    return "direct";
+  if (/^(?:ich (?:übernehme|kaufe|gebe) |wer hat was geändert$|was hat sich geändert$)/iu.test(t)) return "follow";
+  if (
     /^(?:warum |wofür |einkäufe$|wie viel haben wir .*ausgegeben|was (?:brauchen wir|fehlt|gibt es|gibt’s)|wir haben noch |im kühlschrank |.* auf (?:die |unsere )?(?:einkaufs)?liste$|ich hab(?:e)? .* (?:gekauft|besorgt)$|(?:am )?\w+ (?:mensa|schulessen) )/iu.test(
       t,
     )

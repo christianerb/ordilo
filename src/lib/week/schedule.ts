@@ -21,11 +21,7 @@ export async function schedule(db: Db, family: string, start: string, profiles: 
     throw new WeekError("Euer Kalender ist gerade nicht vollständig abrufbar.");
   const events: PlanEvent[] = [];
   const members: Member[] = [];
-  if (profiles) {
-    const people = await db.from("family_members").select("id,name").eq("family_id", family);
-    if (people.error) throw new WeekError("Ich konnte die Familienmitglieder nicht laden.");
-    members.push(...people.data);
-  }
+  if (profiles) members.push(...(await participants(db, family)));
   for (const row of data) {
     const occurrence = { ...row, recurrence: repeat.parse(row.recurrence) };
     for (const day of days) {
@@ -59,4 +55,10 @@ export async function schedule(db: Db, family: string, start: string, profiles: 
       }
     }
   return { members, events };
+}
+
+export async function participants(db: Db, family: string): Promise<Member[]> {
+  const people = await db.from("family_members").select("id,name,linked_user_id").eq("family_id", family);
+  if (people.error) throw new WeekError("Ich konnte die Familienmitglieder nicht laden.");
+  return people.data.map((m) => ({ id: m.id, name: m.name, account: m.linked_user_id }));
 }
