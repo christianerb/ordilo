@@ -88,3 +88,28 @@ it("rejects ambiguous or unsafe step batches as a whole and checks the record ty
   expect(send("Ziel 1 löschen", waiting).next).toBeUndefined();
   expect(send("Ziel 1 Schritt: Test", waiting).next).toBeUndefined();
 });
+
+it.each(["Umzug", "Urlaub", "Einschulung", "Geburt", "Kitaplatz", "Kindergeburtstag"])(
+  "previews and imports %s once without changing the family record", name => {
+    const goal = send("Neues Ziel: " + name).next!;
+    expect(send("Zielvorlagen").text).toContain(name);
+    const cmd = "Ziel 1 Vorlage " + name;
+    const preview = send(cmd, goal);
+    expect(preview.next).toBeUndefined();
+    expect(preview.text).toContain(cmd + " übernehmen");
+    const planned = send(cmd + " übernehmen", goal).next!;
+    const steps = planned.cases!.entries[0].steps!;
+    expect(steps.length).toBeGreaterThan(3);
+    for (const step of steps) expect(preview.text).toContain(step.title);
+    expect(send(cmd + " übernehmen", planned).next).toBeUndefined();
+    expect(splitMemory(planned).shared).toEqual({ version: 1, notes: start.notes });
+  },
+);
+
+it("does not partially import or guess a template", () => {
+  const goal = send("Neues Ziel: Umzug").next!;
+  const full = send("Ziel 1 Vorlage Umzug übernehmen", goal).next!;
+  expect(send("Ziel 1 Vorlage Urlaub übernehmen", full).next).toBeUndefined();
+  expect(send("Ziel 1 Vorlage Um übernehmen", goal).next).toBeUndefined();
+  expect(send("Ziel 1 Vorlage Umzug übernehmen?", goal).next).toBeUndefined();
+});

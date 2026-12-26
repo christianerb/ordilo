@@ -2,6 +2,7 @@ import { caseReview } from "./forgotten";
 import { z } from "zod";
 import { berlinDay } from "@/lib/berlin-date";
 import type { Memory } from "./memory";
+import { goalTemplate, templateHelp } from "./goal-templates";
 
 const entry = z.strictObject({
   id: z.number().int().positive(),
@@ -29,6 +30,10 @@ export function caseCommand(input: string) {
   if (goal) return { kind, action: "create", title: goal[1].trim().normalize("NFC"), goal: true } as const;
   if (/^(?:zeige? (?:mir )?)?meine ziele[?!.]*$/iu.test(text))
     return { kind, action: "list", filter: "ziele" } as const;
+  if (/^(?:zeige? (?:mir )?)?(?:zielvorlagen|vorlagen für ziele)[?!.]*$/iu.test(text))
+    return { kind, action: "templates" } as const;
+  const template = /^ziel #?([1-9]\d{0,8}) vorlage ([\p{L}]+)( übernehmen)?[.!]?$/iu.exec(text);
+  if (template) return { kind, action: "template", id: Number(template[1]), name: template[2], apply: !!template[3] } as const;
   const show = /^(?:(?:zeige? (?:mir )?|wie weit bin ich mit |was fehlt noch bei ))?ziel #?([1-9]\d{0,8})[?!.]*$/iu.exec(text);
   if (show) return { kind, action: "showGoal", id: Number(show[1]) } as const;
   const add = /^ziel #?([1-9]\d{0,8})[, ]+schritte?\s*:\s*([\s\S]*)$/iu.exec(text);
@@ -79,13 +84,13 @@ function goalSummary(item: Case) {
   const rows = steps.map((step, index) => (index + 1) + ". " + step.title + (step.done ? " ✓ " + date(step.done) : ""));
   const first = steps.findIndex(step => !step.done);
   const hint = item.closed ? "Abgeschlossen am " + date(item.closed) :
-    !steps.length ? "Ergänze Schritte mit „" + label + " Schritte: Erster Schritt; Zweiter Schritt“." :
+    !steps.length ? "Ergänze Schritte mit „" + label + " Schritte: Erster Schritt; Zweiter Schritt“. Mit „Zielvorlagen“ siehst du fertige Checklisten." :
     first < 0 ? "Ist das Ziel erreicht? Dann schreib „" + label + " erledigt“." :
     "Als Nächstes: " + steps[first].title + ". Zum Abhaken „" + label + " Schritt " + (first + 1) + " erledigt“.";
   return [label + " · " + item.title, ...rows, hint].join("\n");
 }
 
-export function editCases(memory: Memory, cmd: NonNullable<ReturnType<typeof caseCommand>>, now: Date) {
+export function editCases(memory: Memory, cmd: NonNullable<ReturnType<typeof caseCommand>>, now: Date): { text: string; next?: Memory } {
   const book = memory.cases ?? { last: 0, entries: [] };
   const today = berlinDay(now);
   const next = (entries: typeof book.entries, last = book.last): Memory => ({
@@ -115,6 +120,21 @@ export function editCases(memory: Memory, cmd: NonNullable<ReturnType<typeof cas
       }
       const updated = { ...item, steps };
       return { text: goalSummary(updated), next: next(book.entries.map(i => i === item ? updated : i)) };
+    }
+    case "templates": return { text: templateHelp };
+    case "template": {
+      const plan = goalTemplate(cmd.name);
+      if (!plan) return { text: templateHelp };
+      const item = book.entries.find(i => i.id === cmd.id);
+      if (!item?.steps || item.closed) return { text: "Dieses offene Ziel finde ich nicht. Schreib „Meine Ziele“." };
+      const [name, titles] = plan;
+      const missing = titles.filter(title => !item.steps?.some(step => step.title.toLowerCase() === title.toLowerCase()));
+      if (!missing.length) return { text: "Alle Schritte dieser Vorlage sind bereits im Ziel." };
+      if (item.steps.length + missing.length > 10)
+        return { text: "Die ganze Vorlage passt nicht in dieses Ziel. Ich habe nichts ergänzt. Wähle einzelne Schritte:\n• " + missing.join("\n• ") };
+      if (!cmd.apply) return { text: "Vorschlag für „" + item.title + "“\n• " + missing.join("\n• ") +
+        "\n\nNoch nichts geändert. Mit „Ziel " + item.id + " Vorlage " + name + " übernehmen“ ergänzt du diese Schritte." };
+      return editCases(memory, { kind: "cases", action: "append", id: item.id, titles: missing }, now);
     }
     case "help": return { text: help };
     case "list": {
