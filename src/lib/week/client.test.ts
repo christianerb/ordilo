@@ -104,3 +104,24 @@ it("ignores an older read that arrives after a family edit has completed", async
   await slow;
   expect(read().week?.revision).toBe("new");
 });
+it("remembers the last requested week while polling and ignores untargeted refreshes", async () => {
+  const { request, read, client } = setup();
+  const c = client("parent");
+  await c.start();
+  let resolve!: (response: Response) => void;
+  request.mockReturnValueOnce(
+    new Promise<Response>((done) => {
+      resolve = done;
+    }),
+  );
+  const slow = c.refresh();
+  await c.refresh("2026-03-16");
+  await c.refresh("2026-03-30");
+  await c.refresh();
+  request.mockResolvedValueOnce(Response.json({ ...week, start: "2026-03-30" }));
+  resolve(Response.json(week));
+  await slow;
+  await vi.waitFor(() => expect(read().week?.start).toBe("2026-03-30"));
+  expect(request.mock.lastCall?.[0]).toContain("start=2026-03-30");
+  expect(request).toHaveBeenCalledTimes(3);
+});

@@ -40,6 +40,7 @@ export class WeekClient<T extends Snapshot> {
   private generation = 0;
   private refreshing = false;
   private again = false;
+  private deferredStart?: string;
   private ready = false;
   private active = true;
   private readonly key: string;
@@ -102,6 +103,7 @@ export class WeekClient<T extends Snapshot> {
     if (!this.ready || !this.active) return;
     if (this.state.busy || this.refreshing) {
       this.again = true;
+      if (start) this.deferredStart = start;
       return;
     }
     if (this.queue) return this.submit(this.queue);
@@ -137,7 +139,9 @@ export class WeekClient<T extends Snapshot> {
   private repeat() {
     if (this.again && !this.state.busy && !this.refreshing && this.active) {
       this.again = false;
-      void this.refresh();
+      const target = this.deferredStart;
+      this.deferredStart = undefined;
+      void this.refresh(target);
     }
   }
   async check(ticket: string, online: boolean) {
