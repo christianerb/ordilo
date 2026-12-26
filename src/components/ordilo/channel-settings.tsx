@@ -1,11 +1,13 @@
 "use client";
 
+import { PersonalSources } from "./personal-sources";
 import { useMountEffect } from "@/lib/hooks/use-mount-effect";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { connectionListSchema, connectionPermission, whatsappAccess, type Connection, type Scope } from "@ordilo/action-contract";
 
 export function ChannelSettings({ familyId }: { familyId: string }) {
+  const [sourceResult, setSourceResult] = useState<string | null>(null);
   const [enabled, setEnabled] = useState(false);
   const [items, setItems] = useState<Connection[]>();
   const [busy, setBusy] = useState(false);
@@ -13,6 +15,7 @@ export function ChannelSettings({ familyId }: { familyId: string }) {
 
   useMountEffect(() => {
     if (new URLSearchParams(window.location.search).get("whatsapp") !== "1") return;
+    setSourceResult(new URLSearchParams(window.location.search).get("sourceResult"));
     document.getElementById("verbindungen")?.scrollIntoView?.({ block: "start" });
     void load();
   });
@@ -68,6 +71,8 @@ export function ChannelSettings({ familyId }: { familyId: string }) {
           <Button disabled={busy} onClick={() => void connect()}>WhatsApp verbinden</Button>
         </div>
       )}
+      {sourceResult === "failed" && <p role="alert">Das Konto konnte nicht verbunden werden. Versuche es bitte erneut.</p>}
+      {sourceResult === "linked" && <p role="status">Die Verknüpfung ist eingerichtet.</p>}
       {error && <p role="alert">Das hat nicht geklappt. Bitte lade die Liste neu.</p>}
       {items?.length === 0 && <p role="status">Du hast noch keine Verbindung.</p>}
       {items?.map(item => (
@@ -105,6 +110,8 @@ function Permissions({ item, busy, save }: {
         </Button>
         <Button variant="outline" onClick={() => void save(item.id)}>{item.active ? "Trennen" : "Ablehnen"}</Button>
       </div>
+      {item.active && item.channel === "whatsapp" && item.grants.includes("tasks.read") &&
+        <PersonalSources binding={item.id} />}
     </fieldset>
   );
 }
