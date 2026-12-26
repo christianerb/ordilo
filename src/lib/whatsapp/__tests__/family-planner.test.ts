@@ -148,13 +148,22 @@ it("requires a deliberate share request and sends only a revocable guest link", 
   await turn({ ...text("Einkaufsliste teilen"), forwarded: true });
   expect(rpc).not.toHaveBeenCalled();
 });
-it("does not promote private qualifiers or another person's reply to a household action",async()=>{
- const privateRequest=await turn(text("Familieneinkauf: Überraschung nur für mich"));
- expect(privateRequest?.text).toContain("nichts mit der Familie geteilt");
- expect(rpc).not.toHaveBeenCalled();
- const tap=await list();
- const other={...auth,actor:randomUUID()};
- const response=await familyPlannerReply(db,cfg,job,other,tap);
- expect(response?.text).toContain("nicht mehr aktuell");
- expect(decode(family,{sealed,revision}).plan.manual).toHaveLength(2);
+it("does not promote private qualifiers or another person's reply to a household action", async () => {
+  const privateRequest = await turn(text("Familieneinkauf: Überraschung nur für mich"));
+  expect(privateRequest?.text).toContain("nichts mit der Familie geteilt");
+  expect(rpc).not.toHaveBeenCalled();
+  const tap = await list();
+  const other = { ...auth, actor: randomUUID() };
+  const response = await familyPlannerReply(db, cfg, job, other, tap);
+  expect(response?.text).toContain("nicht mehr aktuell");
+  expect(decode(family, { sealed, revision }).plan.manual).toHaveLength(2);
+});
+
+it("keeps a read-only channel useful without issuing any family writes", async () => {
+  const reader = { ...auth, scopes: ["tasks.read"] };
+  const display = await familyPlannerReply(db, cfg, job, reader, text("Einkaufsliste"));
+  expect(display?.text).toContain("Einkaufsliste");
+  const reply = await familyPlannerReply(db, cfg, job, reader, text("Familieneinkauf: Reis"));
+  expect(reply?.text).toContain("nichts gespeichert");
+  expect(rpc.mock.calls.some(([name, params]) => name === "family_week" && params.p_sealed)).toBe(false);
 });

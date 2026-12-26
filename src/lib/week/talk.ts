@@ -111,7 +111,8 @@ export function candidate(text: string) {
     )
   )
     return "direct";
-  if (/^(?:ich (?:übernehme|kaufe|gebe) |wer hat was geändert$|was hat sich geändert$)/iu.test(t)) return "follow";
+  if (/^(?:ich (?:übernehme|kaufe|gebe) |wer hat was geändert$|was hat sich geändert$)/iu.test(t))
+    return "follow";
   if (
     /^(?:warum |wofür |einkäufe$|wie viel haben wir .*ausgegeben|was (?:brauchen wir|fehlt|gibt es|gibt’s)|wir haben noch |im kühlschrank |.* auf (?:die |unsere )?(?:einkaufs)?liste$|ich hab(?:e)? .* (?:gekauft|besorgt)$|(?:am )?\w+ (?:mensa|schulessen) )/iu.test(
       t,

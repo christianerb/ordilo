@@ -81,8 +81,15 @@ export async function familyPlannerReply(
   )
     return button ? stale : undefined;
   if (button && !msg.context) return stale;
-  if(!button&&/(?:nur für mich|nicht teilen|nicht speichern|für mich allein|privat[: ]|nicht in die familie)/iu.test(msg.text)){
-    return message("Ich habe nichts mit der Familie geteilt. Mit „Privat: …“ kannst du eine persönliche Notiz speichern.");
+  if (
+    !button &&
+    /(?:nur für mich|nicht teilen|nicht speichern|für mich allein|privat[: ]|nicht in die familie)/iu.test(
+      msg.text,
+    )
+  ) {
+    return message(
+      "Ich habe nichts mit der Familie geteilt. Mit „Privat: …“ kannst du eine persönliche Notiz speichern.",
+    );
   }
   try {
     const { data, error } = await db.rpc("wa_agent_context", {
@@ -140,7 +147,12 @@ export async function familyPlannerReply(
     if (
       prior &&
       !same(prior, snapshot) &&
-      !(!msg.context&&!button&&prior.view==="shopping"&&/^ich (?:übernehme|gebe|kaufe) /iu.test(msg.text)) &&
+      !(
+        !msg.context &&
+        !button &&
+        prior.view === "shopping" &&
+        /^ich (?:übernehme|gebe|kaufe) /iu.test(msg.text)
+      ) &&
       (button || kind === "follow" || msg.context || /^(?:einkauf |vorrat )\d+/iu.test(msg.text))
     )
       return stale;
@@ -206,6 +218,8 @@ export async function familyPlannerReply(
     const context = { ...events, start: card.day, today, actor: auth.actor, id: job.event_key };
     const out = converse(snapshot.plan, context, msg.text, allowed, prior, choice, voice, intent);
     if (!out) return;
+    if (out.changed && !auth.scopes.includes("tasks.propose"))
+      return message("Für Änderungen fehlt die Freigabe. Ich habe nichts gespeichert.");
     const result = out.changed
       ? await saveWeek(db, credentials, { ...snapshot, plan: out.plan }, op)
       : snapshot;
