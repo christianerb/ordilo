@@ -41,7 +41,7 @@ it("resolves a spoken reference against the stated departure only", async () => 
     previous: { ...previous, question: path, earlier: [next(port)] },
   });
   expect(result?.text).toBe(
-    "Nein, ihr wärt frühestens um 16:54 Uhr da, mindestens vier Minuten zu spät.",
+    "Selbst wenn ihr um 16:42 Uhr schon am Bahnsteig wärt, kämt ihr frühestens um 16:54 Uhr an. Das ist zu spät.",
   );
   for (const time of ["zehn vor sechs", "16:55", "17:50"])
     expect(travelTime(take.replace("zehn vor fünf", time), recent, received)).toBeUndefined();
@@ -84,4 +84,35 @@ it.each([
   vi.mocked(runLoop).mockResolvedValueOnce({ kind: "answer", text: "Welche Verbindung meinst du?" });
   const result = await converse({ ...request, previous, ...override });
   expect(result?.text).toBe("Welche Verbindung meinst du?");
+});
+
+it.each(["an der Haltestelle", "am Bahnhof", "da"])(
+  "does not invent a transfer from %s to the platform",
+  async (place) => {
+    const statement = port.replace("am Bahnhof", place);
+    const duration = "Vom Bahnsteig sind es fünf Minuten zu Fuß bis zum Steg.";
+    const text = statement + " " + duration + " Schaffen wir das?";
+    expect(travelTime(text, [], received)).toBeUndefined();
+    expect(travelTime(take, [next(statement), next(duration)], received)).toBeUndefined();
+    vi.mocked(runLoop).mockResolvedValueOnce({ kind: "answer", text: "Wann seid ihr am Bahnsteig?" });
+    const result = await converse({ ...request, text });
+    expect(result?.text).toBe("Wann seid ihr am Bahnsteig?");
+  },
+);
+
+it.each([
+  ["am Bahnsteig", "Vom Bahnsteig"],
+  ["am Bahnhof", "Vom Bahnhof"],
+  ["an der Haltestelle", "Von der Haltestelle"],
+])("uses a matching walk from %s", (place, origin) => {
+  const statement = port.replace("am Bahnhof", place);
+  const duration = origin + " sind es fünf Minuten zu Fuß bis zum Steg.";
+  expect(travelTime(take, [next(statement), next(duration)], received)).toBe(
+    "Ihr wärt um 16:47 Uhr da. Bis zur Abfahrt bleiben drei Minuten.",
+  );
+});
+it("never substitutes a bus stop for the platform even when already late", () => {
+  expect(
+    travelTime(take, [next(port.replace("am Bahnhof", "an der Haltestelle")), next(path)], received),
+  ).toBeUndefined();
 });

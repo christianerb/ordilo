@@ -29,6 +29,7 @@ function sameDeparture(value: string, departure: number) {
 
 function check(lines: string[], question: string) {
   let start: number | undefined, departure: number | undefined, walk: number | undefined;
+  let arrivalPlace: string | undefined, walkFrom: string | undefined;
   let transport: string | undefined,
     destination: string | undefined,
     minimum = false;
@@ -42,22 +43,23 @@ function check(lines: string[], question: string) {
       departure = minutes(train[2]);
       continue;
     }
-    const arrival = /^wir sind um ([\d:]+)(?: uhr)? (?:am bahnhof|am bahnsteig|an der haltestelle|da)$/u.exec(
-      line,
-    );
+    const arrival =
+      /^wir sind um ([\d:]+)(?: uhr)? (?:am (bahnhof|bahnsteig)|an der (haltestelle)|da)$/u.exec(line);
     if (arrival && start === undefined) {
+      arrivalPlace = arrival[2] ?? arrival[3];
       start = minutes(arrival[1]);
       if (start === undefined) return;
       continue;
     }
     const duration =
-      /^(?:wir brauchen(?: zu fuß)?|vom (?:bahnsteig|bahnhof) sind es) (mindestens )?([\da-zäöüß]+) minuten(?: zu fuß)? (?:bis )?zum (gleis|steg|bus|bahnsteig)$/u.exec(
+      /^(?:wir brauchen(?: zu fuß)?|(?:vom (bahnsteig|bahnhof)|von der (haltestelle)) sind es) (mindestens )?([\da-zäöüß]+) minuten(?: zu fuß)? (?:bis )?zum (gleis|steg|bus|bahnsteig)$/u.exec(
         line,
       );
     if (!duration || walk !== undefined) return;
-    walk = parseNumber(duration[2]);
-    minimum = !!duration[1];
-    destination = duration[3];
+    walkFrom = duration[1] ?? duration[2];
+    walk = parseNumber(duration[4]);
+    minimum = !!duration[3];
+    destination = duration[5];
   }
   if (departure === undefined || walk === undefined || walk < 1) return;
   if (
@@ -81,6 +83,19 @@ function check(lines: string[], question: string) {
   } else if (!/^(?:passt das(?: noch)?|schaffen wir das(?: noch)?)$/u.test(question)) return;
   if (start === undefined || departure < start || departure - start > 180 || start + walk >= 1440) return;
   const gap = departure - start - walk;
+  if (walkFrom && arrivalPlace !== walkFrom) {
+    // At the station does not mean on the platform. Only state a conditional
+    // lower bound if even an instantaneous transfer would miss departure.
+    if (arrivalPlace === "bahnhof" && walkFrom === "bahnsteig" && gap < 0)
+      return (
+        "Selbst wenn ihr um " +
+        time(start) +
+        " schon am Bahnsteig wärt, kämt ihr frühestens um " +
+        time(start + walk) +
+        " an. Das ist zu spät."
+      );
+    return;
+  }
   const arrival = (minimum ? "frühestens " : "") + "um " + time(start + walk);
   const count = Math.abs(gap);
   const delta = count === 1 ? "eine Minute" : (count <= 12 ? numbers[count] : count) + " Minuten";
@@ -89,7 +104,13 @@ function check(lines: string[], question: string) {
   if (gap === 0)
     return "Das wird zu knapp. Ihr wärt " + arrival + " da und hättet keine Zeit zum Einsteigen.";
   return (
-    "Ihr wärt " + arrival + " da. Bis zur Abfahrt " + (gap === 1 ? "bleibt " : "bleiben ") + (minimum ? "höchstens " : "") + delta + "."
+    "Ihr wärt " +
+    arrival +
+    " da. Bis zur Abfahrt " +
+    (gap === 1 ? "bleibt " : "bleiben ") +
+    (minimum ? "höchstens " : "") +
+    delta +
+    "."
   );
 }
 
