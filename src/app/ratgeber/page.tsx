@@ -1,3 +1,4 @@
+import { helpers } from "@/content/helpers";
 import Image from "next/image";
 import { covers } from "@/content/magazine";
 import Link from "next/link";
@@ -56,6 +57,33 @@ export default function GuidesPage() {
         Wer holt heute ab? Was steht im Elternbrief? Und was machen wir, wenn es
         am Samstag regnet?
       </p>
+      <section
+        id="helfer"
+        aria-labelledby="tools-heading"
+        className="mt-10 scroll-mt-6 rounded-ordilo-md bg-muted p-5 sm:p-8"
+      >
+        <h2 id="tools-heading" className="family-display text-3xl">
+          Kostenlose Helfer für Familien
+        </h2>
+        <p className="mt-3">
+          Direkt ausprobieren und als PDF drucken. Ohne Anmeldung.
+        </p>
+        <ul className="mt-5 grid gap-x-8 sm:grid-cols-2">
+          {guides.map(
+            ({ slug, helper }) =>
+              helper && (
+                <li key={slug}>
+                  <Link
+                    href={`/ratgeber/${slug}#helfer`}
+                    className="focus-ring block border-t border-border py-3 font-medium text-primary underline-offset-4 hover:underline"
+                  >
+                    {helpers[helper]}
+                  </Link>
+                </li>
+              ),
+          )}
+        </ul>
+      </section>
       <div className="mt-10 divide-y divide-border border-y border-border">
         {ordered.map((guide, index) => (
           <article

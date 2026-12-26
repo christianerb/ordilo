@@ -102,12 +102,13 @@ export const expandedGuides: Guide[] = [
     ],
   },
   {
+    helper: "cleaning",
     slug: "putzplan-vorlage",
     title: "Putzplan-Vorlage: ein einfacher Wochenplan für euren Haushalt",
     description:
-      "Eine kostenlose Putzplan-Vorlage mit Beispielwoche, Zuständigkeiten und einer kleinen Version für volle Wochen. Direkt kopieren oder als CSV herunterladen.",
+      "Putzplan für bis zu sechs Personen erstellen, Dienste wechseln und den Plan als PDF drucken. Dazu gibt es eine CSV-Vorlage und Tipps für volle Wochen.",
     topic: "Eine einfache Routine",
-    updated: "2026-10-21",
+    updated: "2026-12-26",
     answer:
       "Ein brauchbarer Putzplan nennt konkrete Aufgaben, zuständige Personen und passende Zeitfenster. Die Häufigkeit richtet sich nach eurem Haushalt und Bedarf. Nutzt die Vorlage als Ausgangspunkt, streicht unpassende Aufgaben und vereinbart eine kleinere Version für volle Wochen.",
     sections: [

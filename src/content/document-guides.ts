@@ -527,14 +527,15 @@ Ordilo kennt nicht die Satzung eurer Stadt und prüft nicht, ob der Beitrag rich
     ],
   },
   {
+    helper: "notice",
     slug: "vertrag-kuendigen-frist",
     title: "Kündigungsbestätigung prüfen: Laufzeit und Kündigungsfrist",
     description:
-      "Kündigungsbestätigung erhalten? So prüfst du Vertragsende, Mindestlaufzeit und Kündigungsfrist – und was der Kündigungsbutton bei Online-Verträgen bedeutet.",
+      "Kündigungsbestätigung prüfen und den Zugang in Kalendertagen zurückrechnen. Mit Beispielen für Mindestlaufzeit, Monatsfrist und Kündigungsbutton.",
     topic: "Brief verstehen",
-    updated: "2026-10-22",
+    updated: "2026-12-26",
     answer:
-      "Prüfe in der Kündigungsbestätigung vor allem das genannte Vertragsende. Bei vielen Verträgen, die seit März 2022 geschlossen wurden, darf die Kündigungsfrist höchstens einen Monat betragen; nach der Mindestlaufzeit kannst du dann jederzeit mit einem Monat Frist kündigen (§ 309 Nr. 9 BGB). Online-Verträge musst du über einen Kündigungsbutton beenden können (§ 312k BGB).",
+      "Prüfe in der Kündigungsbestätigung vor allem das genannte Vertragsende. Bei vielen Verträgen, die seit März 2022 geschlossen wurden, darf die Kündigungsfrist höchstens einen Monat betragen; nach der Mindestlaufzeit kannst du dann jederzeit mit einem Monat Frist kündigen (§ 309 Nr. 9 BGB). Für viele online abschließbare Dauerschuldverhältnisse gibt es einen Kündigungsbutton (§ 312k BGB). Ausnahmen gelten etwa für Finanzdienstleistungen.",
     sections: [
       {
         id: "was-steht-drin",
@@ -631,12 +632,13 @@ Ordilo kündigt nicht für dich. Du kannst dir aber eine Erinnerung vor dem Vert
     ],
   },
   {
+    helper: "archive",
     slug: "unterlagen-aufbewahren-wie-lange",
     title: "Unterlagen aufbewahren: Wie lange privat behalten?",
     description:
-      "Welche Unterlagen solltest du privat wie lange aufbewahren? Handwerkerrechnungen, Kaufbelege, Kontoauszüge und Bescheide – mit gesetzlichen Fristen und Übersicht.",
+      "Wie lange müssen private Unterlagen bleiben? Über 50 Belege durchsuchen, Pflicht und Empfehlung unterscheiden und die Übersicht als PDF sichern.",
     topic: "Brief verstehen",
-    updated: "2026-10-22",
+    updated: "2026-12-26",
     answer:
       "Privat gibt es nur wenige echte Pflichten: Rechnungen für Handwerker- und andere Arbeiten am Haus oder Grundstück musst du zwei Jahre aufheben (§ 14b UStG). Viele andere Belege lohnt es sich wegen der Verjährung von meist drei Jahren zu behalten. Urkunden, Zeugnisse und Verträge, die noch laufen, gehören dauerhaft in die Ablage.",
     sections: [

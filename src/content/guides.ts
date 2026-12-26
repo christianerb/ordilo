@@ -1,3 +1,4 @@
+import type { Helper } from "./helpers";
 import { covers, magazine } from "./magazine";
 import { agentGuides } from "./agent-guides";
 import { listicleGuides } from "./listicle-guides";
@@ -9,6 +10,7 @@ import { comparisonGuides } from "./comparison-guides";
 /** Editorial source of truth. Dates describe the text, not an invented review. */
 export interface Guide {
   slug: string;
+  helper?: Helper;
   title: string;
   description: string;
   topic: string;

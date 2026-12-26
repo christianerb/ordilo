@@ -5,12 +5,13 @@ const careSource =
 
 export const practicalGuides: Guide[] = [
   {
+    helper: "mental",
     slug: "mental-load-familie",
     title: "Mental Load in der Familie: verstehen und Verantwortung teilen",
     description:
-      "Was Mental Load im Familienalltag bedeutet: ein ausführlicher Guide mit drei Ansätzen, einer Aufgaben-Vorlage und einem gemeinsamen Wochenexperiment.",
+      "Wer denkt in eurer Familie an Termine, Pausen und die Kita-Post? Mental-Load-Check mit acht Fragen, einer Übergabe und einem Experiment für die nächste Woche.",
     topic: "Die unsichtbare Arbeit",
-    updated: "2026-10-21",
+    updated: "2026-12-26",
     answer:
       "Mental Load meint die unsichtbare Denk- und Organisationsarbeit hinter dem Alltag: bemerken, was ansteht, Informationen sammeln, entscheiden und daran denken, ob etwas erledigt wurde. Wer nur die letzte Handlung übernimmt, übernimmt nicht automatisch diese Verantwortung. Drei Ansatzpunkte sind: Arbeit sichtbar machen, vollständige Vorgänge verteilen und Aufgaben gemeinsam vereinfachen.",
     sections: [

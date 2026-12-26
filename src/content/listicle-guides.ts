@@ -2,12 +2,13 @@ import type { Guide } from "./guides";
 
 export const listicleGuides: Guide[] = [
   {
+    helper: "week",
     slug: "wochenplan-familie",
     title: "Wochenplan für die Familie: 7 Schritte und eine Vorlage",
     description:
-      "Einen Wochenplan für die Familie erstellen: Termine, Aufgaben und Zuständigkeiten auf einen Blick. Mit kopierbarer Vorlage und sieben praktischen Schritten.",
+      "Euren Familien-Wochenplan online ausfüllen und als PDF drucken. Mit sieben Schritten für Termine, Fahrdienste und einen Plan B für volle Tage.",
     topic: "Die Woche planen",
-    updated: "2026-10-21",
+    updated: "2026-12-26",
     answer:
       "Ein brauchbarer Wochenplan für die Familie zeigt feste Termine, nötige Vorbereitungen und eine zuständige Person pro Aufgabe. Tragt zuerst die unveränderlichen Termine ein, ergänzt Wege und Rückgabefristen und lasst Platz für Änderungen. Die Vorlage unten könnt ihr auf Papier oder in einer gemeinsamen Datei verwenden.",
     sections: [

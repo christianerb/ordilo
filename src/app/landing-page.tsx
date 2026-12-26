@@ -617,6 +617,11 @@ export function LandingPage() {
               </li>
             ))}
           </ul>
+          <p className="mt-6">
+            <Link href="/ratgeber/mental-load-familie#helfer" className="family-link inline-flex">
+              Wer denkt bei euch an alles? Zum Mental-Load-Check
+            </Link>
+          </p>
           <Link href="/ratgeber" className="family-link mt-5 inline-flex">
             Alle {guides.length} Ratgeber ansehen{" "}
             <ArrowRight className="size-4" aria-hidden="true" />

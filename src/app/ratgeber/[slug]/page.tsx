@@ -1,3 +1,4 @@
+import { GuideHelper } from "@/components/ordilo/marketing/guide-helper";
 import Image from "next/image";
 import { covers } from "@/content/magazine";
 import type { Metadata } from "next";
@@ -150,6 +151,7 @@ export default async function GuidePage({ params }: Props) {
         <p className="clear-both mt-8 border-l-2 border-[#427c68] pl-5 text-lg leading-relaxed">
           {guide.answer}
         </p>
+        {guide.helper && <GuideHelper key={guide.slug} kind={guide.helper} />}
         <nav
           aria-label="In diesem Ratgeber"
           className="my-9 rounded-ordilo-md bg-muted p-6"

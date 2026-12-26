@@ -40,7 +40,7 @@ describe("document guide cluster", () => {
       expect(new Set(guide.sections.map((s) => s.id)).size).toBe(
         guide.sections.length,
       );
-      expect(guide.updated).toBe("2026-10-22");
+      expect(guide.updated).toBe(guide.helper ? "2026-12-26" : "2026-10-22");
     }
   });
 
