@@ -1,3 +1,4 @@
+import { caseReview } from "./forgotten";
 import { z } from "zod";
 import { berlinDay } from "@/lib/berlin-date";
 import type { Memory } from "./memory";
@@ -22,6 +23,8 @@ export const caseBook = z.strictObject({
 export function caseCommand(input: string) {
   const text = input.trim().replace(/^bitte\s+/iu, "");
   const kind = "cases" as const;
+  if (/^(?:was hab(?:e)? ich (?:noch |vielleicht )?vergessen|was ist (?:mir|uns) (?:vielleicht )?durchgerutscht|was habe ich übersehen)[?!.]*$/iu.test(text))
+    return { kind, action: "forgotten" } as const;
   const goal = /^(?:neues ziel|mein ziel|ziel)\s*:\s*([\s\S]*)$/iu.exec(text);
   if (goal) return { kind, action: "create", title: goal[1].trim().normalize("NFC"), goal: true } as const;
   if (/^(?:zeige? (?:mir )?)?meine ziele[?!.]*$/iu.test(text))
@@ -89,6 +92,7 @@ export function editCases(memory: Memory, cmd: NonNullable<ReturnType<typeof cas
     ...memory, cases: { last, entries },
   });
   switch (cmd.action) {
+    case "forgotten": return { text: caseReview(memory, today) || "Bei deinen Vorgängen und Zielen steht gerade nichts zur Prüfung an." };
     case "goalHelp": return { text: goalHelp };
     case "showGoal":
     case "append":
