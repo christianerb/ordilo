@@ -1,3 +1,4 @@
+import { caseCheckIn } from "@/lib/agent/cases";
 import "server-only";
 import { z } from "zod";
 import {
@@ -499,7 +500,9 @@ export async function runProactiveWhatsApp(
       );
       const review=family && learningFeatureEnabled(raw.binding)
         ? routineCheckIn(memory,family.graph,now,day,raw.timezone) : "";
-      const text=result.text.length+review.length<=3800 ? result.text+review : result.text;
+      const checkIn = raw.grants.includes("tasks.read") ? caseCheckIn(memory, day) : "";
+      const body = result.text.length + review.length <= 3800 ? result.text + review : result.text;
+      const text = checkIn.length + body.length <= 4000 ? checkIn + body : body;
       const outcome = await sendProactiveItem(client, config, raw, to, "morning", day, text, now, sender);
       if (outcome !== "skipped") {
         summary.morning++;
