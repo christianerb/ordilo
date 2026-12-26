@@ -43,3 +43,34 @@ order by 2 desc;
 - Nach acht Wochen bei gut besuchten Artikeln mit wenigen Registrierungen den Übergang zum Produkt prüfen. Erst ein konkretes Beispiel testen und Änderungen datieren.
 - Vor dem Jahreswechsel auf 2028 den Artikel `unterlagen-aussortieren` samt Beispielen und Rechtsquellen neu prüfen. Die URL bleibt gleich.
 - Vor einer externen Ansprache an Familienzentren oder Elternvertretungen die gedruckte Vorlage testen. Keine Familienangaben aus Beispielen oder Testläufen weitergeben.
+
+## Downloads und Veröffentlichungsentwürfe
+
+Die drei Vorlagen stehen in `public/ratgeber/vorlagen/`. Der Pfad unter `/ratgeber` bleibt ohne Sitzung erreichbar. Die Liste in `src/content/printables.ts` verbindet die Downloads mit Artikel, Ratgeberübersicht und `llms.txt`. Ein neuer Eintrag braucht eine passende Ratgeber-URL. Die Links in den PDFs führen auf die Produktionsdomain und funktionieren nach Veröffentlichung der jeweiligen Artikel.
+
+| Thema | PDF | Instagram-Entwurf |
+| --- | --- | --- |
+| Unsichtbare Arbeit | [Arbeitsheft für sieben Tage](../../public/ratgeber/vorlagen/mental-load-arbeitsheft.pdf) | [Wer hat in den Ranzen geschaut?](familienhelfer-social/10-mental-load/) |
+| Gemeinsame Termine | [Kühlschrankplan](../../public/ratgeber/vorlagen/familienwochenplan.pdf) | [Mittwoch am Sportplatz](familienhelfer-social/11-wochenplan/) |
+| Wechselmodell | [Übergabe zwischen Haushalten](../../public/ratgeber/vorlagen/uebergabe-zwei-haushalte.pdf) | [Wo ist das Lesebuch?](familienhelfer-social/12-wechselmodell/) |
+
+Zum erneuten Erzeugen aus dem Projektverzeichnis mit installiertem Playwright Chromium oder gesetztem `PW_CHROMIUM_PATH` dienen diese Befehle.
+
+```sh
+node scripts/render-family-pdfs.mjs
+node scripts/render-marketing-carousels.cjs "$PWD/docs/marketing/familienhelfer-social" docs/marketing/familienhelfer-carousels.json
+```
+
+Prüft die Druckansicht jeder Seite, die Anzahl der Seiten und die Linkziele. Prüft die [Vorschau der 15 Motive](familienhelfer-social/uebersicht.png) vor dem Teilen. Jeder Ordner enthält die Bilder in der vorgesehenen Reihenfolge, die Bildbeschreibungen und einen Textentwurf. Die Entwürfe sind für die Zeit nach dem Deployment gedacht.
+
+## Themen für die nächsten Pakete
+
+| Frage der Familie | Ergänzung | Vorhandener Einstieg |
+| --- | --- | --- |
+| Wie teilen wir die Woche bei wechselnden Schichten? | Zwei ausfüllbare Wochen für Früh- und Spätdienst mit überlappenden Abholzeiten | Haushaltsplan |
+| Was fällt aus, wenn die Betreuung schließt? | Telefonkette, Entscheidung bis zum Vorabend und Nachricht an die Vertretung | Mental Load als Alleinerziehende |
+| Wer bereitet den Schulstart vor? | Rücklaufzettel für Material, Betreuungszeiten und Abholerlaubnis | Checkliste zum Schulanfang |
+| Wie halten wir Absprachen mit Großeltern aktuell? | Ein Blatt für den ersten Betreuungsnachmittag mit Platz für Ausnahmen und Änderungsdatum | Notfallordner |
+| Was muss zurück, wenn ein Elternbrief eintrifft? | Drei Musterbriefe zum Üben mit separatem Lösungsblatt und Kalenderbeispiel | Kita- und Schulbriefe |
+
+Vor jedem Paket laufende Pull Requests und vorhandene Texte prüfen. Die Nachfrage nach Möglichkeit mit aktuellen Suchanfragen abgleichen. Eine neue Seite lohnt sich, wenn sie ein eigenständiges Problem löst. Bei Überschneidungen lieber das bestehende Beispiel verbessern. Bei saisonalen Angaben ein Prüfdatum vermerken.
