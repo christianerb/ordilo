@@ -252,8 +252,13 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
   let downloads = 0;
   let stored: { url: string; bytes: Buffer } | undefined;
   const replies: { interactive?: { action: { buttons: { reply: { id: string } }[] } }; text?: { body: string } }[] = [];
+  const daycareMail: { to: string; text: string }[] = [];
   let failWelcome=onboarding;
   vi.stubGlobal("fetch", (input: string, init?: RequestInit) => {
+    if (String(input) === "https://api.resend.com/emails") {
+      daycareMail.push(JSON.parse(String(init?.body)));
+      return Response.json({ id: randomUUID() });
+    }
     if (failWelcome && String(input).includes("/rpc/wa_welcome_outbox")) {
       failWelcome=false;
       return Response.json({message:"unavailable"},{status:400});
@@ -1254,6 +1259,34 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
           minutes: null, onlyStock: false, exclude: [] }];
         await ask("Hast du ne Idee fürs Abendessen?");
         expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("Portionen");
+
+        vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", binding.data);
+        await admin.from("family_members").insert([
+          { id: randomUUID(), family_id: family, name: "Anna", linked_user_id: actor },
+          { id: randomUUID(), family_id: family, name: "Ben", linked_user_id: partner.actor },
+          { id: randomUUID(), family_id: family, name: "Mia" },
+        ]).throwOnError();
+        weekCall = ["partnerRequest", { action: "ask", person: "Ben", excerpt: "ob er Freitag Mia abholen kann" }];
+        await ask("Frag mal Ben, ob er Freitag Mia abholen kann");
+        expect(replies.at(-1)?.text?.body).toContain("Anfrage an Ben");
+        vi.stubEnv("RESEND_API_KEY", randomUUID());
+        vi.stubEnv("DIGEST_FROM_EMAIL", "ordilo@example.org");
+        await admin.from("contacts").insert({ family_id: family, name: "Sonnenhaus",
+          email: "kita@example.org", role: "Kita", status: "confirmed" }).throwOnError();
+        weekCall = ["daycareDraft", { child: "Mia", day: null }];
+        await ask("Mia ist krank");
+        const preview = replies.at(-1)?.interactive;
+        expect(JSON.stringify(preview)).toContain("kita@example.org");
+        expect(daycareMail).toHaveLength(0);
+        const confirm = { type: "interactive", context: { id: "sent-" + replies.length },
+          interactive: { type: "button_reply", button_reply: preview!.action.buttons[0].reply } };
+        await send(confirm);
+        expect(daycareMail).toHaveLength(1);
+        expect(daycareMail[0].to).toBe("kita@example.org");
+        expect(daycareMail[0].text).toContain("Mia");
+        expect(daycareMail[0].text).not.toContain("krank");
+        await send(confirm);
+        expect(daycareMail).toHaveLength(1);
       } finally { weekCall = undefined; }
       await admin.from("family_memberships").delete().eq("family_id",family).eq("user_id",partner.actor).throwOnError();
       await expect(readWeek(admin,partner)).rejects.toBeInstanceOf(Denied);

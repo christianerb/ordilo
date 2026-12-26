@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { documentLink } from "@/lib/auth/document-link";
 import { settingsPath } from "@/lib/whatsapp/week";
 
 import { FirstValueExample } from "@/components/ordilo/first-value-example";
@@ -103,7 +104,9 @@ function WhatsAppShell({ children, compact }: { children: React.ReactNode; compa
  * leaving the page); the sent state carries the user across the inbox gap
  * without relying on a scanner-vulnerable email link.
  */
-export function LoginForm({ whatsapp = false }: { whatsapp?: boolean }) {
+export function LoginForm({ whatsapp = false, doc }: { whatsapp?: boolean; doc?: string }) {
+  const link = documentLink(doc);
+  const callbackQuery = whatsapp ? "?whatsapp=1" : link?.query ?? "";
   const Shell = whatsapp ? WhatsAppShell : AuthShell;
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
@@ -162,7 +165,7 @@ export function LoginForm({ whatsapp = false }: { whatsapp?: boolean }) {
       const { error } = await supabase.auth.signInWithOtp({
         email: targetEmail,
         options: {
-          emailRedirectTo: `${window.location.origin}/auth/callback${whatsapp ? "?whatsapp=1" : ""}`,
+          emailRedirectTo: `${window.location.origin}/auth/callback${callbackQuery}`,
           // Supabase stores this only when the request creates the account,
           // so it is the first touch and never overwritten on later logins.
           // The first touch of this tab: the original landing page after
@@ -174,7 +177,7 @@ export function LoginForm({ whatsapp = false }: { whatsapp?: boolean }) {
     } catch {
       return false;
     }
-  }, [whatsapp]);
+  }, [callbackQuery]);
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -266,7 +269,7 @@ export function LoginForm({ whatsapp = false }: { whatsapp?: boolean }) {
     }).catch(() => undefined);
 
     clearPendingLogin();
-    window.location.assign(whatsapp ? settingsPath : "/");
+    window.location.assign(whatsapp ? settingsPath : !isFirstTime && link ? link.path : "/");
   }
 
   const handleChangeEmail = useCallback(() => {
