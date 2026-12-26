@@ -35,7 +35,7 @@ function fixture() {
     { id: to.member, name: "Ben", linked_user_id: to.actor }];
   const ticket = deliveryKey(config, request);
   const patches: Record<string, unknown>[] = [];
-  const state = { email: "anna@example.org", confirmed: true, role: "Tochter", won: true, patches, ticket, contacts: [contact], row: { ...schedule }, consent: true, source: job.event_key, sealed: "" };
+  const state = { saves: 0, email: "anna@example.org", confirmed: true, role: "Tochter", won: true, patches, ticket, contacts: [contact], row: { ...schedule }, consent: true, source: job.event_key, sealed: "" };
   state.row.family_sealed = seal(familyMemoryCipherConfig(config), familyMemoryKey(auth.family), memory);
   const db = {
     auth: { admin: { getUserById: () => ({ data: { user: { id: auth.actor, email: state.email, email_confirmed_at: state.confirmed ? job.received_at : null } } }) } },
@@ -52,9 +52,10 @@ function fixture() {
       };
     },
     rpc(name: string) {
+      if (name === "wa_partner_save") { state.saves++; return { data: true }; }
       if (name === "wa_partner_claim") return { data: state.won };
       return { data: name === "wa_agent_context" ? { source: state.source, sealed: state.sealed }
-        : state.consent ? { revision: null } : null };
+        : state.consent ? { revision: null, family_revision: null, sealed: null, family_sealed: null } : null };
     },
   } as unknown as Parameters<typeof decideDaycare>[0];
   return { db, state };
@@ -179,6 +180,19 @@ it("requires an actual parent link, confirmed account email and positive attenda
   });
   expect(decline.buttons).toBeUndefined();
   expect(decline.text).not.toContain("Guten Tag");
+});
+
+it("checks a transcribed recipient and only queues the request after a signed yes", async () => {
+  const { db, state } = fixture();
+  const msg = { command: "text" as const, to: config.number, text: "Frag Ben, ob er Mia abholt" };
+  const unknown = await previewRequest(db, config, job, auth, msg, "Benny", "ob er Mia abholt");
+  expect(unknown.buttons).toBeUndefined();
+  const preview = await previewRequest(db, config, job, auth, msg, "Ben", "ob er Mia abholt");
+  state.sealed = storeContext(config, job.binding, job.event_key, auth, preview.refs!);
+  const click = { command: "button" as const, to: config.number, text: "", context: "sent", button: preview.buttons![0].id };
+  expect(state.saves).toBe(0);
+  expect(await decideRequest(db, config, job, auth, click)).toBeNull();
+  expect(state.saves).toBe(1);
 });
 
 it("never sends a voice request on a forwarded, forged or stale confirmation", async () => {

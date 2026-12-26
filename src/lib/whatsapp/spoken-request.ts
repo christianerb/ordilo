@@ -22,7 +22,7 @@ export async function previewRequest(client: Args[0], config: Config, job: Args[
   if (!family) return stale;
   const candidate = editRequests({ version: 1, notes: [] }, { kind: "familyRequest", action: "ask", name, text },
     new Date(), family.graph);
-  const target = candidate.next?.requests?.[0]?.to;
+  const target = "next" in candidate ? candidate.next.requests[0]?.to : undefined;
   if (!target) return { ...stale, text: candidate.text };
   const fullName = family.graph.members.find(m => m.id === target.member)?.name;
   if (!fullName || fullName.length > 70) return stale;
