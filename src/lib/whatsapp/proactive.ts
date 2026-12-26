@@ -266,7 +266,7 @@ export async function handleProactiveCommand(
   } else {
     base.nudges_enabled = command.enabled;
     confirmation = command.enabled
-      ? "Alles klar! Ich melde mich höchstens einmal am Tag außerhalb eurer Ruhezeiten, wenn sich Termine überschneiden oder am Nachmittag noch Aufgaben für heute offen sind."
+      ? "Ich melde mich außerhalb der Ruhezeiten direkt bei Familienanfragen und Antworten. Bei Terminkonflikten oder offenen Aufgaben gebe ich dir höchstens einmal am Tag Bescheid."
       : "Alles klar, proaktive Familienhinweise sind aus.";
   }
 

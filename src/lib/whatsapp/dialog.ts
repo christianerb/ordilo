@@ -1,3 +1,4 @@
+import { mentionsName } from "@/lib/agent/family-names";
 import { locationAnchor, reportedFact } from "@/lib/agent/household-location";
 import { localFamilyRead, routineContinuation } from "@/lib/agent/family-local";
 import { archiveEnabled, memberSearch, searchFamilyArchive } from "./selected-archive";
@@ -71,7 +72,7 @@ function briefingDelivery(snapshot: Pick<BriefingSnapshot,
 
 export async function dialog(client: ReturnType<typeof createClient>, config: Config, job: Job,
   auth: { actor: string; family: string; scopes: string[] }, msg: Inbound,
-  fileTask?: { title: string; due_date: string }, unlinkedFileQuestion = false): Promise<Reply | null> {
+  fileTask?: { title: string; due_date: string }, unlinkedFileQuestion = false, transcribed = false): Promise<Reply | null> {
   const reads = channelTaskReads(client, { provider: "whatsapp", binding: job.binding, digest: job.subject });
   const enabled = whatsappPilot(job.binding);
   const conversational = conversationalPilot(job.binding, msg.to) && auth.scopes.includes("tasks.read");
@@ -389,7 +390,11 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           if (answer) return answer;
         }
         const focusMatch = focus?.memory === currentProfile.contextRevision;
+        const allowHousehold = conversational && msg.command === "text" && (!!msg.messageId || transcribed) &&
+          !msg.context && !msg.forwarded && !msg.afterFile && !msg.part && !msg.run &&
+          !job.research_parent && !fileTask && !unlinkedFileQuestion;
         const answer = await converse({
+          allowHousehold,
           allowFamilyDocuments: archiveEnabled(job.binding) && calendarReadEnabled(job.binding),
           allowRecall:currentProfile.allowRecall,
           previousPlan:!!quotedPlan || !!context && !msg.context && (context.planFocus
@@ -504,6 +509,26 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
             responsibleMemberId,
             responsibleName,
           });
+        }
+        if (answer?.household) {
+          if (!allowHousehold) return stale;
+          const tool = answer.household;
+          if (tool.kind === "groceries" || tool.kind === "mealPlan") {
+            const { familyPlannerReply } = await import("./family-planner");
+            return await familyPlannerReply(client, config, job, auth, msg, transcribed, tool) ?? stale;
+          }
+          if (!profilesAllowed(job.binding, msg.to)) return stale;
+          if (transcribed) return reply("Bitte schick mir die Anfrage oder die Abmeldung als Text, damit ich keine Namen verwechsle.");
+          if (tool.kind === "daycareDraft") {
+            const { daycarePreview } = await import("./daycare");
+            return daycarePreview(client, config, job, auth, msg, tool.input);
+          }
+          const store = memoryStore(client, config, job, auth);
+          const { action, person, excerpt } = tool.input;
+          if (action === "list") return store.handle({ kind: "familyRequest", action }, msg.to);
+          if (!person || !mentionsName(msg.text, person) || !excerpt || !msg.text.includes(excerpt))
+            return reply("Wen soll ich was fragen? Nenn mir bitte den Namen und deine Frage.");
+          return store.handle({ kind: "familyRequest", action, name: person, text: excerpt }, msg.to);
         }
         if (answer?.proactiveCommand) {
           const { handleProactiveCommand } = await import("./proactive");

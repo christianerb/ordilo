@@ -20,6 +20,10 @@ export function permissions(binding: string, recipient: string, scopes: readonly
   if (chat) {
     lines.push(profilesAllowed(binding, recipient) ? "Ich darf Namen, Beziehungen und Geburtstage aus euren Familienprofilen lesen." : "Familienprofile sind gesperrt.");
     lines.push("Gesendete PDFs und Fotos lege ich automatisch für eure Familie ab. Erinnerungen und einmalige Briefings bestätigst du einzeln.");
+    if (profilesAllowed(binding, recipient)) {
+      lines.push("Familienanfragen gehen an die genannte Person. Mit aktiven Familienhinweisen bekommst du Anfragen und Antworten direkt.");
+      if (scopes.includes("tasks.propose")) lines.push("Eine Kita-Mail geht nur nach deinem Klick an den bestätigten Kontakt.");
+    }
     if (webSearchEnabled()) lines.push("Ich kann auf öffentlichen Seiten recherchieren.");
     if (calendarReadEnabled(binding)) lines.push("Ich darf eure Termine im Familienkalender lesen.");
     if (calendarWrites(binding,recipient,scopes)) lines.push("Kalenderänderungen brauchen deine Bestätigung. Verschieben und Löschen geht nur für eigene Einzeltermine aus diesem Chat.");

@@ -27,6 +27,10 @@ export const exchange = z.strictObject({
 export type Exchange = z.infer<typeof exchange>;
 
 export const references = z.strictObject({
+  absence: z.strictObject({
+    member: z.uuid(), child: z.string().min(1).max(70), day: z.iso.date(),
+    contact: z.uuid(), email: z.email(), expires: z.iso.datetime(), body: z.string().max(400),
+  }).optional(),
   capture: z.array(z.string().min(1).max(1500)).min(1).max(24).optional(),
   fileQuery: z.strictObject({
     term: z.string().min(3).max(160), seen: z.array(z.uuid()).max(20),

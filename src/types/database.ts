@@ -1910,7 +1910,16 @@ export type Database = {
         Relationships: [];
       };
     };
-    Views: Record<string, never>;
+    Views: {
+      wa_proactive_current: {
+        Row: Database["public"]["Tables"]["wa_proactive_schedules"]["Row"] & {
+          actor_id: string; family_id: string; subject_digest: string; grants: string[];
+          family_sealed: string | null; personal_sealed: string | null;
+          morning_due: boolean; weekly_due: boolean; nudge_due: boolean; local_day: string;
+        };
+        Relationships: [];
+      };
+    };
     Functions: {
       wa_split: { Args: { job: number; claim: string; parts: { key: string; payload: string }[] }; Returns: boolean };
       wa_undo_update: { Args: { job: number; claim: string; source_key: string; reply_to: string; prior: Record<string, unknown> }; Returns: Record<string, unknown> | null };

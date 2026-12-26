@@ -654,7 +654,7 @@ it("uses an already loaded document count and skips a redundant synthesis for un
   expect(result).toContainEqual({ type: "text", content: text });
   expect(create).toHaveBeenCalledTimes(1);
   // One evidence read and one metadata read. No third request to count documents.
-  expect(vi.mocked(ctx.client.from).mock.calls.filter(([table]) => table === "documents")).toHaveLength(2);
+  expect(vi.mocked(ctx.client.from).mock.calls.filter(([table]: [string]) => table === "documents")).toHaveLength(2);
 });
 
 it("asks about the alternative diploma without echoing a false personal attribution", async () => {

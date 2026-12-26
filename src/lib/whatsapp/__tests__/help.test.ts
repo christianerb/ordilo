@@ -19,7 +19,8 @@ it("describes automatic filing and only advertises enabled family archive access
 it("keeps ordinary questions out of the help menu", () => {
   const binding = randomUUID();
   expect(whatsappHelp("Hilfe",binding)).toContain("Offene Aufgaben");
-  expect(whatsappHelp("Hilfe Aufträge",binding)).toContain("Autonomie");
+  expect(whatsappHelp("Hilfe Aufträge",binding)).not.toContain("Autonomie");
+  expect(whatsappHelp("Hilfe",binding)).toContain("Milch ist alle");
   expect(whatsappHelp("Hilfe Gedächtnis",binding)).toContain("Privat:");
   expect(whatsappHelp("Hilfe bei meiner Steuer",binding)).toBeUndefined();
 });

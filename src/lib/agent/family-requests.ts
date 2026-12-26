@@ -34,7 +34,7 @@ function active(memory: Memory, now: Date) {
   return (memory.requests ?? []).filter(r => now.getTime() - Date.parse(r.created) < 14 * 86400000);
 }
 
-function visible(memory: Memory, graph: FamilyGraph, now: Date) {
+export function visibleRequests(memory: Memory, graph: FamilyGraph, now: Date) {
   return active(memory, now).filter(r => (r.from.actor === graph.actor || r.to.actor === graph.actor) &&
     member(graph, r.from) && member(graph, r.to));
 }
@@ -42,7 +42,7 @@ function visible(memory: Memory, graph: FamilyGraph, now: Date) {
 // Only a generic prompt in the subscribed briefing. Never send the other person's words.
 export function requestHint(memory: Memory, graph: FamilyGraph, now: Date) {
   if (!memory.initiative) return "";
-  const changed = visible(memory, graph, now).some(r => {
+  const changed = visibleRequests(memory, graph, now).some(r => {
     const event = r.to.actor === graph.actor && !r.answer ? r.created : r.from.actor === graph.actor ? r.answered : undefined;
     if (!event) return false;
     const age = now.getTime() - Date.parse(event);
@@ -51,7 +51,7 @@ export function requestHint(memory: Memory, graph: FamilyGraph, now: Date) {
   return changed ? "Bei deinen Familienanfragen gibt es etwas Neues. Schreib „Familienanfragen“.\n\n" : "";
 }
 
-const help = "Schreib „Familienanfrage an Anna: Kannst du die Abholung am Freitag übernehmen?“ Das wird im Familiengedächtnis gespeichert. Die andere Person sieht die Anfrage unter „Familienanfragen“.";
+const help = "Sag mir einfach, wen ich was fragen soll. Zum Beispiel „Frag Ben, ob er Freitag Mia abholt.“";
 const stale = { text: "Diese Anfrage ist nicht verfügbar. Schreib „Familienanfragen“ für den aktuellen Stand." };
 
 export function editRequests(memory: Memory, cmd: NonNullable<ReturnType<typeof requestCommand>>, now: Date, graph?: FamilyGraph) {
@@ -59,7 +59,7 @@ export function editRequests(memory: Memory, cmd: NonNullable<ReturnType<typeof 
   const self = graph.members.filter(m => m.linked_user_id === graph.actor);
   if (self.length !== 1) return stale;
   const all = active(memory, now);
-  const items = visible(memory, graph, now);
+  const items = visibleRequests(memory, graph, now);
   if (cmd.action === "help") return { text: help };
   if (cmd.action === "ask") {
     const result = resolveFamilyAssignee(cmd.name, graph.members);
@@ -75,7 +75,7 @@ export function editRequests(memory: Memory, cmd: NonNullable<ReturnType<typeof 
     const id = crypto.randomUUID().slice(0, 8);
     if (all.some(r => r.id === id)) return stale;
     const entry = { id, from: { actor: graph.actor, member: self[0].id }, to, text: cmd.text, created: now.toISOString() };
-    return { text: "Anfrage " + id + " steht für 14 Tage unter „Familienanfragen“. Noch keine Zusage. Ich habe keinen Termin geändert.",
+    return { text: "Die Anfrage an " + result.member.name.slice(0, 70) + " ist für 14 Tage gespeichert. Noch keine Zusage. Eine direkte Nachricht ist nur mit aktiven Familienhinweisen außerhalb der Ruhezeit möglich.",
       next: { ...memory, requests: [...all, entry] } };
   }
   if (cmd.action === "list") {
@@ -84,12 +84,8 @@ export function editRequests(memory: Memory, cmd: NonNullable<ReturnType<typeof 
       const mine = r.from.actor === graph.actor;
       const name = member(graph, mine ? r.to : r.from)!.name.slice(0, 70);
       const status = r.answer === "accepted" ? "zugesagt" : r.answer === "declined" ? "abgelehnt" : "offen";
-      return "#" + r.id + (mine ? " an " : " von ") + name + " · " + status + "\n„" + r.text + "“";
+      return (mine ? "An " : "Von ") + name + " · " + status + "\n„" + r.text + "“";
     });
-    const incoming = items.find(r => !r.answer && r.to.actor === graph.actor);
-    const own = items.find(r => r.from.actor === graph.actor);
-    if (incoming) rows.push("Antworte mit „Anfrage " + incoming.id + " übernehmen“ oder „Anfrage " + incoming.id + " ablehnen“.");
-    if (own) rows.push("Zum Entfernen deiner Anfrage schreib „Anfrage " + own.id + " löschen“.");
     return rows.join("\n\n").length < 3800 ? { text: rows.join("\n\n") } : stale;
   }
   const item = items.find(r => r.id === cmd.id);

@@ -1,3 +1,5 @@
+import { buttonDecision, notifyPartner, removeButton, requestButtons } from "./partner";
+import { visibleRequests } from "@/lib/agent/family-requests";
 import { searchTerms } from "@/lib/family-memory/semantic";
 import { maxFamilyCipher } from "@/lib/family-memory/limits";
 import {hasLocalHit,scopedLocalEvidence,scopedPlans,searchPlans,type PrivateQuery} from "@/lib/agent/plan-search";
@@ -237,7 +239,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       refs: focusFor(command,memory.notes,family,ctxRev,result.schoolMember),
       familyRevision: family.revision, ...snapshot(row) };
   }
-  async function handle(command: MemoryCommand, to: string, continuation?: { focus: Focus; current: string }, current = "", offer?:{graph:string;memory:string|null}): Promise<Reply | null> {
+  async function handle(command: MemoryCommand | { kind: "familyRequest"; action: "button"; button: string }, to: string, continuation?: { focus: Focus; current: string }, current = "", offer?:{graph:string;memory:string|null}): Promise<Reply | null> {
     const row = await load();
     const { revision } = row;
     if (command.kind === "familyRequest" && row.family_revision === undefined)
@@ -258,6 +260,11 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       return {private:true,text:"Alles klar, deine bisherigen Freigaben bleiben unverändert."};
     if (continuation && !validContinuation(continuation.focus, continuation.current, family, ctxRev, memory.notes))
       return { private: true, text: "Wen genau meinst du?" };
+    if (command.kind === "familyRequest" && command.action === "button") {
+      const decision = buttonDecision(config, job.binding, memory, auth.actor, command.button);
+      if (!decision) return { private: true, text: "Diese Anfrage ist nicht mehr offen." };
+      command = decision;
+    }
     const now = new Date();
     const learningDisabled = !learningFeatureEnabled(job.binding);
     const visible = command.kind === "show" && learningDisabled
@@ -291,6 +298,18 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
         familyRevision:family.revision, ...snapshot(row),
         refs:focusFor(command,memory.notes,family,ctxRev,result.schoolMember),
         text:result.text + " " + evidence.occupancy };
+    }
+    if (family && command.kind === "familyRequest" && command.action === "list") {
+      const rows = visibleRequests(memory, family.graph, now);
+      const incoming = rows.find(r => !r.answer && r.to.actor === auth.actor);
+      const own = rows.find(r => r.from.actor === auth.actor);
+      const prompt = incoming ? "Kannst du „" + incoming.text + "“ übernehmen?"
+        : own ? "Möchtest du „" + own.text + "“ entfernen?" : "";
+      const text = rows.length > 1 && prompt ? result.text + "\n\n" + prompt : result.text;
+      return { private: true, text: text.length > 950 && prompt ? prompt : text,
+        buttons: incoming ? requestButtons(config, job.binding, incoming)
+          : own ? [removeButton(config, job.binding, own)] : undefined,
+        familyRevision: family.revision, conversational: true, ...snapshot(row) };
     }
     if (family && result.next === undefined) return { private: true, text: command.kind === "show" ? fitText(result.text) : (result.text.length > 3900 ? "Das sind viele Angaben. Nach wem suchst du?" : result.text),
       refs: focusFor(command,memory.notes,family,ctxRev,result.schoolMember),
@@ -326,6 +345,13 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
         update_family: true,
       });
       if (error || !data) throw new Error("Memory checkpoint failed");
+      if (command.kind === "familyRequest" && split?.familyCipher && result.next) {
+        const cmd = command;
+        const changed = cmd.action === "ask" ? result.next.requests?.at(-1)
+          : cmd.action === "decide" ? result.next.requests?.find(r => r.id === cmd.id && r.answer) : undefined;
+        if (changed) await notifyPartner(client, config, auth.family, changed, split.familyCipher)
+          .catch(() => console.warn("whatsapp.request_notification_failed"));
+      }
       return null;
     }
     const encrypted = result.next ? sealFitting(result.next, now) : null;

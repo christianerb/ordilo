@@ -1,3 +1,5 @@
+import type { WeekTool } from "@/lib/agent/household-tools";
+import { toolIntent } from "@/lib/week/tool-intent";
 import { shoppingQuestion } from "@/lib/week/shopping-questions";
 import { linkedText } from "./week-presentation";
 import "server-only";
@@ -63,17 +65,19 @@ export async function familyPlannerReply(
   auth: Auth,
   msg: Inbound,
   voice = false,
+  tool?: WeekTool,
 ): Promise<Reply | undefined> {
+  if (tool && (msg.command !== "text" || msg.context)) return stale;
   const button = msg.command === "button" && msg.button?.startsWith("fw:");
-  const share =
+  const share = !tool &&
     msg.command === "text" &&
     /^(?:einkaufsliste teilen|teile (?:unsere |die )?einkaufsliste|einkaufslink (?:erstellen|sperren|widerrufen)|einkaufsliste nicht mehr teilen)[.!]?$/iu.test(
       msg.text.trim(),
     );
-  const importing = msg.command === "text" && draftRequest(msg.text);
-  const correction = msg.command === "text" && draftCorrection(msg.text);
+  const importing = !tool && msg.command === "text" && draftRequest(msg.text);
+  const correction = !tool && msg.command === "text" && draftCorrection(msg.text);
   const kind =
-    importing || share
+    tool || importing || share
       ? "direct"
       : correction
         ? "follow"
@@ -111,7 +115,7 @@ export async function familyPlannerReply(
     if (error) throw new Error("Missing context");
     const prior = data ? readWeekFocus(config, job.binding, auth, data) : undefined;
     if (correction && !prior?.draft) return;
-    if (!button && acceptsOffer(msg.text) && !prior?.choices.some((choice) => choice.startsWith("take ")))
+    if (!tool && !button && acceptsOffer(msg.text) && !prior?.choices.some((choice) => choice.startsWith("take ")))
       return;
     if (!importing && !prior && (kind === "follow" || msg.context)) return button ? stale : undefined;
     let choice: string | undefined;
@@ -157,7 +161,7 @@ export async function familyPlannerReply(
     const op = "wa:" + job.event_key;
     const snapshot = await readWeek(db, credentials, op);
     if (snapshot.duplicate) return duplicate;
-    const lookup =
+    const lookup = !tool &&
       !button &&
       !msg.context &&
       !importing &&
@@ -166,6 +170,7 @@ export async function familyPlannerReply(
     if (
       prior &&
       !same(prior, snapshot) &&
+      !tool &&
       !lookup &&
       !(
         !msg.context &&
@@ -177,7 +182,11 @@ export async function familyPlannerReply(
     )
       return stale;
     const today = berlinDay(new Date(job.received_at));
-    const card = begin(importing ? "" : msg.text, today, prior, choice);
+    const card = tool ? {
+      day: tool.kind === "mealPlan" ? tool.input.day ?? today : today,
+      slot: tool.kind === "mealPlan" ? tool.input.slot : "Abend" as const,
+      view: "home" as const, offset: 0,
+    } : begin(importing ? "" : msg.text, today, prior, choice);
     let intent: import("@/lib/week/groceries").Intent | undefined;
     let fileRef: string | undefined;
     if (importing || (prior?.draft && (choice || correction))) {
@@ -224,9 +233,9 @@ export async function familyPlannerReply(
       }
     }
     const allowed = calendarReadEnabled(job.binding);
-    const calendar = !lookup && allowed && needsSchedule(msg.text, choice, prior);
+    const calendar = !lookup && allowed && (tool ? tool.kind === "mealPlan" : needsSchedule(msg.text, choice, prior));
     const names =
-      calendar ||
+      !!tool || calendar ||
       snapshot.plan.claims.length > 0 ||
       /familienverlauf|geändert|wer kauft|ich (übernehme|kaufe)/iu.test(msg.text);
     const profiles = names && profilesAllowed(job.binding, msg.to);
@@ -236,7 +245,8 @@ export async function familyPlannerReply(
       ? await schedule(db, auth.family, dataForDay, profiles)
       : { members: profiles ? await participants(db, auth.family) : [], events: [] };
     const context = { ...events, start: card.day, today, actor: auth.actor, id: job.event_key };
-    const out = converse(snapshot.plan, context, msg.text, allowed, prior, choice, voice, intent);
+    if (tool) intent = toolIntent(snapshot.plan, context, tool, msg.text);
+    const out = converse(snapshot.plan, context, tool ? "" : msg.text, allowed, prior, choice, voice, intent, tool ? card : undefined);
     if (!out) return;
     if (lookup && out.changed) return stale;
     // The projected rows can change at Berlin midnight even without a write.

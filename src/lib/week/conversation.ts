@@ -37,6 +37,7 @@ export function converse(
   button?: string,
   voice = false,
   provided?: Intent,
+  position?: Card,
 ) {
   const p = structuredClone(original);
   const text = clean(raw);
@@ -96,8 +97,8 @@ export function converse(
       button = choice;
     }
   }
-  const card = begin(raw, c.today, prior, button);
-  const undoing = button === "undo" || (prior && /^(?:mach das )?rückgängig$/iu.test(text));
+  const card = position ?? begin(raw, c.today, prior, button);
+  const undoing = !provided && (button === "undo" || (prior && /^(?:mach das )?rückgängig$/iu.test(text)));
   let intent: Intent | undefined;
   let changed = false;
   if (undoing) {

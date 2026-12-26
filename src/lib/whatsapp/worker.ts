@@ -72,6 +72,25 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
   if (!job.binding || !auth) {
     return info("Hallo! Zum Kennenlernen schreib „" + greeting + "“ oder verbinde dein Konto. Schick persönliche Infos bitte erst nach der Freigabe. " + settingsUrl);
   }
+  if (job.binding && msg.to) {
+    const { touchProactiveInbound } = await import("./proactive");
+    await touchProactiveInbound(client, config, job.binding, msg.to, job.received_at);
+  }
+  if (msg.command === "button" && !job.research_parent) {
+    if (msg.button?.startsWith("daycare:")) {
+      const { decideDaycare } = await import("./daycare");
+      return decideDaycare(client, config, { ...job, binding: job.binding }, auth, msg);
+    }
+    if (msg.button?.startsWith("partner:")) {
+      const { profilesAllowed } = await import("./family");
+      if (!msg.context || msg.forwarded || msg.run || msg.part || msg.afterFile ||
+          !auth.scopes.includes("tasks.read") || !profilesAllowed(job.binding, msg.to))
+        return { private: true, text: "Diese Anfrage ist nicht verfügbar." };
+      const { memoryStore } = await import("./memory");
+      return memoryStore(client, config, { ...job, binding: job.binding }, auth)
+        .handle({ kind: "familyRequest", action: "button", button: msg.button }, msg.to);
+    }
+  }
   const selection = msg.command === "text" ? captureSelection(msg.text) : undefined;
   if (selection) {
     const invalid = { private: true, text: "Bitte antworte direkt auf die aktuelle Vorschau mit „Als Vorgänge: 1, 2“ und gültigen Nummern. Ich habe nichts gespeichert." };
@@ -186,10 +205,6 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
     const result = await archiveSearch(client, { ...job, binding: job.binding }, auth, msg.text);
     if (result) return result;
   }
-  if (job.binding && msg.to) {
-    const { touchProactiveInbound } = await import("./proactive");
-    await touchProactiveInbound(client, config, job.binding, msg.to, job.received_at);
-  }
   if (msg.command === "text" && !msg.part && !msg.afterFile && !msg.context && conversationalPilot(job.binding, msg.to)) {
     const { parseProactiveCommand, handleProactiveCommand } = await import("./proactive");
     const cmd = parseProactiveCommand(msg.text);
@@ -226,7 +241,7 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
   if (holiday) return holiday;
   if (!/^offene aufgaben[?!.]?$/i.test(msg.text)) {
     const { dialog } = await import("./dialog");
-    return dialog(client, config, { ...job, binding: job.binding }, auth, msg);
+    return dialog(client, config, { ...job, binding: job.binding }, auth, msg, undefined, false, spokenWeek);
   }
   if (!auth.scopes.includes("tasks.read")) return info("Bitte erlaube in Ordilo zuerst das Lesen von Aufgaben.");
   const result = await channelTaskReads(client, {

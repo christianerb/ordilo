@@ -45,6 +45,15 @@ export function options(
     : old.diet === "gemischt" && /\bvegetarisch\b/iu.test(text)
       ? "vegetarisch"
       : old.diet;
+  return suggestMeals(p, c, day, slot, people, minutes, onlyStock, exclude, diet);
+}
+
+export function suggestMeals(
+  p: Planner, c: Context, day: string, slot: Slot, people: number, minutes: number,
+  onlyStock: boolean, exclude: string[], diet: Planner["settings"]["diet"],
+): Intent {
+  if (!people) throw new WeekError("Für diesen Tag ist auswärts geplant. Nenne mir zuerst die Personenzahl.");
+  const old = settingsFor(p, day);
   const rules = { ...p, settings: { ...old, exclude, diet } };
   const remaining = structuredClone(p.pantry);
   const order = ["Frühstück", "Brotdose", "Mittag", "Abend"];

@@ -22,7 +22,7 @@ export function whatsappHelp(input: string, binding: string) {
     "Schick keine Zugangsdaten. Die Suche braucht die gespeicherte Datei und die passende Freigabe.",
   ].filter(Boolean).join("\n\n");
   if (topic === "aufträge") return [
-    "„Übernimm für mich den Sommerurlaub“ startet die private Planung. Mit „Autonomie“ legst du fest, wie weit ich bei solchen Aufträgen gehen darf.",
+    "Ich kann mit dir eine private Checkliste für den Sommerurlaub erstellen und dich an offene Punkte erinnern.",
     "Frag „Wie weit bist du mit dem Sommerurlaub?“ oder schreib „Bei Sommerurlaub ist Schritt 1 fertig“. Ich buche nichts.",
     "„Ich warte noch auf die Erstattung“ hilft beim Nachfassen. Für Hinweise im Chat schalte „Morgenbriefing an“ ein. Mit „Morgenbriefing aus“ pausierst du sie.",
     "„Aktionsverlauf“ zeigt die letzten protokollierten Rückmeldungen.",
@@ -35,8 +35,8 @@ export function whatsappHelp(input: string, binding: string) {
   return [
     "Schreib oder sprich einfach ganz normal mit mir. Probier „Offene Aufgaben“, „Was steht morgen an?“ oder „Was habe ich vergessen?“",
     "Schick mir ein Foto oder PDF bis 4 MB. Mit deiner KI-Einwilligung lege ich es automatisch für eure Familie ab. Frag später „Zeig mir nochmal den Vertrag von 2022“. „Hilfe Dateien“ zeigt dir mehr.",
-    "„Mach meinen Kopf frei“ sortiert deine Gedanken. „Hilfe Aufträge“ zeigt, wie ich dranbleibe. Änderungen an Aufgaben und Terminen bestätigst du über einen Button.",
-    "„Hilfe Essen“ zeigt, wie ihr Termine, Mahlzeiten und Einkauf zusammen plant.",
-    "„Hilfe Gedächtnis“ erklärt persönliche und geteilte Infos. Mit „Stopp“ trennst du WhatsApp. Hilfe bekommst du bei info@ordilo.de.",
+    "„Milch ist alle“ ergänzt eure Einkaufsliste. „Hast du eine Idee fürs Abendessen?“ sucht passende Gerichte.",
+    "„Frag Ben, ob er Freitag Mia abholt.“ Mit aktiven Familienhinweisen kann Ben direkt antworten. Sag mir, wenn du solche Hinweise bekommen möchtest.",
+    "„Mia ist krank“ bereitet eine Abmeldung für die Kita vor. Du prüfst die E-Mail vor dem Versand. Mit „Stopp“ trennst du WhatsApp. Hilfe bekommst du bei info@ordilo.de.",
   ].join("\n\n");
 }

@@ -32,6 +32,7 @@ let benchmarking = false;
 let docRead = false;
 let pathRead: boolean | "school" = false;
 let plannedRead = false;
+let weekCall: [string, object] | undefined;
 let followUp = false;
 let recallTool:"memorySource"|"personalDetail"|undefined;
 const householdChecks:string[]=[];
@@ -143,7 +144,8 @@ vi.mock("@/lib/analytics/api-usage", () => ({
         expect(request.tools.map((tool:{name:string})=>tool.name)).toContain(recallTool);
         expect(JSON.stringify(request.input)).not.toMatch(/Sternschule|Waldschule|Birkenschule|Pistazieneis/);
       }
-      const [name, args] = recallTool ? [recallTool,recallTool==="memorySource"?{}:{field:"preference",language:"es",activity:null,weekday:null,person:"Arin",relative:null}]
+      if (weekCall) expect(request.tools.map((tool: { name: string }) => tool.name)).toContain(weekCall[0]);
+      const [name, args] = weekCall ?? (recallTool ? [recallTool,recallTool==="memorySource"?{}:{field:"preference",language:"es",activity:null,weekday:null,person:"Arin",relative:null}]
         : docRead ? ["familyDocument", { anchor: null, steps: ["mother"], terms: ["Wandertag"] }]
         : pathRead ? ["familyPath", { field: pathRead === "school" ? "school" : "names", anchor: null, steps: ["mother","father"] }]
         : followUp ? ["familyFollowUp", { field: "school" }]
@@ -154,7 +156,7 @@ vi.mock("@/lib/analytics/api-usage", () => ({
         : reminder ? ["reminder", { text: "Koffer packen", at: new Date(Date.now() + 3600000).toISOString() }]
         : completed === 0 ? ["hamburgSchoolBreak", { name: "Herbstferien", year: 2027 }]
         : completed === 1 ? ["busyDays", { from: "2027-10-11", through: "2027-10-22" }]
-        : ["finish", { text: "Am 13. Oktober steht schon etwas an." }];
+        : ["finish", { text: "Am 13. Oktober steht schon etwas an." }]);
       return Response.json({ object: "response", id: "resp_test", created_at: 1700000000, model: request.model, status: "completed",
         output: [{ type: "function_call", id: "fc_" + completed, call_id: "call_" + completed, name, arguments: JSON.stringify(args), status: "completed" }],
         usage: { input_tokens: 10, output_tokens: 20, total_tokens: 30 } });
@@ -1244,6 +1246,15 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
       expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("Live öffnen");
       await ask("Einkaufslink sperren");
       await expect(guestCart(admin,key!)).rejects.toBeInstanceOf(Denied);
+      try {
+        weekCall = ["groceries", { action: "add", items: [{ name: "Haferdrink", amount: 1, unit: "Stück" }] }];
+        await ask("Gerade ging beim Frühstück der letzte Haferdrink drauf.");
+        expect((await readWeek(admin,partner)).plan.manual.some(i => i.name === "Haferdrink")).toBe(true);
+        weekCall = ["mealPlan", { action: "suggest", day: null, slot: "Abend", diet: null,
+          minutes: null, onlyStock: false, exclude: [] }];
+        await ask("Hast du ne Idee fürs Abendessen?");
+        expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("Portionen");
+      } finally { weekCall = undefined; }
       await admin.from("family_memberships").delete().eq("family_id",family).eq("user_id",partner.actor).throwOnError();
       await expect(readWeek(admin,partner)).rejects.toBeInstanceOf(Denied);
     } finally {

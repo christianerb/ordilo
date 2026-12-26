@@ -288,3 +288,21 @@ it("stops advertising first-step handoffs and public searches after a private re
   expect(names[1]).toEqual(expect.arrayContaining(["count","finish"]));
   for (const name of ["familyRead","familySummary","tasks","searchWeb"]) expect(names[1]).not.toContain(name);
 });
+
+it.each([
+  ["groceries", { action: "add", items: [{ name: "Milch", amount: 1, unit: "Stück" }] }],
+  ["mealPlan", { action: "suggest", day: null, slot: "Abend", minutes: null, onlyStock: false, diet: null, exclude: [] }],
+  ["partnerRequest", { action: "ask", person: "Ben", excerpt: "ob er Freitag Mia abholen kann" }],
+  ["daycareDraft", { child: "Mia", day: null }],
+] as const)("limits %s to a direct, authorized first tool call", async (name, args) => {
+  const request = call(name, args);
+  const enabled = { ...input, allowHousehold: true, allowFamily: true };
+  const generate = (opts: typeof enabled, ...steps: ReturnType<typeof call>[]) =>
+    decide(new MockLanguageModelV3({ doGenerate: steps }), opts, new AbortController().signal);
+  await expect(generate(enabled, request)).resolves.toEqual({ kind: name, input: args });
+  await expect(run(request)).rejects.toThrow();
+  await expect(generate(enabled, call("count"), request)).rejects.toThrow();
+  await expect(generate(enabled, call(name, { ...args, actor: crypto.randomUUID() }))).rejects.toThrow();
+  if (name === "partnerRequest" || name === "daycareDraft")
+    await expect(generate({ ...enabled, allowFamily: false }, request)).rejects.toThrow();
+});

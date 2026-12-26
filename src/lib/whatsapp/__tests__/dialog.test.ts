@@ -537,3 +537,37 @@ it("blocks forwarded, quoted and transcribed family decisions before a write", a
   expect(calls()).not.toContain("wa_memory_save");
   expect(calls()).not.toContain("wa_reserve");
 });
+
+it.each(["Milch ist alle", "Beim Frühstück haben wir die letzte Milch verbraucht", "Hast du ne Idee fürs Abendessen?"])(
+  "executes a typed model handoff on the shared week for %s", async message => {
+    enableConversationPilot();
+    vi.stubEnv("FAMILY_MEMORY_KEY", config.key);
+    vi.stubEnv("ORDILO_AGENT_CALENDAR_BINDING", "0");
+    vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", "0");
+    const loop = await import("@/lib/agent/loop");
+    const meal = message.includes("Abendessen");
+    const run = vi.spyOn(loop, "runLoop").mockResolvedValue(meal
+      ? { kind: "mealPlan", input: { action: "suggest", day: null, slot: "Abend", minutes: null, onlyStock: false, diet: null, exclude: [] } }
+      : { kind: "groceries", input: { action: "add", items: [{ name: "Milch", amount: 1, unit: "Stück" }] } });
+    const base = rpc.getMockImplementation()!;
+    const writes: string[] = [];
+    rpc.mockImplementation((name, args) => {
+      if (name !== "family_week") return base(name, args);
+      if (args.p_sealed) writes.push(args.p_sealed);
+      return { data: { revision: args.p_sealed ? randomUUID() : null, sealed: args.p_sealed ?? null } };
+    });
+    try {
+      const msg = { command: "text" as const, to: config.number, text: message, messageId: "m" };
+      const result = await dialog(client, config, job, auth, msg);
+      expect(run.mock.calls[0]?.[1].allowHousehold).toBe(true);
+      expect(result?.text).toContain(meal ? "Portionen" : "Milch");
+      expect(writes.length).toBe(meal ? 0 : 1);
+      expect(calls()).not.toContain("wa_prepare");
+      if (!meal) {
+        const denied = await dialog(client, config, job, { ...auth, scopes: ["tasks.read"] }, msg);
+        expect(denied?.text).toContain("Freigabe");
+        expect(writes).toHaveLength(1);
+      }
+    } finally { run.mockRestore(); }
+  },
+);
