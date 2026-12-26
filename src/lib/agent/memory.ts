@@ -186,12 +186,25 @@ export function memoryCommand(input: string) {
   const note = /^(?:antworte? bitte kurz[.!] +(?=merke? dir:))?(merk(?:e)? dir(?: bitte(?=:))?|vergiss)\b[\s:,]*([\s\S]*)$/i.exec(text);
   if (note) return { kind: /^v/i.test(text) ? "remove" : "add", note: note[2].trim() } as const;
 }
-export type MemoryCommand = NonNullable<ReturnType<typeof memoryCommand>>;
+export type MemoryCommand = NonNullable<ReturnType<typeof memoryCommand>> |
+  { kind: "cases"; action: "selection"; titles: string[] };
 
 export function editMemory(current: Memory, command: MemoryCommand, now: Date = new Date(), graph?: FamilyGraph): { text: string; schoolMember?:string; gap?: KnowledgeGap; next?: Memory | null } {
   const { notes, short, emojis } = current;
   switch (command.kind) {
-    case "cases": return editCases(current,command,now);
+    case "cases": {
+      if (command.action !== "selection") return editCases(current, command, now);
+      const invalid = { text: "Nichts gespeichert. Wähle nur neue, kurze Zeilen bis 120 Zeichen ohne Zugangsdaten. Unter „Meine Vorgänge“ siehst du die belegten Plätze." };
+      if (!command.titles.length || command.titles.length > 16) return invalid;
+      let next = current;
+      for (const title of command.titles) {
+        const result = editCases(next, { kind: "cases", action: "create", title: title.trim().normalize("NFC") }, now);
+        if (!result.next) return invalid;
+        next = result.next;
+      }
+      return { next, text: "Privat gespeichert unter „Meine Vorgänge“\n" +
+        next.cases!.entries.slice(-command.titles.length).map(i => "#" + i.id + " " + i.title).join("\n") };
+    }
     case "privateNotes": return editPrivateNotes(current,command);
     case "detail": {
       if (command.renew) {
