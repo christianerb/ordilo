@@ -347,6 +347,7 @@ export default async function AufgabenPage({
   return (
     <div className="app-page-stack">
       <PlannerView
+        actor={currentUserId}
         familyId={familyId}
         tasks={
           <AufgabenClient

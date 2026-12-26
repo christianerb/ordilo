@@ -2,22 +2,22 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { CalendarDays, ListChecks, Plus } from "lucide-react";
+import { FamilyWeek } from "@/components/ordilo/family-week/week-client";
+import { CalendarDays, ListChecks, Plus, CookingPot } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AnimatedNumber } from "@/components/ordilo/animated-number";
 import { OrdiloFilterTabs } from "@/components/ordilo/ordilo-filter-tabs";
-import {
-  PlannerActionsProvider,
-  usePlannerActions,
-} from "./planner-actions-context";
+import { PlannerActionsProvider, usePlannerActions } from "./planner-actions-context";
 
-type PlannerViewId = "aufgaben" | "planer";
+type PlannerViewId = "aufgaben" | "planer" | "woche";
 
 function getPlannerView(tab: string | null): PlannerViewId {
+  if (tab === "woche") return "woche";
   return tab === "planer" ? "planer" : "aufgaben";
 }
 
 function getPlannerHref(view: PlannerViewId): string {
+  if (view === "woche") return "/aufgaben?tab=woche";
   return view === "planer" ? "/aufgaben?tab=planer" : "/aufgaben";
 }
 
@@ -34,9 +34,11 @@ function getPlannerHref(view: PlannerViewId): string {
  */
 export function PlannerView({
   tasks,
+  actor,
   calendar,
   familyId,
 }: {
+  actor?: string | null;
   tasks: ReactNode;
   calendar: ReactNode;
   familyId: string | null;
@@ -58,6 +60,7 @@ export function PlannerView({
     <PlannerActionsProvider>
       <PlannerHeader
         view={view}
+        withWeek={!!actor && !!familyId}
         familyId={familyId}
         onViewChange={(nextView) => {
           if (nextView === view) return;
@@ -65,17 +68,25 @@ export function PlannerView({
           router.push(getPlannerHref(nextView));
         }}
       />
-      {showPlaner ? calendar : tasks}
+      {view === "woche" && familyId && actor ? (
+        <FamilyWeek key={familyId + actor} actor={actor} family={familyId} />
+      ) : showPlaner ? (
+        calendar
+      ) : (
+        tasks
+      )}
     </PlannerActionsProvider>
   );
 }
 
 function PlannerHeader({
   view,
+  withWeek,
   familyId,
   onViewChange,
 }: {
   view: PlannerViewId;
+  withWeek: boolean;
   familyId: string | null;
   onViewChange: (view: PlannerViewId) => void;
 }) {
@@ -89,7 +100,7 @@ function PlannerHeader({
           <h1 className="truncate text-2xl font-semibold tracking-tight text-[var(--petrol)]">
             Familienplaner
           </h1>
-          {!showPlaner && openCount !== null && (
+          {view === "aufgaben" && openCount !== null && (
             <span
               className="shrink-0 text-sm text-muted-foreground tabular-nums"
               data-testid="planner-open-count"
@@ -98,7 +109,7 @@ function PlannerHeader({
             </span>
           )}
         </div>
-        {familyId && (
+        {familyId && view !== "woche" && (
           <Button
             size="icon"
             onClick={openCreate}
@@ -119,9 +130,10 @@ function PlannerHeader({
         tabs={[
           { key: "aufgaben", label: "Aufgaben", icon: ListChecks },
           { key: "planer", label: "Planer", icon: CalendarDays },
+          ...(withWeek ? [{ key: "woche" as const, label: "Woche", icon: CookingPot }] : []),
         ]}
         testId="planner-view-switcher"
-        className="w-full max-w-[17rem] flex-none"
+        className={withWeek ? "w-full max-w-[25rem] flex-none" : "w-full max-w-[17rem] flex-none"}
       />
     </div>
   );
