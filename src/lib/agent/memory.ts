@@ -8,6 +8,7 @@ import { authorizedMember, controlLearning, learningCommand, learningSchema, rec
 import { topicCommand, topicSchema, topicTurn } from "./topics";
 import { key, profileAnswer, type FamilyGraph } from "./family-graph";
 import { type KnowledgeGap, familyAnswer, familyQuestion } from "./family-context";
+import { shoppingCommand, shoppingList, editShopping } from "./shopping";
 import { z } from "zod";
 
 import { maxNotes, maxDetails } from "@/lib/family-memory/limits";
@@ -20,6 +21,7 @@ export const memorySchema = z.strictObject({
   disabledPlans: z.array(z.uuid()).max(16).optional(),
   disabledEducation: z.array(z.uuid()).max(16).optional(),
   disabledEveryday: z.array(z.strictObject({ memberId: z.uuid(), field: everydayKind })).max(32).optional(),
+  shopping: shoppingList.optional(),
   learning: learningSchema.optional(),
   plans:z.array(planGrant).max(8).optional(),
   everyday:z.array(everydayGrant).max(20).optional(),
@@ -50,6 +52,7 @@ export const personalMemorySchema = z.strictObject({
 
 export const sharedFamilyMemorySchema = z.strictObject({
   version: z.literal(1),
+  shopping: shoppingList.optional(),
   learning: learningSchema.optional(),
   plans: z.array(planGrant).max(8).optional(),
   everyday: z.array(everydayGrant).max(20).optional(),
@@ -82,6 +85,7 @@ export function splitMemory(memory: Memory): { personal: PersonalMemory; shared:
   const shared: SharedFamilyMemory = {
     version: 1,
     notes: memory.notes,
+    ...(memory.shopping?.length ? { shopping: memory.shopping } : {}),
     ...(memory.learning?.length ? { learning: memory.learning } : {}),
     ...(memory.plans?.length ? { plans: memory.plans } : {}),
     ...(memory.everyday?.length ? { everyday: memory.everyday } : {}),
@@ -101,6 +105,7 @@ export function mergeMemory(
   const source: SharedFamilyMemory = shared ?? {
     version: 1,
     notes: legacy?.notes ?? [],
+    shopping: legacy?.shopping,
     learning: legacy?.learning,
     plans: legacy?.plans,
     everyday: legacy?.everyday,
@@ -123,6 +128,7 @@ export function mergeMemory(
     ...(base.tone !== undefined ? { tone: base.tone } : {}),
     ...(base.short !== undefined ? { short: base.short } : {}),
     notes: source.notes,
+    ...(source.shopping?.length ? { shopping: source.shopping } : {}),
     ...(source.learning?.length ? { learning: source.learning } : {}),
     ...(source.plans?.length ? { plans: source.plans } : {}),
     ...(source.everyday?.length ? { everyday: source.everyday } : {}),
@@ -134,6 +140,7 @@ export function mergeMemory(
 
 export function hasSharedMemoryData(shared: SharedFamilyMemory): boolean {
   return shared.notes.length > 0 ||
+    Boolean(shared.shopping?.length) ||
     Boolean(shared.learning?.length) ||
     Boolean(shared.plans?.length) ||
     Boolean(shared.everyday?.length) ||
@@ -173,6 +180,8 @@ export function memoryCommand(input: string) {
   if (extra) return extra;
   const learning = learningCommand(text);
   if (learning) return learning;
+  const shopping = shoppingCommand(text);
+  if (shopping) return shopping;
   const topic = topicCommand(text);
   if (topic) return topic;
   const family = familyQuestion(text);
@@ -292,6 +301,10 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
       }
       return { text: hits.length === 1 ? "Du hast mir das hier gesagt\n„" + hits[0] + "“"
         : "Das habe ich mir dazu gemerkt\n• " + hits.join("\n• ") };
+    }
+    case "shopping": {
+      const result = editShopping(current.shopping ?? [], command);
+      return result.updated ? { text: result.text, next: { ...current, shopping: result.updated } } : { text: result.text };
     }
     case "show": {
       const items = [...notes];
