@@ -64,7 +64,7 @@ Die Websuche bekommt nur geprüfte Stichwörter aus der aktuellen Nachricht und 
 ### Abnahme in einer isolierten Umgebung
 
 1. „Wir müssen langsam die Herbstferien planen.“ Bei bekannter Stadt und Kalenderfreigabe Zeitraum, Quelle und belegte Tage prüfen. „Trag die bitte ein“ muss erneut nachschlagen und vor dem Schreiben eine Bestätigung verlangen.
-2. PDF bestätigen und vor Abschluss der Analyse auf die Ablagebestätigung antworten. Ohne erneute Frage muss nach der Analyse die belegte Antwort folgen. Kein Versand bei entzogenem Dateizugriff.
+2. PDF senden und vor Abschluss der Analyse auf die Ablagebestätigung antworten. Ohne erneute Frage muss nach der Analyse die belegte Antwort folgen. Kein Versand bei entzogenem Dateizugriff.
 3. „Erinnere mich in einer Stunde an Koffer packen.“ Datum und Uhrzeit prüfen und per Button bestätigen. Die Vorschau gilt höchstens 15 Minuten. Der Auftrag gilt für die nächsten 23 Stunden. Ab Migration 0113 startet der Versand in den letzten 30 Sekunden vor dem Ziel. Alle zehn Sekunden prüft der Scheduler die Warteschlange. Nach der Zielzeit wird kein neuer Versand gestartet. Die Zustellung auf dem Gerät hängt von Meta und dem Netz ab. Für zeitkritische Alarme ungeeignet.
 4. „Schau mal nach Familienhotels auf Mallorca.“ Aktuelle Quellen überprüfen. Bei fehlender Webfreigabe darf Ordilo keine Livepreise erfinden.
 

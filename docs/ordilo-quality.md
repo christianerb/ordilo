@@ -10,7 +10,7 @@ Mit `bash scripts/test-whatsapp.sh` läuft derselbe Test wie im GitHub-Job „Wh
 | Aufgaben anlegen | ✓ TÜV anlegen und bestätigen → genau ein Eintrag | ✓ Zwei Aufgaben → nur eine bestätigen | ✓ Paket zweimal korrigieren → alter Button verfällt |
 | Lesen und ändern | ✓ Offene Aufgaben → aktuelles Fälligkeitsdatum | ✓ Die zweite auf Freitag → Vorschlag ohne Änderung | ✓ Fremder Bezug → Zuordnung erfragen |
 | Familienwissen | ✓ Wann hat Hanna Schwimmen? → Wochentag und Zeit | ✓ Routine ändern → neuer Zeitpunkt | ✓ Routine vergessen → kein alter Treffer |
-| Datei senden | ✓ Dokument mit Ablagewunsch → kein Download vor Zustimmung | ✓ Ablage bestätigen → Dokument im Posteingang | ✓ Bestätigung wiederholen → kein zweiter Download |
+| Datei senden | ✓ PDF senden → direkte Ablage ohne Rückfrage | ✓ Dokument im Posteingang → ein OCR-Auftrag | ✓ Webhook wiederholen → kein zweiter Download |
 | Dokumente befragen | ✓ Suche nach Elternabend → Textstelle aus Seite | ✓ Was muss ich laut dem Brief tun? → Frist ohne Aktion | ✓ Während der Analyse fragen → einmalige Antwort nach Abschluss |
 | Recherche | ✓ Ferien ohne Ort → Bundesland klären | ✓ Hintergrundrecherche ohne Beleg → kein Kalendereintrag | ✓ Preise und Fährzeiten → getrennte Ergebnisse ohne ungeprüfte Behauptung |
 | Erinnerungen | ✓ Koffer packen → nach Bestätigung aktiv | ✓ Dreimal Wasser trinken → Serie bestätigen | ✓ Serie über Zeitfenster → Grenze erklären |

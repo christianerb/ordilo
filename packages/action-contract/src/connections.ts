@@ -22,7 +22,7 @@ export const connectionChange = z.discriminatedUnion("operation", [
 export const whatsappAccess = {
   link: "Wenn du den Code sendest, sieht WhatsApp (Meta) deine Nummer und verarbeitet eure Nachrichten. Sende den Text innerhalb von 10 Minuten. Aktualisiere dann die Liste und prüfe deine Nummer. Teile den Code mit niemandem.",
   read: "Aufgaben lesen und den Familienassistenten nutzen",
-  details: "Mit deiner KI-Einwilligung kann Ordilo auch Familienprofile, Termine und bestätigte Dokumente lesen. Ordilo kann sich Infos aus Text und Sprache automatisch merken und mit deiner Familie teilen. Schreib „Privat:“ vor eine persönliche Textnotiz.",
+  details: "Mit deiner KI-Einwilligung kann Ordilo auch Familienprofile, Termine und bestätigte Dokumente lesen. Gesendete PDFs und Fotos werden automatisch mit KI gelesen und für eure Familie gespeichert. Ordilo kann sich Infos aus Text und Sprache automatisch merken und mit deiner Familie teilen. Schreib „Privat:“ vor eine persönliche Textnotiz.",
   propose: "Aufgaben und Termine vorschlagen oder ändern. Du bestätigst direkt per Button in WhatsApp.",
   stop: "Schreib „Meine Freigaben“ für Details oder „Stopp“ zum Trennen. Bereits geteilte Infos bleiben in Ordilo.",
 };
