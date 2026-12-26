@@ -1,0 +1,86 @@
+import { expect, it, vi } from "vitest";
+import { converse } from "../assistant";
+import { runLoop } from "../loop";
+import { travelTime } from "../travel-time";
+
+vi.mock("../loop", () => ({ runLoop: vi.fn() }));
+const received = "2026-03-23T06:09:00Z";
+const at = "2026-03-23T06:00:00Z";
+const train = "Der Zug geht um 18:05 Uhr. Wir brauchen zu Fuß 20 Minuten bis zum Gleis.";
+const leave = "Wenn wir um 17:55 Uhr losgehen, passt das doch locker, oder?";
+const next = (text: string) => ({ text, at });
+const port = "Wir sind um 16:42 Uhr am Bahnhof. Die Fähre geht um 16:50 Uhr.";
+const path = "Vom Bahnsteig sind es mindestens zwölf Minuten zu Fuß bis zum Steg.";
+const take = "Dann nehmen wir die Fähre um zehn vor fünf, ja?";
+const profile = { preferences: {}, revision: null };
+const request = { actor: "actor", text: leave, received, profile, reads: { list: vi.fn(), get: vi.fn() } };
+const previous = {
+  question: train,
+  answer: "Ich dachte, ihr hättet noch eine Stunde.",
+  received: at,
+  revision: null,
+};
+
+it("checks a missed train using only the actual times in the user's turns", async () => {
+  vi.mocked(runLoop).mockClear();
+  const result = await converse({ ...request, previous });
+  expect(result?.text).toBe("Nein, ihr wärt um 18:15 Uhr da, zehn Minuten zu spät.");
+  expect(result?.refs?.exchange).toMatchObject({
+    earlier: [next(train)],
+    question: leave,
+    answer: result?.text,
+  });
+  expect(runLoop).not.toHaveBeenCalled();
+});
+it("resolves a spoken reference against the stated departure only", async () => {
+  const recent = [next(port), next(path)];
+  const result = await converse({
+    ...request,
+    text: take,
+    previous: { ...previous, question: path, earlier: [next(port)] },
+  });
+  expect(result?.text).toBe(
+    "Nein, ihr wärt frühestens um 16:54 Uhr da, mindestens vier Minuten zu spät.",
+  );
+  for (const time of ["zehn vor sechs", "16:55", "17:50"])
+    expect(travelTime(take.replace("zehn vor fünf", time), recent, received)).toBeUndefined();
+});
+it.each([
+  ["17:44", "eine Minute."],
+  ["17:45", "zu knapp"],
+  ["17:46", "eine Minute zu spät"],
+  ["17:30", "15 Minuten."],
+])("handles clock boundaries at %s", (start, expected) => {
+  expect(travelTime(train + " " + leave.replace("17:55", start), [], received)).toContain(expected);
+});
+it("does not promise a connection when given a lower bound", () => {
+  const question =
+    "Wir sind um 8:00 Uhr da. Der Bus fährt um 8:30 Uhr ab. Wir brauchen mindestens 15 Minuten zum Bus. Schaffen wir das?";
+  expect(travelTime(question, [], received)).toBe(
+    "Ihr wärt frühestens um 08:15 Uhr da. Bis zur Abfahrt bleiben höchstens 15 Minuten.",
+  );
+});
+it.each([
+  train.replace("18:05", "00:05"),
+  train.replace("18:05", "18:65"),
+  train.replace("20 Minuten", "20 bis 30 Minuten"),
+  train.replace("zum Gleis", "zum Steg"),
+  train + " Oder vielleicht 20:05 Uhr.",
+  train + " Das war gestern.",
+])("leaves ambiguous situations alone (%s)", (text) => {
+  expect(travelTime(leave, [next(text)], received)).toBeUndefined();
+});
+it("does not reuse a plan across a topic change, a midnight or an extra request", () => {
+  expect(travelTime(leave, [next(train), next("Und was essen wir?")], received)).toBeUndefined();
+  expect(travelTime(leave, [next(train)], "2026-03-23T23:01:00Z")).toBeUndefined();
+  expect(travelTime(leave + " Trag das bitte ein?", [next(train)], received)).toBeUndefined();
+});
+it.each([
+  { isolated: true },
+  { profile: { ...profile, revision: "00000000-0000-4000-8000-000000000001" } },
+  { received: "2026-03-23T06:30:00Z" },
+])("respects the conversation boundary %j", async (override) => {
+  vi.mocked(runLoop).mockResolvedValueOnce({ kind: "answer", text: "Welche Verbindung meinst du?" });
+  const result = await converse({ ...request, previous, ...override });
+  expect(result?.text).toBe("Welche Verbindung meinst du?");
+});

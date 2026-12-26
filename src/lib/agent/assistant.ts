@@ -9,6 +9,7 @@ import { browserTool } from "./browser";
 import { webTool } from "./research";
 import { holidayIntent, holidayRequest, researchHamburg } from "./school-holidays";
 import { researchEvidence, supportedFigures } from "./research-plan";
+import { travelTime } from "./travel-time";
 import { voice } from "./voice";
 import type { Exchange } from "./contracts";
 
@@ -198,7 +199,8 @@ export async function converse(input: Input) {
   const allowReminder = !input.researchOnly;
   if (!localBreak) delete reads.hamburgSchoolBreak;
   const hasSubject = !!(input.allowFamily && input.allowFamilyFollowUp && !input.researchOnly);
-  const decision = await runLoop(actor, {
+  const timing = !input.researchOnly && !input.isolated && travelTime(text, previous && !prior ? recent : [], received);
+  const decision = timing ? { kind: "answer" as const, text: timing } : await runLoop(actor, {
     allowRecall,
     allowPastime:!!input.allowPastime && !input.isolated && !!revision,
     allowFamilyDetails:input.allowFamilyDetails,allowFamilySource:input.allowFamilySource,
