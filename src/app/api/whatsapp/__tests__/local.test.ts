@@ -1054,6 +1054,8 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
     expect(replies.at(-1)?.text?.body).toContain("19 Uhr");
     await ask("Suche in meinen Dateien nach Schulveranstaltung");
     expect(replies.at(-1)?.text?.body).toContain("19 Uhr");
+    expect(replies.at(-1)?.text?.body).toContain("abgelegt am 31.03.2019");
+    expect(replies.at(-1)?.text?.body).toContain("https://ordilo.de/dokumente?doc=" + file.data.id);
     await ask("Aus 2018");
     expect(replies.at(-1)?.text?.body).toContain("keine Datei");
     await ask("Nein, die von 2019");
