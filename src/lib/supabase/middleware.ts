@@ -191,7 +191,7 @@ export async function updateSession(request: NextRequest): Promise<NextResponse>
       // detects the state and resumes at the appropriate step.
       const url = request.nextUrl.clone();
       url.pathname = "/onboarding";
-      url.search = "";
+      url.search = pathname === "/familie/einstellungen" && request.nextUrl.searchParams.get("whatsapp") === "1" ? "?whatsapp=1" : "";
       return redirectWithCookies(url, supabaseResponse);
     }
 
