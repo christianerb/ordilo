@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { act, render, screen, waitFor, fireEvent } from "@testing-library/react";
 
 /**
  * Creating a note must feel instant.
@@ -110,6 +110,7 @@ function NoteHarness() {
 
 async function fillAndSubmitNote() {
   fireEvent.click(screen.getByText("Notiz erstellen"));
+  await act(() => vi.dynamicImportSettled());
   fireEvent.change(await screen.findByTestId("note-title-input"), {
     target: { value: "Steuer ID Hanna" },
   });
