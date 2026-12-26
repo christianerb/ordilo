@@ -10,19 +10,33 @@ import type { Inbound, Reply } from "./messages";
 
 export function fileSearchTerm(text: string) {
   const match = /^(?:bitte )?(?:such(?:e)?|finde?|durchsuche?) (?:mir )?(?:in )?(?:(?:meinen?|den|die) )?(?:whatsapp[ -]?)?(?:dateien|dokumenten?|pdfs|bildern?) (?:nach |mit |zu )?(.+)$/iu.exec(text.trim());
-  const natural = /^(?:(?:kannst du |könntest du )?mir (?:bitte )?|(?:finde?|such(?:e)?|zeig(?:e)?) (?:mir )?(?:bitte )?)(?:(?:noch ?mal|wieder) )?(?:(?:die|den|das|meine[nr]?) )?((?:rechnung|brief|vertrag|schreiben|elternbrief|bescheid|police|quittung|kassenbon|beleg|garantieschein)\b.{0,125})$/iu.exec(text.trim());
-  const term = match?.[1] ?? natural?.[1].replace(/,? (?:finden|zeigen|raussuchen|heraussuchen)[?!.]*$/iu, "");
+  const term = match?.[1] ?? rememberedUpload(text);
   return term?.replace(/^[„"“]+|[.“"?!]+$/gu, "").trim();
 }
 
+// Only definite retrieval requests. Leave questions about payments, tasks
+// and calendar changes to their respective handlers.
+function rememberedUpload(text: string) {
+  const clean = text.trim().normalize("NFC").replace(/[.?!]+$/u, "").replace(/\s+/gu, " ");
+  const request = /^(?:bitte )?(?:(?:kannst du |könntest du )?mir |(?:finde?|such(?:e)?|zeig(?:e)?) (?:mir )?|hast du (?:vielleicht )?noch |wo (?:ist|finde ich) |ich suche |ich brauche |weißt du noch,? wo (?:die|der|das) )/iu.exec(clean);
+  if (!request) return;
+  const what = clean.slice(request[0].length).trim()
+    .replace(/^(?:(?:bitte|noch ?mal|mal|wieder|irgendwo|doch|noch) ){1,4}/iu, "")
+    .replace(/^(?:(?:die|den|der|das|meine[nr]?|unsere[nr]?|diese[nr]?) )?(?:(?:alte[nr]?|damalige[nr]?) )?/iu, "")
+    .replace(/,? (?:bitte )?(?:finden|zeigen|raussuchen|heraussuchen|ist|liegt|abgelegt ist)$/iu, "");
+  if (!/^(?:rechnung|brief|vertrag|schreiben|elternbrief|bescheid|police|quittung|kassenbon|beleg|garantieschein|mietvertrag|kaufvertrag|versicherungsvertrag|kosten(?:voranschlag|bescheid)|steuerbescheid|schulbrief|zeugnis|urkunde|nachweis|bescheinigung|anmeldung|einladung|dokument|pdf|foto|datei)\b.{0,125}$/iu.test(what)) return;
+  if (/(?<![\p{L}\p{N}])(?:bezahlt|überwiesen|überweisen|bezahlen|kündigen|gekündigt|weiterleiten|verschicken|verschickt|löschen|gelöscht|erledigt|erinnern|eingetragen|unterschrieben|unterschreiben|gespeichert|abschicken|einreichen|begleichen|überprüfen|ändern|weitergeleitet an)(?![\p{L}\p{N}])/iu.test(what)) return;
+  return what;
+}
+
 export function yearClue(term: string, now = new Date()) {
-  const match = /^(.+?)(?:,? (?:d(?:ie|en|as) ich dir )?(?:(?:aus|von|vom|im|aus dem jahr|von vor) )?((?:19|20|21)\d{2}|letzte[msn] jahr|vorletzte[msn] jahr|(?:vor )?(?:[1-9]|zwei|drei|vier|fünf) jahren)(?: (geschickt|gesendet|hochgeladen)(?: habe)?)?)$/iu.exec(term);
+  const match = /^(.+?)(?:,? (?:d(?:ie|en|as) ich dir )?(?:(?:aus dem jahr|aus|von|vom|im) )?((?:19|20|21)\d{2}|(?:vor)?letzte[msn] jahr|vor einem jahr|(?:vor )?(?:[1-9]|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn) jahren)(?: (geschickt|gesendet|hochgeladen|weitergeleitet)(?: habe| hab)?)?)$/iu.exec(term);
   if (!match) return;
   const clue = match[2].toLowerCase();
   const current = Number(berlinDay(now).slice(0,4));
   const n = clue.replace(/^vor /,"").split(" ")[0];
   const relative = clue.startsWith("vorletzt") ? 2 : clue.startsWith("letzt") ? 1 :
-    Number(n) || ["","eins","zwei","drei","vier","fünf"].indexOf(n);
+    Number(n) || ["","einem","zwei","drei","vier","fünf","sechs","sieben","acht","neun","zehn"].indexOf(n);
   const year = /^\d{4}$/.test(clue) ? Number(clue) : current - relative;
   return { term: match[1].trim(), year, sentOnly: Boolean(match[3]) };
 }
@@ -49,8 +63,8 @@ export function refineQuery(query: Query, text: string): Query | undefined {
   const previous = yearClue(query.term);
   const base = previous?.term ?? query.term;
   const value = clean.replace(/^(?:(?:ich meinte |ich meine )?(?:die|den|das) )/iu,"");
-  const part = /^(?:(?:aus|von|vom|im|aus dem jahr|von vor) )?(?:(?:19|20|21)\d{2}|(?:vor)?letzte[msn] jahr|(?:vor )?(?:[1-9]|zwei|drei|vier|fünf) jahren)$/iu;
-  if (part.test(value)) return { term:base + " " + value, seen:[] };
+  const time = yearClue("Datei " + value);
+  if (time?.term === "Datei") return { term:base + " " + value, seen:[] };
   const detail = /^(?:von (?:der|dem)|für|vom|mit|zum thema) ([\p{L}][\p{L} -]{2,46})$/iu.exec(value);
   if (detail && !/\b(?:erinnere|lösch|privat|passwort|zugang|pin|token|stopp|speichern|merken|code)/iu.test(detail[1])) {
     const suffix = previous ? query.term.slice(base.length) : "";
