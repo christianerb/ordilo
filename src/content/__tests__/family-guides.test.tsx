@@ -36,10 +36,16 @@ it("links each tool once to its canonical guide and renders the advertised works
     const matches = guides.filter((guide) => guide.helper === kind);
     expect(matches).toHaveLength(1);
     const { slug } = matches[0];
+    const cardTitle =
+      kind === "archive"
+        ? "Was muss bleiben?"
+        : kind === "notice"
+          ? "Wann kündigen?"
+          : label;
     expect(
       within(index.container.querySelector<HTMLElement>("#helfer")!).getByRole(
         "link",
-        { name: label },
+        { name: cardTitle === label ? label : cardTitle + " · " + label },
       ),
     ).toHaveAttribute("href", "/ratgeber/" + slug + "#helfer");
     const page = render(await GuidePage({ params: Promise.resolve({ slug }) }));
