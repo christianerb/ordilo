@@ -87,3 +87,20 @@ it("allows offline deselection and never applies a late result after switching f
   await result;
   expect(read().week?.revision).toBe("r");
 });
+it("ignores an older read that arrives after a family edit has completed", async () => {
+  const { request, read, client } = setup();
+  const c = client("parent");
+  await c.start();
+  let resolve!: (response: Response) => void;
+  request.mockReturnValueOnce(
+    new Promise<Response>((done) => {
+      resolve = done;
+    }),
+  );
+  const slow = c.refresh();
+  request.mockResolvedValueOnce(Response.json({ ...week, revision: "new" }));
+  await c.change({ type: "fill" });
+  resolve(Response.json(week));
+  await slow;
+  expect(read().week?.revision).toBe("new");
+});

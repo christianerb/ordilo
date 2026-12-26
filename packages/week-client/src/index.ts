@@ -37,6 +37,7 @@ export class WeekClient<T extends Snapshot> {
   private state = initial<T>();
   private queue: Pending | null = null;
   private locked = false;
+  private generation = 0;
   private refreshing = false;
   private again = false;
   private ready = false;
@@ -61,8 +62,8 @@ export class WeekClient<T extends Snapshot> {
       return false;
     }
   }
-  async start(date?:string) {
-    this.selected=date;
+  async start(date?: string) {
+    this.selected = date;
     try {
       const stored = await this.io.load(this.key);
       if (stored) {
@@ -104,6 +105,7 @@ export class WeekClient<T extends Snapshot> {
       return;
     }
     if (this.queue) return this.submit(this.queue);
+    const generation = this.generation;
     this.refreshing = true;
     const target = start ?? this.selected;
     try {
@@ -113,9 +115,9 @@ export class WeekClient<T extends Snapshot> {
           (target ? "&start=" + encodeURIComponent(target) : ""),
         { cache: "no-store" },
       );
-      if (!this.active || this.state.busy || this.queue) return;
+      if (!this.active || this.state.busy || this.queue || generation !== this.generation) return;
       const value = await response.json();
-      if (this.state.busy || this.queue) return;
+      if (this.state.busy || this.queue || generation !== this.generation) return;
       if (!response.ok) {
         this.update({
           week: [401, 403].includes(response.status) ? null : this.state.week,
@@ -126,7 +128,7 @@ export class WeekClient<T extends Snapshot> {
       this.selected = value.start;
       this.update({ week: value, error: "" });
     } catch {
-      this.update({ error: "Gerade offline. Letzter geladener Stand." });
+      if (generation === this.generation) this.update({ error: "Gerade offline. Letzter geladener Stand." });
     } finally {
       this.refreshing = false;
       this.repeat();
@@ -189,6 +191,7 @@ export class WeekClient<T extends Snapshot> {
   private async submit(payload: object) {
     if (!this.active) return false;
     this.update({ busy: true, notice: "", error: "" });
+    this.generation++;
     const queued = !!this.queue;
     if (queued) this.locked = true;
     try {

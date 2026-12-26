@@ -1,3 +1,4 @@
+import type { MobileWeek } from "../../../packages/week-client/src/mobile";
 import { who, claim, activity } from "./household";
 import { createHmac } from "node:crypto";
 import { resolveFamilyMemoryKey } from "@/lib/family-memory/store";
@@ -88,6 +89,6 @@ export function weekView({ plan: p, revision, legacy }: Snapshot, c: Context, no
     month,
     spentMonth: spent((d) => d.startsWith(month)),
     spentWeek: spent((d) => days.includes(d)),
-  };
+  } satisfies MobileWeek & Record<string, unknown>;
 }
 export type WeekView = ReturnType<typeof weekView>;
