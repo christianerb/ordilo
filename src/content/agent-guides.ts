@@ -64,6 +64,73 @@ Das Entfernen einer Notiz löscht keine bereits gesendeten WhatsApp-Nachrichten.
     related: [setup, reminders, briefing],
   },
   {
+    slug: "ausflug-mit-kindern-whatsapp",
+    topic: "Ausflüge planen",
+    title: "Ausflug mit Kindern per WhatsApp planen",
+    description:
+      "Was machen wir am Samstag bei Regen? So lässt du Ordilo im Internet nach Ausflügen suchen und vergleichst Anfahrt, Eintritt und Öffnungszeiten.",
+    updated: "2026-12-26",
+    answer:
+      "Schreib Ordilo in WhatsApp, wo ihr losfahrt, wann ihr Zeit habt und was euch wichtig ist. Ordilo kann im Internet nach Ausflugszielen suchen und euch einen Vorschlag machen. Prüft vor der Abfahrt beim Veranstalter, ob noch Plätze frei sind und was ihr als Familie bezahlt.",
+    sections: [
+      {
+        id: "frage",
+        title: "Was schreibe ich, wenn der geplante Ausflug ins Wasser fällt?",
+        body: `Freitagabend, für Samstag ist Dauerregen angesagt. Der Spielplatz fällt aus. Um 15 Uhr kommt Besuch, um 14 Uhr möchtet ihr wieder zu Hause sein. Mit dieser Frage hat Ordilo genug Anhaltspunkte für eine erste Auswahl.
+
+**„Such im Internet zwei Ausflüge für Kinder in Hamburg bei Regen. Wir starten Samstag um 10 Uhr am Hauptbahnhof und wollen um 14 Uhr zurück sein. Was würdest du mit Bus und Bahn nehmen?“**
+
+Der öffentliche Treffpunkt genügt. Lass eure genaue Adresse und die Namen der Kinder weg. Wenn der Eintritt entscheidend ist, ergänze im selben Text euer Budget und die Zahl der Erwachsenen und Kinder.`,
+      },
+      {
+        id: "vergleich",
+        title: "Wie wird aus zwei Vorschlägen eine Entscheidung?",
+        body: `Angenommen, Ordilo schlägt ein Museum mit freiem Rundgang und eine Vorstellung mit festem Beginn vor. Die folgenden Zeiten sind erfunden und zeigen, warum sich das Nachrechnen lohnt.
+
+| Samstagvormittag | Museum | Vorstellung |
+| --- | --- | --- |
+| Hinfahrt ab 10 Uhr | 25 Minuten | 40 Minuten |
+| Vor Ort | Rundgang bis 12 Uhr | Beginn um 12 Uhr, Ende um 13 Uhr |
+| Rückfahrt | 25 Minuten | 40 Minuten |
+| Zurück am Bahnhof | 12:25 Uhr | 13:40 Uhr |
+| Zeit bis 14 Uhr | 95 Minuten | 20 Minuten |
+
+Wenn ihr vom Bahnhof noch eine halbe Stunde nach Hause braucht, fällt die Vorstellung raus. Beim Museum bleibt sogar Zeit fürs Mittagessen. Fragt bei der nächsten Suche direkt nach der **spätesten Rückfahrt**. Dann lässt sich auch ein längerer Hinweg gut einschätzen.`,
+      },
+      {
+        id: "pruefen",
+        title: "Was muss ich vor dem Losfahren selbst prüfen?",
+        body: `- Gilt die Öffnungszeit für diesen Samstag oder nur für normale Wochenenden?
+- Braucht ihr ein Zeitfenster und gibt es dafür noch Karten?
+- Ist der Familienpreis günstiger als eure Einzelkarten?
+- Gibt es auf der Rückfahrt eine Baustelle oder einen Ersatzbus?
+
+Ordilo kann öffentliche Informationen nachschlagen. Eine Empfehlung reserviert keine Plätze. Wenn die Suche keine verlässliche Auskunft gibt, schaut beim Anbieter oder im Fahrplan nach. Für Hamburg findet ihr unten zwei direkte Anlaufstellen.`,
+      },
+      {
+        id: "kalender",
+        title: "Wie landet der Ausflug im Familienkalender?",
+        body: `Habt ihr euch entschieden, schreibt eine eigene Nachricht mit Datum, Uhrzeit und Ziel. Zum Beispiel „Trag für Samstag von 10 bis 13 Uhr den Museumsbesuch in unseren Familienkalender ein.“ Prüft das Datum und bestätigt den Vorschlag im Chat, wenn er stimmt.
+
+Ein [Hinweis vor dem Aufbruch](/ratgeber/whatsapp-erinnerung-einstellen) kann euch am Samstag noch an die Fahrkarten erinnern. Wenn die Websuche oder der Kalender für euren Chat nicht verfügbar ist, könnt ihr den Plan auch direkt im [Familienkalender](/ratgeber/familienkalender-organisieren) festhalten.`,
+      },
+    ],
+    sources: [
+      {
+        title: "Hamburger Verkehrsverbund",
+        url: "https://www.hvv.de/",
+        note: "Fahrpläne und aktuelle Änderungen für die tatsächliche Verbindung.",
+      },
+      {
+        title: "Hamburg Tourismus",
+        url: "https://www.hamburg-tourism.de/",
+        note: "Ausflugsziele in Hamburg. Die Beispielrechnung verwendet keine echten Veranstaltungsdaten.",
+      },
+      access,
+    ],
+    related: [briefing, "familienkalender-organisieren", reminders],
+  },
+  {
     slug: assistant,
     topic: "KI im Familienalltag",
     title: "KI-Assistent für Familien – was kann er übernehmen?",
@@ -242,6 +309,6 @@ Bei einer dringenden Abfahrt oder Abgabefrist hilft ein zusätzlicher Wecker. F�
       },
     ],
     sources: [access, privacy],
-    related: [reminders, setup, "wochenplan-familie"],
+    related: [reminders, "ausflug-mit-kindern-whatsapp", "wochenplan-familie"],
   },
 ];

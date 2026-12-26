@@ -11,7 +11,7 @@ export const dynamic = "force-static";
 export function GET() {
   const body = `# Ordilo
 
-> Ordilo hilft Familien, ihren Alltag per WhatsApp zu organisieren. Mit Freigabe kann sich Ordilo Familieninfos aus dem Chat merken. Die gemeinsame Ablage gibt es auf dem iPhone und im Browser. Ordilo liest Briefe, Rechnungen und Verträge, beantwortet Fragen mit Fundstelle im Originaldokument und erinnert an Fristen. Über WhatsApp sind nach Freigabe Fragen per Text oder Sprachnachricht und regelmäßige Tages- und Wochenüberblicke möglich.
+> Ordilo hilft Familien, ihren Alltag per WhatsApp zu organisieren. Mit Freigabe kann sich Ordilo Familieninfos aus dem Chat merken. Ordilo kann im Internet nach öffentlichen Informationen suchen und Ausflüge vorschlagen. Die gemeinsame Ablage gibt es auf dem iPhone und im Browser. Ordilo liest Briefe, Rechnungen und Verträge, beantwortet Fragen mit Fundstelle im Originaldokument und erinnert an Fristen. Über WhatsApp sind nach Freigabe Fragen per Text oder Sprachnachricht und regelmäßige Tages- und Wochenüberblicke möglich.
 
 Fakten:
 - Anbieter: Erb Invest UG (haftungsbeschränkt), Hamburg. Gründer und Geschäftsführer: Christian Erb.

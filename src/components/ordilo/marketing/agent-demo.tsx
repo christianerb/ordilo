@@ -5,6 +5,7 @@ import {
   ArrowRight,
   BellRing,
   FileText,
+  Search,
   Sunrise,
   Backpack,
   RotateCcw,
@@ -24,6 +25,21 @@ const examples = [
     note: "Mit deiner Freigabe kann sich Ordilo solche Infos für eure Familie merken. Frag im Chat „Was hast du dir gemerkt?“",
     guide: "familienwissen-whatsapp",
     link: "Was sich Ordilo merkt und wie du es änderst",
+  },
+  {
+    label: "Ideen finden",
+    icon: Search,
+    message:
+      "Such mal im Internet. Was können wir Samstag bei Regen in Hamburg mit Kindern machen?",
+    reply:
+      "Ich würde ins Miniatur Wunderland gehen. Da könnt ihr in eurem Tempo durch die kleinen Welten laufen. Schaut vorher nach freien Zeitfenstern.",
+    next: "Eine Alternative suchen",
+    laterMessage: "Welche Idee hast du noch für Hamburg bei Regen?",
+    laterReply:
+      "Wie wäre es mit dem Planetarium im Stadtpark? Schaut, welche Vorstellung zum Alter der Kinder passt.",
+    note: "Ordilo kann im Internet für euch nachsehen und Vorschläge machen. Prüft Preise und freie Plätze direkt beim Anbieter.",
+    guide: "ausflug-mit-kindern-whatsapp",
+    link: "So plant ihr einen Ausflug im Chat",
   },
   {
     label: "Tagesplan",

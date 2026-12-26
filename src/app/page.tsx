@@ -4,7 +4,7 @@ import { publicMetadata } from "@/lib/marketing";
 
 export const metadata: Metadata = publicMetadata(
   "Ordilo – Familienalltag organisieren per WhatsApp",
-  "Schick Ordilo Fotos, PDFs oder Sprachnachrichten per WhatsApp. Ordilo merkt sich eure Familieninfos, erinnert an Aufgaben und schickt euch morgens den Tagesplan.",
+  "Ordilo merkt sich Familieninfos, erinnert an Aufgaben und sucht im Internet nach Ausflugsideen. Schick Fotos, PDFs und Sprachnachrichten einfach per WhatsApp.",
   "/",
 );
 

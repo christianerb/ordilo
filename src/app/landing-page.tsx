@@ -39,6 +39,11 @@ const faqItems = [
       "Mit deiner Freigabe kann sich Ordilo Angaben aus Nachrichten für eure Familie merken, etwa Trainingszeiten oder wo die Schwimmbrille liegt. Frag „Was hast du dir gemerkt?“ und prüfe die Antwort. Eine persönliche Textnotiz mit „Privat:“ bleibt auf diese WhatsApp-Verbindung beschränkt.",
   },
   {
+    question: "Kann Ordilo für mich im Internet suchen?",
+    answer:
+      "Ja. Frag zum Beispiel per WhatsApp „Was können wir am Samstag bei Regen in Hamburg mit Kindern machen?“ Ordilo kann öffentliche Informationen nachschlagen, Möglichkeiten vergleichen und dir einen Ausflug vorschlagen. Eintrittskarten buchst du selbst.",
+  },
+  {
     question: "Wie nutze ich Ordilo über WhatsApp?",
     answer:
       "Wenn WhatsApp für dich freigeschaltet ist, verbindest du deine Nummer in den Familieneinstellungen von Ordilo. Danach kannst du Fragen als Text oder Sprachnachricht schicken. Du kannst den Zugriff dort jederzeit wieder entziehen. Bereits gesendete Nachrichten bleiben im Chat.",
@@ -205,8 +210,8 @@ export function LandingPage() {
             </h1>
             <p className="mt-5 max-w-[28rem] sm:mt-7 text-lg leading-relaxed text-[var(--mist-dark)] sm:text-xl">
               Schick ein Foto, eine PDF oder eine Sprachnachricht. Ordilo merkt
-              sich, was für euch wichtig ist, und erinnert dich zur richtigen
-              Zeit.
+              sich eure Termine, erinnert dich und sucht im Internet nach Ideen
+              fürs Wochenende.
             </p>
             <div className="mt-4 flex flex-wrap items-center sm:mt-7 gap-x-4 sm:gap-x-6 gap-y-1">
               <a

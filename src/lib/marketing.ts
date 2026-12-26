@@ -164,6 +164,7 @@ export const softwareApplication = {
   description:
     "Ordilo hilft Familien, ihren Alltag per WhatsApp zu organisieren. Ordilo merkt sich Familieninfos, beantwortet Fragen zu Dokumenten und erinnert an Aufgaben und Fristen.",
   featureList: [
+    "Im Internet suchen und Ausflüge für Familien vorschlagen",
     "Familieninfos im WhatsApp-Chat merken und wiederfinden",
     "Fotos, PDFs und Sprachnachrichten per WhatsApp nach Freigabe",
     "Tages- und Wochenüberblicke auf Wunsch",

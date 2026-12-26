@@ -38,6 +38,12 @@ describe("LandingPage", () => {
     ).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "Eine Woche später" }));
     expect(screen.getByText("Donnerstags um 15 Uhr.")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Ideen finden" }));
+    expect(screen.getByText(/Miniatur Wunderland/)).toBeDefined();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Eine Alternative suchen" }),
+    );
+    expect(screen.getByText(/Planetarium im Stadtpark/)).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "Tagesplan" }));
     expect(screen.getByText("Morgenbriefing an um 7:30")).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "Schulbrief" }));
