@@ -1,4 +1,13 @@
-import { useState } from "react";
+import {
+  ArrowLeft,
+  CircleHelp,
+  Handshake,
+  Minus,
+  Pencil,
+  UserRound,
+  UsersRound,
+} from "lucide-react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 
 const field =
@@ -14,84 +23,145 @@ const tasks = [
   "Pausen und freie Zeit für alle einplanen",
 ];
 const choices = ["Ich", "Andere", "Geteilt", "Offen", "Entfällt"];
+const questions = [
+  "Wer denkt an die Antwort auf den Elternbrief?",
+  "Wer vereinbart Termine und plant den Weg dorthin?",
+  "Wer merkt, wenn etwas fürs Abendessen fehlt?",
+  "Wer merkt, dass die Schuhe zu klein werden?",
+  "Wer organisiert Ersatz, wenn die Betreuung ausfällt?",
+  "Wer denkt rechtzeitig an Geburtstagsgeschenke?",
+  "Wer behält Rechnungen und Fristen im Blick?",
+  "Wer plant Pausen und freie Zeit für euch ein?",
+];
 
 export function MentalLoad() {
   const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [step, setStep] = useState(0);
+  const title = useRef<HTMLHeadingElement>(null);
   const answered = Object.values(answers);
-  const open = tasks.find((task) => answers[task] === "Offen");
-  const mine = tasks.find((task) => answers[task] === "Ich");
+  const done = step === tasks.length;
+  const task = tasks[step];
+  const open = tasks.find((t) => answers[t] === "Offen");
+  const mine = tasks.find((t) => answers[t] === "Ich");
+
+  function go(next: number) {
+    setStep(next);
+    requestAnimationFrame(() => title.current?.focus());
+  }
+
   return (
     <>
-      <p>
-        Wer hat in den letzten zwei Wochen von sich aus daran gedacht? Füllt den
-        Check erst einzeln aus. Jede Zeile zählt einmal, unabhängig vom Aufwand.
-        Eine Gesprächshilfe ohne medizinische Bewertung.
-      </p>
-      <div className="divide-y divide-border">
-        {tasks.map((task) => (
-          <label
-            key={task}
-            className="grid items-center gap-1 py-2 sm:grid-cols-[1fr_10rem]"
-          >
-            {task}
-            <select
-              className={field}
-              value={answers[task] ?? ""}
-              onChange={(event) => {
-                const next = { ...answers };
-                if (event.target.value) next[task] = event.target.value;
-                else delete next[task];
-                setAnswers(next);
-              }}
+      <div className="check-progress print:hidden">
+        <div aria-hidden="true">
+          {tasks.map((t) => (
+            <span key={t} data-filled={!!answers[t]} />
+          ))}
+        </div>
+        <span role="status">
+          {answered.length} von {tasks.length} beantwortet
+        </span>
+      </div>
+      <div className="check-step print:hidden">
+        <p className="journal-label">
+          {done
+            ? "Deine Auswertung"
+            : "Frage " + (step + 1) + " von " + tasks.length}
+        </p>
+        <h3 ref={title} tabIndex={-1} className="family-display">
+          {done ? "So verteilt sich die Kopfarbeit." : questions[step]}
+        </h3>
+        {!done && (
+          <>
+            <p>Denk an die letzten zwei Wochen. Wähle eine Antwort.</p>
+            <div className="check-answers">
+              {choices.map((choice, i) => {
+                const Icon = [
+                  UserRound,
+                  UsersRound,
+                  Handshake,
+                  CircleHelp,
+                  Minus,
+                ][i];
+                return (
+                  <button
+                    key={choice}
+                    type="button"
+                    aria-pressed={answers[task] === choice}
+                    onClick={() => {
+                      setAnswers({ ...answers, [task]: choice });
+                      go(
+                        answered.length === tasks.length
+                          ? tasks.length
+                          : step + 1,
+                      );
+                    }}
+                  >
+                    <Icon size={20} aria-hidden="true" />
+                    {choice}
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              className="check-back"
+              onClick={() =>
+                go(answered.length === tasks.length ? tasks.length : step - 1)
+              }
+              disabled={step === 0 && answered.length < tasks.length}
             >
-              <option value="">Auswählen</option>
-              {choices.map((choice) => (
-                <option key={choice}>{choice}</option>
-              ))}
-            </select>
-          </label>
-        ))}
+              <ArrowLeft size={17} aria-hidden="true" />{" "}
+              {answered.length === tasks.length ? "Zur Auswertung" : "Zurück"}
+            </button>
+          </>
+        )}
       </div>
       <div
-        role="status"
-        className="space-y-2 rounded-ordilo-sm bg-background p-4"
+        className={done ? "check-result" : "check-result hidden print:block"}
       >
-        <strong>
-          {answered.length} von {tasks.length} beantwortet
-        </strong>
-        <p>
-          {choices
-            .map(
-              (choice) =>
-                choice +
-                " " +
-                answered.filter((answer) => answer === choice).length,
-            )
-            .join(" · ")}
+        <div className="check-counts">
+          {choices.map((choice) => (
+            <span key={choice}>
+              <strong>{answered.filter((a) => a === choice).length}</strong>
+              {choice}
+            </span>
+          ))}
+        </div>
+        <p className="my-4">
+          {open
+            ? "Klärt zuerst „" +
+              open +
+              "“. Wer bemerkt den nächsten Schritt und wer springt ein?"
+            : mine
+              ? "Was würde dich bei „" +
+                mine +
+                "“ entlasten? Vereinbart eine Übergabe oder streicht einen Schritt."
+              : "Was fehlt auf der Liste? Vergleicht eure Antworten und besprecht, welcher Bereich am meisten Zeit kostet."}
         </p>
-        {open ? (
-          <p>
-            Klärt zuerst „{open}“. Wer bemerkt den nächsten Schritt und wer
-            springt ein?
-          </p>
-        ) : mine ? (
-          <p>
-            Was würde dich bei „{mine}“ entlasten? Vereinbart eine Übergabe oder
-            streicht einen Schritt.
-          </p>
-        ) : (
-          answered.length === tasks.length && (
-            <p>
-              Was fehlt auf der Liste? Vergleicht eure Antworten und besprecht,
-              welcher Bereich am meisten Zeit kostet.
-            </p>
-          )
-        )}
+        <ul>
+          {tasks.map((t, i) => (
+            <li key={t}>
+              <span>{t}</span>
+              <button
+                type="button"
+                onClick={() => go(i)}
+                aria-label={t + " ändern"}
+              >
+                {answers[t] ?? "—"}
+                <Pencil size={14} className="print:hidden" aria-hidden="true" />
+              </button>
+            </li>
+          ))}
+        </ul>
       </div>
       <PlanInput
         label="Was ändern wir bis nächste Woche?"
-        hint="Zum Beispiel übernimmt Alex die gesamte Kita-Post."
+        hint="Zum Beispiel übernimmt Alex die Kita-Post."
       />
+      <p className="text-sm text-muted-foreground">
+        Jede Aufgabe zählt einmal, unabhängig vom Aufwand. Der Check ist eine
+        Gesprächshilfe ohne medizinische Bewertung.
+      </p>
     </>
   );
 }

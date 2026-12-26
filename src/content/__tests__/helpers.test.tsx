@@ -5,11 +5,25 @@ import { noticeDate } from "@/components/ordilo/marketing/document-helpers";
 
 it("counts thinking rather than assigning a diagnosis and clears the answers", () => {
   render(<GuideHelper kind="mental" />);
-  fireEvent.change(screen.getAllByRole("combobox")[0], {
-    target: { value: "Offen" },
-  });
+  const click = (name: string | RegExp) =>
+    fireEvent.click(screen.getByRole("button", { name }));
+  click("Offen");
   expect(screen.getByRole("status")).toHaveTextContent("1 von 8");
-  expect(screen.getByRole("status")).toHaveTextContent("Elternpost");
+  click("Zurück");
+  expect(screen.getByRole("button", { name: "Offen" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  click("Offen");
+  for (let i = 1; i < 8; i++) click("Ich");
+  expect(screen.getByRole("status")).toHaveTextContent("8 von 8");
+  expect(screen.getByText(/Klärt zuerst „Elternpost/)).toBeVisible();
+  click(/Elternpost .* ändern/);
+  click("Geteilt");
+  expect(screen.getByText(/Was würde dich bei „Termine/)).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: /Elternpost .* ändern/ }),
+  ).toHaveTextContent("Geteilt");
   fireEvent.click(screen.getByText("Zurücksetzen"));
   expect(screen.getByRole("status")).toHaveTextContent("0 von 8");
 });

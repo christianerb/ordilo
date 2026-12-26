@@ -58,7 +58,7 @@ Zum erneuten Erzeugen aus dem Projektverzeichnis mit installiertem Playwright Ch
 
 ```sh
 node scripts/render-family-pdfs.mjs
-node scripts/render-marketing-carousels.cjs "$PWD/docs/marketing/familienhelfer-social" docs/marketing/familienhelfer-carousels.json
+node scripts/render-family-social.mjs
 ```
 
 Prüft die Druckansicht jeder Seite, die Anzahl der Seiten und die Linkziele. Prüft die [Vorschau der 15 Motive](familienhelfer-social/uebersicht.png) vor dem Teilen. Jeder Ordner enthält die Bilder in der vorgesehenen Reihenfolge, die Bildbeschreibungen und einen Textentwurf. Die Entwürfe sind für die Zeit nach dem Deployment gedacht.

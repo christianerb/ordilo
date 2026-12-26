@@ -1,0 +1,413 @@
+@page {
+  size: A4;
+  margin: 0;
+}
+@font-face {
+  font-family: Fraunces;
+  src: url(public/fonts/fraunces-normal.woff2);
+  font-weight: 100 900;
+}
+@font-face {
+  font-family: Fraunces;
+  src: url(public/fonts/fraunces-italic.woff2);
+  font-weight: 100 900;
+  font-style: italic;
+}
+@font-face {
+  font-family: Fig;
+  src: url(src/assets/fonts/Figtree.ttf);
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  color: #163f38;
+  font:
+    11.2pt/1.45 Fig,
+    sans-serif;
+  print-color-adjust: exact;
+}
+section {
+  --wash: #e0eee4;
+  --deeper: #336553;
+  position: relative;
+  isolation: isolate;
+  width: 210mm;
+  height: 296.8mm;
+  padding: 12mm 15mm;
+  break-after: page;
+  overflow: hidden;
+}
+section:last-of-type {
+  break-after: auto;
+}
+section:before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 70mm;
+  background: var(--wash);
+  z-index: -1;
+  clip-path: ellipse(100% 100% at 37% 0);
+}
+header,
+footer,
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+header {
+  margin-bottom: 9mm;
+}
+header b {
+  font: 580 21pt Fraunces;
+  letter-spacing: -0.07em;
+}
+header b:after {
+  content: "";
+  display: inline-block;
+  background: #cd6025;
+  width: 13pt;
+  height: 13pt;
+  clip-path: polygon(
+    50% 0,
+    62% 35%,
+    100% 50%,
+    62% 63%,
+    50% 100%,
+    38% 63%,
+    0 50%,
+    38% 35%
+  );
+  vertical-align: top;
+  margin-left: 3px;
+}
+header span,
+small {
+  font-size: 9pt;
+  letter-spacing: 1.55pt;
+  text-transform: uppercase;
+}
+footer {
+  position: absolute;
+  bottom: 10mm;
+  left: 15mm;
+  right: 15mm;
+  font-size: 10pt;
+  border-top: 0.5pt solid #abc1b7;
+  padding-top: 3mm;
+}
+footer span {
+  font-variant-numeric: tabular-nums;
+}
+a {
+  color: inherit;
+  text-underline-offset: 2pt;
+}
+footer a {
+  text-decoration: none;
+}
+small {
+  color: var(--deeper);
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+  font-weight: normal;
+}
+h1,
+h2,
+h3,
+blockquote {
+  font-family: Fraunces;
+  letter-spacing: -0.048em;
+  font-weight: 465;
+  line-height: 1.04;
+}
+h1 {
+  font-size: 65pt;
+  line-height: 0.98;
+}
+h2 {
+  font-size: 36pt;
+  margin-top: 2mm;
+}
+h3 {
+  font-size: 20pt;
+  margin: 6mm 0 2mm;
+}
+em {
+  font-weight: 420;
+  color: var(--deeper);
+}
+.art {
+  position: absolute;
+  top: 21mm;
+  right: 14mm;
+  width: 51mm;
+  mix-blend-mode: multiply;
+}
+.intro {
+  min-height: 44mm;
+  max-width: 134mm;
+}
+.intro + p {
+  margin: 4mm 0 5mm;
+  max-width: 163mm;
+}
+.peach {
+  --wash: #fce5d5;
+  --deeper: #9a4324;
+}
+.blue {
+  --wash: #e1edf6;
+  --deeper: #28596b;
+}
+.butter {
+  --wash: #fff0c8;
+  --deeper: #875016;
+}
+aside {
+  padding: 5mm 6mm;
+  background: var(--wash);
+  border-radius: 4mm;
+  margin-top: 6mm;
+}
+aside h3 {
+  margin: 0 0 1.5mm;
+  font-size: 16pt;
+}
+.entry {
+  margin-top: 4mm;
+  break-inside: avoid;
+}
+.line {
+  height: 10mm;
+  border-bottom: 0.65pt dotted #61867f;
+}
+table {
+  width: 100%;
+  border-spacing: 0;
+  border-collapse: separate;
+  table-layout: fixed;
+  margin: 5mm 0 0;
+  border: 0.6pt solid #a6bcb5;
+  border-radius: 4mm;
+  overflow: hidden;
+}
+th,
+td {
+  text-align: left;
+  padding: 2mm 3mm;
+  font-weight: normal;
+  font-size: 10.8pt;
+}
+th {
+  font-size: 10pt;
+  background: var(--wash);
+  height: 11mm;
+}
+td {
+  height: 13mm;
+  border-top: 0.55pt solid #b6c8c0;
+}
+td:first-child {
+  background: #f6f7f3;
+}
+td + td,
+th + th {
+  border-left: 0.55pt solid #bed0c8;
+}
+th:first-child {
+  width: 38%;
+}
+.note {
+  font-size: 9.6pt;
+  line-height: 1.4;
+  margin-top: 5mm;
+  color: #465e58;
+}
+.hero {
+  background: #fffaf0;
+  text-align: center;
+}
+.hero:before {
+  background: #ffdfbc;
+  height: 131mm;
+  clip-path: ellipse(94% 97% at 61% 0);
+}
+.hero header {
+  margin-bottom: 14mm;
+}
+.hero h1 em {
+  color: #a04021;
+  position: relative;
+}
+.hero h1 em svg {
+  width: 104%;
+  position: absolute;
+  bottom: -2mm;
+  left: -2%;
+  height: 4mm;
+}
+.hero p {
+  font-size: 15pt;
+  max-width: 145mm;
+  margin: 7mm auto 0;
+}
+.hero img {
+  width: 183mm;
+  height: 154mm;
+  object-fit: cover;
+  object-position: center bottom;
+  mix-blend-mode: multiply;
+  position: absolute;
+  bottom: 26mm;
+  left: 13mm;
+  z-index: -1;
+  mask-image: linear-gradient(to bottom, transparent, #000 22%);
+}
+.hero .seal {
+  position: absolute;
+  right: 22mm;
+  top: 109mm;
+  border-radius: 50%;
+  background: #184d41;
+  color: white;
+  width: 33mm;
+  height: 33mm;
+  display: grid;
+  align-content: center;
+  transform: rotate(9deg);
+  font-size: 11pt;
+  line-height: 1.15;
+  box-shadow:
+    inset 0 0 0 1.6mm #184d41,
+    inset 0 0 0 1.8mm #aac4ac;
+}
+.seal b {
+  font: italic 22pt Fraunces;
+}
+.story {
+  border-left: 1.3pt dashed #dbac90;
+  margin: 7mm 0 8mm 3mm;
+  padding-left: 9mm;
+}
+.story div {
+  position: relative;
+  margin: 0 0 6mm;
+}
+.story div:before {
+  content: "";
+  position: absolute;
+  left: -11mm;
+  top: 1.4mm;
+  width: 3.6mm;
+  height: 3.6mm;
+  border-radius: 50%;
+  background: #ce622d;
+  box-shadow: 0 0 0 3px white;
+}
+.story h3 {
+  margin: 0 0 1mm;
+  font-size: 17pt;
+}
+blockquote {
+  font-size: 17pt;
+  line-height: 1.2;
+  margin: 0 0 3mm;
+}
+.choice {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3mm;
+  margin-top: 4mm;
+}
+.choice div {
+  padding: 4mm 3mm;
+  background: var(--wash);
+  border-radius: 3mm;
+  font-size: 10pt;
+}
+.choice h3 {
+  margin: 0 0 2mm;
+  font-size: 14pt;
+}
+i.box {
+  display: inline-block;
+  width: 4mm;
+  height: 4mm;
+  border: 0.8pt solid #5f8073;
+  vertical-align: -0.45mm;
+  border-radius: 1mm;
+  margin-right: 2mm;
+  background: white;
+}
+.week .intro,
+.handover .intro {
+  min-height: 40mm;
+}
+.week h2,
+.handover h2 {
+  font-size: 40pt;
+}
+.week th:first-child {
+  width: 21%;
+}
+.week th:nth-child(2) {
+  width: 31%;
+}
+.week td {
+  height: 18mm;
+}
+.week td:first-child {
+  font: 14pt Fraunces;
+  letter-spacing: -0.03em;
+}
+.week tbody tr:nth-last-child(-n + 2) td:first-child {
+  background: var(--wash);
+}
+.week .row,
+.handover .row {
+  gap: 7mm;
+}
+.row .entry {
+  flex: 1;
+}
+.week aside {
+  margin-top: 5mm;
+  padding: 3mm 5mm;
+}
+.handover .pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8mm;
+  margin: 3mm 0;
+}
+.pair > div {
+  border: 1px solid #a1b6ab;
+  padding: 4mm 5mm;
+  border-radius: 4mm;
+}
+.pair h3 {
+  margin: 0 0 2mm;
+}
+.pair p {
+  line-height: 8mm;
+}
+.pair .entry {
+  margin-top: 2.5mm;
+}
+.handover .intro + .row .entry {
+  margin-top: 0;
+}
+.handover aside {
+  margin: 5mm 0 0;
+}
+.handover .note {
+  margin-top: 3mm;
+}
