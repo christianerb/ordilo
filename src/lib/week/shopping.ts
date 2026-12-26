@@ -160,3 +160,26 @@ export function reversePurchase(p: Planner, id: string) {
     else p.manual.push({ ...entry });
   }
 }
+
+// Multiple checkout records may match one receipt. Allocate only complete
+// checkouts, preserving the original prices on each individual receipt line.
+export function matchCheckmarks(receipts: Receipt[], bill: Pick<Receipt, "day" | "lines">) {
+  const replace: string[] = [];
+  const totals = (items: Receipt["lines"]) => {
+    const byProduct = new Map<string, number>();
+    for (const item of items) {
+      const key = keyFor(item);
+      byProduct.set(key, round((byProduct.get(key) ?? 0) + item.amount));
+    }
+    return byProduct;
+  };
+  const left = totals(bill.lines);
+  for (const r of receipts) {
+    if (r.day !== bill.day || r.store !== "Abgehakt" || r.lines.some((l) => l.cents !== undefined)) continue;
+    const required = [...totals(r.lines)];
+    if (required.some(([key, amount]) => (left.get(key) ?? 0) < amount)) continue;
+    for (const [key, amount] of required) left.set(key, round(left.get(key)! - amount));
+    replace.push(r.id);
+  }
+  return replace;
+}

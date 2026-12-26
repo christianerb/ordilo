@@ -82,8 +82,13 @@ export function meals(
     )
   )
     return { view: "day", cmd: { type: "swap", ...position } };
-  if (button === "cook" || t === "gekocht")
+  if (button === "cook" || t === "gekocht") {
+    if (prior?.recipe && prior.recipe !== m?.recipe)
+      throw new WeekError(
+        "Dieses Rezept steht für diese Mahlzeit nicht im Plan. Plane es zuerst ein. Der Vorrat bleibt unverändert.",
+      );
     return { view: "feedback", cmd: { type: "cook", ...position }, recipe: m?.recipe };
+  }
   if (button === "like" || button === "avoid" || ["war lecker", "hat geschmeckt", "nie wieder"].includes(t)) {
     if (!recipe) throw new WeekError("Welches Rezept meinst du?");
     return {

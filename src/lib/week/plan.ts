@@ -200,9 +200,10 @@ export function fill(
 ) {
   const days = weekDays(start).filter((d) => d >= today && (!swap || d === swap.day));
   const history = prices(p).history;
-  const old = swap && mealAt(p, swap.day, swap.slot)?.recipe;
-  if (swap) removeMeal(p, swap.day, swap.slot);
-  else
+  // Defer removal until a viable replacement has been selected. Batch
+  // meals carry a reservation for tomorrow, including its exact portions.
+  const old = swap && mealAt(p, swap.day, swap.slot);
+  if (!swap)
     for (const m of [...p.meals]) {
       if (
         (schoolOnly ? m.slot === "Brotdose" : !m.forSchool) &&
@@ -220,12 +221,13 @@ export function fill(
   const options = cookbook(p).filter((r) => !exclusion(r, p, start));
   for (const day of days) {
     const { people: household, limit, special } = logistics(p, events, [], day);
-    const people = schoolOnly && household ? classes(p, day, schoolOnly).schedule.length : household;
+    const people =
+      old?.people ?? (schoolOnly && household ? classes(p, day, schoolOnly).schedule.length : household);
     if (!people) continue;
     for (const s of slot.options) {
       if (
         !(schoolOnly ? ["Brotdose"] : swap ? [swap.slot] : p.settings.slots).includes(s) ||
-        mealAt(p, day, s) ||
+        (!swap && mealAt(p, day, s)) ||
         (s === "Mittag" && special?.lunch)
       )
         continue;
@@ -241,25 +243,32 @@ export function fill(
         next.people &&
         !mealAt(p, tomorrow, s);
       const best = options
-        .filter((r) => r.id !== old && r.minutes <= max && r.slots.includes(s))
+        .filter(
+          (r) =>
+            r.id !== old?.recipe &&
+            r.minutes <= max &&
+            r.slots.includes(s) &&
+            (!old?.extra || r.tags.includes("Vorkochen")),
+        )
         .map((r) => ({
           r,
           score:
-            score(p, r, day, s, people, history, remaining) + (prep && r.tags.includes("Vorkochen") ? 18 : 0),
+            score(p, r, day, s, people + (old?.extra ?? 0), history, remaining) +
+            (prep && r.tags.includes("Vorkochen") ? 18 : 0),
         }))
         .sort((a, b) => b.score - a.score)[0];
       if (!best || !Number.isFinite(best.score)) {
         open.push(shortDate(day) + " " + s);
         continue;
       }
-      const extra = prep && best.r.tags.includes("Vorkochen") ? next.people : 0;
-      place(p, day, s, best.r.id, people, false, extra);
-      if (schoolOnly) mealAt(p, day, s)!.forSchool = true;
+      const extra = old?.extra ?? (prep && best.r.tags.includes("Vorkochen") ? next.people : 0);
+      place(p, day, s, best.r.id, people, old?.fixed ?? false, extra);
+      if (schoolOnly || old?.forSchool) mealAt(p, day, s)!.forSchool = true;
       for (const i of scaled(best.r, people + extra))
         remaining -= i.amount * (history.get(keyFor(i))?.at(-1)?.rate ?? 0);
     }
   }
-  if (swap && !mealAt(p, swap.day, swap.slot))
+  if (swap && mealAt(p, swap.day, swap.slot) === old)
     throw new WeekError("Kein passender Tausch. Euer Essen bleibt stehen.");
   return open;
 }

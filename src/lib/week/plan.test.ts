@@ -129,3 +129,16 @@ it("applies extra exclusions only to the requested week and keeps stronger famil
     "Ernährungsweise",
   );
 });
+
+it("keeps the fixed batch, serving sizes and next dinner intact across swaps", () => {
+  const p = emptyPlan();
+  place(p, mo, "Abend", "stew", 3, true, 6);
+  fill(p, mo, mo, [], { day: mo, slot: "Abend" });
+  expect(mealAt(p, mo, "Abend")).toMatchObject({ recipe: "soup", people: 3, extra: 6, fixed: true });
+  expect(mealAt(p, tu, "Abend")).toMatchObject({ recipe: "soup", people: 6, leftFrom: mo, fixed: true });
+  expect(shopping(p, mo, tu)).toEqual(shopping(p, mo, mo));
+  p.settings.minutes = 10;
+  const before = structuredClone(p.meals);
+  expect(() => fill(p, mo, mo, [], { day: mo, slot: "Abend" })).toThrow(/kein passender Tausch/i);
+  expect(p.meals).toEqual(before);
+});

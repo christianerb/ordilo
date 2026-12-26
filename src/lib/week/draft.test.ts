@@ -107,3 +107,29 @@ it("catches duplicate photos while allowing a real second purchase", () => {
   expect(p.receipts).toHaveLength(1);
   expect(draftTurn(other, p, "op3", today, "", "separateBill")).toHaveProperty("intent");
 });
+
+it("allocates split receipt lines only once and keeps manual extras reserved", () => {
+  const p = emptyPlan();
+  const items = [parseFood("2 Milch")];
+  const receipt: Draft = {
+    ...base,
+    kind: "receipt",
+    day: today,
+    total: 200,
+    lines: [1, 1].map((amount) => ({ name: "Milch", unit: "Stück", amount, cents: 100, uncertain: false })),
+  };
+  for (const id of ["one", "two"]) {
+    apply(p, { type: "add", items }, { ...c, id: id + "-add" });
+    apply(p, { type: "buy", items }, { ...c, id });
+  }
+  const action = accept(receipt, p, "bill");
+  expect(action.cmd).toMatchObject({ replace: ["one"] });
+  expect(() =>
+    apply(p, command.parse({ ...action.cmd, replace: ["one", "two"] }), { ...c, id: "forged" }),
+  ).toThrow(/passen nicht/);
+  expect(p.receipts).toHaveLength(2);
+  apply(p, command.parse(action.cmd), { ...c, id: "bill" });
+  expect(p.receipts.map((r) => r.id)).toEqual(["two", "bill"]);
+  expect(p.pantry).toEqual([]);
+  expect(p.manual).toEqual([]);
+});

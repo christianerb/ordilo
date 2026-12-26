@@ -7,6 +7,7 @@ import { candidate, focus, type Focus } from "./talk";
 import { apply } from "./actions";
 import { weekView } from "./view";
 import { recent } from "./household";
+import { keyFor, parseFood } from "./food";
 import { encode, type Db } from "./store";
 import { guestCart } from "./links";
 import { berlinDay } from "@/lib/berlin-date";
@@ -78,4 +79,39 @@ it("never learns an actor identity from arbitrary text and bounds the household 
   expect(p.changes).toHaveLength(50);
   expect(recent(p, [], ben)).toContain("Familienmitglied");
   expect(recent(p, [], ben)).not.toContain(anna);
+});
+it("keeps the unpaid remainder reserved and out of the guest cart", async () => {
+  vi.stubEnv("FAMILY_MEMORY_KEY", randomBytes(32).toString("hex"));
+  const plan = emptyPlan();
+  const milk = parseFood("2 l Milch");
+  apply(plan, { type: "add", items: [milk] }, ctx(anna));
+  apply(plan, { type: "claim", keys: [keyFor(milk)], release: false }, ctx(anna));
+  const buy = () =>
+    apply(
+      plan,
+      {
+        type: "receipt",
+        value: { store: "Markt", day: today, lines: [{ ...parseFood("1 l Milch"), cents: 120 }] },
+      },
+      ctx(ben),
+    );
+  buy();
+  expect(plan.manual[0].amount).toBe(1000);
+  expect(plan.claims[0].actor).toBe(anna);
+  const family = randomUUID();
+  const db = {
+    rpc: async () => ({
+      data: {
+        family,
+        through: today,
+        expires: "later",
+        revision: randomUUID(),
+        sealed: encode(family, plan),
+      },
+    }),
+  } as unknown as Db;
+  expect((await guestCart(db, "f".repeat(64))).items).toEqual([]);
+  buy();
+  expect(plan.manual).toEqual([]);
+  expect(plan.claims).toEqual([]);
 });

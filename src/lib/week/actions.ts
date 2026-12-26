@@ -25,7 +25,7 @@ import {
   shift,
 } from "./model";
 import { fill, mealAt, cook, place, removeMeal } from "./plan";
-import { receive, reversePurchase, shopping } from "./shopping";
+import { matchCheckmarks, receive, reversePurchase, shopping } from "./shopping";
 import { findRecipe } from "./catalog";
 import { claim } from "./household";
 import { keyFor, quantity } from "./food";
@@ -168,20 +168,18 @@ function applyEdit(p: Planner, c: Command, ctx: Context): string {
       p.pantry = p.pantry.filter((i) => i.amount > 0);
       return "Bestand korrigiert.";
     }
-    case "receipt":
-      for (const rid of c.replace ?? []) {
-        const old = p.receipts.find((b) => b.id === rid);
-        if (
-          !old ||
-          old.store !== "Abgehakt" ||
-          old.day !== c.value.day ||
-          old.lines.some((l) => !c.value.lines.some((i) => keyFor(i) === keyFor(l)))
-        )
-          throw new WeekError("Diese Käufe passen nicht zu dem Bon.");
-        reversePurchase(p, rid);
-      }
+    case "receipt": {
+      const ids = new Set(c.replace);
+      const matched = matchCheckmarks(
+        p.receipts.filter((r) => ids.has(r.id)),
+        c.value,
+      );
+      if (matched.length !== (c.replace?.length ?? 0))
+        throw new WeekError("Diese Käufe passen nicht zu dem Bon.");
+      for (const rid of matched) reversePurchase(p, rid);
       receive(p, { ...c.value, id }, today);
       return "Einkauf und Vorrat aktualisiert.";
+    }
     case "refund":
       return credit(p, c.id, c.cents, today, id);
     case "undoBuy":
@@ -379,10 +377,9 @@ export function apply(p: Planner, c: Command, ctx: Context): string {
   });
   p.changes = p.changes.slice(-50);
   if (p.claims.length) {
-    const bought = c.type === "buy" ? c.items : c.type === "receipt" ? c.value.lines : [];
     const carts = new Map<string, Set<string>>();
     p.claims = p.claims.filter((r) => {
-      if (r.through < ctx.today || bought.some((i) => keyFor(i) === r.key)) return false;
+      if (r.through < ctx.today) return false;
       if (!carts.has(r.through))
         carts.set(r.through, new Set(shopping(p, ctx.today, r.through).list.map((i) => i.key)));
       return carts.get(r.through)!.has(r.key);

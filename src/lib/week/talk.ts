@@ -64,7 +64,8 @@ export function targetDay(text: string, today: string, prior?: Focus) {
     const n = names.findIndex((name) => norm(name) === d);
     const day = shift(mondayThis, n);
     if (next || /nächsten /u.test(raw)) return shift(day, 7);
-    const contextual = prior && monday(prior.day) > mondayThis && !/diese[rns]? woche/u.test(raw);
+    if (/diese[rns]? woche/u.test(raw)) return day;
+    const contextual = prior && monday(prior.day) > mondayThis;
     return contextual ? shift(monday(prior.day), n) : day < today ? shift(day, 7) : day;
   }
   if (next) return shift(mondayThis, 7);

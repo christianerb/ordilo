@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ingredient, slot, WeekError, euro, shortDate, label, norm, type Planner } from "./model";
-import { quantity, parseFood, keyFor } from "./food";
+import { matchCheckmarks } from "./shopping";
+import { quantity, parseFood } from "./food";
 import { cents, localDate, type Intent } from "./groceries";
 import type { Choice } from "./talk";
 
@@ -178,17 +179,7 @@ export function accept(d: Draft, p: Planner, id: string): Intent {
   if (d.kind === "stock") return { view: "stock", cmd: { type: "stock", items: ingredients } };
   if (d.kind === "receipt") {
     const lines = d.lines.map((l, i) => ({ ...ingredients[i], cents: l.cents! }));
-    const replace: string[] = [];
-    const left = lines.map((l) => l.amount);
-    for (const r of p.receipts) {
-      if (r.day !== d.day || r.store !== "Abgehakt" || r.lines.some((l) => l.cents !== undefined)) continue;
-      const indices = r.lines.map((l) =>
-        lines.findIndex((i, k) => keyFor(i) === keyFor(l) && left[k] >= l.amount),
-      );
-      if (indices.some((i) => i < 0) || new Set(indices).size !== indices.length) continue;
-      indices.forEach((i, j) => (left[i] -= r.lines[j].amount));
-      replace.push(r.id);
-    }
+    const replace = matchCheckmarks(p.receipts, { day: d.day!, lines });
     return {
       view: "money",
       cmd: { type: "receipt", value: { store: d.title, day: d.day!, lines, document: d.document }, replace },

@@ -233,3 +233,19 @@ it("handles an explicit ingredient replacement as a new recipe and keeps it out 
   expect(send("Variante: Brokkoli statt Erbsen")).toContain("Zutaten geprüft");
   expect(plan().recipes[0].checked).toBe(false);
 });
+
+it("honors an explicit past weekday in this week", () => {
+  const wednesday = "2026-03-25";
+  expect(begin("Familienwoche Montag diese Woche", wednesday).day).toBe(today);
+  expect(begin("Familienwoche Montag", wednesday).day).toBe("2026-03-30");
+});
+it("never charges the planned ingredients for a different recipe from the cookbook", () => {
+  const { send, plan } = chat();
+  send("Plane unser Essen für diese Woche");
+  expect(mealAt(plan(), today, "Abend")?.recipe).not.toBe("rice");
+  send("Rezept Reis-Pfanne");
+  const before = structuredClone(plan());
+  expect(() => send("gekocht")).toThrow(/zuerst ein/);
+  expect(() => send("", "cook")).toThrow(/zuerst ein/);
+  expect(plan()).toEqual(before);
+});
