@@ -283,12 +283,12 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     if (result.next === undefined) return { ...response, ...snapshot(row) };
     const supportsShared = row.family_revision !== undefined;
     const content = seal(config, "outbox:" + job.event_key, { ...response, to });
-    if (command.kind==="privateNotes" && result.next) {
+    if ((command.kind==="privateNotes" || command.kind==="cases") && result.next) {
       // Preserve any legacy unsplit record until a regular shared write migrates it.
       const prior=decodePersonalBlob(config,key,row.sealed);
-      const value=prior && "notes" in prior ? {...prior,privateNotes:result.next.privateNotes} : splitMemory(result.next).personal;
+      const value=prior && "notes" in prior ? {...prior,privateNotes:result.next.privateNotes,cases:result.next.cases} : splitMemory(result.next).personal;
       const cipher=seal(config,key,value);
-      if (cipher.length>8192) return {private:true,text:"Dein privater Speicher ist voll. Bitte lösche zuerst eine private Notiz."};
+      if (cipher.length>8192) return {private:true,text:"Dein privater Speicher ist voll. Bitte lösche zuerst eine private Notiz oder einen Vorgang."};
       const {data,error}=await client.rpc("wa_memory_save",{...lease,expected:revision,sealed_value:cipher,content,update_family:false});
       if (error || !data) throw Error("Private checkpoint failed");
       return null;
