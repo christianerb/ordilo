@@ -1,5 +1,6 @@
 "use client";
 
+import { useMountEffect } from "@/lib/hooks/use-mount-effect";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { connectionListSchema, connectionPermission, whatsappAccess, type Connection, type Scope } from "@ordilo/action-contract";
@@ -9,6 +10,12 @@ export function ChannelSettings({ familyId }: { familyId: string }) {
   const [items, setItems] = useState<Connection[]>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
+
+  useMountEffect(() => {
+    if (new URLSearchParams(window.location.search).get("whatsapp") !== "1") return;
+    document.getElementById("verbindungen")?.scrollIntoView?.({ block: "start" });
+    void load();
+  });
 
   async function connect() {
     setBusy(true);
@@ -48,12 +55,13 @@ export function ChannelSettings({ familyId }: { familyId: string }) {
   }
 
   return (
-    <section className="space-y-3 rounded-ordilo-md border border-border bg-card p-4 shadow-card">
+    <section id="verbindungen" className="scroll-mt-24 space-y-3 rounded-ordilo-md border border-border bg-card p-4 shadow-card">
       <h2 className="text-base font-semibold">Verbindungen</h2>
       <p className="text-sm text-muted-foreground">Hier bestimmst du, welche Dienste auf eure Familiendaten zugreifen dürfen.</p>
       <Button variant="outline" disabled={busy} onClick={() => void load()}>
         {busy ? "Bitte warten …" : items ? "Aktualisieren" : "Verbindungen anzeigen"}
       </Button>
+      {items && !enabled && <p>WhatsApp ist zurzeit nicht verfügbar.</p>}
       {enabled && (
         <div className="space-y-2">
           <p className="text-sm text-muted-foreground">{whatsappAccess.link} <a className="text-primary underline" href="/datenschutz">Datenschutz</a></p>

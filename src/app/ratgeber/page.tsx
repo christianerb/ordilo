@@ -1,5 +1,7 @@
+import Image from "next/image";
+import { covers } from "@/content/magazine";
 import Link from "next/link";
-import { guides } from "@/content/guides";
+import { guides, magazineFeatures } from "@/content/guides";
 import {
   publicMetadata,
   publisher,
@@ -18,6 +20,10 @@ export const metadata = publicMetadata(
 );
 
 export default function GuidesPage() {
+  const ordered = [
+    ...magazineFeatures,
+    ...guides.filter((guide) => !covers[guide.slug]),
+  ];
   return (
     <PublicShell>
       <script
@@ -33,7 +39,7 @@ export default function GuidesPage() {
             publisher,
             mainEntity: {
               "@type": "ItemList",
-              itemListElement: guides.map((guide, index) => ({
+              itemListElement: ordered.map((guide, index) => ({
                 "@type": "ListItem",
                 position: index + 1,
                 name: guide.title,
@@ -43,32 +49,38 @@ export default function GuidesPage() {
           }),
         }}
       />
-      <p className="text-sm font-medium text-primary">Ordilo Ratgeber</p>
-      <h1 className="mt-4 max-w-3xl text-4xl font-semibold leading-tight tracking-tight sm:text-6xl">
-        Weniger suchen.
-        <br />
-        Mehr Familienalltag.
+      <h1 className="family-display max-w-3xl text-[min(10vw,4.4rem)]">
+        Das Familienmagazin
       </h1>
-      <p className="mt-6 max-w-2xl text-lg leading-relaxed text-muted-foreground">
-        Ein Brief, drei Termine, fünf offene Fragen? Hier findet ihr Anleitungen
-        für Familienorganisation, gemeinsame Aufgaben und eine Ablage, die ihr
-        beide versteht. Mit Vorlagen zum Kopieren und Herunterladen.
+      <p className="mt-4 max-w-xl text-lg leading-relaxed text-muted-foreground">
+        Wer holt heute ab? Was steht im Elternbrief? Und was machen wir, wenn es
+        am Samstag regnet?
       </p>
-      <div className="mt-12 divide-y divide-border border-y border-border">
-        {guides.map((guide, index) => (
+      <div className="mt-10 divide-y divide-border border-y border-border">
+        {ordered.map((guide, index) => (
           <article
             key={guide.slug}
-            className="grid gap-4 py-8 sm:grid-cols-[3rem_1fr]"
+            className="grid items-center gap-4 py-7 sm:grid-cols-[8rem_1fr]"
           >
-            <span
-              className="text-lg font-medium text-primary"
-              aria-hidden="true"
-            >
-              {String(index + 1).padStart(2, "0")}
-            </span>
+            {covers[guide.slug] ? (
+              <Image
+                src={`/ordilo-${covers[guide.slug]}.webp`}
+                alt=""
+                width={136}
+                height={136}
+                className="w-24 mix-blend-multiply sm:w-32"
+              />
+            ) : (
+              <span
+                className="text-lg font-medium text-primary"
+                aria-hidden="true"
+              >
+                {String(index + 1).padStart(2, "0")}
+              </span>
+            )}
             <div>
               <p className="text-sm text-muted-foreground">{guide.topic}</p>
-              <h2 className="mt-2 text-2xl font-semibold tracking-tight">
+              <h2 className="family-display mt-2 text-[1.7rem] sm:text-3xl">
                 <Link
                   href={`/ratgeber/${guide.slug}`}
                   className="focus-ring rounded-sm hover:text-primary"
@@ -86,7 +98,7 @@ export default function GuidesPage() {
       <p className="mt-6 max-w-2xl text-sm leading-relaxed text-muted-foreground">
         Diese Ratgeber werden von Ordilo, dem Anbieter der App, veröffentlicht.
         Eigene Organisationsvorschläge und Produktangaben sind als solche
-        erkennbar; externe Anleitungen sind verlinkt.
+        erkennbar. Externe Anleitungen sind verlinkt.
       </p>
       <AppInvitation />
     </PublicShell>

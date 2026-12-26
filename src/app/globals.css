@@ -75,19 +75,6 @@
     }
   }
 
-  /* The landing phone demonstrates the mobile workflow once: the device
-     settles, then evidence arrives in the order Ordilo creates it. */
-  @keyframes landing-phone-enter {
-    from {
-      opacity: 0;
-      transform: translateY(8%) scale(0.97);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0) scale(1);
-    }
-  }
-
   @keyframes landing-app-reveal {
     from {
       opacity: 0;
@@ -1115,32 +1102,16 @@
 
 /* The landing choreography is unlayered so Tailwind cannot tree-shake these
    page-specific selectors while compiling the global utility layer. */
-.landing-phone-enter {
-  animation: landing-phone-enter 680ms var(--ease-out) backwards;
-}
-
 .landing-app-reveal {
   animation: landing-app-reveal 420ms var(--ease-out) backwards;
 }
 
-.landing-app-reveal--notice {
-  animation-delay: 260ms;
-}
-
-.landing-app-reveal--document {
-  animation-delay: 340ms;
-}
-
 .landing-app-reveal--question {
-  animation-delay: 460ms;
+  animation-delay: 100ms;
 }
 
 .landing-app-reveal--answer {
-  animation-delay: 570ms;
-}
-
-.landing-app-reveal--nav {
-  animation-delay: 650ms;
+  animation-delay: 350ms;
 }
 
 .landing-mascot-static .ordilo-mascot-greet {
@@ -1305,7 +1276,6 @@
   .animate-status-settle,
   .animate-upload-phase,
   .animate-status-line,
-  .landing-phone-enter,
   .landing-app-reveal,
   .group[open] .landing-faq-answer {
     animation: reduced-fade 200ms ease;
@@ -1332,5 +1302,196 @@
 
   html {
     scroll-behavior: auto;
+  }
+}
+
+.demo-typing {
+  visibility: hidden;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .demo-typing {
+    animation: demo-writing 480ms 180ms;
+  }
+  .demo-typing i {
+    width: 5px;
+    height: 5px;
+    background: currentColor;
+    border-radius: 50%;
+    animation: demo-dot 320ms 180ms;
+  }
+  .demo-typing i:nth-child(2) { animation-delay: 260ms; }
+  .demo-typing i:nth-child(3) { animation-delay: 340ms; }
+  .demo-reply { animation-delay: 660ms; }
+
+  @keyframes demo-writing {
+    from, to { visibility: visible; }
+  }
+  @keyframes demo-dot {
+    50% { transform: translateY(-4px); }
+  }
+}
+
+@font-face {
+  font-family: "Fraunces";
+  src: url("/fonts/fraunces-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Fraunces";
+  src: url("/fonts/fraunces-italic.woff2") format("woff2");
+  font-style: italic;
+  font-weight: 100 900;
+  font-display: swap;
+}
+.family-display {
+  font-family: "Fraunces", Georgia, serif;
+  font-weight: 455;
+  line-height: 1.04;
+  letter-spacing: -0.052em;
+  color: #153e35;
+  text-wrap: balance;
+}
+.family-display em { font-weight: 415; }
+.family-page .landing-wordmark::before,
+.family-page .landing-wordmark .ordilo-wordmark__sparkles {
+  display: none;
+}
+
+.family-page .family-band {
+  margin-inline: calc(50% - 50vw);
+  padding-inline: max(20px, calc(50vw - 570px));
+}
+.family-band .family-display { color: inherit; }
+.family-page .family-action {
+  @apply focus-visible:outline-2 focus-visible:outline-offset-4 inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-[#153e35] px-5 text-[15px] font-semibold text-white hover:bg-[#275749] sm:min-h-14 sm:px-7 sm:text-base;
+}
+.family-link {
+  @apply min-h-11 items-center gap-2 font-semibold text-[#153e35] underline underline-offset-4 hover:text-[#276858] focus-visible:outline-2 focus-visible:outline-offset-4;
+}
+
+@media (width < 48rem) {
+  .family-comparison, .family-comparison tbody, .family-comparison tr {
+    display: block;
+  }
+  .family-comparison tr { padding-bottom: .75rem; }
+  .family-comparison th[scope="row"] { display: block; }
+  .family-comparison td {
+    display: grid;
+    grid-template-columns: 6.5rem 1fr;
+    column-gap: .5rem;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .family-page .family-action {
+    transition: background-color 180ms ease, transform 180ms ease;
+  }
+  .family-page .family-action:active { transform: scale(.98); }
+  @supports (animation-timeline: view()) {
+    .school-deadline path {
+      stroke-dasharray: 1;
+      animation: mark-deadline linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 25%;
+    }
+    .school-step img {
+      animation: school-arrival linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 29%;
+    }
+    @keyframes mark-deadline {
+      from { stroke-dashoffset: 1; }
+      to { stroke-dashoffset: 0; }
+    }
+    @keyframes school-arrival {
+      from { transform: translateY(14px); opacity: .6; }
+      to { transform: none; opacity: 1; }
+    }
+  }
+}
+
+/* The story also works without scroll timelines or motion. */
+.family-page .family-action { max-width: 100%; padding-block: .65rem; }
+.story-eyelid {
+  position: absolute;
+  left: 41.9%;
+  top: 43.1%;
+  width: 3%;
+  height: 3.3%;
+  border-radius: 50%;
+  background: #368b86;
+  border-bottom: 1.5px solid #163a35;
+  opacity: 0;
+}
+.thought-lines em:not(:first-child), .thoughts button { display: none; }
+.thought-sequence > p { grid-row: 2; margin-top: 1em; }
+
+@media (width < 23rem) {
+  .family-page .family-action { font-size: 14px; padding-inline: .75rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .story-eyelid { animation: elephant-blink 4.8s 2; }
+  @keyframes elephant-blink {
+    0%, 42%, 46%, 100% { opacity: 0; }
+    43%, 45% { opacity: 1; }
+  }
+  .story-picture { animation: landing-app-reveal 350ms var(--ease-out) backwards; }
+  .story-picture img, .school-step img { transition: scale .32s var(--ease-out); }
+  @media (hover: hover) {
+    .story-picture:not(:has(.story-eyelid)):hover img, .school-step:hover img { scale: 1.035; }
+  }
+  .story-in, .story-out {
+    animation: bubble-in .34s var(--ease-out) backwards;
+    transform-origin: top right;
+  }
+  .story-in { transform-origin: top left; }
+  .story-out + .story-in { animation-delay: .68s; }
+  @keyframes bubble-in {
+    from { transform: translateY(8px) scale(.97); opacity: 0; }
+    to { transform: none; opacity: 1; }
+  }
+  @supports (animation-timeline: view()) {
+    .story-letter {
+      transform-origin: top center;
+      animation: unfold-letter linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 35%;
+    }
+    @keyframes unfold-letter {
+      from { transform: perspective(350px) rotateX(-76deg); }
+      to { transform: perspective(350px) rotateX(0deg); }
+    }
+    .family-page {
+      animation: paper-tint linear both;
+      animation-timeline: scroll(root);
+    }
+    @keyframes paper-tint {
+      0%, 55%, 100% { background-color: #fffdf8; }
+      22% { background-color: #fff7eb; }
+      78% { background-color: #f5f8ef; }
+    }
+  }
+  .thoughts button { display: grid; }
+  .thought-lines em:not(:first-child) { display: block; }
+  .thought-sequence > p { grid-row: 1; margin: 0; animation: answer-thought 10s both; }
+  .thought-question { animation: release-thought 10s both; }
+  .thought-lines em { animation: change-thought 3.25s both; }
+  .thought-lines em:nth-child(2) { animation-delay: 3s; }
+  .thought-lines em:nth-child(3) { animation-delay: 6s; }
+  .thought-lines em:first-child { animation-name: first-thought; }
+  .thoughts:not(.in-view) .thought-sequence *, .thought-sequence.paused * { animation-play-state: paused; }
+  @keyframes first-thought { 0%, 87% { opacity: 1; } 100% { opacity: 0; } }
+  @keyframes change-thought {
+    0% { opacity: 0; transform: translateY(6px); }
+    14%, 87% { opacity: 1; transform: none; }
+    100% { opacity: 0; transform: translateY(-4px); }
+  }
+  @keyframes release-thought { 0%, 88% { opacity: 1; } 92%,100% { opacity: 0; } }
+  @keyframes answer-thought {
+    0%, 92% { opacity: 0; transform: translateY(8px); }
+    100% { opacity: 1; transform: none; }
   }
 }

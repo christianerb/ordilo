@@ -1,5 +1,8 @@
 "use client";
 
+import Image from "next/image";
+import { settingsPath } from "@/lib/whatsapp/week";
+
 import { FirstValueExample } from "@/components/ordilo/first-value-example";
 
 import Link from "next/link";
@@ -73,6 +76,25 @@ function getPendingLogin(): PendingLogin | null {
   }
 }
 
+function WhatsAppShell({ children, compact }: { children: React.ReactNode; compact?: boolean }) {
+  return (
+    <main className="min-h-dvh bg-[#fffdf8] px-5 py-9 text-[#153e35] sm:py-16">
+      <div className="mx-auto max-w-sm">
+        {!compact && (
+          <div className="mb-7 text-center">
+            <Image src="/ordilo-regen.webp" alt="" width={128} height={128} className="mx-auto mix-blend-multiply" />
+            <h1 className="family-display mt-4 text-4xl">Ordilo mit WhatsApp verbinden</h1>
+            <p className="mt-4 text-pretty leading-relaxed">
+              Melde dich mit deiner E-Mail-Adresse an. Danach prüfst du deine Nummer und entscheidest, was Ordilo nutzen darf.
+            </p>
+          </div>
+        )}
+        {children}
+      </div>
+    </main>
+  );
+}
+
 /**
  * Passwordless email-code login form.
  *
@@ -81,7 +103,8 @@ function getPendingLogin(): PendingLogin | null {
  * leaving the page); the sent state carries the user across the inbox gap
  * without relying on a scanner-vulnerable email link.
  */
-export function LoginForm() {
+export function LoginForm({ whatsapp = false }: { whatsapp?: boolean }) {
+  const Shell = whatsapp ? WhatsAppShell : AuthShell;
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -139,7 +162,7 @@ export function LoginForm() {
       const { error } = await supabase.auth.signInWithOtp({
         email: targetEmail,
         options: {
-          emailRedirectTo: `${window.location.origin}/auth/callback`,
+          emailRedirectTo: `${window.location.origin}/auth/callback${whatsapp ? "?whatsapp=1" : ""}`,
           // Supabase stores this only when the request creates the account,
           // so it is the first touch and never overwritten on later logins.
           // The first touch of this tab: the original landing page after
@@ -151,7 +174,7 @@ export function LoginForm() {
     } catch {
       return false;
     }
-  }, []);
+  }, [whatsapp]);
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -243,7 +266,7 @@ export function LoginForm() {
     }).catch(() => undefined);
 
     clearPendingLogin();
-    window.location.assign("/");
+    window.location.assign(whatsapp ? settingsPath : "/");
   }
 
   const handleChangeEmail = useCallback(() => {
@@ -269,7 +292,7 @@ export function LoginForm() {
   if (formState === "sent" || formState === "verifying") {
     const webmail = webmailFor(email);
     return (
-      <AuthShell compact>
+      <Shell compact>
         <div className="space-y-6 text-center">
           <div className="flex justify-center animate-card-in">
             <div className="relative flex size-16 items-center justify-center rounded-full bg-[var(--auth-sage)] text-[var(--petrol)]">
@@ -402,15 +425,15 @@ export function LoginForm() {
             </div>
           </div>
         </div>
-      </AuthShell>
+      </Shell>
     );
   }
 
   // Login form — idle, submitting, or error state.
   return (
-    <AuthShell>
+    <Shell>
       <div className="space-y-5 sm:space-y-7 stagger-children">
-        <div className="hidden space-y-3 sm:block">
+        <div className={whatsapp ? "hidden" : "hidden space-y-3 sm:block"}>
           <div>
             <h2 className="text-2xl font-semibold tracking-[-0.03em] text-foreground">
               Schön, dass du da bist
@@ -426,7 +449,7 @@ export function LoginForm() {
           <div className="space-y-2">
             <Label htmlFor="email">E-Mail-Adresse</Label>
             <Input
-              autoFocus
+              autoFocus={!whatsapp}
               id="email"
               name="email"
               type="email"
@@ -480,7 +503,7 @@ export function LoginForm() {
           </Button>
         </form>
 
-        <FirstValueExample onContinue={() => document.getElementById("email")?.focus()} />
+        {!whatsapp && <FirstValueExample onContinue={() => document.getElementById("email")?.focus()} />}
 
         <div className="rounded-ordilo-sm bg-[var(--auth-sage)]/55 px-4 py-3.5">
           <div className="flex gap-3">
@@ -527,6 +550,6 @@ export function LoginForm() {
           </Link>
         </nav>
       </div>
-    </AuthShell>
+    </Shell>
   );
 }
