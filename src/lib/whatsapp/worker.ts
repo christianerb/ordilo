@@ -1,6 +1,7 @@
 import { temporaryRequest, temporaryAnswer } from "@/lib/agent/temporary";
 import { capturePreview, captureRequest } from "@/lib/agent/capture";
 import { caseCommand } from "@/lib/agent/cases";
+import { settingsUrl, weekReply, greeting } from "./week";
 import { privateNoteCommand } from "@/lib/agent/private-notes";
 import { interruptedExchange } from "@/lib/agent/conversation";
 import { getAiDataSharingStatus } from "@/lib/ai/consent";
@@ -55,9 +56,11 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
   if (/^(hilfe|support)[?!.]?$/i.test(msg.text)) return info("Schreib „Offene Aufgaben“ oder „Stopp“ zum Trennen. Hilfe bekommst du bei info@ordilo.de.");
   if (msg.command === "stop") return info("WhatsApp ist getrennt.");
   if (msg.command === "pair" && job.binding && !auth) {
-    return info("Öffne in Ordilo die Verbindungen und aktualisiere die Liste. Prüfe deine Nummer. Mit Lesefreigabe und KI-Einwilligung kann Ordilo auch Familienprofile, Termine und Dokumente lesen und sich Infos für deine Familie merken. Gib den Zugriff nur frei, wenn du das möchtest. https://ordilo.de/datenschutz");
+    return info("Prüfe deine Nummer unter „Verbindungen“ und gib den Zugriff dort frei: " + settingsUrl + "\nMit Lesefreigabe und KI-Einwilligung kann Ordilo auch Familienprofile, Termine und Dokumente lesen und sich Infos für deine Familie merken. Gib den Zugriff nur frei, wenn du das möchtest. https://ordilo.de/datenschutz");
   }
-  if (!auth || !job.binding) return info("Öffne in Ordilo die Einstellungen und verbinde WhatsApp unter „Verbindungen“.");
+  if (!job.binding || !auth) {
+    return info("Hallo! Zum Kennenlernen schreib „" + greeting + "“ oder verbinde dein Konto. Schick persönliche Infos bitte erst nach der Freigabe. " + settingsUrl);
+  }
   async function oneOff(input: string): Promise<Reply> {
     if (!auth || !job.binding || !auth.scopes.includes("tasks.read") || !conversationalPilot(job.binding, msg.to) ||
         !msg.messageId || msg.context || msg.run || msg.forwarded || msg.part || msg.afterFile || job.research_parent)
@@ -334,6 +337,11 @@ async function processJob(client: Backend, config: Config, job: Job) {
         const access = await client.rpc("wa_file_access", { job: job.id, claim: job.lease, doc: msg.afterFile });
         if (access.error) throw Error("Follow-up check failed");
         if (!access.data) return drop("file_access");
+      }
+      // Keep the public story out of family memory, even on an already linked number.
+      if (!msg.afterFile && !msg.part && !job.research_parent && (msg.command === "text" || msg.command === "button")) {
+        const story = weekReply(msg.text, msg.button);
+        if (story) return finish("outbox", seal(config, "outbox:" + job.event_key, { ...story, to: msg.to }));
       }
       const receipt = msg.messageId && !msg.part && !msg.afterFile && job.attempts === 1 &&
         job.binding && auth?.scopes.includes("tasks.read") && conversationalPilot(job.binding, msg.to) &&

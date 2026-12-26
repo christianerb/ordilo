@@ -1,3 +1,5 @@
+import Image from "next/image";
+import { covers } from "@/content/magazine";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -115,8 +117,17 @@ export default async function GuidePage({ params }: Props) {
         </Link>
       </nav>
       <article className="mx-auto max-w-3xl [overflow-wrap:anywhere]">
+        {covers[guide.slug] && (
+          <Image
+            src={`/ordilo-${covers[guide.slug]}.webp`}
+            width={188}
+            height={188}
+            alt=""
+            className="mb-4 w-28 mix-blend-multiply sm:float-right sm:ml-7 sm:w-44"
+          />
+        )}
         <p className="text-sm font-medium text-primary">{guide.topic}</p>
-        <h1 className="mt-3 text-4xl font-semibold leading-tight tracking-tight sm:text-5xl">
+        <h1 className="family-display mt-3 text-4xl sm:text-5xl">
           {guide.title}
         </h1>
         <p className="mt-5 text-sm leading-relaxed text-muted-foreground">
@@ -136,7 +147,7 @@ export default async function GuidePage({ params }: Props) {
             }).format(new Date(guide.updated))}
           </time>
         </p>
-        <p className="mt-8 rounded-ordilo-md bg-muted p-5 text-lg leading-relaxed">
+        <p className="clear-both mt-8 border-l-2 border-[#427c68] pl-5 text-lg leading-relaxed">
           {guide.answer}
         </p>
         <nav
