@@ -332,14 +332,14 @@ export function NativeWeek({ actor, family }: { actor: string; family: string })
                             press={() => void edit({ type: "swap", day: d.day, slot: m.slot })}
                           />
                         )}
-                        {d.day === w.today && !m.blocked && (
-                          <Action
-                            name="Gekocht"
-                            disabled={busy}
-                            press={() => void edit({ type: "cook", day: d.day, slot: m.slot })}
-                          />
-                        )}
                       </>
+                    )}
+                    {!m.cooked && d.day <= w.today && !m.blocked && (
+                      <Action
+                        name="Gekocht"
+                        disabled={busy}
+                        press={() => void edit({ type: "cook", day: d.day, slot: m.slot })}
+                      />
                     )}
                   </View>
                 </View>

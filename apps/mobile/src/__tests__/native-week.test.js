@@ -67,3 +67,43 @@ it("checks out the family list from a secure queue and removes live listeners", 
   }
   expect(mockRemove).toHaveBeenCalledTimes(1);
 }, 30000);
+it("allows a missed dinner to be recorded before using its leftovers", async () => {
+  const snapshot = {
+    changes: [],
+    start: "2026-03-23",
+    through: "2026-03-29",
+    today: "2026-03-24",
+    revision: "v1",
+    legacy: null,
+    cart: { list: [], estimate: 0, unknown: 0 },
+    days: ["2026-03-23", "2026-03-25"].map((day) => ({
+      day,
+      people: 3,
+      schedule: [],
+      conflicts: [],
+      meals: [
+        { slot: "Abend", title: "Suppe", recipe: "soup", cooked: false, minutes: 35, people: 3, extra: 3 },
+      ],
+    })),
+  };
+  const response = { ok: true, status: 200, json: async () => snapshot };
+  apiFetch.mockClear().mockResolvedValueOnce(response).mockResolvedValueOnce(response);
+  let tree;
+  await act(async () => {
+    tree = renderer.create(<NativeWeek actor="anna" family="f1" />);
+  });
+  try {
+    await act(async () => tree.root.findByProps({ name: "Plan" }).props.press());
+    const cook = tree.root.findAllByProps({ name: "Gekocht" });
+    expect(cook).toHaveLength(1);
+    expect(tree.root.findAllByProps({ name: "Tauschen" })).toHaveLength(1);
+    await act(async () => cook[0].props.press());
+    expect(JSON.parse(apiFetch.mock.calls[1][1].body).command).toEqual({
+      type: "cook",
+      day: "2026-03-23",
+      slot: "Abend",
+    });
+  } finally {
+    await act(async () => tree.unmount());
+  }
+});

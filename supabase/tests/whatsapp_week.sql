@@ -83,6 +83,13 @@ begin
   assert public.family_week(f,second_actor) is null;
   update public.family_memberships set role='adult' where family_id=f and user_id=second_actor;
   assert public.family_week(f,second_actor)->>'sealed'='updated';
+  response:=public.manage_week_pass(f,second_actor,'issue',repeat('d',64),(now() at time zone 'Europe/Berlin')::date);
+  assert public.week_pass_state(repeat('d',64))->>'sealed'='updated';
+  update public.family_memberships set role='viewer' where family_id=f and user_id=second_actor;
+  assert public.week_pass_state(repeat('d',64)) is null;
+  update public.family_memberships set role='adult' where family_id=f and user_id=second_actor;
+  assert public.week_pass_state(repeat('d',64),gen_random_uuid(),'late') is null;
+  assert public.family_week(f,second_actor)->>'sealed'='updated';
   delete from public.family_memberships where family_id=f and user_id=second_actor;
   assert public.family_week(f,second_actor) is null;
 end $$;
