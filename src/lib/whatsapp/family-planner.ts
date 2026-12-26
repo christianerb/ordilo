@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { reminders } from "@/lib/week/tips";
 import { fingerprint, managePass } from "@/lib/week/links";
 import { berlinDay } from "@/lib/berlin-date";
 import { calendarReadEnabled, conversationalPilot } from "@/lib/agent/capabilities";
@@ -36,12 +37,14 @@ function needsSchedule(text: string, choice?: string, prior?: Focus) {
   if (choice)
     return (
       ["home", "calendar", "tomorrow", "fill", "swap"].includes(choice) ||
-      (prior?.view === "calendar" && choice.startsWith("offset"))
+      ((prior?.view === "calendar" || prior?.view === "check") && choice.startsWith("offset"))
     );
   return (
-    /pausenbrot|stundenplan|schulfrei|ferien für|vorbereitung |einladung |ich (?:hole?|bringe?) |(?:diese|nächste) woche|familienwoche|fahrdienst|fahrplan|packliste|familienlogistik|wer (bringt|holt)|wann |plane? |erstelle |mach |tausch|wechsel|ändere|sind wir |haben wir |essen wir |(?:mittag|abend|brotdose|frühstück)|koch|wochenmenü|essensplan|wochenessen|mensa|schulessen/iu.test(
+    /familiencheck|wochencheck|pausenbrot|stundenplan|schulfrei|ferien für|vorbereitung |einladung |ich (?:hole?|bringe?) |(?:diese|nächste) woche|familienwoche|fahrdienst|fahrplan|packliste|familienlogistik|wer (bringt|holt)|wann |plane? |erstelle |mach |tausch|wechsel|ändere|sind wir |haben wir |essen wir |(?:mittag|abend|brotdose|frühstück)|koch|wochenmenü|essensplan|wochenessen|mensa|schulessen/iu.test(
       text,
-    ) || prior?.view === "calendar"
+    ) ||
+    prior?.view === "calendar" ||
+    prior?.view === "check"
   );
 }
 
@@ -280,6 +283,11 @@ export async function weekBriefing(db: Db, job: Job, auth: Auth, to: string, day
     .filter((m) => m.day === day && !m.cooked)
     .map((m) => m.slot + " · " + mealLine(plan, day, m.slot));
   if (calendar) lines.push(...eventLines(plan, ctx, day).filter((l) => l.includes("↳") || l.includes("⚠")));
+  lines.push(
+    ...reminders(plan, ctx, day, calendar)
+      .filter((line) => !line.startsWith("Überschneidung"))
+      .slice(0, 3),
+  );
   if (!lines.length) return;
   return { text: lines.join("\n").slice(0, 650), weekVersion: { revision, legacy, profiles } };
 }

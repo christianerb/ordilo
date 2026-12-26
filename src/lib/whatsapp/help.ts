@@ -9,6 +9,8 @@ export function whatsappHelp(input: string, binding: string) {
     "„Familienwoche“ zeigt Termine und Essen. „Plane unser Essen für nächste Woche“ nutzt euren Kalender, wenn er freigegeben ist. Mit „Dienstag sind wir sechs“ oder „Doch lieber Pasta“ passt du Plan und Einkauf an.",
     "„Brot und Milch auf die Liste“ ergänzt den gemeinsamen Einkauf. „Einkaufsliste“ zeigt offene Mengen. Antippen oder „Milch hab ich schon“ hakt ab. Die Änderungen sehen auch die anderen Erwachsenen in eurer Familie.",
     "Antworte auf dein Foto oder PDF mit „Rezept speichern“, „Kassenbon“ oder „Vorrat erkennen“. Falsche Mengen änderst du zum Beispiel mit „Zeile 2 300 g Reis“. „Verwerfen“ beendet den Import.",
+    "„Wer kauft was?“ zeigt die Aufteilung. „Ich übernehme Brot“ reserviert es. „Einkaufsliste teilen“ erstellt einen Gastlink für 12 Stunden. „Einkaufslink sperren“ schließt alle Gastlinks.",
+    "„Stundenplan Mia Montag 8:00–13:15, Sport, mit Turnbeutel“ und „Pausenbrot nächste Woche“ planen Schultage. „Familiencheck“ zeigt offene Fahrten und was bald aufgebraucht werden sollte.",
     "„Kochbuch“ führt durch die Rezepte. „Essensregeln“ zeigt eure Vorgaben. Bei Allergien bitte Zutaten und mögliche Spuren prüfen.",
     "„Vorrat“ und „Ausgaben“ zeigen eure gespeicherten Angaben. „Essensbriefing an“ ergänzt das aktive Morgenbriefing.",
   ].join("\n\n");

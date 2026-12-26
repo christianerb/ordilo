@@ -65,6 +65,9 @@ export function meals(
     view: "day",
     cmd: { type: "put", ...position, id, people: value.people, extra },
   });
+  if (/^(?:familiencheck|wochencheck)(?: (?:heute|morgen|übermorgen))?$/u.test(t)) return { view: "check" };
+  if (/^was (?:fehlt|brauchen wir) (?:noch )?(?:für )?(?:heute|morgen|übermorgen)(?: noch)?$/u.test(t))
+    return { view: "needs" };
   if (button?.startsWith("put ")) return put(button.slice(4));
   if (prior?.view === "recipe" && recipe && /^zutaten geprüft,? (vegan|vegetarisch|gemischt)$/u.test(t)) {
     const diet = t.split(" ").at(-1);

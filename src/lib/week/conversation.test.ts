@@ -179,3 +179,40 @@ it("checks out numbered positions only once even with missing spaces", () => {
   expect(plan().receipts[0].lines).toHaveLength(2);
   expect(plan().manual).toHaveLength(1);
 });
+
+it("supports short typed answers without interpreting selection numbers as servings", () => {
+  const { send, plan } = chat();
+  const answers = send("Was können wir heute kochen?");
+  const second = answers
+    .split("\n")
+    .find((l) => l.startsWith("2. "))!
+    .split(" · ")[0]
+    .slice(3);
+  expect(send("Das zweite")).toContain(second);
+  expect(plan().meals[0].people).toBe(4);
+  expect(plan().days).toHaveLength(0);
+});
+it("navigates long lists by text and never treats weiter as another product", () => {
+  const { send, plan } = chat();
+  const list = Array.from({ length: 15 }, (_, i) => "Produkt " + String(i + 1).padStart(2, "0")).join(", ");
+  send("Familieneinkauf: " + list);
+  const first = send("Einkaufsliste");
+  expect(first).toContain("Produkt 01");
+  expect(first).not.toContain("Produkt 06");
+  expect(send("Weiter")).toContain("Produkt 06");
+  expect(send("Zurück")).toContain("Produkt 01");
+  expect(plan().manual).toHaveLength(15);
+});
+it("combines near-expiry stock with personal commitments and unassigned trips", () => {
+  const { send } = chat();
+  send("Vorrat + 500 g Reis bis 24.03.");
+  send("Brot und Milch auf die Liste");
+  send("Ich übernehme Brot");
+  const today = send("Familiencheck heute");
+  expect(today).toContain("500 g Reis");
+  expect(today).toContain("Dein Einkauf · Brot");
+  expect(today).not.toContain("Milch");
+  send("Fahrdienst Dienstag Training, Anna bringt");
+  expect(send("Familiencheck morgen")).toContain("Abholung offen");
+  expect(send("Was fehlt für heute?")).toContain("Milch");
+});

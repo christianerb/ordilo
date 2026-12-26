@@ -1,3 +1,4 @@
+import { reminders } from "./tips";
 import { spending } from "./costs";
 import { settingsFor } from "./model";
 import { type Planner, type Slot, weekDays, shortDate, euro, shift, WeekError, slot } from "./model";
@@ -71,12 +72,43 @@ export function display(p: Planner, c: Context, card: Card, calendar: boolean): 
     back: Choice = ["Zurück", "previous"];
   const pages = (rows: string[], size: number, heading: string, empty: string, ...choices: Choice[]) => {
     const lines = rows.slice(offset, offset + size);
+    const limit = Math.max(300, 820 - heading.length);
+    while (lines.length > 1 && lines.join("\n").length > limit) lines.pop();
     const actions: Choice[] = [];
-    if (offset + size < rows.length) actions.push(["Weitere", "offset " + (offset + size)]);
+    if (lines.length && offset + lines.length < rows.length)
+      actions.push(["Weitere", "offset " + (offset + lines.length)]);
     if (offset) actions.push(["Zurück", "offset " + Math.max(0, offset - size)]);
     return show(heading + "\n" + (lines.join("\n") || empty), ...actions, ...choices);
   };
   switch (view) {
+    case "check":
+      return pages(
+        reminders(p, c, day, calendar),
+        5,
+        "*Familiencheck · " + when(day) + "*" + (calendar ? "" : "\nKalender nicht freigegeben."),
+        "Keine Hinweise aus euren gespeicherten Angaben.",
+        list,
+        calendar ? ["Fahrdienst", "calendar"] : week,
+        ["Was koche ich?", "suggest"],
+      );
+    case "needs": {
+      const rows = shopping(p, c.today, day).list;
+      return pages(
+        rows.map(
+          (r) =>
+            quantity(r) +
+            (claim(p, c.today, r.key)
+              ? " · " + who(c.members, c.actor, claim(p, c.today, r.key)!.actor)
+              : ""),
+        ),
+        7,
+        "*Noch offen bis " + when(day) + "*\nInklusive eurer Extras.",
+        "Alles da, soweit eingetragen.",
+        list,
+        ["Was koche ich?", "suggest"],
+        week,
+      );
+    }
     case "home": {
       const lines = calendar ? eventLines(p, c, day) : [];
       return show(
@@ -295,7 +327,7 @@ export function display(p: Planner, c: Context, card: Card, calendar: boolean): 
       if (!calendar) throw new WeekError("Für eure Fahrten fehlt der Zugriff auf den Familienkalender.");
       const free = logistics(p, c.events, c.members, day).free;
       return pages(
-        eventLines(p, c, day),
+        eventLines(p, c, day).flatMap((row) => row.match(/[\s\S]{1,480}/gu) ?? []),
         3,
         "*" +
           when(day) +

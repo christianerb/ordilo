@@ -39,6 +39,25 @@ export function converse(
 ) {
   const p = structuredClone(original);
   const text = clean(raw);
+  if (!button && prior && !provided) {
+    const t = text.toLowerCase();
+    if (/^(?:weiter|weitere|zurück)$/u.test(t) && prior.view !== "step") {
+      button = prior.choices.find(
+        (v) =>
+          v.startsWith("offset ") &&
+          (t === "zurück" ? +v.slice(7) < prior.offset : +v.slice(7) > prior.offset),
+      );
+      if (!button) return;
+    }
+    const selected =
+      ["das erste", "das zweite", "das dritte"].indexOf(t) + 1 || (/^[123]$/u.test(t) ? Number(t) : 0);
+    if (selected && prior.choices.some((v) => /^(?:put|open) /u.test(v))) {
+      const choice = prior.choices[selected - 1];
+      if (!choice || !/^(?:put|open) /u.test(choice))
+        throw new WeekError("Bitte wähle eine der angezeigten Möglichkeiten.");
+      button = choice;
+    }
+  }
   const card = begin(raw, c.today, prior, button);
   const undoing = button === "undo" || (prior && /^(?:mach das )?rückgängig$/iu.test(text));
   let intent: Intent | undefined;
@@ -56,9 +75,9 @@ export function converse(
       provided ??
       (!button ? (planRequest(p, c, text) ?? rideRequest(p, c, text, card.day)) : undefined) ??
       (!button ? schoolChat(p, c, text, card.day, calendar) : undefined) ??
-      groceries(p, c, text, button, prior) ??
-      ride(p, c, text, card.day) ??
-      meals(p, c, card, text, button, prior);
+      groceries(p, c, button ? "" : text, button, prior) ??
+      (!button ? ride(p, c, text, card.day) : undefined) ??
+      meals(p, c, card, button ? "" : text, button, prior);
   if (!intent) return;
   if (
     voice &&

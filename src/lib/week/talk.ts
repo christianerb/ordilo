@@ -4,6 +4,8 @@ import { monday, shift, shortDate, slot, type Slot, norm } from "./model";
 
 export const page = z.enum([
   "home",
+  "check",
+  "needs",
   "meals",
   "day",
   "shopping",
@@ -105,6 +107,12 @@ const follow =
   /^(?:doch |lieber |dann |und |dafür |noch |dazu |weniger |mehr |nur |ohne |mit |für |[0-9]+(?:$| )|das (?:erste|zweite|dritte)|geköchelt|gekocht|hat geschmeckt|war lecker|nie wieder|weitere?|weiter|zurück|nächster schritt|anderes|tauschen|fixieren|rückgängig|mach das rückgängig|alles gekauft|alles abgehakt|zutaten|anleitung|schritte|was brauche ich|wie geht das|kosten|reste|alternativen?|heute|morgen|übermorgen|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)/iu;
 export function candidate(text: string) {
   const t = clean(text);
+  if (
+    /^(?:familiencheck|wochencheck|was fehlt (?:noch )?(?:für )?(?:heute|morgen|übermorgen)|was brauchen wir (?:noch )?(?:für )?(?:heute|morgen|übermorgen))/iu.test(
+      t,
+    )
+  )
+    return "direct";
   if (
     /^(?:pausenbrot|stundenplan|schulfrei|schulferien für|ferien für|wann (?:haben wir|sind wir) (?:alle )?frei|vorbereitung |einladung )/iu.test(
       t,
