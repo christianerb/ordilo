@@ -1927,6 +1927,7 @@ export type Database = {
         Args: { job: number; claim: string; personal: boolean; needle: string; query_vector: string | null; allowed: string[] | null };
         Returns: { document_id: string | null; excerpt: string | null; score: number | null; page_no: number | null; pending: boolean }[];
       };
+      wa_quoted_upload: { Args: { job: number; claim: string; inbound_key: string; receipt_key: string }; Returns: string | null };
       wa_open_upload: { Args: { job: number; claim: string; doc: string }; Returns: boolean };
       wa_file_access: { Args: { job: number; claim: string; doc: string }; Returns: boolean };
       wa_file_edit: { Args: { job: number; claim: string; kind: string; source_key: string | null; reply_to: string | null; sealed: string | null; doc: string | null; path: string | null; mime: string | null }; Returns: boolean };
