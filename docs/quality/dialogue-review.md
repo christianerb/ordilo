@@ -34,3 +34,14 @@ ORDILO_DIALOGUE_RUN=live-… npm run eval:dialogue:score
 `report-…json` enthält Gesamtergebnis und Sprachgruppen. Jeder Fall zählt gleich. Ein Sieg braucht mehr als die Hälfte der Stimmen und mindestens zwei verschiedene Kürzel. Fehlende, geteilte und ungültige Urteile bringen keinen Sieg. Erst bei vollständiger Bewertung und mehr als 70 Prozent Siegen erreicht die Variante den Zielwert für diese Stichprobe. Prüfe zusätzlich beide Seiten auf einen Platzierungseffekt und schau dir jede schwache Sprache einzeln an. Kürzel verhindern doppelte Dateien. Die Unabhängigkeit der Personen muss organisatorisch gesichert werden.
 
 Die Dauer in `metrics.json` umfasst die lokale Verarbeitung einer ganzen Antwort samt Modellaufrufen. Sie misst weder die erste Reaktion in WhatsApp noch die tatsächliche Zustellung. Rohantworten und Bewertungen bleiben im ignorierten Testordner und können nach der Auswertung gelöscht werden.
+
+## Verschiedene Gespräche in 32 Sprachen
+
+Die Reihe `range` ergänzt die vergleichbare Reiseaufgabe um 32 eigenständige Gespräche mit jeweils fünf Nachrichten. Jede Sprache hat ein eigenes Thema, zum Beispiel die Überarbeitung einer Geschichte, Zeitanpassungen, räumliches Denken oder einen Wechsel von Humor zu Enttäuschung. Damit lassen sich konkrete Schwächen finden. Bei einem Gespräch je Sprache sind Ranglisten nach Sprache oder Thema wenig aussagekräftig. Die Hinweise unter den Gesprächen dienen nur der Bewertung. Sprachkundige sollten auch die Formulierungen und Hinweise vor Ort prüfen.
+
+```sh
+ORDILO_DIALOGUE_SUITE=range npm run eval:dialogue:demo
+ORDILO_DIALOGUE_SUITE=range ORDILO_DIALOGUE_CASES=32 ORDILO_DIALOGUE_REQUESTS=640 npm run eval:dialogue:live
+```
+
+Der Probelauf erzeugt alle 32 Karten ohne Modellaufrufe. Der zweite Befehl erzeugt Kosten und benötigt einen freigegebenen Modellzugang. Die Obergrenze gilt für beide Varianten zusammen. Die Auswertung läuft wie oben beschrieben. Die Datei `metrics.json` nennt die Testreihe. Ergebnisse der beiden Reihen getrennt ausweisen.

@@ -57,6 +57,18 @@ Bei ausbleibenden Antworten zuerst nach `whatsapp.queue_failed` suchen. Bei `cla
 
 Bei aktiviertem ORDILO_WHATSAPP_SPEECH=1 und KI-Einwilligung sind direkte Textfragen wie „Lies mir meine offenen Aufgaben vor“, „Lies mir meinen Tag vor“ und „Lies mir meine Woche vor“ möglich. Die Ausgabe kündigt die KI-Stimme an. Der maskierte Kurztext geht an den Sprachdienst und die MP3-Datei an WhatsApp. Die Funktion verwendet das tägliche Sprachkontingent der Familie. Persönliche Postfächer, Dokumente, Links und Antworten mit Aktionsbuttons bleiben Text. Bei einem Fehler vor dem Versand bleibt die Textantwort erhalten.
 
+### Reaktionszeit im Chat messen
+
+Für eine Auswertung nur die numerischen Felder der Ereignisse eines festen Zeitraums als JSONL bereitstellen. Keine Nachrichten, Absender, Zielnummern, Tokens oder kompletten Logs exportieren. `node scripts/whatsapp-latency.mjs < messwerte.jsonl` berechnet Median und p95 per Rang sowie die Anzahl der Messungen unter 1.500 ms.
+
+```jsonl
+{"event":"whatsapp.ack","status":200,"queueToAckMs":490}
+{"event":"whatsapp.accepted","queueToReplyMs":2820,"attempt":1}
+{"event":"whatsapp.ack_failed"}
+```
+
+Start ist die erste Aufnahme in die Datenbankwarteschlange. Die Tippanzeige endet mit der erfolgreichen HTTP-Antwort von Meta, die Antwortzeit mit der Annahme der Nachricht durch Meta. Beides sind Näherungen für das Erlebnis auf dem Gerät. Netzzeit vor der Aufnahme, Zustellung und Lesen auf dem Handy bleiben unbekannt. Die Stichproben getrennt betrachten, da nur berechtigte erste Versuche eine Tippanzeige auslösen. Fehlende Zeiten, fehlgeschlagene Anzeigen und erneute Sendeversuche separat prüfen. Langsame oder ausgefallene Antworten zusätzlich über `scripts/whatsapp-health.sql` und `wa_health_metrics()` untersuchen. Ohne erfolgreiche Messungen bleibt das Perzentil leer.
+
 ## Sprache im WhatsApp-Gespräch
 
 Die App-Oberfläche und die verbindliche Textvorlage bleiben auf Deutsch. Für den ausdrücklich mehrsprachigen WhatsApp-Chat gilt eine eng begrenzte Ausnahme. Dort gehören Rückfragen und die zugehörigen Antwortknöpfe zum Gespräch. Sie dürfen gemeinsam in der Sprache der aktuellen Unterhaltung erscheinen. Wer auf Spanisch gefragt wird, ob Ordilo eine Nachricht schicken soll, soll auch die beiden Antworten auf Spanisch verstehen können.

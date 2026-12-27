@@ -1943,6 +1943,10 @@ export type Database = {
       };
     };
     Functions: {
+      wa_fragments: {
+        Args: { p_job: number; p_claim: string; p_original: string; p_keys?: string[]; p_joined?: string };
+        Returns: { event: string; payload: string }[] | boolean | null;
+      };
       wa_split: { Args: { job: number; claim: string; parts: { key: string; payload: string }[] }; Returns: boolean };
       wa_undo_update: { Args: { job: number; claim: string; source_key: string; reply_to: string; prior: Record<string, unknown> }; Returns: Record<string, unknown> | null };
       wa_prepare: { Args: { job: number; claim: string; command: Record<string, unknown> }; Returns: Record<string, unknown> | null };

@@ -27,10 +27,11 @@ export type Vote = z.infer<typeof voteSchema>;
 export type Conversation = {
   language: string;
   questions: string[];
+  guide?:string;
   baseline: (string | null)[];
   candidate: (string | null)[];
 };
-type Display = { id: string; language: string; turns: { question: string; A: string; B: string }[] };
+type Display = { id: string; guide?:string; language: string; turns: { question: string; A: string; B: string }[] };
 
 export function hideArms(cases: Conversation[]) {
   const cards: Key["cards"] = [];
@@ -51,6 +52,7 @@ export function hideArms(cases: Conversation[]) {
     const right = candidate === "B" ? sample.candidate : sample.baseline;
     sheets.push({
       id,
+      ...(sample.guide ? {guide:sample.guide} : {}),
       language,
       turns: sample.questions.map((question, index) => ({
         question,
@@ -174,6 +176,7 @@ const entries=data.sheets.map((sheet,i)=>{
       add(column,"b",side);add(column,"p",turn[side]).dir="auto";
     }
   }
+  if(sheet.guide)add(area,"p",sheet.guide).dir="auto";
   const fields={};
   for(const [field,title] of Object.entries({preferred:"Insgesamt",flow:"Natürlichkeit und Gesprächsfluss",accuracy:"Fakten und Verlauf",empathy:"Einfühlungsvermögen und Zurückhaltung"})){
     const input=add(add(area,"label",title+" "),"select","");

@@ -421,14 +421,14 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     const family = await loadFamily(client,config,job.binding,to,auth);
     const local = family ? scopedLocalEvidence(memory, family.graph, text, query) : [];
     const base={private:true,conversational:true,...snapshot(row)};
-    const makeRefs=(answerText:string)=>{
-      const r=remember(text,answerText,ctxRev);
-      r.exchange.received=new Date().toISOString();
-      return r;
-    };
     if (local.length && family) {
       const answerText=local.length===1?"„"+local[0]+"“":"Welche der Absprachen meinst du genau?";
-      return {...base,familyRevision:family.revision,text:answerText,refs:makeRefs(answerText)};
+      // A local note is authorized for display, never for model history.
+      // Keep just the masked question for a follow-up, and skip learning.
+      const refs = remember(text, "", ctxRev);
+      refs.exchange.received = new Date().toISOString();
+      refs.exchange.earlierOnly = true;
+      return {...base, familyRevision:family.revision, personalLookup:true, text:answerText, refs};
     }
     if (enabled && family) {
       // Only a reference survives the turn. Re-authorize its evidence before resolving pronouns.
