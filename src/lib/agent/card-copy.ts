@@ -81,7 +81,26 @@ const ride = {
   confirm:"Soll ich das für euch eintragen?", volunteer:"Ich übernehme",release:"Fahrt abgeben",
   cancel:"Verwerfen", cancelled:"Ich habe nichts geändert.", saved:"Gespeichert.",
 };
-const catalog = { timeline, schedule, shopping, partner, ride };
+const task = {
+  create: "Anlegen",
+  edit: "Ändern",
+  done: "Abhaken",
+  cancel: "Verwerfen",
+  addTask: "Soll ich diese Aufgabe anlegen?",
+  changeTask: "Soll ich diese Aufgabe ändern?",
+  finishTask: "Soll ich diese Aufgabe abhaken?",
+  before: "Bisher fällig am {date}",
+  title: "Neuer Titel „{value}“",
+  due: "Fällig am {date}",
+  undated: "Ohne Datum",
+  removeDate: "Frist entfernen",
+  owner: "Für {name}",
+  removeOwner: "Zuständigkeit entfernen",
+  saved: "Die Änderung ist gespeichert.",
+  cancelled: "Ich habe nichts geändert.",
+  expired: "Der Vorschlag ist nicht mehr gültig.",
+};
+const catalog = { timeline, schedule, shopping, partner, ride, task };
 type Card = keyof typeof catalog;
 const buttons: Record<Card, string[]> = {
   timeline: ["save", "replace", "remove", "cancel"],
@@ -89,6 +108,7 @@ const buttons: Record<Card, string[]> = {
   shopping: ["plan", "claim", "release", "buy", "add", "cancel"],
   partner: ["send", "cancel"],
   ride: ["volunteer","release","cancel"],
+  task: ["create", "edit", "done", "cancel"],
 };
 const fields = (source: string) => source.match(/\{[a-z]+\}/gu)?.sort() ?? [];
 export function fillCopy(template: string, values: Record<string, string>) {

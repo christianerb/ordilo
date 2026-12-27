@@ -1,4 +1,5 @@
 import "server-only";
+import { cardCopy, fillCopy } from "./card-copy";
 import {replyStyle} from "./voice";
 import type { TaskSummary } from "@ordilo/action-contract";
 import { berlinDay } from "@/lib/berlin-date";
@@ -24,6 +25,35 @@ function dayLabel(day: string, received: string) {
 }
 
 const quote = (title: string) => "„" + displayTitle(title) + "“";
+
+// Translate the product controls only. Task text, prior dates, assignees
+// and actual changes are composed locally from the server's preview.
+export async function localizedTask(p: Preview, language: string, actor: string, owner?: string) {
+  const { labels: l, locale } = await cardCopy("task", language, actor);
+  if (locale === "de") return;
+  const format = new Intl.DateTimeFormat(locale, {
+    timeZone: "UTC", dateStyle: "long", calendar: "gregory",
+  });
+  const date = (value: string) => format.format(new Date(value));
+  const creating = p.action === "tasks.create";
+  const completing = p.action === "tasks.complete";
+  const title = creating ? p.values.title : p.title;
+  if (!title || (p.values.assigned_to && !owner)) throw Error("Incomplete task preview");
+  const lines = [
+    creating ? l.addTask : completing ? l.finishTask : l.changeTask,
+    quote(title),
+  ];
+  if (!creating && p.due) lines.push(fillCopy(l.before, { date: date(p.due) }));
+  if (!creating && p.values.title) lines.push(fillCopy(l.title, { value: displayTitle(p.values.title) }));
+  if (p.values.due_date) lines.push(fillCopy(l.due, { date: date(p.values.due_date) }));
+  else if (creating) lines.push(l.undated);
+  else if (p.values.due_date === null) lines.push(l.removeDate);
+  if (owner) lines.push(fillCopy(l.owner, { name: displayTitle(owner) }));
+  else if (p.values.assigned_to === null && !creating) lines.push(l.removeOwner);
+  const text = lines.join("\n");
+  if (text.length > 1024) return;
+  return { locale, text, label: creating ? l.create : completing ? l.done : l.edit, cancel: l.cancel };
+}
 
 export function proposalText(p: Preview, received: string, assigneeName?: string) {
   const next = p.values.due_date;
