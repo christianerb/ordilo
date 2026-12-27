@@ -227,7 +227,8 @@ export async function resolveTurn(
   if (decision.kind === "tasks")
     return { kind: "tasks", access: { language: turn.language, propose: canPropose(turn) } };
   if (decision.kind === "answer") return { ...decision, language: turn.language, retention: "conversation" };
-  if (decision.kind === "proactiveSetting") return { ...decision, language: turn.language };
+  if (decision.kind === "proactiveSetting" || decision.kind === "partnerRequest" ||
+    decision.kind === "groceries" || decision.kind === "mealPlan") return { ...decision, language: turn.language };
   if (decision.kind === "privateTimeline") return {...decision, query:{...decision.query,language:turn.language}};
   return decision;
 }

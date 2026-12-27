@@ -25,8 +25,8 @@ export const absenceInput = z.strictObject({
   day: z.iso.date().nullable(),
 });
 export type WeekTool =
-  | { kind: "groceries"; input: z.infer<typeof groceriesInput> }
-  | { kind: "mealPlan"; input: z.infer<typeof mealInput> };
+  | { kind: "groceries"; language?:string; input: z.infer<typeof groceriesInput> }
+  | { kind: "mealPlan"; language?:string; input: z.infer<typeof mealInput> };
 export type HouseholdTool = WeekTool
-  | { kind: "partnerRequest"; input: z.infer<typeof requestInput> }
+  | { kind: "partnerRequest"; language?:string; input: z.infer<typeof requestInput> }
   | { kind: "daycareDraft"; input: z.infer<typeof absenceInput> };

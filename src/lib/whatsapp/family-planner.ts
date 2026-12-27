@@ -285,14 +285,14 @@ export async function familyPlannerReply(
       return message("Für Änderungen fehlt die Freigabe. Ich habe nichts gespeichert.");
     if (tool && out.changed) {
       const edit = suggestedEdit.parse(intent?.cmd);
-      const review = describeEdit(snapshot.plan, context, edit, calendar);
+      const review = await describeEdit(snapshot.plan, context, edit, calendar, tool.language);
       const scope = { revision: snapshot.revision, legacy: snapshot.legacy };
       const expires = new Date(Date.now() + 600000).toISOString();
       const week = focus.parse({ ...card, view: out.card.view, ...scope, asOf: today,
         choices: ["confirmEdit", "discardEdit"], proposed: { edit, expires, schedule: scheduleVersion } });
       return { ...message(review.text), expires, weekVersion: { ...scope, profiles },
         calendarRead: calendar || undefined,
-        buttons: [review.confirm, "Verwerfen"].map((title, i) => ({ title, id: token(config, job.event_key, i) })),
+        buttons: [review.confirm, review.cancel].map((title, i) => ({ title, id: token(config, job.event_key, i) })),
         refs: { visible: [], more: false, filter: { match: null, from: null, through: null }, week } };
     }
     const result = out.changed
