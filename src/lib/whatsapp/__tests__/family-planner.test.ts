@@ -338,6 +338,7 @@ it("continues a conversation across a local list lookup without carrying tool an
   const exchange = remember("旅先は京都。mail@test.de", "Private tool reply", memory);
   const started = "2026-03-23T11:40:00.000Z";
   exchange.exchange.received = started;
+  exchange.exchange.language = "ja";
   prior = { source: job.event_key, sealed: storeContext(cfg, job.binding, job.event_key, auth, exchange) };
   const lookup = await turn(text("Einkaufsliste"));
   expect(lookup?.refs?.interrupted?.earlierOnly).toBe(true);
@@ -346,10 +347,13 @@ it("continues a conversation across a local list lookup without carrying tool an
   const earlier = resumeAfterLookup(cfg, job.binding, auth, prior, job.received_at);
   expect(earlier?.received).toBe(started);
   expect(earlier?.question).toContain("京都");
+  expect(earlier?.language).toBe("ja");
   expect(JSON.stringify(earlier)).not.toMatch(/mail@test|Private tool reply|Einkaufsliste|choices/u);
   const window = conversationWindow(earlier, memory, job.received_at);
   expect(window.previous).toBeUndefined();
   expect(window.earlier).toHaveLength(1);
+  expect(window.language).toBe("ja");
+  expect(conversationWindow(earlier, randomUUID(), job.received_at).language).toBeUndefined();
   expect(conversationWindow(earlier, randomUUID(), job.received_at).earlier).toBeUndefined();
   expect(resumeAfterLookup(cfg, job.binding, auth, prior, "2026-03-23T12:10:00.000Z")).toBeUndefined();
   for (const other of [{ actor: randomUUID() }, { family: randomUUID() }, { scopes: ["tasks.read"] }])

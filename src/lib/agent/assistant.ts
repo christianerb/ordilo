@@ -84,7 +84,7 @@ export async function converse(input: Input) {
   const { actor, received, text, profile: { preferences, revision, contextRevision } } = input;
   const windowRevision = contextRevision !== undefined ? contextRevision : revision;
   const history = input.researchOnly || input.isolated ? undefined : input.previous;
-  const { recent, previous, earlier } = conversationWindow(history, windowRevision, received);
+  const { recent, previous, earlier, language } = conversationWindow(history, windowRevision, received);
   const allowRecall=!!input.allowRecall && !!revision && !input.researchOnly && !input.isolated;
   const tasks = taskTools(input.reads, true);
   let deadlinesRead = false;
@@ -307,7 +307,7 @@ export async function converse(input: Input) {
     conversation: input.researchOnly || input.isolated ? undefined : {
       style: conversationalVoice(received, preferences, input.voiceNote),
       current: masked(text), previous, earlier, voice: input.voiceNote, fragments: input.fragmentCount,
-      language: previous || earlier ? history?.language : undefined,
+      language,
       rideQuestion, hasPrivateContext: !!(rideQuestion || hasSubject || previousCalendarDay || input.previousPlan || input.previousList ||
         input.previousMealDay || input.birthdayTopic || input.briefingTopic || input.listedTasks),
       pending: !!(calendarDraft || input.pendingTasks), firstStepOffered:input.firstStepOffered,
