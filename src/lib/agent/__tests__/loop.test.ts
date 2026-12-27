@@ -327,3 +327,11 @@ it("only allows standalone drafts before any read and with explicit capability",
   await expect(run(draft)).rejects.toThrow();
   await expect(generate(call("count"), draft)).rejects.toThrow();
 });
+
+it("checks reminder status only with a direct read capability", async () => {
+  const status = call("reminderStatus");
+  await expect(run(status)).rejects.toThrow();
+  const enabled = { ...input,allowReminderStatus:true };
+  await expect(decide(new MockLanguageModelV3({doGenerate:[status]}),enabled,new AbortController().signal))
+    .resolves.toEqual({kind:"reminderStatus"});
+});

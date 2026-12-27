@@ -103,7 +103,8 @@ async function resolve(intent: Intent, capabilities: ReturnType<typeof taskCapab
   if (action !== "create" && !capabilities.read) return reply("Bitte erlaube in Ordilo das Lesen von Aufgaben.");
   if (action !== "list" && !capabilities[action]) return reply("Bitte erlaube in Ordilo zuerst Vorschläge für Aufgaben.");
   let id: string | undefined;
-  if (intent.ownership && (action !== "list" || target)) return clarify(missing);
+  if (intent.dueFilter === "undated" && (from || through)) return clarify(missing);
+  if ((intent.ownership || intent.dueFilter) && (action !== "list" || target)) return clarify(missing);
   if (target) {
     const current = await taskTools(services, capabilities.read).current(target);
     if (!current) return clarify("Die Aufgabe hat sich geändert oder ist nicht mehr offen. Soll ich die Liste neu laden?");
@@ -118,7 +119,7 @@ async function resolve(intent: Intent, capabilities: ReturnType<typeof taskCapab
   } else if (action !== "create") {
     if (action !== "list" && !match?.trim()) return clarify("Wie heißt die Aufgabe?");
     const tools = taskTools(services, capabilities.read);
-    const filter = { match, from, through, ...(action === "list" && intent.ownership && { ownership: intent.ownership }) };
+    const filter = { match, from, through, ...(intent.dueFilter && { dueFilter: intent.dueFilter }), ...(action === "list" && intent.ownership && { ownership: intent.ownership }) };
     const result = await tools.search(filter, action !== "list");
     if (!result) return reply("Ich konnte die Aufgaben nicht lesen. Bitte prüfe die Verbindung und das Datum.");
     const refs = { ...result, filter };

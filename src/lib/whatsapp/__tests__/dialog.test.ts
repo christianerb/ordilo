@@ -707,3 +707,19 @@ it("round-trips the birthday topic without passing profile details into the next
     expect(prompt).not.toContain("PrivateExample");
   } finally { loaded.mockRestore(); run.mockRestore(); }
 });
+
+it("binds a reminder status read to the current personal revision", async () => {
+  enableConversationPilot();
+  const loop = await import("@/lib/agent/loop");
+  const reminders = await import("../reminders");
+  const run = vi.spyOn(loop,"runLoop").mockResolvedValue({kind:"reminderStatus"});
+  const lookup = vi.spyOn(reminders,"pendingReminders").mockResolvedValue({private:true,conversational:true,text:"Status"});
+  const revision = randomUUID(), context_revision = randomUUID();
+  const base = rpc.getMockImplementation()!;
+  rpc.mockImplementation((name,args) => name === "wa_memory_read" ? {data:{revision,context_revision,sealed:null}} : base(name,args));
+  try {
+    const result = await dialog(client,config,job,auth,{command:"text",text:"Any reminders pending?",messageId:"m",to:config.number});
+    expect(result).toMatchObject({memoryRevision:revision,contextRevision:context_revision,text:"Status"});
+    expect(lookup).toHaveBeenCalledWith(client,job.binding,received);
+  } finally { run.mockRestore(); lookup.mockRestore(); }
+});

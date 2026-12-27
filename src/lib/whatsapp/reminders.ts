@@ -14,6 +14,20 @@ const label = (when: Date) => new Intl.DateTimeFormat("de-DE", {
   timeZone: "Europe/Berlin", weekday: "short", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit",
 }).format(when);
 
+// Only timestamps leave the database. Neither the payload nor timing is sent to the model.
+export async function pendingReminders(client: Client, binding: string, received: string): Promise<Reply> {
+  const { data, error } = await client.from("wa_reminders").select("send_at,ack:wa_jobs!wa_reminders_confirmed_by_fkey!inner()")
+    .eq("binding", binding).eq("is_watch", false)
+    .eq("ack.binding", binding).eq("ack.phase", "sent").not("ack.sent_digest", "is", null)
+    .gt("send_at", received)
+    .order("send_at", { ascending: true }).limit(9);
+  const text = error || !data ? "Ich konnte deine Erinnerungen gerade nicht prüfen."
+    : !data.length ? "In diesem Chat sind keine bestätigten Erinnerungen mehr geplant."
+    : ["Geplante Erinnerungen in diesem Chat (bei Serien jeweils der nächste Termin)", ...data.slice(0, 8).map(row => label(new Date(row.send_at))),
+      ...(data.length > 8 ? ["Es gibt weitere Erinnerungen."] : [])].join("\n");
+  return { private: true, conversational: true, text };
+}
+
 function sign(config: Config, action: string, event: string, watch=false) {
   const name = (watch?"watch:":"remind:") + action + ":" + event;
   return name + ":" + digest(config, "button", name);

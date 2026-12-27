@@ -54,8 +54,10 @@ export function renderList(
   const day = filter.from && filter.from === filter.through ? filter.from : null;
   const when = day === today ? "Heute" : day === next.toISOString().slice(0, 10) ? "Morgen" :
     day ? "Am " + displayDate(day) : "";
-  const scope = filter.ownership === "mine" ? "für dich" :
+  const ownerScope = filter.ownership === "mine" ? "für dich" :
     filter.ownership === "unassigned" ? "ohne Zuständigkeit" : null;
+  const dateScope = filter.dueFilter === "undated" ? "ohne Datum" : filter.dueFilter === "dated" ? "mit Datum" : null;
+  const scope = [ownerScope, dateScope].filter(Boolean).join(" ");
   if (!scope && visible.length === 1 && !more && when) {
     const owner = assignees?.get(visible[0].id);
     return when + " steht „" + displayTitle(visible[0].title) + "“" +

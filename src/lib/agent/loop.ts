@@ -70,6 +70,7 @@ export type LoopInput = {
   allowFamilyDocuments?: boolean;
   allowFamilyFollowUp?: boolean;
   received?: string;
+  allowReminderStatus?: boolean;
   allowReminder?: boolean;
   allowCalendarProposal?: boolean;
   allowHolidayProposal?: boolean;
@@ -77,7 +78,7 @@ export type LoopInput = {
   allowProactive?: boolean;
   reads: Record<string, ReadTool>;
 };
-export type Decision = HouseholdTool | {kind:"recallPrivate";query:PrivateQuery} | {kind:"memorySource"} | {kind:"personalDetail";query:DetailRead} | { kind: "familyReference"; query: z.infer<typeof familyReference> } | { kind: "familySummary"; query: z.infer<typeof familySummary> } | { kind: "familyDocument"; query: z.infer<typeof familyDocument> } | { kind: "familyPath"; query: z.infer<typeof familyPath> } | { kind: "familyFollowUp"; field: z.infer<typeof followFamily>["field"] } | { kind: "family"; intent: FamilyIntent } | { kind: "answer"; text: string; draft?: true } | { kind: "tasks" } | { kind: "holidayProposal" } | { kind: "calendarProposal"; proposal: CalendarProposal } | { kind: "proactiveSetting"; setting: ProactiveSetting } | { kind: "reminder"; reminder: z.infer<typeof reminder> };
+export type Decision = HouseholdTool | {kind:"recallPrivate";query:PrivateQuery} | {kind:"memorySource"} | {kind:"personalDetail";query:DetailRead} | { kind: "familyReference"; query: z.infer<typeof familyReference> } | { kind: "familySummary"; query: z.infer<typeof familySummary> } | { kind: "familyDocument"; query: z.infer<typeof familyDocument> } | { kind: "familyPath"; query: z.infer<typeof familyPath> } | { kind: "familyFollowUp"; field: z.infer<typeof followFamily>["field"] } | { kind: "family"; intent: FamilyIntent } | { kind: "answer"; text: string; draft?: true } | { kind: "reminderStatus" } | { kind: "tasks" } | { kind: "holidayProposal" } | { kind: "calendarProposal"; proposal: CalendarProposal } | { kind: "proactiveSetting"; setting: ProactiveSetting } | { kind: "reminder"; reminder: z.infer<typeof reminder> };
 
 // Only trusted server code registers tools. No user or model input selects
 // credentials, an actor, a channel, or a destination for a write.
@@ -88,7 +89,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
   const deadline = Date.now() + 53000;
   const browserTurns = 8;
   const reads = Object.fromEntries(Object.entries(input.reads).map(([name, spec]) => {
-    if (!/^[a-z][A-Za-z0-9_]{0,40}$/.test(name) || ["composeDraft", "groceries", "mealPlan", "partnerRequest", "daycareDraft", "pastimeIdea", "recallPrivate", "finish", "tasks", "reminder", "relativeReminder", "holidayProposal", "calendarProposal", "proactiveSetting", "familyPath", "familyDocument", "familySummary", "familyReference", "familyRead", "familyFollowUp","personalDetail","memorySource"].includes(name)) throw Error("Invalid tool");
+    if (!/^[a-z][A-Za-z0-9_]{0,40}$/.test(name) || ["reminderStatus", "composeDraft", "groceries", "mealPlan", "partnerRequest", "daycareDraft", "pastimeIdea", "recallPrivate", "finish", "tasks", "reminder", "relativeReminder", "holidayProposal", "calendarProposal", "proactiveSetting", "familyPath", "familyDocument", "familySummary", "familyReference", "familyRead", "familyFollowUp","personalDetail","memorySource"].includes(name)) throw Error("Invalid tool");
     return [name, tool({
       description: spec.description, inputSchema: spec.input,
       execute: async args => {
@@ -191,6 +192,10 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
         description: "First step only, any language. Configure or inspect automatic recurring WhatsApp briefings or daily hints: kind morning (daily morning briefing, optional HH:MM time), weekly (weekly overview, optional day 0=Sunday..6=Saturday and HH:MM time), nudges (proactive daily family hints), or status (show current settings). Use whenever the user naturally asks to enable, disable, pause, reschedule, or check recurring briefings/nudges. Never use for a one-off request to see today's or this week's briefing right now.",
         inputSchema: proactiveSetting,
       }) } : {}),
+      ...(input.allowReminderStatus && !input.researchOnly && { reminderStatus: tool({
+        description: "First step only. Check pending confirmed WhatsApp reminders (next occurrence for each series) in this chat. For reminders, not task deadlines or recurring briefings. Read only.",
+        inputSchema: handoff,
+      }) }),
       ...(input.allowReminder ? { reminder: tool({
         description: "Einmalige Erinnerung mit absoluter Uhrzeit zur Bestätigung vorschlagen. at ist ISO-Zeit mit korrektem UTC-Offset. text ist der Inhalt.",
         inputSchema: reminder,
@@ -265,6 +270,10 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
     const setting = proactiveSetting.parse(call.input);
     if (setting.kind !== "status" && setting.enabled === null) throw Error("Incomplete proactive setting");
     return { kind: "proactiveSetting", setting };
+  }
+  if (call.toolName === "reminderStatus" && input.allowReminderStatus && !input.researchOnly && result.steps.length === 1) {
+    handoff.parse(call.input);
+    return { kind: "reminderStatus" };
   }
   if (call.toolName === "relativeReminder" && input.allowReminder && input.received && result.steps.length === 1) {
     const { minutes, text } = relativeReminder.parse(call.input);

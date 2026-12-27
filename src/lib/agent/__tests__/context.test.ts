@@ -96,3 +96,13 @@ it("rejects ambiguous, invalid and unauthorized proposal changes", async () => {
   expect((await runAgentTurn({ ...input, pendingCount: 1, scopes: ["tasks.read"] },
     { plan: async () => [revision], get: vi.fn(), list: vi.fn() })).kind).toBe("clarify");
 });
+
+it("does not widen a dated subset and carries undated filters across owner changes", () => {
+  const request: Intent = {...move,action:"list",position:null,inherit:true,due:null,ownership:"mine"};
+  const undated: Context = {...context,filter:{match:null,from:null,through:null,dueFilter:"undated"}};
+  expect(followUp({...request,dueFilter:"undated"},context,"Ohne Datum davon?",false)).toBeNull();
+  expect(followUp({...request,dueFilter:"dated"},undated,"Davon mit Frist?",false)).toBeNull();
+  expect(followUp(request,undated,"Meine davon?",false)?.intent).toMatchObject({ownership:"mine",dueFilter:"undated"});
+  expect(followUp({...request,dueFilter:"all"},undated,"Alle?",false)?.intent.dueFilter).toBe("all");
+  expect(followUp({...request,from:tomorrow},undated,"Ab morgen?",false)?.intent.dueFilter).toBeNull();
+});

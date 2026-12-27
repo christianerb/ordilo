@@ -8,7 +8,7 @@ export type Context = z.infer<typeof references>;
 export function hint(refs?: Context) {
   if (!refs) return;
   return { count: refs.visible.length, more: refs.more, from: refs.filter.from, through: refs.filter.through,
-    ownership: refs.filter.ownership, question: refs.question, pending: refs.pending?.action };
+    ownership: refs.filter.ownership, dueFilter: refs.filter.dueFilter, question: refs.question, pending: refs.pending?.action };
 }
 
 const ordinal = ["erst", "zweit", "dritt", "viert", "fünft", "sechst", "siebt", "acht"];
@@ -52,8 +52,12 @@ export function followUp(intent: Intent, refs: Context | undefined, text: string
   if (intent.inherit) {
     if (!refs || intent.action !== "list") return null;
     const newRange = intent.from || intent.through;
+    if (intent.dueFilter === "dated" && refs.filter.dueFilter === "undated") return null;
+    if (intent.dueFilter === "undated" && (refs.filter.from || refs.filter.through || refs.filter.dueFilter === "dated")) return null;
     return { intent: { ...intent, match: intent.match ?? refs.filter.match, ownership: intent.ownership ?? refs.filter.ownership,
-      from: newRange ? intent.from : refs.filter.from, through: newRange ? intent.through : refs.filter.through } };
+      dueFilter: intent.dueFilter ?? (newRange ? null : refs.filter.dueFilter),
+      from: newRange ? intent.from : refs.filter.from,
+      through: newRange ? intent.through : refs.filter.through } };
   }
   return { intent };
 }

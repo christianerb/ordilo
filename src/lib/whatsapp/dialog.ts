@@ -38,7 +38,7 @@ import { readContext, readWeekFocus } from "./context";
 import { briefingCalendar, busyDays, dayCalendarSlots, weeklyCalendarEntries } from "@/lib/agent/availability";
 import { holidays } from "./holidays";
 import { pointTime } from "@/lib/agent/initiative";
-import { watchesEnabled, offerReminder, offerSeries, scheduledBriefing } from "./reminders";
+import { pendingReminders, watchesEnabled, offerReminder, offerSeries, scheduledBriefing } from "./reminders";
 import { understand } from "./intent";
 
 type Job = {
@@ -421,6 +421,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         const focusMatch = focus?.memory === currentProfile.contextRevision;
         const answer = await converse({
           allowHousehold: canUseList && (!msg.context || (shoppingCard && "shopping")),
+          allowReminderStatus: canUseList && !msg.context && auth.scopes.includes("tasks.read"),
           birthdayTopic: !msg.context && canUseList && context?.birthdayTopic,
           previousMealDay: !msg.context && lastWeek?.view === "day" && lastWeek.asOf === berlinDay(new Date(job.received_at))
             ? lastWeek.day : undefined,
@@ -569,6 +570,11 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           const { handleProactiveCommand } = await import("./proactive");
           return handleProactiveCommand(client, config, job.binding, msg.to, job.received_at, answer.proactiveCommand);
         }
+        if (answer?.reminderStatus) return {
+          ...await pendingReminders(client, job.binding, job.received_at),
+          memoryRevision: currentProfile.personalRevision ?? undefined,
+          contextRevision: currentProfile.contextRevision ?? undefined,
+        };
         if (answer?.reminderOffer) {
           const safe = await ordinaryReminder(auth.actor, msg.text, answer.reminderOffer, job.received_at);
           if (!safe) return reply("Woran und wann soll ich dich erinnern? Ich kann nur einfache Alltagserinnerungen übernehmen.");

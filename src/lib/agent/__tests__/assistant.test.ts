@@ -358,3 +358,22 @@ it.each(["Was haben wir zuletzt hochgeladen?", "Which file did we upload last?"]
   expect(result?.fileSearch).toBe(true);
   expect(latestDocument).toHaveBeenCalledWith(false);
 });
+
+it("retains a single queried day only while fresh without carrying calendar results", async () => {
+  const calendar = async () => [];
+  const base = { actor:"actor",profile,reads,received,calendar,text:"Ist der Tag frei?" };
+  vi.mocked(runLoop).mockImplementationOnce(async (_,input) => {
+    await input.reads.busyDays.read({from:"2027-01-03",through:"2027-01-03"},signal);
+    return {kind:"answer",text:"Private availability"};
+  });
+  const previous = (await converse(base))?.refs?.exchange;
+  expect(previous?.answer).toBe("");
+  for (const [seconds,expected] of [[15,"2027-01-03"],[1801,undefined]] as const) {
+    vi.mocked(runLoop).mockImplementationOnce(async (_,input) => {
+      expect(JSON.parse(input.message).previousCalendarDay).toBe(expected);
+      expect(input.message).not.toContain("Private availability");
+      return {kind:"answer",text:"OK"};
+    });
+    await converse({...base,previous,received:new Date(Date.parse(received)+seconds*1000).toISOString()});
+  }
+});
