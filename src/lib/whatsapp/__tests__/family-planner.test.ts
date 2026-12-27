@@ -254,3 +254,21 @@ it.each([
   expect(await turn(text(phrase))).toBeUndefined();
   expect(sealed).toBe(before);
 });
+
+it("only adds to the signed current shopping card when the model receives a quoted reply", async () => {
+  vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", "0");
+  await list();
+  const msg = { ...text("Und zwei Birnen"), context: "sent" };
+  const tool = { kind: "groceries", input: { action: "add" as const,
+    items: [{ name: "Birnen", amount: 2, unit: "Stück" as const }] } } as const;
+  const add = (input = msg) => familyPlannerReply(db, cfg, job, auth, input, false,
+    { ...tool, input: { ...tool.input, items: [...tool.input.items] } });
+  const reply = await add();
+  expect(reply?.text).toContain("Birnen");
+  expect(decode(family, { sealed, revision }).plan.manual.find(i => i.name === "Birnen")?.amount).toBe(2);
+  const after = sealed;
+  expect((await add())?.text).toContain("nicht mehr aktuell");
+  prior = null;
+  expect((await add())?.text).toContain("nicht mehr aktuell");
+  expect(sealed).toBe(after);
+});

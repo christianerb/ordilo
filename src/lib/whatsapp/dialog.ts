@@ -372,7 +372,14 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     if (chat && continuation && focus && !msg.context && !msg.forwarded && !msg.part && !msg.run &&
         !msg.afterFile && !job.research_parent && profilesAllowed(job.binding, msg.to))
       return memoryStore(client,config,job,auth).handle(continuation,msg.to,{ focus, current: msg.text });
-    if (chat && (!msg.context || context?.exchange || focus || quotedPlan)) {
+    const canUseList = conversational && msg.command === "text" && (!!msg.messageId || transcribed) &&
+      !msg.forwarded && !msg.afterFile && !msg.part && !msg.run &&
+      !job.research_parent && !fileTask && !unlinkedFileQuestion;
+    // The model receives only the topic. The original signed card, cart and undo data stay local.
+    const lastWeek = canUseList && history?.data && !context
+      ? readWeekFocus(config, job.binding, auth, history.data) : undefined;
+    const shoppingCard = lastWeek?.view === "shopping" && lastWeek.asOf === berlinDay(new Date(job.received_at));
+    if (chat && (!msg.context || context?.exchange || focus || quotedPlan || shoppingCard)) {
       try {
         const { converse } = await import("@/lib/agent/assistant");
         const currentProfile = profile ?? await memoryStore(client, config, job, auth).profile(quotedPlan ? msg.text : undefined);
@@ -390,16 +397,9 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           if (answer) return answer;
         }
         const focusMatch = focus?.memory === currentProfile.contextRevision;
-        const allowHousehold = conversational && msg.command === "text" && (!!msg.messageId || transcribed) &&
-          !msg.context && !msg.forwarded && !msg.afterFile && !msg.part && !msg.run &&
-          !job.research_parent && !fileTask && !unlinkedFileQuestion;
-        // The model only needs the kind of list, never the cart, button data or undo snapshot.
-        const lastWeek = allowHousehold && history?.data && !context
-          ? readWeekFocus(config, job.binding, auth, history.data) : undefined;
         const answer = await converse({
-          allowHousehold,
-          previousList: lastWeek?.view === "shopping" && lastWeek.asOf === berlinDay(new Date(job.received_at))
-            ? "shopping" : undefined,
+          allowHousehold: canUseList && (!msg.context || (shoppingCard && "shopping")),
+          previousList: shoppingCard ? "shopping" : undefined,
           allowFamilyDocuments: archiveEnabled(job.binding) && calendarReadEnabled(job.binding),
           allowRecall:currentProfile.allowRecall,
           previousPlan:!!quotedPlan || !!context && !msg.context && (context.planFocus
@@ -516,7 +516,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           });
         }
         if (answer?.household) {
-          if (!allowHousehold) return stale;
+          if (!canUseList || (msg.context && (!shoppingCard || answer.household.kind !== "groceries"))) return stale;
           const tool = answer.household;
           if (tool.kind === "groceries" || tool.kind === "mealPlan") {
             const { familyPlannerReply } = await import("./family-planner");

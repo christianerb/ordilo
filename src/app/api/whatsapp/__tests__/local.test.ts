@@ -1266,6 +1266,9 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
         weekCall = ["groceries", { action: "add", items: [{ name: "Quinoa", amount: 1, unit: "Stück" }] }];
         await ask("Bitte Quinoa auf die Liste");
         expect((await readWeek(admin,partner)).plan.manual.some(i => i.name === "Quinoa")).toBe(true);
+        weekCall = ["groceries", { action: "add", items: [{ name: "Birnen", amount: 2, unit: "Stück" }] }];
+        await ask("Und zwei Birnen", "sent-" + replies.length);
+        expect((await readWeek(admin,partner)).plan.manual.find(i => i.name === "Birnen")?.amount).toBe(2);
         weekCall = ["mealPlan", { action: "suggest", day: null, slot: "Abend", diet: null,
           minutes: null, onlyStock: false, exclude: [] }];
         await ask("Hast du ne Idee fürs Abendessen?");
