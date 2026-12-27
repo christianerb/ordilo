@@ -73,3 +73,13 @@ it("opens the whole pantry without a product or a shopping mutation", () => {
   expect(result).toEqual({ view: "stock" });
   expect(toolIntent(plan, ctx, { kind: "groceries", input: { action: "list", items: [] } }, "Einkauf?")).toEqual({ view: "shopping" });
 });
+
+it("distinguishes an absent list item from unknown pantry stock outside the catalog", () => {
+  const plan = emptyPlan();
+  const lookup = (action: "owner" | "pantry", text: string) => toolIntent(plan, ctx,
+    { kind:"groceries", input:{action,items:[item("Bergtee")]} }, text);
+  expect(lookup("owner", "Und Bergtee?").note).toContain("nicht auf eurer Einkaufsliste");
+  expect(lookup("pantry", "Haben wir Bergtee?").note).toContain("weiß ich gerade nicht");
+  expect(() => lookup("owner", "Und Saft?")).toThrow();
+  expect(plan).toEqual(emptyPlan());
+});

@@ -37,7 +37,7 @@ export function toolIntent(p: Planner, c: Context, tool: WeekTool, current: stri
     throw new WeekError("Welche Produkte meinst du genau? Ich habe die Liste so gelassen.");
   if (action === "owner" || action === "pantry") {
     if (names.length !== 1) throw new WeekError("Welches einzelne Produkt meinst du?");
-    const result = shoppingAnswer(p, c, { kind: action, name: names[0] });
+    const result = shoppingAnswer(p, c, { kind: action, name: names[0] }, true);
     if (!result) throw new WeekError("Zu „" + names[0] + "“ habe ich gerade keine Angabe.");
     return result;
   }

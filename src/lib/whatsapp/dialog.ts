@@ -416,6 +416,9 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         const focusMatch = focus?.memory === currentProfile.contextRevision;
         const answer = await converse({
           allowHousehold: canUseList && (!msg.context || (shoppingCard && "shopping")),
+          birthdayTopic: !msg.context && canUseList && context?.birthdayTopic,
+          previousMealDay: !msg.context && lastWeek?.view === "day" && lastWeek.asOf === berlinDay(new Date(job.received_at))
+            ? lastWeek.day : undefined,
           previousList: shoppingCard ? "shopping" : undefined,
           allowFamilyDocuments: archiveEnabled(job.binding) && calendarReadEnabled(job.binding),
           allowRecall:currentProfile.allowRecall,
@@ -497,7 +500,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         if (answer?.familyDocument) return memberSearch(client,config,{ ...job, binding: job.binding },auth,
           msg.to,msg.text,answer.familyDocument);
         if (answer?.familyReference) return memoryStore(client,config,job,auth).reference(answer.familyReference,msg.text,msg.to,focus);
-        if (answer?.familySummary) return memoryStore(client,config,job,auth).summary(answer.familySummary,msg.text,msg.to);
+        if (answer?.familySummary) return memoryStore(client,config,job,auth).summary(answer.familySummary,msg.text,msg.to, new Date(job.received_at));
         if (answer?.familyPath) return memoryStore(client,config,job,auth).path(answer.familyPath,msg.text,msg.to);
         if (answer?.familyIntent) {
           const command = resolveFamilyIntent(answer.familyIntent, msg.text);
@@ -628,7 +631,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       if (read) {
         const store = memoryStore(client, config, job, auth);
         if (read.kind === "clarifyPair") return reply("Welche beiden meinst du? Nenn mir bitte beide Namen.");
-        if (read.kind === "summary") return store.summary({ query: read.query }, msg.text, msg.to);
+        if (read.kind === "summary") return store.summary({ query: read.query }, msg.text, msg.to, new Date(job.received_at));
         if (read.kind === "reference" && read.query.field !== "previous")
           return store.reference(read.query, msg.text, msg.to);
         const history = await client.rpc("wa_agent_context", lease);

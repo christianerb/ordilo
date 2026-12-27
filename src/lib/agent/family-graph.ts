@@ -40,7 +40,7 @@ export function profileQuestion(text: string) {
   if (compare) return { type: "compare", names: compare.slice(1) } as const;
 }
 
-export function profileAnswer(graph: FamilyGraph, query: NonNullable<ReturnType<typeof profileQuestion>> | { type: "oldest" }, now: Date) {
+export function profileAnswer(graph: FamilyGraph, query: NonNullable<ReturnType<typeof profileQuestion>> | { type: "oldest" } | { type: "nextWithAge" }, now: Date) {
   const { members } = graph;
   if (!members.length) return "Ich finde hier noch keine Familienprofile.";
   if (query.type === "list") return "In euren Familienprofilen finde ich " + members.map(m => m.name).join(", ") + ".";
@@ -73,13 +73,21 @@ export function profileAnswer(graph: FamilyGraph, query: NonNullable<ReturnType<
       (names.length === 1 ? "ist " : "sind ") + names.join(" und ") + ".";
   }
   const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(now);
-  const upcoming = dated.map(m => {
+  const upcoming = dated.filter(m => m.iso <= today).map(m => {
     let year = Number(today.slice(0,4));
     const suffix = m.iso.slice(4);
     while (String(year) + suffix < today || (suffix === "-02-29" && new Date(Date.UTC(year,1,29)).getUTCDate() !== 29)) year++;
-    return { name: m.name, iso: year + suffix };
+    return { name: m.name, iso: year + suffix, age: year - Number(m.iso.slice(0,4)) };
   }).sort((a,b) => a.iso.localeCompare(b.iso));
+  if (!upcoming.length) return missing;
   const next = upcoming[0].iso;
+  if (query.type === "nextWithAge") {
+    const people = upcoming.filter(m => m.iso === next);
+    if (people.some(m => named(key(m.name)).length !== 1)) return ambiguous;
+    return "Nächster eingetragener Geburtstag am " + date(next) + " · " +
+      people.map(m => m.name + " (" + m.age + ")").join(" und ") +
+      (upcoming.length < members.length ? ". Einige Geburtsdaten fehlen." : "");
+  }
   return "Nächster eingetragener Geburtstag am " + date(next) + " · " +
     upcoming.filter(m => m.iso === next).map(m => m.name).join(" und ");
 }

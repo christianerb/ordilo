@@ -611,24 +611,25 @@ it("routes a natural pickup request only to the named adult and stores the origi
   } finally { run.mockRestore(); }
 });
 
-it("passes only the shopping topic from a current signed card, with no cart contents or undo data", async () => {
+it("passes only the shopping topic or meal day from a current signed card, with no cart contents or undo data", async () => {
   enableConversationPilot();
   const loop = await import("@/lib/agent/loop");
   const run = vi.spyOn(loop, "runLoop").mockResolvedValue({ kind: "answer", text: "Welchen Brief meinst du?" });
   const base = rpc.getMockImplementation()!;
   const source = digest(config, "inbound", "previous");
   try {
-    for (const asOf of [received.slice(0, 10), "2001-01-01"]) {
+    for (const view of ["shopping", "day"] as const) for (const asOf of [received.slice(0, 10), "2001-01-01"]) {
       const sealed = storeContext(config, job.binding, source, auth, {
         visible: [], more: false, filter: { match: null, from: null, through: null },
-        week: { view: "shopping", slot: "Abend", day: asOf, asOf, revision: null, legacy: null,
+        week: { view, slot: "Abend", day: asOf, asOf, revision: null, legacy: null,
           choices: ["take private-item"], offset: 0, undo: "private-cart" },
       });
       rpc.mockImplementation((name, args) => name === "wa_agent_context" ? { data: { sealed, source } } : base(name, args));
       await dialog(client, config, job, auth, { command: "text", to: config.number,
         text: "Und dazu hätte ich gern den Elternbrief", messageId: "m" });
       const prompt = run.mock.lastCall![1].message;
-      expect(JSON.parse(prompt).previousList).toBe(asOf === received.slice(0, 10) ? "shopping" : undefined);
+      expect(JSON.parse(prompt).previousList).toBe(view === "shopping" && asOf === received.slice(0, 10) ? "shopping" : undefined);
+      expect(JSON.parse(prompt).previousMealDay).toBe(view === "day" && asOf === received.slice(0, 10) ? asOf : undefined);
       expect(prompt).not.toContain("private-");
     }
   } finally { run.mockRestore(); }
@@ -662,4 +663,30 @@ it("binds unlinked archive answers to the current revisions and keeps the prior 
     expect(result).toMatchObject({ fileSearch: true, memoryRevision: revision, contextRevision: context_revision });
     expect(run.mock.calls[0][1].message).toContain("Wanderbrief");
   } finally { run.mockRestore(); search.mockRestore(); }
+});
+
+it("round-trips the birthday topic without passing profile details into the next month query", async () => {
+  enableConversationPilot();
+  vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", job.binding);
+  const family = await import("../family");
+  const loop = await import("@/lib/agent/loop");
+  const graph = {actor:auth.actor,edges:[],members:[
+    { id:randomUUID(), name:"PrivateExample", linked_user_id:auth.actor, birthdate:"1982-05-01" },
+  ]};
+  const loaded = vi.spyOn(family,"loadFamily").mockResolvedValue({graph,revision:"a".repeat(64)});
+  const run = vi.spyOn(loop,"runLoop").mockResolvedValue({kind:"familySummary",
+    query:{query:{operation:"birthdaysInMonth",month:5}}});
+  const ask = (text:string) => dialog(client,config,job,auth,{command:"text",text,to:config.number,messageId:"m"});
+  try {
+    const first = await ask("Who celebrates in May?");
+    expect(first?.text).toContain("PrivateExample");
+    const source = digest(config,"inbound","previous");
+    const sealed = storeContext(config,job.binding,source,auth,first!.refs!);
+    const base = rpc.getMockImplementation()!;
+    rpc.mockImplementation((name,args) => name === "wa_agent_context" ? {data:{source,sealed}} : base(name,args));
+    await ask("Und im Juni?");
+    const prompt = run.mock.lastCall![1].message;
+    expect(JSON.parse(prompt).birthdayTopic).toBe(true);
+    expect(prompt).not.toContain("PrivateExample");
+  } finally { loaded.mockRestore(); run.mockRestore(); }
 });
