@@ -321,7 +321,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     const sources = pending?.data ?? [];
     if (history?.error || pending?.error) throw new PlanningError("Context unavailable");
     const context = history?.data ? readContext(config, job.binding, auth, history.data) : undefined;
-    const step = conversational && !msg.context && !msg.forwarded && !msg.run && !msg.part &&
+    const step = process.env.ORDILO_SEMANTIC_TURNS === "0" && conversational && !msg.context && !msg.forwarded && !msg.run && !msg.part &&
       !msg.afterFile && !job.research_parent && !unlinkedFileQuestion && stepRequest(msg.text);
     const offered = context?.social?.firstStepDay;
     if (step && (step === "today" || offered)) {
@@ -335,7 +335,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       return { private: true, conversational: true, memoryRevision: currentProfile.personalRevision ?? undefined,
         contextRevision: currentProfile.contextRevision ?? undefined, ...await firstStep(reads, now) };
     }
-    if (shortAck && (sources.length > 0 || !context?.exchange)) return reply(buttonHint);
+    if (shortAck && (sources.length > 0 || (!context?.exchange && !offered))) return reply(buttonHint);
     if (conversational && !msg.part && !job.research_parent && /^(?:bitte )?(?:rückgängig|mach das rückgängig|undo)[.!]?$/iu.test(msg.text)) {
       if (!source.reply_to) return reply("Antworte mit „Rückgängig“ direkt auf meinen ursprünglichen Änderungsvorschlag.");
       if (!propose || !context?.undo || !history?.data) return stale;
@@ -461,6 +461,8 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
             ? lastWeek.day : undefined,
           previousList: shoppingCard ? "shopping" : undefined,
           allowFamilyDocuments: archiveEnabled(job.binding) && calendarReadEnabled(job.binding),
+          firstStepOffered: !!offered && !msg.context && !msg.forwarded && !msg.part && !msg.afterFile &&
+            !msg.run && !job.research_parent && !sources.length && offered===berlinDay(new Date(job.received_at)),
           allowRecall:currentProfile.allowRecall,
           previousPlan:!!quotedPlan || !!context && !msg.context && (context.planFocus
             ? context.planFocus.memory===currentProfile.contextRevision && !!currentProfile.activePlanEvents?.includes(context.planFocus.event)
@@ -477,7 +479,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           canRepeatField: !!focus?.field && focusMatch,
           allowFamilyFollowUp: !!focus && focusMatch,
           allowFamily: !job.research_parent && (!msg.context || !!focus) && profilesAllowed(job.binding, msg.to),
-          actor: auth.actor, received: job.received_at, text: steps[done.length], reads,
+          actor: auth.actor, received: job.received_at, text: steps[done.length], reads, voiceNote: transcribed,
           researchOnly: !!job.research_parent, originalRequest: job.research_parent ? msg.text : undefined, pendingTasks: sources.length, listedTasks: context?.countedTasks ?? context?.visible.length,
           calendar: calendarReadEnabled(job.binding)
             ? (from, through) => busyDays(client, auth.family, from, through) : undefined,
@@ -527,6 +529,17 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
             !msg.run && !msg.afterFile && !msg.part && !job.research_parent && reportedFact(msg.text))
           return { private:true, conversational:true, text:"Danke für die Info!",
             memoryRevision:currentProfile.personalRevision ?? undefined, contextRevision:currentProfile.contextRevision ?? undefined };
+        if (answer?.firstStep) {
+          if (!offered || sources.length || msg.context || msg.forwarded || msg.part || msg.afterFile ||
+              msg.run || job.research_parent || offered!==berlinDay(new Date(job.received_at))) return stale;
+          return { private:true, conversational:true, personalLookup:true,
+            memoryRevision:currentProfile.personalRevision ?? undefined,
+            contextRevision:currentProfile.contextRevision ?? undefined,
+            ...await firstStep(reads, new Date(job.received_at)) };
+        }
+        if(answer?.offerStep && answer.refs && !msg.context && !sources.length){
+          return {...answer, refs:{...answer.refs,social:{turn:"overwhelmed" as const,depth:1,firstStepDay:berlinDay(new Date(job.received_at))}}};
+        }
         if (answer?.privateQuery) return memoryStore(client,config,job,auth).retrieve(
           answer.privateQuery,msg.text,msg.to,currentProfile.revision,
           quotedPlan ? { focus: quotedPlan, hints: false } :
@@ -756,7 +769,8 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       const known = await memoryStore(client, config, job, auth).about(name, msg.to);
       if (known) return known;
     }
-    const social = enabled && !msg.context && !job.research_parent && socialTurn(msg.text);
+    const social = enabled && (!conversational || process.env.ORDILO_SEMANTIC_TURNS === "0") &&
+      !msg.context && !job.research_parent && socialTurn(msg.text);
     if (social) {
       const prefs=await memoryStore(client,config,job,auth).preferences();
       if (!conversational || !auth.scopes.includes("tasks.read") || msg.part || msg.forwarded || msg.afterFile || msg.run)
@@ -801,7 +815,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       } catch (error) {
         if (!(error instanceof PlanningError)) throw error;
         if (monthly) await releaseMonthlyUsage(quota, client);
-        return reply("Ich konnte deine Nachricht gerade nicht verstehen. Bitte versuch es später noch einmal.");
+        return { ...reply("Ich konnte deine Nachricht gerade nicht verstehen. Bitte versuch es später noch einmal."), personalLookup: true };
       }
     }
     const requests = await understand(auth.actor, job.received_at, msg.text, previous).catch(() => null);

@@ -11,7 +11,7 @@ import { webTool } from "./research";
 import { holidayIntent, holidayRequest, researchHamburg } from "./school-holidays";
 import { researchEvidence, supportedFigures } from "./research-plan";
 import { travelTime } from "./travel-time";
-import { voice } from "./voice";
+import { character, referenceDate, voice } from "./voice";
 import type { Exchange } from "./contracts";
 
 const dates = z.strictObject({ from: z.iso.date(), through: z.iso.date() });
@@ -43,6 +43,8 @@ export type ProactiveCommandDecision =
   | { kind: "nudges"; enabled: boolean }
   | { kind: "status" };
 type Input = {
+  voiceNote?: boolean;
+  firstStepOffered?: boolean;
   actor: string; received: string; text: string; profile: Profile;
   canRepeatField?: boolean;
   allowRecall?:boolean;
@@ -295,6 +297,14 @@ export async function converse(input: Input) {
     action: draft.action, title: masked(draft.title), day: draft.day, start: draft.start, end: draft.end,
   };
   const decision = timing ? { kind: "answer" as const, text: timing } : await runLoop(actor, {
+    conversation: input.researchOnly || input.isolated ? undefined : {
+      style: character(preferences) + "\n" + referenceDate(received),
+      current: masked(text), previous, earlier, voice: input.voiceNote,
+      language: previous || earlier ? history?.language : undefined,
+      hasPrivateContext: !!(hasSubject || previousCalendarDay || input.previousPlan || input.previousList ||
+        input.previousMealDay || input.birthdayTopic || input.briefingTopic || input.listedTasks),
+      pending: !!(calendarDraft || input.pendingTasks), firstStepOffered:input.firstStepOffered,
+    },
     allowRecall,
     allowPastime:!!input.allowPastime && !input.isolated && !!revision,
     allowFamilyDetails:input.allowFamilyDetails,allowFamilySource:input.allowFamilySource,
@@ -363,6 +373,11 @@ Wenn die letzte Ferienauskunft in den Kalender soll, nutze direkt holidayProposa
   if (inconsistent) return {private:true,text:"Der Stand hat sich gerade geändert. Frag mich bitte noch einmal."};
   if (input.researchOnly && (!sources.size || decision.kind !== "answer")) {
     return { private: true, text: searchFallback || "Ich konnte dafür keine verlässlichen öffentlichen Informationen finden." };
+  }
+  if (decision.kind==="firstStep") {
+    if(!input.firstStepOffered || input.isolated || input.researchOnly || input.pendingTasks)
+      throw Error("Unexpected first step");
+    return { firstStep:true as const };
   }
   if (decision.kind==="recallPrivate") {
     if (!allowRecall) throw Error("Unexpected recall");
@@ -438,13 +453,13 @@ Wenn die letzte Ferienauskunft in den Kalender soll, nutze direkt holidayProposa
     return { reminderStatus: true as const };
   }
   if (decision.kind === "reminder") return { reminderOffer: decision.reminder };
-  if (searchFallback && !sources.size) return { private: true, text: searchFallback };
+  if (searchFallback && !sources.size) return { private: true, personalLookup: true, text: searchFallback };
   const clean = decision.text
     .replace(/(?:^|\n)\s*(?:\*{0,2}Quellen?(?:angaben)?\*{0,2}[ \t]*(?::|\n|$)|Im Browser gelesen (?:\(API |·))[\s\S]*$/i, "")
     .replace(/[ \t]*\(Quellen?(?:angaben)?:[^()\n]*\)/gi, "")
     .replace(/[ \t]*\[\d{1,3}\](?:\(https?:\/\/[^\s)]+\))?(?=[.,!? \n\[]|$)/g, "")
     .trim();
-  if (!clean || /https?:|www\./i.test(clean)) return { private: true, text: "Den Link konnte ich gerade nicht prüfen." };
+  if (!clean || /https?:|www\./i.test(clean)) return { private: true, personalLookup: true, text: "Den Link konnte ich gerade nicht prüfen." };
   const answer = clean.replace(/\*\*([^*\n]+)\*\*/g, "$1");
   if (input.researchOnly && !supportedFigures(answer, evidence)) {
     return { private: true, text: "Die Angaben konnte ich nicht sicher prüfen. Ich lasse den Punkt lieber offen." };
@@ -461,11 +476,18 @@ Wenn die letzte Ferienauskunft in den Kalender soll, nutze direkt holidayProposa
     refs.exchange.received = new Date(received).toISOString();
   }
   if (periods.size === 1 && !sources.size) refs.exchange.holiday = periods.get(publicPeriod);
+  if (decision.language) refs.exchange.language = decision.language;
+  // A social aside should not evict real conversational content or make an
+  // old permission, date or action current again.
+  if(decision.acknowledge && history?.received && previous && !history.holiday && !history.calendarDay)
+    refs.exchange = history;
   return { private: true, text: answer, memoryRevision: (input.profile.personalRevision === undefined ? revision : input.profile.personalRevision) ?? undefined,
     contextRevision: windowRevision ?? undefined,
     familyRevision: familyContextRead ? familyContextRevision : undefined,
     familyMemoryRevision: familyContextRead ? familyContextMemRevision : undefined,
     weekVersion, expires:weekVersion ? new Date(Date.now()+120000).toISOString() : undefined,
     conversational: true, calendarRead, fileSearch: usage.documentRead || undefined,
-    refs: input.isolated ? undefined : refs };
+    offerStep: decision.offer,
+    personalLookup: decision.retention && decision.retention !== "eligible" ? true : undefined,
+    refs: input.isolated || decision.retention === "once" ? undefined : refs };
 }

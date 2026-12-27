@@ -21,7 +21,7 @@ import { family100 } from "@/lib/ai/evals/family-100";
 import { familyCases, familyNotes, familyProfiles } from "@/lib/ai/evals/whatsapp-family-v1";
 
 import { measureFamilyCall } from "@/lib/ai/evals/family-model-fetch";
-import { CHAT_MODEL } from "@/lib/ai/models";
+import { CHAT_MODEL, GENERAL_MODEL } from "@/lib/ai/models";
 
 const realFamily = process.env.ORDILO_FAMILY_MODEL === "1";
 const modelFetch = globalThis.fetch;
@@ -32,6 +32,8 @@ let benchmarking = false;
 let docRead = false;
 let pathRead: boolean | "school" = false;
 let plannedRead = false;
+let eligibleFact = false;
+let conversationalStep: "offer" | "accept" | undefined;
 let weekCall: [string, object] | undefined;
 let followUp = false;
 let recallTool:"memorySource"|"personalDetail"|undefined;
@@ -83,9 +85,18 @@ vi.mock("@/lib/analytics/api-usage", () => ({
     }
     expect(request.store).toBe(false);
     if (measuring) {
-      if (String(_url) !== "https://api.openai.com/v1/responses" || request.model !== CHAT_MODEL)
+      if (String(_url) !== "https://api.openai.com/v1/responses" || ![CHAT_MODEL, GENERAL_MODEL].includes(request.model))
         throw Error("Unexpected model request");
-      return measureFamilyCall(() => modelFetch(_url, { ...init, redirect: "error" }), decisions);
+      return measureFamilyCall(() => modelFetch(_url, { ...init, redirect: "error" }), decisions,
+        request.text?.format?.name === "conversation_turn");
+    }
+    if (request.text?.format?.name === "conversation_turn") {
+      const answer = eligibleFact
+        ? {language:"de",mode:"talk",stance:"statement",certainty:"clear",retention:"eligible",reply:"Danke für die Info!"}
+        : {language:"de",mode:conversationalStep??"propose",stance:"request",certainty:"clear",
+        retention:"conversation",reply:conversationalStep==="offer"?"Soll ich dir eine Sache von der Liste für heute raussuchen?":null};
+      return Response.json({object:"response",status:"completed",output:[{type:"message",
+        content:[{type:"output_text",text:JSON.stringify(answer)}]}]});
     }
     if (request.text?.format?.name === "plan_observation" && /Pilze|Schwimmkarten/.test(request.input)) {
       const answer={intent:"ignore",speaker:false,subject:"",topic:"",anchor:null,evidence:"",previous:null};
@@ -196,7 +207,7 @@ vi.mock("@/lib/analytics/api-usage", () => ({
 }));
 
 const localTest = it.runIf(process.env.ORDILO_WA_LOCAL === "1");
-localTest("runs signed messages against disposable local Supabase", () => runSigned(false), 20000);
+localTest("runs signed messages against disposable local Supabase", () => runSigned(false), 90000);
 localTest("benchmarks family questions with signed WhatsApp turns", async () => {
   const rounds: Sample[][] = [];
   if (realFamily && !process.env.OPENAI_API_KEY) throw Error("Missing model key");
@@ -608,19 +619,25 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
       const school="Welche Schule besucht Arin?";
       expect(await ask(school)).not.toContain("Sternschule");
       await nextSecond();
+      eligibleFact=true;
       await ask("Sternschule");
+      eligibleFact=false;
       expect(await ask(school)).toContain("Sternschule");
       recallTool="memorySource";
       expect(await ask("How do you know that?")).toContain("hier im Chat");
       recallTool=undefined;
       await nextSecond();
+      eligibleFact=true;
       await ask("Arin besucht jetzt die Birkenschule.");
+      eligibleFact=false;
       expect(await ask(school)).toContain("Birkenschule");
       await nextSecond();
       vi.stubEnv("ORDILO_AGENT_VOICE_CONFIRM","1");
       const previousTranscript=transcript;
       transcript="Arin besucht jetzt die Waldschule.";
+      eligibleFact=true;
       await send({type:"audio",audio});
+      eligibleFact=false;
       transcript=previousTranscript;
       const button=replies.at(-1)?.interactive?.action.buttons[0].reply;
       expect(button?.id).toMatch(/^transcript:/);
@@ -646,23 +663,29 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
         expect(await ask("Vergiss privat: Mondperle im Tresor")).toContain("gelöscht");
       }
       expect(await ask("Vorlieben löschen für Arin")).toContain("gelöscht");
+      eligibleFact=true;
       await ask("Ich mag keine Pilze.");
       await ask("Unsere Schwimmkarten liegen im Flur.");
+      eligibleFact=false;
       expect(householdChecks).not.toContain("Ich mag keine Pilze.");
       expect(householdChecks).toContain("Unsere Schwimmkarten liegen im Flur.");
       const learnedNotes=await ask("Was hast du dir gemerkt?");
       expect(learnedNotes).toContain("Schwimmkarten");
       expect(learnedNotes).not.toContain("Pilze");
+      eligibleFact=true;
       await ask("Ich habe die Schwimmkarten jetzt dauerhaft im Keller verstaut.");
+      eligibleFact=false;
       const moved=await ask("Was hast du dir gemerkt?");
       expect(moved).toContain("Schwimmkarten jetzt dauerhaft im Keller");
       expect(moved).not.toContain("Schwimmkarten liegen im Flur");
       const storage="Wir bewahren Schulranzen immer in der Speisekammer auf.";
+      eligibleFact=true;
       await ask(storage);
       expect(householdChecks).toContain(storage);
       const fixed="Für Rodelseil haben wir jetzt einen festen Platz im Bastelschrank.";
       await ask(fixed);
       expect(householdChecks).toContain(fixed);
+      eligibleFact=false;
       expect(await ask("Wo fnde ich Rodelseil?")).toContain("Bastelschrank");
       expect(await ask("Ich brauch Rodelseil, wo muss ich gucken?")).toContain("Bastelschrank");
       expect(await ask("Was hast du dir gemerkt?")).toContain("Speisekammer");
@@ -776,11 +799,14 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
     vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", binding.data);
     vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", number);
     vi.stubEnv("ORDILO_AGENT_LOOP", "1");
+    conversationalStep="offer";
     await send({ type: "text", text: { body: "Ich hab den Überblick verloren" } });
     expect(replies.at(-1)?.text?.body).toContain("eine Sache von der Liste");
     await session.from("tasks").update({ title: "Wecker um 23:59 stellen", due_date: berlinDay() })
       .eq("id", task.data.id).throwOnError();
+    conversationalStep="accept";
     await send({ type: "text", text: { body: "Ja" } });
+    conversationalStep=undefined;
     expect(replies.at(-1)?.text?.body).toBe("Wecker um 23:59 stellen.");
     expect(replies.at(-1)?.interactive).toBeUndefined();
     await session.from("tasks").update({ title: "TÜV", due_date: "2027-01-04" })

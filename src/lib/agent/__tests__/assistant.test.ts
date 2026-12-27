@@ -12,6 +12,14 @@ const profile = { preferences: { home: "Hamburg", short: true, emojis: false }, 
 const reads = { list: vi.fn(async () => ({ tasks: day, nextOffset: null })), get: vi.fn() };
 const signal = new AbortController().signal;
 
+it("anchors tool-free conversations to the incoming Berlin day", async () => {
+  vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+    expect(input.conversation?.style).toContain("2027-07-01 in der Zeitzone Europe/Berlin");
+    return { kind: "answer", text: "Two days." };
+  });
+  await converse({ actor:"actor", received:"2027-06-30T22:05:00Z", text:"How long until July 3?", profile, reads });
+});
+
 it.each([["Trag die bitte ein", 2027], ["Trag die bitte für 2028 ein", 2028]] as const)(
   "passes the requested year to the fresh holiday lookup for %s", async (text, year) => {
     vi.mocked(runLoop).mockResolvedValueOnce({ kind: "holidayProposal" });

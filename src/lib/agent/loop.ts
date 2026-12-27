@@ -1,3 +1,4 @@
+import { resolveTurn, canPropose, type ConversationInput } from "./turn";
 import { groceriesInput, mealInput, requestInput, absenceInput, type HouseholdTool } from "./household-tools";
 import {privateQuery,type PrivateQuery} from "./plan-search";
 import {detailRead,type DetailRead} from "./recall";
@@ -62,6 +63,7 @@ export type ReadTool = {
   read: (args: unknown, signal: AbortSignal) => Promise<unknown>;
 };
 export type LoopInput = {
+  conversation?: ConversationInput;
   instructions: string;
   message: string;
   researchOnly?: boolean;
@@ -83,7 +85,7 @@ export type LoopInput = {
   allowProactive?: boolean;
   reads: Record<string, ReadTool>;
 };
-export type Decision = HouseholdTool | {kind:"recallPrivate";query:PrivateQuery} | {kind:"memorySource"} | {kind:"personalDetail";query:DetailRead} | { kind: "familyReference"; query: z.infer<typeof familyReference> } | { kind: "familySummary"; query: z.infer<typeof familySummary> } | { kind: "familyDocument"; query: z.infer<typeof familyDocument> } | { kind: "familyPath"; query: z.infer<typeof familyPath> } | { kind: "familyFollowUp"; field: z.infer<typeof followFamily>["field"] } | { kind: "family"; intent: FamilyIntent } | { kind: "answer"; text: string; draft?: true } | { kind: "reminderStatus" } | { kind: "tasks" } | { kind: "holidayProposal" } | { kind: "calendarRevision"; patch: z.infer<typeof calendarRevision> } | { kind: "calendarProposal"; proposal: CalendarProposal } | { kind: "proactiveSetting"; setting: ProactiveSetting } | { kind: "reminder"; reminder: z.infer<typeof reminder> };
+export type Decision = HouseholdTool | {kind:"firstStep"} | {kind:"recallPrivate";query:PrivateQuery} | {kind:"memorySource"} | {kind:"personalDetail";query:DetailRead} | { kind: "familyReference"; query: z.infer<typeof familyReference> } | { kind: "familySummary"; query: z.infer<typeof familySummary> } | { kind: "familyDocument"; query: z.infer<typeof familyDocument> } | { kind: "familyPath"; query: z.infer<typeof familyPath> } | { kind: "familyFollowUp"; field: z.infer<typeof followFamily>["field"] } | { kind: "family"; intent: FamilyIntent } | { kind: "answer"; text: string; draft?: true; offer?:boolean; acknowledge?:boolean; language?:string; retention?:"once"|"conversation"|"eligible" } | { kind: "reminderStatus" } | { kind: "tasks" } | { kind: "holidayProposal" } | { kind: "calendarRevision"; patch: z.infer<typeof calendarRevision> } | { kind: "calendarProposal"; proposal: CalendarProposal } | { kind: "proactiveSetting"; setting: ProactiveSetting } | { kind: "reminder"; reminder: z.infer<typeof reminder> };
 
 // Only trusted server code registers tools. No user or model input selects
 // credentials, an actor, a channel, or a destination for a write.
@@ -309,6 +311,23 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
 
 export function runLoop(actor: string, input: LoopInput) {
   const provider = createOpenAI({ fetch: meteredOpenAIFetch });
-  return withUsageScope({ userId: actor, operation: "chat" }, () =>
-    decide(provider.responses(CHAT_MODEL), input, AbortSignal.timeout(input.reads.openSource ? 65000 : 18000)));
+  const conversation = input.conversation && !input.researchOnly && process.env.ORDILO_SEMANTIC_TURNS !== "0"
+    ? input.conversation : undefined;
+  const signal = AbortSignal.timeout(input.reads.openSource ? 65000 : conversation ? 30000 : 18000);
+  const generate = (scoped: LoopInput) => decide(provider.responses(CHAT_MODEL), scoped, signal);
+  return withUsageScope({ userId: actor, operation: "chat" }, () => {
+    if (!conversation) return generate(input);
+    return resolveTurn(conversation, signal, turn => {
+      const writable = canPropose(turn);
+      return generate({
+        ...input,
+        instructions: input.instructions + "\nReply in " + turn.language + ". Current stance: " + turn.stance +
+          (writable ? ". Only propose the explicit change." : ". Read only. No changes, requests, subscriptions or offers."),
+        allowReminder: writable && input.allowReminder,
+        allowHolidayProposal: writable && input.allowHolidayProposal,
+        allowCalendarProposal: writable && input.allowCalendarProposal,
+        allowCalendarRevision: writable && input.allowCalendarRevision,
+      });
+    });
+  });
 }

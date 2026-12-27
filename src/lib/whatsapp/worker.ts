@@ -473,7 +473,7 @@ async function processJob(client: Backend, config: Config, job: Job) {
         } catch { console.warn("whatsapp.learning_stage_failed"); }
       }
       const original=response;
-      if (auth && job.binding && !job.research_parent && learningFeatureEnabled(job.binding)) {
+      if (auth && job.binding && !job.research_parent && !response.personalLookup && learningFeatureEnabled(job.binding)) {
         try {
           const proposed = {...response};
           let timer: ReturnType<typeof setTimeout> | undefined;

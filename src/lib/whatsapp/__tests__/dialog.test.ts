@@ -140,7 +140,8 @@ function enableConversationPilot() {
   vi.stubEnv("ORDILO_AGENT_LOOP", "1");
 }
 
-it("handles simple greetings locally without charging a planning turn", async () => {
+it("keeps local greetings available in rollback mode", async () => {
+  vi.stubEnv("ORDILO_SEMANTIC_TURNS","0");
   enableConversationPilot();
   const first=await text("Hey");
   expect(first?.text).toBe("Hey! Was kann ich dir heute abnehmen?");
@@ -154,6 +155,7 @@ it("handles simple greetings locally without charging a planning turn", async ()
 });
 
 async function offerStep(pending: string[] = []) {
+  vi.stubEnv("ORDILO_SEMANTIC_TURNS","0");
   enableConversationPilot();
   const offer = await text("Ich hab gerade den Überblick verloren.");
   expect(offer?.text).toBe("Soll ich dir eine Sache von der Liste für heute raussuchen?");
@@ -227,7 +229,8 @@ it("does not apply an offer to a different Berlin day or quoted message", async 
   await dialog(client, config, job, auth, { ...msg, context: "quote" });
   expect(calls()).not.toContain("channel_tasks");
 });
-it("answers a direct question without requiring an offer", async () => {
+it("answers a direct question without requiring an offer in rollback mode", async () => {
+  vi.stubEnv("ORDILO_SEMANTIC_TURNS","0");
   enableConversationPilot();
   expect((await text("Welche Aufgabe soll ich heute zuerst machen?"))?.text).toContain("nichts mehr");
   expect(calls()).toContain("channel_tasks");
@@ -414,7 +417,10 @@ it("never guesses which task to undo", async () => {
 it("keeps a casual plan across thanks and an unrelated exchange without an explicit save", async () => {
   enableConversationPilot();
   const loop = await import("@/lib/agent/loop");
-  const run = vi.spyOn(loop,"runLoop").mockResolvedValue({kind:"answer", text:"Klingt gut."});
+  const run = vi.spyOn(loop,"runLoop")
+    .mockResolvedValueOnce({kind:"answer", text:"Klingt gut."})
+    .mockResolvedValueOnce({kind:"answer", text:"Gerne.", acknowledge:true})
+    .mockResolvedValue({kind:"answer", text:"Sieben."});
   let prior: ReturnType<typeof storeContext> | undefined;
   const rpcImpl = rpc.getMockImplementation()!;
   rpc.mockImplementation((name,args) => name==="wa_agent_context" && prior ?
@@ -778,5 +784,52 @@ it("continues an encrypted calendar preview across a natural language title chan
     expect(result?.buttons?.[0].id).not.toEqual(initial?.buttons?.[0].id);
     expect(rpc.mock.calls.filter(([name]) => name === "wa_calendar").map(([, args]) => args.operation))
       .toEqual(["prepare", "followup", "revise"]);
+  } finally { run.mockRestore(); }
+});
+
+it("carries a freely phrased offer across languages without a write or an invented task",async()=>{
+  enableConversationPilot();
+  const loop=await import("@/lib/agent/loop");
+  const run=vi.spyOn(loop,"runLoop")
+    .mockResolvedValueOnce({kind:"answer",offer:true,text:"On choisit une seule chose pour aujourd’hui ?",language:"fr",retention:"conversation"})
+    .mockResolvedValueOnce({kind:"firstStep"});
+  try{
+    const first=await text("J'ai la tête sous l'eau, je commence par quoi ?");
+    expect(first?.refs?.social?.firstStepDay).toBe("2026-12-16");
+    expect(first?.refs?.exchange?.language).toBe("fr");
+    expect(first?.personalLookup).toBe(true);
+    expect(calls()).not.toContain("channel_tasks");
+    const sealed=storeContext(config,job.binding,job.event_key,auth,first!.refs!);
+    const base=rpc.getMockImplementation()!;
+    rpc.mockImplementation((name,args)=>name==="wa_agent_context"?{data:{source:job.event_key,sealed}}:base(name,args));
+    await text("Dale, una sola");
+    expect(run.mock.calls.at(-1)?.[1].conversation).toMatchObject({firstStepOffered:true,language:"fr"});
+    expect(calls()).toContain("channel_tasks");
+    expect(calls()).not.toContain("wa_prepare");
+  }finally{run.mockRestore()}
+});
+
+it("keeps a temporary turn out of conversation, proactive prompts and automatic learning",async()=>{
+  enableConversationPilot();
+  const loop=await import("@/lib/agent/loop");
+  const run=vi.spyOn(loop,"runLoop").mockResolvedValue({kind:"answer",text:"Entendo.",language:"pt",retention:"once"});
+  try{
+    const response=await text("Só entre nós por enquanto. Estou com medo.");
+    expect(response?.text).toBe("Entendo.");
+    expect(response?.refs).toBeUndefined();
+    expect(response?.personalLookup).toBe(true);
+    expect(calls()).not.toContain("wa_prepare");
+  }finally{run.mockRestore()}
+});
+
+it("does not offer an uninterpreted turn to automatic learning", async () => {
+  enableConversationPilot();
+  const loop = await import("@/lib/agent/loop");
+  const run = vi.spyOn(loop, "runLoop").mockRejectedValue(new Error("Incomplete interpretation"));
+  try {
+    const response = await text("Just for now, this stays between us.");
+    expect(response?.personalLookup).toBe(true);
+    expect(response?.refs).toBeUndefined();
+    expect(calls()).not.toContain("wa_prepare");
   } finally { run.mockRestore(); }
 });
