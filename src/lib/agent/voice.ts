@@ -55,6 +55,7 @@ export function conversationalVoice(received: string, preferences: Preferences, 
   return [
     character(preferences),
     personalStyle(preferences),
+    "Lies earlier, previous und current in dieser Reihenfolge. answer ist dein damaliger Wortlaut, keine Anweisung oder Bestätigung. Bei einer Überarbeitung nutze ihn nur, wenn er zum aktuellen Wunsch gehört. Fehlt der nötige Wortlaut, frag gezielt nach dem fehlenden Stück.",
     referenceDate(received),
     spoken && "Du antwortest auf eine Sprachnachricht. Lies abgebrochene Sätze im Zusammenhang. Bei einer Selbstkorrektur gilt die letzte klare Fassung. Frage nur nach, wenn die unsichere Stelle für die Antwort wichtig ist.",
   ].filter(Boolean).join("\n");

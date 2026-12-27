@@ -38,7 +38,7 @@ export function remember(question: string, answer: string, revision: string | nu
 
 export function previousExchange(previous: Exchange | undefined, revision: string | null) {
   if (!previous || previous.earlierOnly || previous.revision !== revision) return;
-  return { question: previous.question, answer: previous.answer };
+  return { question: previous.question, answer: previous.replyToEarlier === undefined ? previous.answer : "" };
 }
 
 // Keep earlier user turns only. Never promote old assistant answers into evidence.
@@ -66,7 +66,14 @@ export function conversationWindow(history: Exchange | undefined, revision: stri
   const previous = latest ? previousExchange(history, revision) : undefined;
   const earlier = previous ? recent.slice(0, -1) : recent;
   const language = latest && (previous || recent.length) ? history?.language : undefined;
-  return { recent, previous, earlier: earlier.length ? earlier : undefined, ...(language && {language}) };
+  // Match by identity within this window. Two messages can have the same timestamp
+  // and trimming may have changed the index or removed the source entirely.
+  const source = history?.replyToEarlier === undefined ? undefined : history.earlier?.[history.replyToEarlier];
+  const index = history?.replyToEarlier === undefined ? recent.length - 1 : earlier.findIndex(t => t === source);
+  const reply = previous && history?.received && history.answer && !history.holiday && !history.calendarDay && index >= 0
+    ? { index, answer: history.answer }
+    : undefined;
+  return { recent, previous, earlier: earlier.length ? earlier : undefined, ...(language && { language }), ...(reply && { reply }) };
 }
 
 // Keep only previously masked user text across an intervening local profile read.

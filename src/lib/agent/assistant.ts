@@ -84,7 +84,7 @@ export async function converse(input: Input) {
   const { actor, received, text, profile: { preferences, revision, contextRevision } } = input;
   const windowRevision = contextRevision !== undefined ? contextRevision : revision;
   const history = input.researchOnly || input.isolated ? undefined : input.previous;
-  const { recent, previous, earlier, language } = conversationWindow(history, windowRevision, received);
+  const { recent, previous, earlier, language, reply } = conversationWindow(history, windowRevision, received);
   const allowRecall=!!input.allowRecall && !!revision && !input.researchOnly && !input.isolated;
   const tasks = taskTools(input.reads, true);
   let deadlinesRead = false;
@@ -309,7 +309,9 @@ export async function converse(input: Input) {
   const decision = timing ? { kind: "answer" as const, text: timing } : await runLoop(actor, {
     conversation: input.researchOnly || input.isolated ? undefined : {
       style: conversationalVoice(received, preferences, input.voiceNote),
-      current: masked(text), previous, earlier, voice: input.voiceNote, fragments: input.fragmentCount,
+      current: masked(text), previous, voice: input.voiceNote, fragments: input.fragmentCount,
+      // Only the tool-free conversation can revisit a text after a reaction.
+      earlier: earlier?.map((turn, i) => reply?.index === i ? { ...turn, answer: reply.answer } : turn),
       language,
       rideQuestion, hasPrivateContext: !!(rideQuestion || hasSubject || previousCalendarDay || input.previousPlan || input.previousList ||
         input.previousMealDay || input.birthdayTopic || input.briefingTopic || input.listedTasks),
@@ -500,8 +502,12 @@ Wenn die letzte Ferienauskunft in den Kalender soll, nutze direkt holidayProposa
   if (decision.language) refs.exchange.language = decision.language;
   // A social aside should not evict real conversational content or make an
   // old permission, date or action current again.
-  if(decision.acknowledge && history?.received && previous && !history.holiday && !history.calendarDay)
-    refs.exchange = history;
+  if (decision.acknowledge && history?.received && previous && !history.holiday && !history.calendarDay)
+    refs.exchange = { ...history, language: decision.language ?? history.language };
+  if (decision.reaction && reply && !protectedRead && !sources.size) {
+    refs.exchange.answer = reply.answer;
+    refs.exchange.replyToEarlier = reply.index;
+  }
   return { private: true, text: answer, memoryRevision: (input.profile.personalRevision === undefined ? revision : input.profile.personalRevision) ?? undefined,
     contextRevision: windowRevision ?? undefined,
     familyRevision: familyContextRead ? familyContextRevision : undefined,
