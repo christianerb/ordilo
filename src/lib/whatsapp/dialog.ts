@@ -17,7 +17,7 @@ import type { Inbound, Reply } from "./messages";
 import { calendarReadEnabled, conversationalPilot, learningFeatureEnabled, proactiveFeatureEnabled, webSearchEnabled, whatsappPilot } from "@/lib/agent/capabilities";
 import { protectedNames } from "@/lib/agent/research";
 import { PlanningError, runAgentTurn } from "@/lib/agent/run";
-import type { Intent, revisionPatch } from "@/lib/agent/contracts";
+import type { Intent, revisionPatch, TaskAccess } from "@/lib/agent/contracts";
 import { proposalText, savedText } from "@/lib/agent/task-copy";
 import { loadFamily, loadTaskAssignees, profilesAllowed } from "./family";
 import { resolveFamilyAssignee } from "@/lib/agent/family-names";
@@ -428,6 +428,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     const canProposeCalendar = calendarWrites(job.binding, msg.to, auth.scopes) &&
       !job.research_parent && !msg.part && !msg.afterFile;
     const editingCalendar = context?.calendarDraft && canProposeCalendar && !msg.forwarded && !msg.run;
+    let taskAccess: TaskAccess | undefined;
     if (chat && (!msg.context || context?.exchange || focus || quotedPlan || shoppingCard || editingCalendar)) {
       try {
         const { converse } = await import("@/lib/agent/assistant");
@@ -651,13 +652,14 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           if (!safe) return reply("Woran und wann soll ich dich erinnern? Ich kann nur einfache Alltagserinnerungen übernehmen.");
           return offerReminder(client, config, job, msg.to, answer.reminderOffer);
         }
-        if (answer) return answer;
+        if (answer?.taskAccess) taskAccess = answer.taskAccess;
+        else if (answer) return answer;
       } catch {
         throw new PlanningError("Conversation unavailable");
       }
     }
     const result = await runAgentTurn({
-      pendingCount: sources.length, text: msg.text, received: job.received_at,
+      taskAccess, pendingCount: sources.length, text: msg.text, received: job.received_at,
       context: context?.familyFocus || context?.planFocus || context?.exchange || context?.draftTitle ? undefined : context, quoted: !!msg.context, part: msg.part, scopes: auth.scopes,
     }, {
       plan: async input => standalone ? [quick.intent] : planTurn(auth.actor, input, quick?.kind === "planCreate"),

@@ -291,6 +291,21 @@ it("puts pending context into the interpretation without treating a typed reply 
   } finally { run.mockRestore(); }
 });
 
+it.each([false, true])("carries proposal permission %s across the task handoff", async propose => {
+  enableConversationPilot();
+  const loop = await import("@/lib/agent/loop");
+  const run = vi.spyOn(loop, "runLoop").mockResolvedValue({
+    kind: "tasks", access: { language: "pt", propose },
+  });
+  vi.mocked(understand).mockResolvedValueOnce([{ ...list, action: "create", title: "Ler", due: tomorrow }]);
+  try {
+    await text("Quanto à leitura de amanhã…");
+    expect(calls().includes("wa_prepare")).toBe(propose);
+    expect(calls()).not.toContain("wa_decide");
+    expect(calls()).not.toContain("wa_split");
+  } finally { run.mockRestore(); }
+});
+
 it("only runs a conversation for the bound recipient after the normal reservation", async () => {
   enableConversationPilot();
   const loop = await import("@/lib/agent/loop");
