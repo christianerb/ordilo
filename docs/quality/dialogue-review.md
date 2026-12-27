@@ -12,7 +12,7 @@ Für die Sprachqualität vergleichen Menschen zwei Antworten auf denselben Verla
 
 ## Modellvergleich mit Kostenlimit nach Anzahl der Anfragen
 
-Für einen echten Lauf müssen `OPENAI_API_KEY` und die beiden Grenzen bewusst gesetzt sein. Jeder Haushalt braucht mindestens zehn Antworten. Weitere Aufrufe für Werkzeuge, eine vertiefte Antwort oder eine Wiederholung zählen einzeln. Der Test begrenzt die Zahl der Anfragen, keinen Geldbetrag. Vorab Modellpreise und Budget prüfen.
+Für einen echten Lauf müssen `OPENAI_API_KEY` (ersatzweise `OpenAIKey`) und die beiden Grenzen bewusst gesetzt sein. Jeder Haushalt braucht mindestens zehn Antworten. Weitere Aufrufe für Werkzeuge, eine vertiefte Antwort oder eine Wiederholung zählen einzeln. Der Test begrenzt die Zahl der Anfragen, keinen Geldbetrag. Vorab Modellpreise und Budget prüfen.
 
 ```sh
 ORDILO_DIALOGUE_CASES=32 ORDILO_DIALOGUE_REQUESTS=640 npm run eval:dialogue:live
@@ -49,3 +49,16 @@ ORDILO_DIALOGUE_SUITE=range ORDILO_DIALOGUE_CASES=32 ORDILO_DIALOGUE_REQUESTS=64
 ```
 
 Der Probelauf erzeugt alle 32 Karten ohne Modellaufrufe. Der zweite Befehl erzeugt Kosten und benötigt einen freigegebenen Modellzugang. Die Obergrenze gilt für beide Varianten zusammen. Die Auswertung läuft wie oben beschrieben. Die Datei `metrics.json` nennt die Testreihe. Ergebnisse der beiden Reihen getrennt ausweisen.
+
+## Gezielte Stichprobe mit wenigen Anfragen
+
+Mit `ORDILO_DIALOGUE_PICK` wählst du vor dem Lauf ganze Gespräche aus. Die Anzahl verschiedener Kennungen muss bei einem echten Lauf zu `ORDILO_DIALOGUE_CASES` passen. Bei `range` ist die Kennung das Sprachkürzel aus `dialogue-range.ts`. Diese Auswahl prüft die Überarbeitung nach einer persönlichen Reaktion, den Wechsel zwischen Schwedisch und Englisch und die Rückkehr zu einer Einladung nach einer Zwischenfrage.
+
+```sh
+ORDILO_DIALOGUE_SUITE=range ORDILO_DIALOGUE_PICK=de,sv,tr npm run eval:dialogue:demo
+ORDILO_DIALOGUE_SUITE=range ORDILO_DIALOGUE_PICK=de,sv,tr ORDILO_DIALOGUE_CASES=3 ORDILO_DIALOGUE_REQUESTS=40 npm run eval:dialogue:live
+```
+
+Bei `continuity` besteht die Kennung aus Ausgangssprache, Haushaltsnummer von 0 bis 15 und Variante. Gerade Nummern haben die Variante `normal`, ungerade die Variante `switch`. So lässt sich zum Beispiel mit `ORDILO_DIALOGUE_PICK=en-1-switch,ja-0-normal` direkt ein Wechsel von Englisch zu Französisch neben einem japanischen Gespräch prüfen. Ohne Auswahl bleibt die ursprüngliche Reihenfolge erhalten.
+
+Eine Bindung als Netzwerk-Secret braucht Zugriff auf `api.openai.com`. Beide Varianten teilen sich die Grenze **pro Lauf**. Die drei Gespräche brauchen mindestens 30 Anfragen. Die restlichen zehn können für vertiefte Antworten, Werkzeuge oder Wiederholungen nötig sein. In `metrics.json` steht die Anzahl pro Schritt und insgesamt. Vor einem weiteren Lauf bereits verbrauchte Anfragen vom freigegebenen Budget abziehen. Eine gezielte Stichprobe zeigt einzelne Schwächen. Sie erlaubt keine Aussage zur Qualität in allen Sprachen.
