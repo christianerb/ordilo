@@ -76,13 +76,13 @@ it("uses server-controlled capabilities for a definitive request and rejects an 
   };
   const request = { ...inline, mode: "propose", reply: null, stance: "request" };
   create.mockResolvedValueOnce(ok(request)).mockResolvedValueOnce(ok({ ...request, certainty: "ambiguous" }));
-  expect(await resolveTurn(input, signal, async () => decision)).toEqual(decision);
+  expect(await resolveTurn(input, signal, async () => decision)).toEqual({...decision,language:inline.language});
   await expect(resolveTurn(input, signal, async () => decision)).rejects.toThrow("Inconsistent");
 });
 it("does not suppress a status lookup just because it is a question", async () => {
   const decision: Decision = { kind: "groceries", input: { action: "list", items: [] } };
   create.mockResolvedValueOnce(ok({ ...inline, reply: null, mode: "lookup", stance: "question" }));
-  expect(await resolveTurn(input, signal, async () => decision)).toEqual(decision);
+  expect(await resolveTurn(input, signal, async () => decision)).toEqual({...decision,language:inline.language});
 });
 it("uses the same budget for one transport fallback before any read", async () => {
   create.mockRejectedValueOnce({ status: 503 }).mockResolvedValueOnce(ok(inline));

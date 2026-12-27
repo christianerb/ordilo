@@ -632,7 +632,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           if (!person || !mentionsName(msg.text, person) || !excerpt || !msg.text.includes(excerpt))
             return reply("Wen soll ich was fragen? Nenn mir bitte den Namen und deine Frage.");
           const { previewRequest } = await import("./spoken-request");
-          return previewRequest(client, config, job, auth, msg, person, excerpt);
+          return previewRequest(client, config, job, auth, msg, person, excerpt, tool.language);
         }
         if (answer?.proactiveCommand) {
           if (answer.proactiveCommand.kind !== "status") {

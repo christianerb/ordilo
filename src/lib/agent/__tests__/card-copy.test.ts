@@ -77,3 +77,44 @@ it("does no work for native language, invalid tags or the rollback switch", asyn
   expect((await cardCopy("schedule", "es-MX", actor)).locale).toBe("de");
   expect(create).not.toHaveBeenCalled();
 });
+it("localizes an edit without exposing products, quantities or household information", async () => {
+  const { describeEdit } = await import("@/lib/week/edit-preview");
+  const { emptyPlan } = await import("@/lib/week/model");
+  translation({
+    askAdd: "Ajouter à la liste commune ?",
+    add: "Ajouter",
+    cancel: "Annuler",
+    bunch: "bouquet",
+  });
+  const context = {
+    start: "2027-04-04",
+    today: "2027-04-04",
+    members: [],
+    events: [],
+    actor,
+    id: "fake-operation",
+  };
+  const result = await describeEdit(
+    emptyPlan(),
+    context,
+    { type: "add", items: [{ name: "Coriandre fraîche", amount: 2.5, unit: "Bund" }] },
+    false,
+    "fr-FR",
+  );
+  expect(result).toEqual({
+    text: "Ajouter à la liste commune ?\n2,5 bouquet Coriandre fraîche",
+    confirm: "Ajouter",
+    cancel: "Annuler",
+  });
+  expect(create).toHaveBeenCalledTimes(2);
+  for (const field of ["2027-04-04", "Coriandre", "2.5", "2,5", actor, context.id])
+    expect(JSON.stringify(create.mock.calls)).not.toContain(field);
+});
+it("keeps the recipient a required, non-expandable field", async () => {
+  translation({ request: "¿Le pregunto a {name}?", send: "Preguntar", cancel: "Descartar" });
+  const { labels } = await cardCopy("partner", "es", "test");
+  expect(fillCopy(labels.request, { name: "Noa" })).toBe("¿Le pregunto a Noa?");
+  expect(JSON.stringify(create.mock.calls)).not.toContain("Noa");
+  translation({ request: "¿Se lo pregunto?" });
+  expect((await cardCopy("partner", "es-AR", "test")).locale).toBe("de");
+});

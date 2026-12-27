@@ -46,11 +46,41 @@ const schedule = {
   cancelled: "Ich habe nichts geändert.",
   stale: "Deine Einstellungen haben sich geändert. Ich habe sie so gelassen.",
 };
-const catalog = { timeline, schedule };
+const shopping = {
+  plan: "Woche planen",
+  fill: "Soll ich euren Essensplan für die Woche vom {start} bis {end} füllen?",
+  noCalendar: "Dabei kann ich eure Termine nicht berücksichtigen.",
+  claim: "Übernehmen",
+  release: "Freigeben",
+  askRelease: "Wieder für alle freigeben?",
+  askClaim: "Übernimmst du das für euch?",
+  buy: "Abhaken",
+  askBuy: "Als gekauft abhaken?",
+  add: "Hinzufügen",
+  askAdd: "Auf eure gemeinsame Einkaufsliste?",
+  cancel: "Verwerfen",
+  cancelled: "Verworfen. Ich habe nichts geändert.",
+  tooLong: "Das passt nicht in eine Vorschau. Schick die Produkte bitte in kleineren Gruppen.",
+  stale: "Die Liste hat sich geändert. Ich habe nichts gespeichert.",
+  package: "Packung",
+  bunch: "Bund",
+  can: "Dose",
+  tbsp: "Esslöffel",
+  tsp: "Teelöffel",
+};
+const partner = {
+  request: "Soll ich {name} wirklich fragen?",
+  pending: "Ich habe noch nichts verschickt.",
+  send: "Ja, so fragen",
+  cancel: "Verwerfen",
+};
+const catalog = { timeline, schedule, shopping, partner };
 type Card = keyof typeof catalog;
 const buttons: Record<Card, string[]> = {
   timeline: ["save", "replace", "remove", "cancel"],
   schedule: ["enable", "disable", "cancel"],
+  shopping: ["plan", "claim", "release", "buy", "add", "cancel"],
+  partner: ["send", "cancel"],
 };
 const fields = (source: string) => source.match(/\{[a-z]+\}/gu)?.sort() ?? [];
 export function fillCopy(template: string, values: Record<string, string>) {
