@@ -293,17 +293,19 @@ it.each([
   ["groceries", { action: "add", items: [{ name: "Milch", amount: 1, unit: "Stück" }] }],
   ["mealPlan", { action: "suggest", day: null, slot: "Abend", minutes: null, onlyStock: false, diet: null, exclude: [] }],
   ["partnerRequest", { action: "ask", person: "Ben", excerpt: "ob er Freitag Mia abholen kann" }],
+  ["ridePlan", {leg:"collect",stance:"self_commit",followUp:false,person:"Mia",event:null,day:"2026-03-24",when:"mañana"}],
   ["daycareDraft", { child: "Mia", day: null }],
 ] as const)("limits %s to a direct, authorized first tool call", async (name, args) => {
   const request = call(name, args);
-  const enabled = { ...input, allowHousehold: true, allowFamily: true };
+  const enabled = { ...input, allowHousehold: true, allowFamily: true, allowRide: true };
   const generate = (opts: typeof enabled, ...steps: ReturnType<typeof call>[]) =>
     decide(new MockLanguageModelV3({ doGenerate: steps }), opts, new AbortController().signal);
   await expect(generate(enabled, request)).resolves.toEqual({ kind: name, input: args });
   await expect(run(request)).rejects.toThrow();
   await expect(generate(enabled, call("count"), request)).rejects.toThrow();
   await expect(generate(enabled, call(name, { ...args, actor: crypto.randomUUID() }))).rejects.toThrow();
-  if (name === "partnerRequest" || name === "daycareDraft")
+  if(name==="ridePlan")await expect(generate({...enabled,allowRide:false},request)).rejects.toThrow();
+  if (name === "partnerRequest" || name === "daycareDraft" || name==="ridePlan")
     await expect(generate({ ...enabled, allowFamily: false }, request)).rejects.toThrow();
 });
 
@@ -312,7 +314,7 @@ it("limits quoted shopping cards to the grocery tool within the household catalo
   const model = new MockLanguageModelV3({ doGenerate: [call("groceries", { action: "list", items: [] })] });
   await expect(decide(model, options, new AbortController().signal)).resolves.toMatchObject({ kind: "groceries" });
   const names = model.doGenerateCalls[0].tools?.map(t => t.name);
-  for (const name of ["mealPlan", "partnerRequest", "daycareDraft"]) expect(names).not.toContain(name);
+  for (const name of ["mealPlan", "partnerRequest", "daycareDraft","ridePlan"]) expect(names).not.toContain(name);
   const forged = new MockLanguageModelV3({ doGenerate: [call("daycareDraft", { child: "Mia", day: null })] });
   await expect(decide(forged, options, new AbortController().signal)).rejects.toThrow();
 });

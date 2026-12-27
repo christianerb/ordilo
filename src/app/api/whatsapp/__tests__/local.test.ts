@@ -393,6 +393,36 @@ async function runSigned(benchmark: boolean | "preferences", rounds: Sample[][] 
         expect(await schedule()).toEqual(initial);
         await clickProposal(replies.length);
         expect(await schedule()).toEqual({weekly_day:3, weekly_time:"17:42", weekly_enabled:true, nudges_enabled:true});
+
+        vi.stubEnv("ORDILO_AGENT_CALENDAR_BINDING",binding.data);
+        const { readWeek } = await import("@/lib/week/store");
+        const driver = randomUUID(), child = randomUUID(), event = randomUUID();
+        const day = new Date(Date.parse(berlinDay())+86400000).toISOString().slice(0,10);
+        await admin.from("family_members").insert([
+          { id:driver, family_id:family, name:"Alex", linked_user_id:actor },
+          { id:child, family_id:family, name:"Noa" },
+        ]).throwOnError();
+        await admin.from("calendar_events").insert({
+          id:event, family_id:family, created_by:actor, title:"Teatro", starts_on:day, ends_on:day,
+          all_day:false, starts_time:"14:30", ends_time:"15:30",
+        }).throwOnError();
+        await admin.from("calendar_event_attendees").insert({
+          event_id:event, family_member_id:child,
+        }).throwOnError();
+        const rides = async () => (await readWeek(admin,{actor,family})).plan.rides;
+        const request = "Mañana recojo yo a Noa de Teatro.";
+        weekCall = ["ridePlan", {leg:"collect", person:"Noa", event:"Teatro", day,
+          when:"Mañana", stance:"self_commit", followUp:false}];
+        await ask(request);
+        expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("15:30");
+        expect(await rides()).toEqual([]);
+        await admin.from("calendar_events").update({ends_time:"16:00"}).eq("id",event).throwOnError();
+        await clickProposal(replies.length);
+        expect(await rides()).toEqual([]);
+        await ask(request);
+        expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("16:00");
+        await clickProposal(replies.length);
+        expect(await rides()).toMatchObject([{day,event,bring:null,collect:driver}]);
       } finally { weekCall = undefined; }
       return;
     }

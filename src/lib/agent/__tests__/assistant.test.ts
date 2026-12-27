@@ -518,3 +518,26 @@ it("can revise the ending of a long creative response after a social aside witho
   const reply=await converse({actor:"actor",profile,reads,received,text:"La fin, plus sobre ?",previous:aside?.refs?.exchange});
   expect(reply?.text).toBe("La lampe s’éteint.");
 });
+
+it("passes just the missing ride field and stance across turns with the right permissions",async()=>{
+  const rideQuestion={missing:"when",leg:"collect",stance:"self_commit"} as const;
+  const decision={kind:"ridePlan",input:{leg:"collect",person:null,event:null,day:"2027-10-12",
+    when:"明日",stance:"self_commit",followUp:true}} as const;
+  const base={actor:"actor",profile,reads,received,text:"明日",allowHousehold:true as const,allowFamily:true,
+    calendar:async()=>[],rideQuestion};
+  vi.mocked(runLoop).mockImplementationOnce(async(_,args)=>{
+    expect(args.allowRide).toBe(true);
+    expect(JSON.parse(args.message).rideQuestion).toEqual(rideQuestion);
+    expect(args.conversation?.rideQuestion).toEqual(rideQuestion);
+    return decision;
+  });
+  expect((await converse(base))?.household).toEqual(decision);
+  for(const scope of [{isolated:true},{allowFamily:false},{calendar:undefined},{allowHousehold:"shopping" as const}]){
+    vi.mocked(runLoop).mockImplementationOnce(async(_,args)=>{
+      expect(args.allowRide).toBe(false);
+      expect(JSON.parse(args.message)).not.toHaveProperty("rideQuestion");
+      return decision;
+    });
+    await expect(converse({...base,...scope})).rejects.toThrow("Unexpected ride");
+  }
+});

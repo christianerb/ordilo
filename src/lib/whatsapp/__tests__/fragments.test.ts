@@ -51,7 +51,8 @@ it("takes only the chosen prefix without exposing raw message identifiers or ema
     p_original: before,
     p_joined: head.payload,
   });
-  expect(JSON.stringify(rpc.mock.calls)).not.toContain("mia");
+  for (const fragment of msg.text.split("\n"))
+    expect(JSON.stringify(rpc.mock.calls)).not.toContain(fragment);
   expect(JSON.stringify(classify.mock.calls)).not.toContain("demo@example.org");
   expect(JSON.stringify(classify.mock.calls)).not.toContain(msg.messageId);
   expect(open(cfg, "inbox:" + head.event_key, head.payload)).toEqual(msg);

@@ -46,6 +46,7 @@ export type ConversationInput = {
   hasPrivateContext: boolean;
   pending: boolean;
   firstStepOffered?: boolean;
+  rideQuestion?: import("./household-tools").RideHint;
   canSuggestPastime?: boolean;
   previousPastimeIdea?: boolean;
   voice?: boolean;
@@ -56,6 +57,7 @@ Choose language as a BCP 47 tag for the reply, honoring explicit language reques
 acknowledge is a passing social response without new information. Preserve the existing topic. When pending is true, a text asking to accept or decline that proposal cannot settle it. Use clarify with a short instruction in the speaker’s language to tap the corresponding button on the proposal. Don't suggest a button if there is no proposal. Distinguish an edit, unrelated topic or reply to a conversational question from a decision on a proposal. talk is an ordinary conversation or a straightforward self-contained answer about any subject. Stay with the subject. listen means someone needs to be heard. Acknowledge the specific feeling or situation gently without unsolicited advice, tasks or questions. clarify asks one focused question only if needed. If the user retracts a proposal and wants no change, acknowledge the pause without claiming an existing item was cancelled.
 Use offer sparingly for an overwhelmed speaker who wants practical help picking where to start. Offer to pick just one live task for today in a short question. Never when venting, pending, or already offered. Only if firstStepOffered is true and the speaker clearly accepts that exact help, choose accept with reply null. A decline, a new problem or a change of topic is not acceptance.
 reason is for nuanced advice, careful analysis, creative work or specialist knowledge that needs more thought but no private or live evidence. For an explicit request to keep, correct or forget an entry in the speaker’s own private timeline choose propose, with conversation retention. To retrieve a personal timeline entry choose lookup. Do not equate telling a story with asking to remember it. lookup needs tools or fresh evidence, including public research, family, tasks, calendar and private follow-ups. If canSuggestPastime is true, an open invitation for an idea about the speaker’s own free time can use lookup for a locally personalized suggestion. When previousPastimeIdea is true and the speaker declines, offer a fresh self-contained idea guided by the latest request without repeating the private suggestion or asking what it was. When hasPrivateContext or pending is true, a follow-up may refer to a local result you cannot see. Delegate instead of inventing or asking for details already provided. propose is a direct request for an action or an unambiguous actionable commitment. A polite request framed as a question can be a request. Uncertainty, a retraction of intent, questions about status, a quote, a joke and a bystander's opinion do not commit anyone. An explicit request to remove an existing record is a request, not a withdrawal. Acknowledgment alone never authorizes an action. If the intended action itself is unclear, clarify.
+For a household ride to or from an event, use lookup for status or uncertainty, propose for an unambiguous personal commitment or release. A direct response to rideQuestion can supply one missing field. Maintain the prior intent only if the answer clearly continues it. Ignore it on topic change. No passenger, event details or schedules are available here. Do not invent them.
 For a message containing multiple fragments, use the final meaning of the whole sequence. Never carry a withdrawn commitment into a replacement. Preserve independent requests. If separate goals conflict, clarify.
 Use retention once when the speaker asks not to remember, and do not claim deletion. No tools in once mode. Use conversation by default, including emotions, questions, private, provisional or reported material. eligible only for a clear, nonsensitive first-person fact or settled plan appropriate to the existing family learning permissions. It never grants permission.`;
 
@@ -131,6 +133,8 @@ export function readOnly(d: Decision) {
   switch (d.kind) {
     case "privateTimeline":
       return d.query.action==="find" || d.query.action==="list";
+    case "ridePlan":
+      return d.input.stance!=="self_commit" && d.input.stance!=="self_withdraw";
     case "groceries":
       return ["list", "mine", "free", "all", "owner", "compare", "stock", "pantry"].includes(d.input.action);
     case "mealPlan":
@@ -227,7 +231,7 @@ export async function resolveTurn(
   if (decision.kind === "tasks")
     return { kind: "tasks", access: { language: turn.language, propose: canPropose(turn) } };
   if (decision.kind === "answer") return { ...decision, language: turn.language, retention: "conversation" };
-  if (decision.kind === "proactiveSetting" || decision.kind === "partnerRequest" ||
+  if (decision.kind === "proactiveSetting" || decision.kind === "ridePlan" || decision.kind === "partnerRequest" ||
     decision.kind === "groceries" || decision.kind === "mealPlan") return { ...decision, language: turn.language };
   if (decision.kind === "privateTimeline") return {...decision, query:{...decision.query,language:turn.language}};
   return decision;

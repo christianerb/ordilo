@@ -2,7 +2,7 @@ import { languageTag } from "./locale";
 import { episodeQuery, type EpisodeQuery } from "./episodes";
 import type { TaskAccess } from "./contracts";
 import { resolveTurn, canPropose, type ConversationInput } from "./turn";
-import { groceriesInput, mealInput, requestInput, absenceInput, type HouseholdTool } from "./household-tools";
+import { rideInput, groceriesInput, mealInput, requestInput, absenceInput, type HouseholdTool } from "./household-tools";
 import {privateQuery,type PrivateQuery} from "./plan-search";
 import {detailRead,type DetailRead} from "./recall";
 import { familyReference } from "./family-reference";
@@ -73,6 +73,7 @@ export type LoopInput = {
   researchOnly?: boolean;
   allowDraft?: boolean;
   allowFamily?: boolean;
+  allowRide?: boolean;
   allowTimeline?:boolean;
   allowRecall?:boolean;
   allowFamilyDetails?:boolean;
@@ -101,7 +102,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
   const deadline = Date.now() + 53000;
   const browserTurns = 8;
   const reads = Object.fromEntries(Object.entries(input.reads).map(([name, spec]) => {
-    if (!/^[a-z][A-Za-z0-9_]{0,40}$/.test(name) || ["reminderStatus", "composeDraft", "groceries", "mealPlan", "partnerRequest", "daycareDraft", "pastimeIdea", "privateTimeline", "recallPrivate", "finish", "tasks", "reminder", "relativeReminder", "holidayProposal", "calendarProposal", "calendarRevision", "proactiveSetting", "familyPath", "familyDocument", "familySummary", "familyReference", "familyRead", "familyFollowUp","personalDetail","memorySource"].includes(name)) throw Error("Invalid tool");
+    if (!/^[a-z][A-Za-z0-9_]{0,40}$/.test(name) || ["reminderStatus", "composeDraft", "groceries", "mealPlan", "ridePlan", "partnerRequest", "daycareDraft", "pastimeIdea", "privateTimeline", "recallPrivate", "finish", "tasks", "reminder", "relativeReminder", "holidayProposal", "calendarProposal", "calendarRevision", "proactiveSetting", "familyPath", "familyDocument", "familySummary", "familyReference", "familyRead", "familyFollowUp","personalDetail","memorySource"].includes(name)) throw Error("Invalid tool");
     return [name, tool({
       description: spec.description, inputSchema: spec.input,
       execute: async args => {
@@ -148,6 +149,10 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
           inputSchema: mealInput,
         }),
         ...(input.allowFamily && {
+          ...(input.allowRide && { ridePlan: tool({
+            description:"First step for a family member's ride to or from a calendar event or school. Resolve a status question, own commitment or release only. For a request to contact someone use partnerRequest. Keep uncertainties as such. Never infer a ride just from an appointment.",
+            inputSchema:rideInput,
+          }) }),
           partnerRequest: tool({
             description: "List family requests, or ask a named family member to do something ONLY on explicit instruction to contact them. Copy their name and the exact relevant clause including timing verbatim from current. Never infer consent from a story, quote, hypothetical or a question about availability.",
             inputSchema: requestInput,
@@ -242,6 +247,9 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
     if (call.toolName === "groceries") return { kind: "groceries", input: groceriesInput.parse(call.input) };
     if (input.allowHousehold === true) switch (call.toolName) {
       case "mealPlan": return { kind: "mealPlan", input: mealInput.parse(call.input) };
+      case "ridePlan":
+        if(input.allowFamily && input.allowRide) return {kind:"ridePlan",input:rideInput.parse(call.input)};
+        break;
       case "partnerRequest":
         if (input.allowFamily) return { kind: "partnerRequest", input: requestInput.parse(call.input) };
         break;
