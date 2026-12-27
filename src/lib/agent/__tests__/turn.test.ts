@@ -2,7 +2,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { CHAT_MODEL, GENERAL_MODEL } from "@/lib/ai/models";
 import { referenceDate } from "../voice";
-import { interpret, parseTurn, resolveTurn, type Interpretation } from "../turn";
+import { conversationalTurn, interpret, parseTurn, resolveTurn, type Interpretation } from "../turn";
 import type { Decision } from "../loop";
 
 const create = vi.hoisted(() => vi.fn());
@@ -155,4 +155,43 @@ it("delegates a task directly without exposing unrelated tools, and narrows a st
   expect(delegate).not.toHaveBeenCalled();
   expect(create).toHaveBeenCalledTimes(3);
   expect(() => parseTurn({...task,retention:"once"})).toThrow();
+});
+it("asks a single question when an action conflicts with the request, without retry or private history", async () => {
+  const prior = { question:"private question", answer:"private answer" };
+  const delegate = vi.fn(async ():Promise<Decision> => ({
+    kind:"partnerRequest", input:{action:"ask",person:"Private Name",excerpt:"private excerpt"},
+  }));
+  create.mockResolvedValueOnce(ok({...inline,mode:"lookup",stance:"question",reply:null}))
+    .mockResolvedValueOnce(ok({intent:"clarify",reply:"Você quer só consultar?"}));
+  expect(await conversationalTurn({...input,previous:prior},signal,delegate)).toMatchObject({
+    kind:"answer",text:"Você quer só consultar?",language:"pt-BR",retention:"conversation",
+  });
+  expect(delegate).toHaveBeenCalledOnce();
+  expect(create).toHaveBeenCalledTimes(2);
+  const [request,options]=create.mock.calls[1];
+  expect(options.signal).toBe(signal);
+  expect(request.store).toBe(false);
+  expect(request.tools).toBeUndefined();
+  expect(request.instructions).toContain("pt-BR");
+  expect(JSON.stringify(request)).not.toMatch(/private question|private answer|private excerpt|Private Name/);
+});
+
+it("recovers an expired offer without reading tasks or claiming an action",async()=>{
+  const delegate=vi.fn();
+  create.mockResolvedValueOnce(ok({...inline,mode:"accept",stance:"commitment",reply:null}))
+    .mockResolvedValueOnce(ok({intent:"acknowledge",reply:"Tudo bem."}));
+  expect(await conversationalTurn(input,signal,delegate)).toMatchObject({
+    kind:"answer",text:"Tudo bem.",retention:"conversation",acknowledge:true,
+  });
+  expect(delegate).not.toHaveBeenCalled();
+});
+
+it("does not recover a malformed response, denial or one-off message with another request", async()=>{
+  const delegate=vi.fn().mockRejectedValue(new Error("No matching offer"));
+  create.mockResolvedValueOnce(ok({...inline,reply:""}))
+    .mockResolvedValueOnce(ok({...inline,mode:"lookup",reply:null}))
+    .mockResolvedValueOnce(ok({...inline,mode:"offer",retention:"once"}));
+  for (let i=0;i<3;i++) await expect(conversationalTurn(input,signal,delegate)).rejects.toBeDefined();
+  expect(create).toHaveBeenCalledTimes(3);
+  expect(delegate).toHaveBeenCalledOnce();
 });
