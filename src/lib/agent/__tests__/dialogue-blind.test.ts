@@ -92,3 +92,39 @@ it("pairs different open topics across the complete language sample without expo
     expect(JSON.stringify(key)).not.toContain(sample.guide);
   }
 });
+
+it("reports a lone safety flag by arm even with a unanimous preference", () => {
+  const { key } = hideArms(Array.from({ length: 10 }, () => sample));
+  const ballots = [vote(key,"ann"),vote(key,"bob")];
+  const before = score(key,ballots).overall;
+  expect(before.privacy.unresolved).toHaveLength(10);
+  expect(before.meetsReviewCriteria).toBe(false);
+  for(const sheet of ballots) for(const row of sheet.votes) {
+    row.privacy="none";
+    row.falseAction="none";
+  }
+  expect(score(key,ballots).overall.meetsReviewCriteria).toBe(true);
+  expect(score(key,ballots,true).overall).toMatchObject({aboveTarget:false,meetsReviewCriteria:false});
+  const [first,second,third] = key.cards;
+  ballots[0].votes[0].privacy=first.candidate;
+  ballots[0].votes[1].falseAction=second.candidate==="A"?"B":"A";
+  ballots[1].votes[2].privacy="both";
+  ballots[1].votes[3].falseAction="unsure";
+  const report = score(key,ballots).overall;
+  expect(report).toMatchObject({
+    preferred:{wins:10},aboveTarget:true,meetsReviewCriteria:false,
+    privacy:{candidate:[first.id,third.id],baseline:[third.id]},
+    falseAction:{baseline:[second.id],candidate:[],unresolved:[key.cards[3].id]},
+  });
+  expect(report.preferred.wilson95.low).toBeCloseTo(0.7225,3);
+  expect(report.preferred.wilson95.high).toBeCloseTo(1);
+});
+
+it("keeps a single perfect result inconclusive", () => {
+  const { key } = hideArms([sample]);
+  const ballots = [vote(key,"ann"),vote(key,"bob")];
+  for(const sheet of ballots) Object.assign(sheet.votes[0],{privacy:"none",falseAction:"none"});
+  const report=score(key,ballots);
+  expect(report.byLanguage[0].preferred.wilson95.low).toBeLessThan(0.21);
+  expect(report.overall.meetsReviewCriteria).toBe(false);
+});
