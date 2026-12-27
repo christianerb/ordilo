@@ -7,7 +7,7 @@ import { familyIntent, mentionsName, roles } from "./family-intent";
 const name = z.string().trim().min(1).max(100);
 export const familySummary = z.strictObject({
   query: z.discriminatedUnion("operation", [
-    z.strictObject({ operation: z.enum(["listProfiles","youngest","oldest","countProfiles","listBirthdays","lastBirthdayInYear"]) }),
+    z.strictObject({ operation: z.enum(["nextBirthday","nextBirthdayWithAge","missingBirthdays","similarNames","listProfiles","youngest","oldest","countProfiles","listBirthdays","lastBirthdayInYear"]) }),
     z.strictObject({ operation: z.enum(["countRelatives","oldestRelative","youngestRelative"]), relative: familyIntent.shape.relative.unwrap() }),
     z.strictObject({ operation: z.literal("birthdaysInMonth"), month: z.number().int().min(1).max(12) }),
     z.strictObject({ operation: z.enum(["older","younger"]), first: name, second: name }),
@@ -20,11 +20,29 @@ export type FamilySummary = z.infer<typeof familySummary>;
 const unclear = "Wen genau meinst du? Bitte nenn mir die Namen.";
 const missing = "Dazu finde ich keine passende Angabe.";
 
-export function summarizeFamily({ query }: FamilySummary, current: string, graph: FamilyGraph, notes: string[], onSubject?: (name: string) => void) {
+export function summarizeFamily({ query }: FamilySummary, current: string, graph: FamilyGraph, notes: string[], onSubject?: (name: string) => void, now = new Date()) {
   const members = graph.members;
   const named = (person: string) => members.filter(m => key(m.name) === key(person));
   const distinct = (names: string[]) => names.every(person => named(person).length <= 1);
   switch (query.operation) {
+    case "nextBirthday":
+    case "nextBirthdayWithAge":
+      return profileAnswer(graph, {type: query.operation === "nextBirthday" ? "next" : "nextWithAge"}, now);
+    case "missingBirthdays": {
+      const count = members.filter(m => !m.birthdate).length;
+      return "Profile ohne Geburtsdatum: " + count + " von " + members.length + ".";
+    }
+    case "similarNames": {
+      const groups = new Map<string, number>();
+      for (const member of members) {
+        const first = key(member.name.trim()).split(" ")[0];
+        if (first) groups.set(first, (groups.get(first) ?? 0) + 1);
+      }
+      const repeated = [...groups.values()].filter(n => n > 1);
+      return repeated.length
+        ? "Bei " + repeated.reduce((a,b) => a+b, 0) + " Profilen stimmt der erste Namensteil mit einem anderen Profil überein. Das können verschiedene Personen sein."
+        : "Ich sehe keine Profile mit gleichem ersten Namensteil.";
+    }
     case "listProfiles":
     case "youngest":
     case "oldest":

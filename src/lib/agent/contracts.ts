@@ -29,6 +29,7 @@ export const exchange = z.strictObject({
 export type Exchange = z.infer<typeof exchange>;
 
 export const references = z.strictObject({
+  birthdayTopic: z.literal(true).optional(),
   spokenRequest: z.strictObject({
     member: z.uuid(), actor: z.uuid(), name: z.string().max(70), text: z.string().max(160), expires: z.iso.datetime(),
   }).optional(),

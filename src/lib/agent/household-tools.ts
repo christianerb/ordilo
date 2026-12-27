@@ -11,7 +11,7 @@ export const mealInput = z.strictObject({
   day: z.iso.date().nullable().describe("Berlin date, null for today"),
   slot,
   minutes: z.int().positive().max(1440).nullable(),
-  onlyStock: z.boolean(),
+  onlyStock: z.boolean().describe("True only for a search limited to stored inventory. For user-specified or hypothetical ingredients use finish instead of this tool."),
   diet: z.enum(["vegetarisch", "vegan"]).nullable(),
   exclude: z.array(z.string().trim().min(1).max(56)).max(12),
 });

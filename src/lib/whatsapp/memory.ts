@@ -210,7 +210,11 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
         :query?"Für wen suchst du die Angabe? Ich finde gerade nichts Eindeutiges."
         :"Ich kann die Herkunft gerade nicht mehr sicher zuordnen.")};
   }
-  async function summary(query: FamilySummary, current: string, to: string): Promise<Reply> {
+  function birthdayRefs(): Reply["refs"] {
+    return { birthdayTopic: true, visible: [], more: false, filter: { match: null, from: null, through: null } };
+  }
+
+  async function summary(query: FamilySummary, current: string, to: string, now: Date): Promise<Reply> {
     const row = await load();
     const family = await loadFamily(client,config,job.binding,to,auth);
     if (!family) return { private: true, text: "Ich kann hier keine Familienprofile lesen." };
@@ -218,8 +222,9 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     let refs: ReturnType<typeof focusFor>;
     const text = summarizeFamily(query,current,family.graph,notes, name => {
       refs = focusFor({ kind: "family", field: "about", person: name },notes,family,contextRev(row));
-    });
-    return { private: true, conversational: true, refs, text: text.length > 3900 ? "Bitte grenze die Frage ein." : text,
+    }, now);
+    const birthdayTopic = ["nextBirthday","nextBirthdayWithAge","listBirthdays","birthdaysInMonth","missingBirthdays","lastBirthdayInYear"].includes(query.query.operation);
+    return { private: true, conversational: true, refs: birthdayTopic ? birthdayRefs() : refs, text: text.length > 3900 ? "Bitte grenze die Frage ein." : text,
       familyRevision: family.revision, ...snapshot(row) };
   }
   async function path(query: z.infer<typeof familyPath>, current: string, to: string): Promise<Reply> {
@@ -337,7 +342,8 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
         familyRevision: family.revision, conversational: true, ...snapshot(row) };
     }
     if (family && result.next === undefined) return { private: true, text: command.kind === "show" ? fitText(result.text) : (result.text.length > 3900 ? "Das sind viele Angaben. Nach wem suchst du?" : result.text),
-      refs: focusFor(command,memory.notes,family,ctxRev,result.schoolMember),
+      refs: command.kind === "profiles" && (command.query.type === "next" || command.query.type === "dates")
+        ? birthdayRefs() : focusFor(command,memory.notes,family,ctxRev,result.schoolMember),
       familyRevision: family.revision, conversational: true, ...snapshot(row) };
     const response = { private: true, text: offer && command.kind==="learningOff"
       ? "Alles klar, dann bleibt das automatische Lernen aus." : result.text };

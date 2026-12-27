@@ -51,7 +51,7 @@ export function buyer(c: Context, actor: string, item: Row) {
   return (name ?? "Jemand aus der Familie") + " bringt schon " + quantity(item) + " mit.";
 }
 
-export function shoppingAnswer(p: Planner, c: Context, q: ShoppingQuestion): Intent | undefined {
+export function shoppingAnswer(p: Planner, c: Context, q: ShoppingQuestion, grounded = false): Intent | undefined {
   const answer = (note: string): Intent => ({
     view: "shopping",
     only: true,
@@ -67,7 +67,7 @@ export function shoppingAnswer(p: Planner, c: Context, q: ShoppingQuestion): Int
     if (q.kind === "pantry") {
       const lots = p.pantry.filter((i) => product(i.name) === product(q.name));
       if (!lots.length && !matches.length) {
-        if (!foods.has(product(q.name))) return;
+        if (!grounded && !foods.has(product(q.name))) return;
         return answer("Das weiß ich gerade nicht. In eurer Vorratsliste finde ich dazu nichts.");
       }
       const valid = lots.filter((l) => !l.expires || l.expires >= c.today);
@@ -89,7 +89,7 @@ export function shoppingAnswer(p: Planner, c: Context, q: ShoppingQuestion): Int
       );
       const item = completed?.lines.find((i) => product(i.name) === product(q.name));
       if (item) return answer(item.name + " habt ihr heute schon besorgt.");
-      if (foods.has(product(q.name))) return answer("Das steht gerade nicht auf eurer Einkaufsliste.");
+      if (grounded || foods.has(product(q.name))) return answer("Das steht gerade nicht auf eurer Einkaufsliste.");
       return;
     }
     if (matches.length > 1)
@@ -106,7 +106,9 @@ export function shoppingAnswer(p: Planner, c: Context, q: ShoppingQuestion): Int
     if (!owner) return answer("Um " + quantity(row) + " kümmert sich bisher niemand.");
     return answer(buyer(c, owner.actor, row));
   }
-  if (!rows.length) return answer("Eure Einkaufsliste ist leer.");
+  if (!rows.length) return answer(q.kind === "all" || q.kind === "mine"
+    ? "Eure Einkaufsliste ist leer. Für einzelne Produkte ist daher niemand eingeteilt."
+    : "Eure Einkaufsliste ist leer.");
   const mine = rows.filter((row) => claim(p, c.today, row.key)?.actor === c.actor);
   const free = rows.filter((row) => !claim(p, c.today, row.key));
   if (q.kind === "free")

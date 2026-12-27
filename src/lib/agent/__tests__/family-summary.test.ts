@@ -100,3 +100,34 @@ it("counts and ranks only confirmed relatives, preserving gaps and ties", () => 
   expect(ask({ ...query, operation: "youngestRelative" }, "", family)).toContain("Rio");
   expect(ask(query, "", { ...family, members: [...graph.members, { ...other, birthdate: null }] })).toContain("fehlen");
 });
+
+it("counts incomplete dates and flags shared name prefixes without merging identities", () => {
+  const extra = { ...graph.members[1], id:"other", name:"PAZ Winter", birthdate:null };
+  const more = { ...graph, members:[...graph.members,extra] };
+  expect(ask({operation:"missingBirthdays"},"",more)).toContain("1 von 3");
+  expect(ask({operation:"missingBirthdays"})).toContain("0 von 2");
+  expect(ask({operation:"similarNames"},"",more)).toContain("2 Profilen");
+  expect(ask({operation:"similarNames"})).toContain("keine");
+  expect(ask({operation:"countProfiles"},"",more)).toContain("3");
+});
+
+it("calculates upcoming ages at Berlin midnight and preserves ties and incomplete coverage", () => {
+  const members = [...graph.members, { ...graph.members[1], id:"z", name:"Ari", birthdate:"2009-03-01" },
+    { ...graph.members[1], id:"y", name:"Jay", birthdate:null }];
+  const next = (operation: "nextBirthday" | "nextBirthdayWithAge", now: string) =>
+    summarizeFamily({query:{operation}}, "", {...graph,members}, [], undefined, new Date(now));
+  const result = next("nextBirthdayWithAge", "2026-02-28T23:10:00Z");
+  expect(result).toContain("Paz (18) und Ari (17)");
+  expect(result).toContain("fehlen");
+  expect(next("nextBirthday","2026-03-01T23:10:00Z")).toContain("Sam");
+  expect(next("nextBirthday","2026-03-01T23:10:00Z")).not.toContain("(43)");
+});
+
+it("never reports a future profile as the next birthday", () => {
+  const future = { ...graph.members[1], birthdate:"2028-04-04" };
+  const lookup = (members: FamilyGraph["members"]) => summarizeFamily(
+    {query:{operation:"nextBirthdayWithAge"}}, "", {...graph,members}, [], undefined, new Date("2026-03-01"));
+  expect(lookup([future])).toContain("fehlen");
+  expect(lookup([future,graph.members[0]])).toContain("Sam (43)");
+  expect(lookup([future,graph.members[0]])).toContain("fehlen");
+});
