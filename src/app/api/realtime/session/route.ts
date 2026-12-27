@@ -177,7 +177,7 @@ async function handleRealtimeSession(): Promise<Response> {
             output_modalities: ["text"],
             audio: {
               input: {
-                transcription: { model: "gpt-live-transcribe", language: "de" },
+                transcription: { model: "gpt-live-transcribe" },
                 // Server VAD ends the turn when the speaker pauses, so the
                 // transcript arrives without a separate commit tap.
                 turn_detection: { type: "server_vad" },

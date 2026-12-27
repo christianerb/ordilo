@@ -51,7 +51,7 @@ vi.mock("@/lib/analytics/api-usage", () => ({
     if (init.body instanceof FormData) {
       expect(_url).toBe("https://api.openai.com/v1/audio/transcriptions");
       expect(init.body.get("model")).toBe("gpt-4o-mini-transcribe");
-      expect(init.body.get("language")).toBe("de");
+      expect(init.body.has("language")).toBe(false);
       expect(init.body.get("file")).toMatchObject({ type: "audio/ogg", name: "voice.ogg" });
       expect(init.body.get("include[]")).toBe("logprobs");
       return Response.json({ text: transcript,
