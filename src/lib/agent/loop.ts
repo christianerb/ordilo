@@ -1,7 +1,7 @@
 import { languageTag } from "./locale";
 import { episodeQuery, type EpisodeQuery } from "./episodes";
 import type { TaskAccess } from "./contracts";
-import { resolveTurn, canPropose, type ConversationInput } from "./turn";
+import { conversationalTurn, canPropose, type ConversationInput } from "./turn";
 import { rideInput, groceriesInput, mealInput, requestInput, absenceInput, type HouseholdTool } from "./household-tools";
 import {privateQuery,type PrivateQuery} from "./plan-search";
 import {detailRead,type DetailRead} from "./recall";
@@ -336,7 +336,7 @@ export function runLoop(actor: string, input: LoopInput) {
   const generate = (scoped: LoopInput) => decide(provider.responses(CHAT_MODEL), scoped, signal);
   return withUsageScope({ userId: actor, operation: "chat" }, () => {
     if (!conversation) return generate(input);
-    return resolveTurn(conversation, signal, turn => {
+    return conversationalTurn(conversation, signal, turn => {
       const writable = canPropose(turn);
       return generate({
         ...input,
