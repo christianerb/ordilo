@@ -118,6 +118,11 @@ export async function familyPlannerReply(
     });
     if (error) throw new Error("Missing context");
     const prior = data ? readWeekFocus(config, job.binding, auth, data) : undefined;
+    // Only the interpreter can distinguish an answer to a current ride
+    // question from a new topic. Do not consume it as calendar navigation.
+    if (!tool && !button && !msg.context && !share && !importing && prior?.rideQuestion &&
+        prior.asOf === berlinDay(new Date(job.received_at)) && Date.parse(prior.rideQuestion.until) > Date.now() &&
+        process.env.ORDILO_SEMANTIC_TURNS !== "0") return;
     if (tool && msg.context && (prior?.view !== "shopping" || prior.asOf !== berlinDay(new Date(job.received_at))))
       return stale;
     if (correction && !prior?.draft) return;

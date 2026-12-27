@@ -423,6 +423,23 @@ it.each(["title","time","attendees","account","names","calendar","revision","dou
     expect(sealed).toBe(before);
   }finally{mock.mockRestore();vi.useRealTimers()}
 });
+it("keeps a short answer to a live ride question out of calendar navigation", async () => {
+  const { mock } = await withRide();
+  try {
+    const ask = await familyPlannerReply(db, cfg, job, auth, text("Recojo a Mia"), false,
+      { kind:"ridePlan", input:{ ...pickup, when:null, day:null } });
+    prior = { source:job.event_key, sealed:storeContext(cfg, job.binding, job.event_key, auth, ask!.refs!) };
+    const next = text("morgen");
+    expect(await turn(next)).toBeUndefined();
+    const card = await familyPlannerReply(db, cfg, job, auth, next, false,
+      { kind:"ridePlan", input:{ ...pickup, when:next.text, person:null, followUp:true } });
+    expect(card?.refs?.week?.pendingRide?.passenger).toBe(mia);
+    expect(sealed).toBeNull();
+    vi.advanceTimersByTime(600001);
+    expect(await turn(next)).toBeDefined();
+  } finally { mock.mockRestore(); vi.useRealTimers(); }
+});
+
 it("completes just the missing date from a second turn and re-reads the plan", async()=>{
   const {mock}=await withRide();
   try{
