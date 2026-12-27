@@ -56,3 +56,9 @@ Bei ausbleibenden Antworten zuerst nach `whatsapp.queue_failed` suchen. Bei `cla
 ## Gesprochene Antworten
 
 Bei aktiviertem ORDILO_WHATSAPP_SPEECH=1 und KI-Einwilligung sind direkte Textfragen wie „Lies mir meine offenen Aufgaben vor“, „Lies mir meinen Tag vor“ und „Lies mir meine Woche vor“ möglich. Die Ausgabe kündigt die KI-Stimme an. Der maskierte Kurztext geht an den Sprachdienst und die MP3-Datei an WhatsApp. Die Funktion verwendet das tägliche Sprachkontingent der Familie. Persönliche Postfächer, Dokumente, Links und Antworten mit Aktionsbuttons bleiben Text. Bei einem Fehler vor dem Versand bleibt die Textantwort erhalten.
+
+## Sprache im WhatsApp-Gespräch
+
+Die App-Oberfläche und die verbindliche Textvorlage bleiben auf Deutsch. Für den ausdrücklich mehrsprachigen WhatsApp-Chat gilt eine eng begrenzte Ausnahme. Dort gehören Rückfragen und die zugehörigen Antwortknöpfe zum Gespräch. Sie dürfen gemeinsam in der Sprache der aktuellen Unterhaltung erscheinen. Wer auf Spanisch gefragt wird, ob Ordilo eine Nachricht schicken soll, soll auch die beiden Antworten auf Spanisch verstehen können.
+
+Für die Übersetzung erhält das Modell ausschließlich feste deutsche Vorlagen mit Platzhaltern und das Sprachkürzel. Ein zweiter Aufruf prüft die Bedeutung samt Verneinungen und Knöpfen. Erst danach setzt der Server etwa Uhrzeiten ein. Bei einer fehlenden oder deutschen Sprachangabe, einer ungültigen Antwort, einer Zeitüberschreitung oder mit `ORDILO_TRANSLATE_CARDS=0` verwendet Ordilo den ganzen deutschen Satz an Vorlagen. Beim Antippen zählt ausschließlich die signierte Aktion. Der Text auf dem Knopf kann keine Berechtigung erteilen.
