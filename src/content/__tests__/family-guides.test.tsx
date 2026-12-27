@@ -5,6 +5,7 @@ import GuidePage from "@/app/ratgeber/[slug]/page";
 import { familyGuides } from "../family-guides";
 import { guides, getGuide } from "../guides";
 import { helpers } from "../helpers";
+import { printables } from "../printables";
 
 it("connects each new topic to existing guides and resolves body links", () => {
   for (const article of familyGuides) {
@@ -112,6 +113,43 @@ it("links the daycare notice to the single-parent guide and cites the same advic
       "@type": "BlogPosting",
       abstract: guide.answer,
       citation: expect.arrayContaining([url]),
+    }),
+  );
+});
+
+it("offers the same daycare worksheet in the magazine, the guide and its metadata", async () => {
+  const href = "/ratgeber/vorlagen/kita-ausfall.pdf";
+  const index = render(<GuidesPage />);
+  const downloads = index.container.querySelector<HTMLElement>("#vorlagen")!;
+  expect(downloads).toHaveTextContent(`${printables.length} Vorlagen`);
+  const card = within(downloads).getByRole("link", {
+    name: /PDF herunterladen · 2 Seiten Kita geschlossen/,
+  });
+  expect(card).toHaveAttribute("download");
+  expect(card).toHaveAttribute("href", href);
+  index.unmount();
+
+  const page = render(
+    await GuidePage({
+      params: Promise.resolve({ slug: "mental-load-alleinerziehend" }),
+    }),
+  );
+  const download = within(page.container).getByRole("link", {
+    name: /PDF herunterladen · 2 Seiten/,
+  });
+  expect(download).toHaveAttribute("download");
+  expect(download).toHaveAttribute("href", href);
+  const graph = JSON.parse(
+    page.container.querySelector('script[type="application/ld+json"]')!
+      .textContent!,
+  );
+  expect(graph["@graph"]).toContainEqual(
+    expect.objectContaining({
+      "@type": "BlogPosting",
+      hasPart: expect.objectContaining({
+        encodingFormat: "application/pdf",
+        url: "https://ordilo.de" + href,
+      }),
     }),
   );
 });

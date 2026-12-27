@@ -179,7 +179,7 @@ export default function GuidesPage() {
           Für den <em>Küchentisch</em>
         </h2>
         <p className="journal-deck">
-          Drei Vorlagen zum Herunterladen, Ausdrucken und Ausfüllen.
+          {printables.length} Vorlagen zum Herunterladen, Ausdrucken und Ausfüllen.
         </p>
         <ul className="journal-prints">
           {printables.map((item) => (

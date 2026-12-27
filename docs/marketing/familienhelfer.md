@@ -71,11 +71,18 @@ Für diese Vorlage erzeugt `python3 scripts/render-shift-workbook.py` aus dem Pr
 
 Öffnet eine Kopie in einem PDF-Programm mit Formularunterstützung. Tragt am Mittwoch in Woche A „Jo 16:10“ und in Woche B „Sam 16:20“ ein. Hakt nur in Woche A den Mittwoch ab. Prüft nach Speichern und erneutem Öffnen die beiden Zeilen, die Druckvorschau und die vier Links. Verteilt nur die leere Datei.
 
+### Wenn die Kita kurzfristig schließt
+
+Der [Morgenplan](../../public/ratgeber/vorlagen/kita-ausfall.pdf) gehört zu `mental-load-alleinerziehend#kita-ausfall`. Seite 1 ist ein ausfüllbares Blatt für einen Morgen. Seite 2 zeigt die Rechnung für einen Dienst um 8 Uhr und drei Formulierungen. Die Zeiten sind Beispiele. Das Blatt rechnet nicht selbst und verschickt keine Angaben.
+
+`python3 -B scripts/render-kita-workbook.py` erzeugt die leere PDF-Datei und ihre Vorschau. Der Schichtplan und der Morgenplan verwenden dieselben Werkzeuge und die gemeinsamen Druckfunktionen in `scripts/family_workbook.py`.
+
+Für die Prüfung in einer Kopie „10:00“ nur unter „Nächste Info um“ eintragen. „Öffnung bestätigt ab“ bleibt leer. Als Rückruf „09:00“ und zum Nachhaken „09:10“ eintragen. Nach dem Speichern erneut öffnen und in der Druckansicht prüfen, ob die vier Felder getrennt bleiben. Die Links auf beiden Seiten führen nach der Veröffentlichung zum Beispiel und zu den drei Nachrichten.
+
 ## Themen für die nächsten Pakete
 
 | Frage der Familie | Ergänzung | Vorhandener Einstieg |
 | --- | --- | --- |
-| Was fällt aus, wenn die Betreuung schließt? | Telefonkette, Entscheidung bis zum Vorabend und Nachricht an die Vertretung | Mental Load als Alleinerziehende |
 | Wer bereitet den Schulstart vor? | Rücklaufzettel für Material, Betreuungszeiten und Abholerlaubnis | Checkliste zum Schulanfang |
 | Wie halten wir Absprachen mit Großeltern aktuell? | Ein Blatt für den ersten Betreuungsnachmittag mit Platz für Ausnahmen und Änderungsdatum | Notfallordner |
 | Was muss zurück, wenn ein Elternbrief eintrifft? | Drei Musterbriefe zum Üben mit separatem Lösungsblatt und Kalenderbeispiel | Kita- und Schulbriefe |

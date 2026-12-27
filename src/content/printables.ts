@@ -31,4 +31,12 @@ export const printables = [
       "Rechnet eure Abfahrtszeit aus und plant zwei Wochen mit Kita, Schichten und Vertretung. Am Bildschirm ausfüllen oder ausdrucken.",
     pages: 4,
   },
+  {
+    guide: "mental-load-alleinerziehend",
+    href: "/ratgeber/vorlagen/kita-ausfall.pdf",
+    name: "Kita geschlossen? Mein Morgenplan",
+    description:
+      "Halte fest, bis wann du eine Zusage brauchst und wann du dich bei der Arbeit meldest. Mit Beispiel für den Frühdienst. Am Bildschirm oder auf Papier ausfüllen.",
+    pages: 2,
+  },
 ];
