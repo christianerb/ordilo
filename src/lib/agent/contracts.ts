@@ -45,6 +45,8 @@ export const exchange = z.strictObject({
   language: z.string().regex(/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}$/u).optional(),
   calendarDay: z.iso.date().optional(),
   earlierOnly: z.literal(true).optional(),
+  // After a reaction, the single retained answer can belong to an earlier turn.
+  replyToEarlier: z.number().int().min(0).max(5).optional(),
   received: z.iso.datetime({ offset: true }).optional(),
   earlier: z.array(z.strictObject({text:z.string().max(1500), at:z.iso.datetime({offset:true})})).max(6).optional(),
   question: z.string().max(1500), answer: z.string().max(3000),
