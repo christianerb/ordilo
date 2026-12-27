@@ -1,3 +1,4 @@
+import { languageTag } from "./locale";
 import { mentionsProfile } from "./family-names";
 import { isEverydayAllowed, speakerProfile } from "./everyday";
 import {z} from "zod";
@@ -12,14 +13,14 @@ import type {Memory} from "./memory";
 
 export const detailRead=z.strictObject({
   field:detailSchema.shape.kind,
-  language:z.enum(["de","en","es","it","other"]).optional(),
+  language:languageTag.describe("BCP 47 reply language including script if relevant").optional(),
   person:familyIntent.shape.person,
   relative:z.enum([...familyIntent.shape.relative.unwrap().options, "self"]).nullable(),
   activity:z.string().min(1).max(64).nullable().describe("For routines only, exact activity from this question, or null"),
   weekday:z.number().int().min(1).max(7).nullable().describe("For routines only, ISO weekday explicitly requested or null"),
 
 });
-export type DetailRead=z.infer<typeof detailRead> & {suggest?:string};
+export type DetailRead=z.infer<typeof detailRead> & {suggest?:string; alternative?:string};
 type Snapshot={graph:FamilyGraph;revision:string};
 type Evidence=NonNullable<Focus["evidence"]>;
 type Read={text:string;person:string;evidence:Evidence;day?:string;activity?:string};
@@ -133,7 +134,7 @@ export function readDetail(query:DetailRead,current:string,family:Snapshot,memor
     const values=items.map(d=>d.value);
     const compact=values.join(", ");
     if (query.suggest) {
-      if (member.linked_user_id!==graph.actor || relative!=="self" || field!=="hobby" || language==="other") return;
+      if (member.linked_user_id!==graph.actor || relative!=="self" || field!=="hobby") return;
       const idea=items.reduce((a,b)=>a.observed>=b.observed?a:b).value;
       if (query.suggest.split("[activity]").length!==2 || /[\p{Cc}\p{Cf}]|https?:|www\./iu.test(query.suggest)) return;
       const [before, after] = query.suggest.split("[activity]");
@@ -142,10 +143,16 @@ export function readDetail(query:DetailRead,current:string,family:Snapshot,memor
       const text = repeated ? idea + "?" : before + idea + after;
       return {text:memory.short || memory.tone==="direct"?idea+"?":text,person:name,evidence:{member:member.id,kind:field}};
     }
-    const list = new Intl.ListFormat(language === "other" ? "de" : language).format(values);
+    let list: string;
+    try {
+      const [locale] = Intl.ListFormat.supportedLocalesOf([language]);
+      list = locale ? new Intl.ListFormat(locale).format(values) : values.join("\n");
+    } catch {
+      list = values.join("\n");
+    }
     // A private value may already be a sentence. Never prepend a predicate to free text.
     const answer=values.some(value=>/\s/u.test(value)) ? values.join("\n") :
-      language==="other" || /[.!?…]$/u.test(list) ? list : list+".";
+      /\p{P}$/u.test(list) ? list : list+".";
     const continuation = !relative && !person && focus?.evidence?.member === member.id &&
       focus.evidence.kind === field && validContinuation(focus,current,family,revision,memory.notes);
     const text = memory.short || memory.tone === "direct" || continuation

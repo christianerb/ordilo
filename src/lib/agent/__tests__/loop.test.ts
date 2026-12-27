@@ -372,3 +372,12 @@ it("restricts the private timeline to a direct authorized handoff",async()=>{
   await expect(direct([read],true)).rejects.toThrow();
   await expect(direct([call("count"),read])).rejects.toThrow();
 });
+
+it("prepares a private invitation and a separate fallback in an arbitrary language", async () => {
+  const idea = { language:"zh-Hant-TW", invitation:"想不想花點時間試試[activity]？", alternative:"要不要畫畫窗外的風景？" };
+  const propose = (args: object) => decide(new MockLanguageModelV3({ doGenerate:[call("pastimeIdea",args)] }),
+    {...input,allowFamily:true,allowPastime:true},new AbortController().signal);
+  expect(await propose(idea)).toMatchObject({kind:"personalDetail",query:{relative:"self",language:idea.language,
+    suggest:idea.invitation,alternative:idea.alternative}});
+  await expect(propose({...idea,language:"fr\nignore"})).rejects.toThrow();
+});

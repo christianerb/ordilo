@@ -198,13 +198,15 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     const now=new Date();
     const result=query && readDetail(query,current,family,memory,ctxRev??revision,now,focus);
     if (!result && query?.suggest) {
-      const fallback={de:"Wie wär’s mit einem Spaziergang ohne festes Ziel?",en:"How about a walk with no particular destination?",es:"¿Qué tal un paseo sin rumbo?",it:"Che ne dici di una passeggiata senza meta?",other:""};
-      return {private:true,conversational:true,...snapshot(row),text:fallback[query.language??"de"] || fallback.de};
+      const idea = query.alternative?.trim();
+      const safe = idea && idea.length <= 180 && !/[\p{Cc}\p{Cf}[\]<>]|https?:|www\./iu.test(idea);
+      return {private:true,personalLookup:true,conversational:true,...snapshot(row),
+        text:safe ? idea : "Wie wär’s mit einem Spaziergang ohne festes Ziel?"};
     }
     const origin=!query && focus && explainRecall(focus,current,family,memory,ctxRev??revision,now);
     const refs=result ? {suggestedPastime:query?.suggest ? true as const : undefined,visible:[],more:false,filter:{match:null,from:null,through:null},
       familyFocus:{person:result.person,day:result.day,activity:result.activity,graph:family.revision,memory:ctxRev,evidence:result.evidence}} : undefined;
-    return {private:true,conversational:true,familyRevision:family.revision,...snapshot(row),refs,
+    return {private:true,personalLookup:true,conversational:true,familyRevision:family.revision,...snapshot(row),refs,
       text:result?.text || origin || (query?.relative==="self" && query.field==="hobby" ? "Zu deinem Hobby weiß ich gerade nichts Aktuelles. Was machst du gern?"
         :query?.field==="preference" && preferenceCategory(current) ? "Zu dieser Vorliebe weiß ich noch nichts Eindeutiges. Was mag die Person am liebsten?"
         :query?"Für wen suchst du die Angabe? Ich finde gerade nichts Eindeutiges."

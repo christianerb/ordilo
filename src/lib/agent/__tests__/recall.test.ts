@@ -199,3 +199,17 @@ it("learns an explicit color and its correction only for an unambiguous enabled 
   expect(explicitColor(graph,child,"Milas Lieblingsfarbe ist nicht Rot.")).toBeUndefined();
   expect(explicitColor({...graph,members:[...graph.members,{...graph.members[0],name:"Milas"}]},child,"Milas Lieblingsfarbe ist Rot.")).toBeUndefined();
 });
+
+it("keeps local hobby values verbatim when switching scripts", () => {
+  const memory=write("Merk dir Hobby für Ari: Origami",write("Merk dir Hobby für Ari: Tango"));
+  const request={field:"hobby",relative:"self",person:null,activity:null,weekday:null} as const;
+  const ask=(language:string,suggest?:string)=>readDetail({...request,language,suggest},
+    "空いてる時間どうしよう？",family,memory,revision,now)?.text;
+  expect(ask("ja","[activity]はどう？")).toMatch(/^(Origami|Tango)はどう？$/);
+  for(const tag of ["ko","ar-EG","ja","pt-BR","zh-Hant-TW","qaa","xx-invalid-9"]) {
+    const text=ask(tag);
+    expect(text).toContain("Origami");
+    expect(text).toContain("Tango");
+    expect(text).not.toContain(" und ");
+  }
+});

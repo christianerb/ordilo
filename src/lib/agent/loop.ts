@@ -1,3 +1,4 @@
+import { languageTag } from "./locale";
 import { episodeQuery, type EpisodeQuery } from "./episodes";
 import type { TaskAccess } from "./contracts";
 import { resolveTurn, canPropose, type ConversationInput } from "./turn";
@@ -17,7 +18,8 @@ import { CHAT_MODEL } from "@/lib/ai/models";
 import { withUsageScope, meteredOpenAIFetch } from "@/lib/analytics/api-usage";
 
 const pastime=z.strictObject({
-  language:z.enum(["de","en","es","it"]),
+  language:languageTag.describe("BCP 47 reply language including script if relevant"),
+  alternative:z.string().min(1).max(180).describe("One independent idea in the same language, for when no private hobby can be used. No placeholders, links or assumptions about the speaker."),
   invitation:z.string().min(1).max(180).describe("A warm brief invitation in the current language, using [activity] exactly once for a private hobby. Reflect the free time mentioned. Do not guess the activity, make claims, or imply any action was taken."),
 });
 const finish = z.strictObject({
@@ -157,7 +159,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
         }),
       }),
       ...(input.allowFamily && input.allowPastime && !input.researchOnly ? {pastimeIdea:tool({
-        description:"First step only. Use for an open invitation to suggest how the speaker could spend their own free time. Always choose this tool before finish for an open invitation, including short questions without a verb. A time window alone is not a constraint. Never for another person, specific constraints, a request to try something new, bookings or work. Use finish for unsupported languages.",
+        description:"First step only. Use for an open invitation to suggest how the speaker could spend their own free time. Always choose this tool before finish for an open invitation, including short questions without a verb. A time window alone is not a constraint. Never for another person, specific constraints, a request to try something new, bookings or work. Follow the language and register of the request.",
         inputSchema:pastime,
       })}:{}),
       ...(input.allowTimeline && !input.researchOnly ? { privateTimeline: tool({
@@ -248,9 +250,9 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
     }
   }
   if (call.toolName==="pastimeIdea" && input.allowFamily && input.allowPastime && !input.researchOnly && result.steps.length===1) {
-    const {language,invitation}=pastime.parse(call.input);
+    const {language,invitation,alternative}=pastime.parse(call.input);
     return {kind:"personalDetail",query:{field:"hobby",relative:"self",person:null,
-      activity:null,weekday:null,language,suggest:invitation}};
+      activity:null,weekday:null,language,suggest:invitation,alternative}};
   }
   if (call.toolName==="privateTimeline" && input.allowTimeline && !input.researchOnly && result.steps.length===1)
     return {kind:"privateTimeline",query:episodeQuery.parse(call.input)};
