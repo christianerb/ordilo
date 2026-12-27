@@ -66,8 +66,8 @@ it("reserves time for the answer when web search starts late", async () => {
   try {
     const count = { ...input.reads.count, read: async () => { now.mockReturnValue(52000); return {}; } };
     const searchWeb = { ...input.reads.count, read: vi.fn(async () => ({})) };
-    const model = new MockLanguageModelV3({ doGenerate: [call("count"), call("searchWeb"), call("finish", { text: "OK" })] });
-    await decide(model, { ...input, reads: { count, searchWeb, openSource: count } }, new AbortController().signal);
+    const model = new MockLanguageModelV3({ doGenerate: [call("hamburgSchoolBreak"), call("searchWeb"), call("finish", { text: "OK" })] });
+    await decide(model, { ...input, reads: { hamburgSchoolBreak: count, searchWeb, openSource: count } }, new AbortController().signal);
     expect(searchWeb.read).toHaveBeenCalledOnce();
     expect(timeout).toHaveBeenCalledWith(2000);
   } finally { now.mockRestore(); timeout.mockRestore(); }
@@ -348,3 +348,16 @@ it("only accepts field corrections for a live preview, never a target or executi
     await expect(revise({}, invalid)).rejects.toThrow();
   await expect(revise({}, {}, true)).rejects.toThrow();
 });
+
+it.each(["deadlines", "busyDays", "dayAvailability", "futurePrivateTool"])(
+  "keeps web tools out after reading %s",
+  async (name) => {
+    const web = vi.fn(async () => ({}));
+    const reads = { [name]: input.reads.count, searchWeb: { ...input.reads.count, read: web } };
+    const model = new MockLanguageModelV3({
+      doGenerate: [call(name), call("searchWeb"), call("finish", { text: "ok" })],
+    });
+    await decide(model, { ...input, reads }, new AbortController().signal);
+    expect(web).not.toHaveBeenCalled();
+  },
+);

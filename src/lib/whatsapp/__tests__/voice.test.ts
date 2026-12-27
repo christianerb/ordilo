@@ -66,6 +66,7 @@ it.each(["declined", "quota", "revoked", "lost", "timeout", "provider", "validat
     expect(transcribe).toHaveBeenCalledTimes(["declined", "quota", "revoked", "lost", "validation"].includes(mode) ? 0 : 1);
     if (mode === "ok" || mode === "lookup") {
       expect(result).toEqual({ text });
+      expect(transcribe.mock.calls[0][1].body.has("language")).toBe(false);
       expect(info.mock.calls).toEqual([["whatsapp.voice_processed", {
         downloadMs: expect.any(Number), transcriptionMs: expect.any(Number), ms: expect.any(Number),
       }]]);

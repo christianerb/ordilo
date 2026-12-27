@@ -1,4 +1,5 @@
 import "server-only";
+import { earlierUserTurns } from "@/lib/agent/conversation";
 import { focus } from "@/lib/week/talk";
 import { references } from "@/lib/agent/contracts";
 import type { Context } from "@/lib/agent/context";
@@ -55,15 +56,35 @@ export function readCapture(...args: Parameters<typeof decodeContext>) {
   return decodeContext(...args)?.capture;
 }
 
-export function readWeekFocus(
+export function readWeekContext(
   config: Config,
   binding: string,
   auth: Access,
   data: { source: string; sealed: string },
 ) {
   try {
-    return weekContext().parse(open(config, label(binding, data.source, auth), data.sealed)).week;
+    return weekContext().parse(open(config, label(binding, data.source, auth), data.sealed));
   } catch {
     return undefined;
   }
+}
+
+export function readWeekFocus(...args: Parameters<typeof readWeekContext>) {
+  return readWeekContext(...args)?.week;
+}
+
+// Retain only the speaker's already masked turns. Bind them to the
+// original scope, revision and clock even across multiple interruptions.
+export function resumeAfterLookup(
+  config: Config,
+  binding: string,
+  auth: Access,
+  data: { source: string; sealed: string },
+  received: string,
+) {
+  const prior = readContext(config, binding, auth, data);
+  const history = prior
+    ? prior.exchange ?? prior.interrupted
+    : readWeekContext(config, binding, auth, data)?.interrupted;
+  if (history) return earlierUserTurns(history, history.revision, received);
 }

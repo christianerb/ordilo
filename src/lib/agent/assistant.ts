@@ -84,6 +84,7 @@ export async function converse(input: Input) {
   const { recent, previous, earlier } = conversationWindow(history, windowRevision, received);
   const allowRecall=!!input.allowRecall && !!revision && !input.researchOnly && !input.isolated;
   const tasks = taskTools(input.reads, true);
+  let deadlinesRead = false;
   let publicPeriod = "";
   const periods = new Map<string, NonNullable<Exchange["holiday"]>>();
   const prior = previous && input.previous?.holiday;
@@ -99,6 +100,7 @@ export async function converse(input: Input) {
       read: async args => {
         const period = dates.parse(args);
         if (period.from > period.through) return { unavailable: true };
+        deadlinesRead = true;
         const result = await tasks.search({ ...period, match: null });
         if (!result) return { unavailable: true };
         return { dates: result.visible.map(t => t.due_date), incomplete: result.more };
@@ -462,8 +464,10 @@ Wenn die letzte Ferienauskunft in den Kalender soll, nutze direkt holidayProposa
   if (input.researchOnly && !supportedFigures(answer, evidence)) {
     return { private: true, text: "Die Angaben konnte ich nicht sicher prüfen. Ich lasse den Punkt lieber offen." };
   }
-  const refs = remember(text, calendarRead || aggregateRead ? publicPeriod : answer, windowRevision);
-  if (!input.isolated && !input.researchOnly && !calendarRead && !sources.size) {
+  // Never replay a private tool result as conversation after a revocation.
+  const protectedRead = calendarRead || deadlinesRead || aggregateRead || usage.documentRead || familyContextRead;
+  const refs = remember(text, protectedRead ? publicPeriod : answer, windowRevision);
+  if (!input.isolated && !input.researchOnly && !sources.size) {
     refs.exchange.received = new Date(received).toISOString();
     if (recent.length) refs.exchange.earlier = recent;
   }

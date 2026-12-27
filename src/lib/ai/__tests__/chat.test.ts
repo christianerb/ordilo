@@ -628,8 +628,10 @@ describe("combineSearchResults", () => {
 describe("buildAgenticSystemPrompt", () => {
   const prompt = buildAgenticSystemPrompt();
 
-  it("instructs to answer in German", () => {
-    expect(prompt).toContain("Deutsch");
+  it("follows the speaker even with differently localized documents and examples", () => {
+    expect(prompt).toContain("Sprache und Schrift der aktuellen Bitte");
+    expect(prompt).toContain("Sprachwunsch geht vor");
+    expect(prompt).not.toContain("IMMER auf Deutsch");
   });
 
   it("instructs Markdown formatting for emphasis", () => {

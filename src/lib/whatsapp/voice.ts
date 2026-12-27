@@ -50,7 +50,7 @@ export async function transcribeNote(client: ReturnType<typeof createClient>, co
     const body = new FormData();
     body.append("file", new Blob([new Uint8Array(bytes)], { type: "audio/ogg" }), "voice.ogg");
     body.append("model", TRANSCRIPTION_MODEL);
-    body.append("language", "de");
+    // Let the provider detect the language, including code-switching.
     body.append("include[]", "logprobs");
     const transcribing = Date.now();
     const response = await withUsageScope({ operation: "whatsapp_voice", userId: auth.actor }, () =>
