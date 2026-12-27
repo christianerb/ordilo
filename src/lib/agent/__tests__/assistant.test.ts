@@ -12,6 +12,23 @@ const profile = { preferences: { home: "Hamburg", short: true, emojis: false }, 
 const reads = { list: vi.fn(async () => ({ tasks: day, nextOffset: null })), get: vi.fn() };
 const signal = new AbortController().signal;
 
+it.each([true,false])("shares tone, brevity and emoji settings with the tool-free pass for voice %s", async voiceNote => {
+  const prefs = { ...profile.preferences, tone: "warm" as const };
+  vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+    for (const prompt of [input.instructions, input.conversation?.style]) {
+      expect(prompt).toContain("Schreib locker");
+      expect(prompt).toContain("zwei kurze Sätze");
+      expect(prompt).toContain("Keine Emojis");
+      expect(prompt).toContain("Höflichkeit");
+    }
+    expect(input.conversation?.style.includes("Sprachnachricht")).toBe(voiceNote);
+    expect(input.conversation?.style).not.toContain(prefs.home);
+    return { kind:"answer", text:"Voilà." };
+  });
+  await converse({ actor:"actor", received, text:"Tu peux le raccourcir ?", voiceNote,
+    profile:{ ...profile, preferences:prefs }, reads });
+});
+
 it("anchors tool-free conversations to the incoming Berlin day", async () => {
   vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
     expect(input.conversation?.style).toContain("2027-07-01 in der Zeitzone Europe/Berlin");
