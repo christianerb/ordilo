@@ -422,6 +422,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         const answer = await converse({
           allowHousehold: canUseList && (!msg.context || (shoppingCard && "shopping")),
           allowReminderStatus: canUseList && !msg.context && auth.scopes.includes("tasks.read"),
+          briefingTopic: !msg.context && canUseList && context?.briefingTopic,
           birthdayTopic: !msg.context && canUseList && context?.birthdayTopic,
           previousMealDay: !msg.context && lastWeek?.view === "day" && lastWeek.asOf === berlinDay(new Date(job.received_at))
             ? lastWeek.day : undefined,
@@ -443,7 +444,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           allowFamilyFollowUp: !!focus && focusMatch,
           allowFamily: !job.research_parent && (!msg.context || !!focus) && profilesAllowed(job.binding, msg.to),
           actor: auth.actor, received: job.received_at, text: steps[done.length], reads,
-          researchOnly: !!job.research_parent, originalRequest: job.research_parent ? msg.text : undefined, pendingTasks: sources.length, listedTasks: context?.visible.length,
+          researchOnly: !!job.research_parent, originalRequest: job.research_parent ? msg.text : undefined, pendingTasks: sources.length, listedTasks: context?.countedTasks ?? context?.visible.length,
           calendar: calendarReadEnabled(job.binding)
             ? (from, through) => busyDays(client, auth.family, from, through) : undefined,
           latestDocument: archiveEnabled(job.binding) && !job.research_parent

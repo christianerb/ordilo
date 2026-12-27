@@ -3,8 +3,8 @@ import { ingredient, slot } from "@/lib/week/model";
 
 // No actor, address, raw command, database key or confirmation can come from the model.
 export const groceriesInput = z.strictObject({
-  action: z.enum(["list", "mine", "free", "all", "owner", "stock", "pantry", "add", "claim", "release", "bought"]),
-  items: z.array(ingredient).max(15).describe("Empty for list, mine, free, all and stock. One product for owner and pantry. Copy complete product names from current including qualifiers. Convert kg/l to g/ml. Default to 1 Stück."),
+  action: z.enum(["list", "mine", "free", "all", "owner", "compare", "stock", "pantry", "add", "claim", "release", "bought"]),
+  items: z.array(ingredient).max(15).describe("Empty for list, mine, free, all, compare and stock. One product for owner and pantry. Copy complete product names from current including qualifiers. Convert kg/l to g/ml. Default to 1 Stück."),
 });
 export const mealInput = z.strictObject({
   action: z.enum(["suggest", "day", "week", "fill"]),

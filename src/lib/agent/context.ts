@@ -7,7 +7,7 @@ export type Context = z.infer<typeof references>;
 // Only positional hints cross the model boundary, never task IDs or titles.
 export function hint(refs?: Context) {
   if (!refs) return;
-  return { count: refs.visible.length, more: refs.more, from: refs.filter.from, through: refs.filter.through,
+  return { count: refs.countedTasks ?? refs.visible.length, more: refs.more, from: refs.filter.from, through: refs.filter.through,
     ownership: refs.filter.ownership, dueFilter: refs.filter.dueFilter, question: refs.question, pending: refs.pending?.action };
 }
 

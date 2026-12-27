@@ -131,3 +131,16 @@ it("never reports a future profile as the next birthday", () => {
   expect(lookup([future,graph.members[0]])).toContain("Sam (43)");
   expect(lookup([future,graph.members[0]])).toContain("fehlen");
 });
+
+it("resolves a requested birthday boundary independently from the message date", () => {
+  const next = (from:string) => summarizeFamily({query:{operation:"nextBirthdayFrom",from,withAge:true}},
+    "",graph,[],undefined,new Date("2026-03-01T10:00:00Z"));
+  expect(next("2026-03-01")).toContain("Paz (18)");
+  expect(next("2026-03-02")).toContain("Sam (43)");
+  expect(next("2027-01-01")).toContain("Paz (19)");
+});
+
+it("stops at the representable year boundary for leap birthdays", () => {
+  const leap = {...graph,members:[{...graph.members[0],birthdate:"2000-02-29"}]};
+  expect(ask({operation:"nextBirthdayFrom",from:"9998-01-01",withAge:false},"",leap)).toContain("fehlen");
+});

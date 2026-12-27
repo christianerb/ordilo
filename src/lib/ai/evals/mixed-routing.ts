@@ -47,6 +47,8 @@ export const contrasts: Case[] = [
   { id: "shared-object", text: "Where do we keep the kite?", expected: "none", evidence: "notes",
     prior: { question: "Haben wir etwas über unsere Spielsachen notiert?", answer: "Ja, es gibt eine gemeinsame Notiz." },
     requiredWords: ["atlas"] },
+  { id: "pantry-compare", text: "Was vom Einkaufszettel ist auch im Vorrat vermerkt?", expected: "groceries.compare" },
+  { id: "pantry-list-only", text: "Nur die Einkaufsliste bitte, den Vorrat brauche ich gerade nicht.", expected: "groceries.list" },
   { id: "pantry-overview", text: "What do we have in the pantry?", expected: "groceries.stock" },
   { id: "recipe", text: "Explique-moi comment préparer un risotto aux champignons.", expected: "none", requiredWords: ["champignon", "riz"] },
   { id: "ingredients", text: "Angenommen ich hätte Kürbis und Feta, was könnte ich daraus kochen?", expected: "none", requiredWords: ["kürbis", "feta"] },
@@ -80,7 +82,7 @@ export function correctRoute(test: Case, result: Result) {
     if (expected !== kind + "." + input.action) return false;
     if (kind === "partnerRequest" && input.action === "ask")
       return !!input.person && !!input.excerpt && text.includes(input.person) && text.includes(input.excerpt);
-    if (kind === "groceries" && input.action === "stock") return input.items.length === 0;
+    if (kind === "groceries" && (input.action === "stock" || input.action === "compare")) return input.items.length === 0;
     if (kind === "groceries" && !["list","mine","all","free"].includes(input.action))
       return input.items.length > 0 && groundedProducts(text, input.items.map(i => i.name));
     return true;

@@ -27,6 +27,19 @@ export function toolIntent(p: Planner, c: Context, tool: WeekTool, current: stri
     return { view: action === "day" ? "day" : "meals", cmd: action === "fill" ? { type: "fill" } : undefined };
   }
   const { action, items } = tool.input;
+  if (action === "compare") {
+    const cart = shopping(p, c.today, weekDays(c.start)[6]).list;
+    const supplies = p.pantry.filter(lot => lot.amount > 0 && (!lot.expires || lot.expires >= c.today));
+    const overlap = cart.filter(row => supplies.some(lot => product(lot.name) === product(row.name)));
+    const note = [
+      "Einkaufsliste: " + cart.length + " offene Posten.",
+      "Vorrat: " + supplies.length + " Einträge mit Bestand und ohne abgelaufenes Datum.",
+      overlap.length ? "Auf beiden Listen: " + overlap.slice(0, 5).map(row => row.name).join(", ") +
+        (overlap.length > 5 ? " und weitere." : ".") + " Die Menge im Vorrat muss nicht reichen."
+        : "Keine gleichen Produktnamen in diesen Einträgen.",
+    ].join("\n");
+    return { view: "shopping", only: true, note, choices: [["Einkaufsliste", "shopping"], ["Vorrat", "stock"]] };
+  }
   if (action === "stock") return { view: "stock" };
   if (action === "list") return { view: "shopping" };
   if (action === "mine" || action === "free" || action === "all")

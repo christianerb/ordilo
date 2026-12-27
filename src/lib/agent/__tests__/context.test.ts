@@ -106,3 +106,11 @@ it("does not widen a dated subset and carries undated filters across owner chang
   expect(followUp({...request,dueFilter:"all"},undated,"Alle?",false)?.intent.dueFilter).toBe("all");
   expect(followUp({...request,from:tomorrow},undated,"Ab morgen?",false)?.intent.dueFilter).toBeNull();
 });
+
+it("retains count hints for filtering but never exposes an unlisted position", () => {
+  const counted = {...context,visible:[],countedTasks:12};
+  expect(hint(counted)?.count).toBe(12);
+  expect(followUp(move,counted,"Die zweite",false)).toBeNull();
+  expect(followUp({...move,action:"list",inherit:true,position:null,ownership:"mine"},counted,"Meine davon?",false)?.intent)
+    .toMatchObject({from:tomorrow,through:tomorrow,ownership:"mine"});
+});

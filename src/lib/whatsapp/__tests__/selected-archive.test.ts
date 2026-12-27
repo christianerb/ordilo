@@ -262,6 +262,10 @@ describe("selected-archive default-on family document search", () => {
       document: { uploadedAt: newest.created_at, title: newest.title, summary: newest.summary },
     });
     expect(client.rpc).not.toHaveBeenCalledWith("wa_corrected_body", expect.anything());
+    const numeric = makeClient({docs:[{...newest,title:"Gerät 7654",summary:"Wert 98765"}]});
+    expect(await latestFamilyDocument(numeric, job, owner, true)).toMatchObject({
+      document: { title:"Gerät [Zahl]", summary:"Wert [Zahl]" },
+    });
     expect(await latestFamilyDocument(makeClient({ docs, consent: false }), job, owner)).toEqual({ document: null });
   });
 

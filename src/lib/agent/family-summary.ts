@@ -9,6 +9,7 @@ export const familySummary = z.strictObject({
   query: z.discriminatedUnion("operation", [
     z.strictObject({ operation: z.enum(["nextBirthday","nextBirthdayWithAge","missingBirthdays","similarNames","listProfiles","youngest","oldest","countProfiles","listBirthdays","lastBirthdayInYear"]) }),
     z.strictObject({ operation: z.enum(["countRelatives","oldestRelative","youngestRelative"]), relative: familyIntent.shape.relative.unwrap() }),
+    z.strictObject({ operation: z.literal("nextBirthdayFrom"), from: z.iso.date().describe("First included Berlin day after the requested cutoff"), withAge: z.boolean() }),
     z.strictObject({ operation: z.literal("birthdaysInMonth"), month: z.number().int().min(1).max(12) }),
     z.strictObject({ operation: z.enum(["older","younger"]), first: name, second: name }),
     z.strictObject({ operation: z.literal("participants"),
@@ -25,6 +26,11 @@ export function summarizeFamily({ query }: FamilySummary, current: string, graph
   const named = (person: string) => members.filter(m => key(m.name) === key(person));
   const distinct = (names: string[]) => names.every(person => named(person).length <= 1);
   switch (query.operation) {
+    case "nextBirthdayFrom": {
+      const first = new Date(query.from + "T12:00:00Z");
+      if (first.getUTCFullYear() < 1901 || first.getUTCFullYear() > 9998) return missing;
+      return profileAnswer(graph, {type: query.withAge ? "nextWithAge" : "next"}, first, now);
+    }
     case "nextBirthday":
     case "nextBirthdayWithAge":
       return profileAnswer(graph, {type: query.operation === "nextBirthday" ? "next" : "nextWithAge"}, now);

@@ -33,7 +33,7 @@ Bei einer Teilmenge der vorherigen Liste inherit true und den Zeitraum mit dem v
 Nur bei list: ownership mine für mir zugeteilte Aufgaben, unassigned für Aufgaben ohne Zuständigkeit, all für alle, sonst null. Ohne Zeitraum from und through null lassen, auch für persönliche Aufgaben. Bei einem Wechsel der Zuständigkeit die neue Auswahl verwenden. Bei anderen Aktionen ownership immer null.
 Gruß und Dank neben einem Auftrag sind kein eigenes Anliegen.
 Pro Anliegen ein Eintrag in Reihenfolge, bei mehr als fünf ein leeres Array.
-Wähle tone compact für knappe Listen oder agenda für Tagesfragen. purpose task für Aufgaben.
+Bei reinen Mengenfragen zur Aufgabenliste tone count und action list. Keine Nummernposition für eine Anzahl. Wähle tone compact für knappe Listen oder agenda für Tagesfragen. purpose task für Aufgaben.
 Für Dank (thanks), Begrüßung (hello), Prioritäten (priority), Herkunft (why), Uhrzeiterinnerungen (clock)
 und nicht unterstützte Themen (unsupported) immer action clarify und den passenden purpose setzen.
 Eine Uhrzeit allein ist kein Erinnerungswunsch. Bei einer ausdrücklich gewünschten Aufgabe mit Uhrzeit
