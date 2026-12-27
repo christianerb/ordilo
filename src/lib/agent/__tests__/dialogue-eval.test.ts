@@ -135,11 +135,12 @@ it.runIf(mode === "score")("scores independent human ballots locally", () => {
   const files = readdirSync(dir, { withFileTypes: true }).filter(
     (file) => file.isFile() && /^votes-[a-z0-9_-]+\.json$/.test(file.name),
   );
+  const demo = run.startsWith("demo-");
   const result = score(
     read(dir, "key.json"),
     files.map((file) => read(dir, file.name)),
+    demo,
   );
-  const demo = run.startsWith("demo-");
   save(dir, "report-" + randomUUID() + ".json", { demo, ...result });
   if (!demo && (result.overall.incomplete || result.overall.invalid))
     throw Error("Incomplete comparison. See the report.");
