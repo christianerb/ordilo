@@ -292,6 +292,8 @@ export async function converse(input: Input) {
   const allowProactive = !!input.allowProactive && !input.researchOnly && !input.isolated;
   if (!localBreak) delete reads.hamburgSchoolBreak;
   const hasSubject = !!(input.allowFamily && input.allowFamilyFollowUp && !input.researchOnly);
+  const allowPastime = !!(input.allowFamily && input.allowPastime && revision &&
+    !input.previousPastimeIdea && !input.isolated && !input.researchOnly);
   const timing = !input.researchOnly && !input.isolated && travelTime(text, previous && !prior ? recent : [], received);
   const draft = input.allowCalendarProposal && !input.isolated && !input.researchOnly ? input.calendarDraft : undefined;
   const calendarDraft = draft && {
@@ -305,10 +307,12 @@ export async function converse(input: Input) {
       hasPrivateContext: !!(hasSubject || previousCalendarDay || input.previousPlan || input.previousList ||
         input.previousMealDay || input.birthdayTopic || input.briefingTopic || input.listedTasks),
       pending: !!(calendarDraft || input.pendingTasks), firstStepOffered:input.firstStepOffered,
+      canSuggestPastime: allowPastime,
+      previousPastimeIdea:input.previousPastimeIdea,
     },
     allowTimeline: !!input.allowTimeline && !input.researchOnly && !input.isolated,
     allowRecall,
-    allowPastime:!!input.allowPastime && !input.isolated && !!revision,
+    allowPastime,
     allowFamilyDetails:input.allowFamilyDetails,allowFamilySource:input.allowFamilySource,
     allowFamilyDocuments: input.allowFamilyDocuments,
     allowFamilyFollowUp: hasSubject,
@@ -336,7 +340,7 @@ Unabhängig von der Sprache bei ausdrücklichem Wunsch nach einer einmaligen Eri
 Rückfragen bei Unklarheit. Keine Zeitgarantie. Keine medizinischen oder sicherheitskritischen Alarme.
 Bei kombinierten Fragen zuerst alle passenden Lesehilfen verwenden, dann gemeinsam mit finish antworten. requestCounts für ausstehende Familienanfragen, shoppingOverview und deadlines zum Priorisieren, completedCount für erledigte Aufgaben, matchingDays für genannte Termintitel. Bei unvollständiger Suche Grenzen nennen. Für diese Fragen keine einzelne Aktion wählen.
 Nutze tasks für Aufgabenlisten, neue Aufgaben, Änderungen, Erledigungen UND auch dann, wenn jemand ganz nebenbei ein konkretes To-do oder eine offene Pflicht erwähnt (z. B. „Wir müssen bis Donnerstag noch einen Kuchen backen“, „Ich muss morgen beim Kinderarzt anrufen“, „Nicht vergessen, den Antrag abzugeben“), damit Ordilo sofort einen 1-Tap-Vorschlag anbietet. Eine Erzählung darüber, wer was mitbringt oder welche Rolle jemand bei einer Veranstaltung übernimmt, ist allein noch keine offene Pflicht. Wenn jemand ausdrücklich nur erzählen oder etwas loswerden will, antworte mit finish ohne Vorschlag oder Frage. Das gilt auch bei erwähnten Aufgaben und Terminen. Bei einer Bitte um einen ersten Schritt aus bereits genannten Dingen antworte direkt mit finish. Bei reinen Erzählungen ohne konkretes To-do (z. B. Ausflüge, Reisepläne, Fakten oder Berichtigungen persönlicher Angaben) mit finish warm auf den neuen Stand reagieren, ohne Speicherung zu versprechen. Bei Fragen zu privaten Plänen aus dem Gespräch antworte mit finish, benenne fehlende Angaben ausdrücklich und erfinde keine Details. Fehlende Angaben sind keine Absage und kein Beweis, dass etwas noch nicht erledigt ist. pendingTasks und listedTasks sind nur Anzahlen.
-${input.allowPastime && !input.isolated ? "Bei einer offenen Bitte um eine Idee für eigene freie Zeit immer pastimeIdea aufrufen. Das Hobby wird erst lokal ergänzt. Nicht für andere Menschen, neue Aktivitäten oder besondere Anforderungen." : ""}
+${allowPastime ? "Bei einer offenen Bitte um eine Idee für eigene freie Zeit immer pastimeIdea aufrufen. Das Hobby wird erst lokal ergänzt. Nicht für andere Menschen, neue Aktivitäten oder besondere Anforderungen." : ""}
 ${input.previousPlan && allowRecall && !previous ? "Der letzte Austausch handelte von einem konkreten privaten Plan. Sein Inhalt ist absichtlich ausgeblendet. Wenn current mit Pronomen oder ohne neues Thema daran anknüpft, MUSST du recallPrivate mit subject previous und name null aufrufen, auch bei Fragen nach fehlenden Details oder der Vorbereitung auf diesen Plan. Der lokale Dienst kennt den Bezug. Nicht raten." : ""}
 ${input.previousPastimeIdea && !input.isolated ? "Du hast gerade eine persönliche Freizeitidee vorgeschlagen. Bei Ablehnung gib mit finish eine andere Idee, die den neuen Wunsch berücksichtigt. Die Person muss ihr Anliegen nicht wiederholen." : ""}
 Bei einer Übersetzung der letzten Antwort übersetze den vollständigen gewünschten Inhalt. Behalte bei Planungsvarianten Zeitraum und Randbedingungen bei. Erkläre, wenn sie nicht erfüllbar sind.

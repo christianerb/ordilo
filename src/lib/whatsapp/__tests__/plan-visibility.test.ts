@@ -67,6 +67,18 @@ it("does not offer expired or other people's hobbies for a personal suggestion",
       "Was ist mein Hobby?",config.number);
     expect(recall.text).toContain(expected ? "drawing" : "Zu deinem Hobby weiß ich gerade nichts Aktuelles");
     if (!expected) expect(recall.text).not.toContain("drawing");
+    const suggest = (alternative:string) => store.recall({
+      field:"hobby",relative:"self",person:null,weekday:null,activity:null,language:"ja",
+      suggest:"今日は[activity]はどう？",alternative,
+    },"午後は何しよう？",config.number);
+    const alt = "気になる本を一章だけ読んでみる？";
+    expect(await suggest(alt)).toMatchObject({
+      text:expected ? "今日はdrawingはどう？" : alt,personalLookup:true,
+    });
+    if(!expected) {
+      expect((await suggest("https://example.org")).text).not.toContain("example");
+      expect((await suggest("[activity]")).text).not.toContain("activity");
+    }
   }
 });
 
