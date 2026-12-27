@@ -97,7 +97,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
         if ((name !== "openSource" && (++readCount > 3 || publicData)) || Date.now() >= deadline) return { unavailable: true };
         if (privateDocRead && (name === "searchWeb" || name === "openSource")) return { unavailable: true };
         if (name === "searchWeb" || name === "openSource") publicData = true;
-        if (name === "searchDocuments" || name === "latestDocument" || name === "familyContext") privateDocRead = true;
+        if (name === "searchDocuments" || name === "latestDocument" || name === "familyContext" || ["requestCounts","shoppingOverview","completedCount","matchingDays"].includes(name)) privateDocRead = true;
         try {
           const budget = publicData
             ? AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, deadline - Date.now()))]) : signal;

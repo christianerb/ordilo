@@ -573,6 +573,18 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       contextRevision: contextRev(row) ?? undefined,
     };
   }
+  async function requestCounts(to:string) {
+    if (!auth.scopes.includes("tasks.read")) throw Error("Requests unavailable");
+    const row = await load();
+    const family = await loadFamily(client,config,job.binding,to,auth);
+    if (!family || row.family_revision === undefined) throw Error("Requests unavailable");
+    const pending = visibleRequests(decode(row),family.graph,new Date()).filter(request => !request.answer);
+    return {
+      incoming: pending.filter(request => request.to.actor === auth.actor).length,
+      outgoing: pending.filter(request => request.from.actor === auth.actor).length,
+      familyRevision: family.revision, familyMemoryRevision: row.family_revision ?? undefined,
+    };
+  }
   async function sharedContext(to: string, query = "") {
     if (!auth.scopes.includes("tasks.read")) throw Error("Profile unavailable");
     const row = await load();
@@ -598,5 +610,5 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       familyMemoryRevision: row.family_revision ?? undefined,
     };
   }
-  return { exactLocation, retrieve, planningRoutines, recall, reference, hasSubject, hasProfile, summary, path, about, preferences, handle, hamburg, profile, routines, weekContext, sharedContext };
+  return { exactLocation, retrieve, planningRoutines, recall, reference, hasSubject, hasProfile, summary, path, about, preferences, handle, hamburg, profile, routines, weekContext, sharedContext, requestCounts };
 }

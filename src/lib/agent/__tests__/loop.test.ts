@@ -175,7 +175,7 @@ it("allows calendarProposal only on the first step when explicitly enabled and n
   await expect(direct(true, false, true)).rejects.toThrow();
 });
 
-it.each(["searchDocuments", "latestDocument"])("separates %s and web reads in both directions", async name => {
+it.each(["searchDocuments", "latestDocument", "requestCounts", "shoppingOverview", "completedCount", "matchingDays"])("separates %s and web reads in both directions", async name => {
   const webRead = vi.fn(async () => ({ results: [] }));
   const docRead = vi.fn(async () => ({ documents: [{ title: "Vertrag" }], totalMatches: 1 }));
   const reads = {

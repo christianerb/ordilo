@@ -42,7 +42,7 @@ it("stops a broken provider run without disclosing response content", async () =
 it("requires the requested content and rejects unrelated evidence", () => {
   const cases = (id: string) => contrasts.find(row => row.id === id)!;
   const answer = { private: true, memoryRevision: undefined, contextRevision: undefined, familyRevision: undefined,
-    familyMemoryRevision: undefined, conversational: true, calendarRead: false, fileSearch: undefined, refs: undefined };
+    familyMemoryRevision: undefined, weekVersion: undefined, expires: undefined, conversational: true, calendarRead: false, fileSearch: undefined, refs: undefined };
   expect(correctRoute(cases("recipe"), { ...answer, text: "Das weiß ich nicht." })).toBe(false);
   expect(correctRoute(cases("ingredients"), { ...answer, text: "Wraps mit Salat." })).toBe(false);
   expect(correctRoute(cases("facility"), { ...answer, text: "Die Schule schließt am 18. Mai.", fileSearch: true })).toBe(false);
