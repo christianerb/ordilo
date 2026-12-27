@@ -198,7 +198,7 @@ vi.mock("@/lib/analytics/api-usage", () => ({
     }
     if (request.text.format.name === "ordilo_plan" && taskPlan) {
       requests = [{ ...first, ...taskPlan, purpose:"task", tone:"compact", position:null, inherit:false,
-        assignee:null, ownership:null, dueFilter:null }];
+        assignee:null, ownership:null, dueFilter:null, subset:false }];
     } else if (request.text.format.name === "ordilo_plan") {
       expect(request.input).not.toContain("TÜV");
       const revision = message.text === "Nee, lieber Montag.";
