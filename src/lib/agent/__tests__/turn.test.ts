@@ -136,3 +136,23 @@ it.each(["request", "question", "reported", "tentative"] as const)(
     expect(decision).toEqual({ kind: "tasks", access: { language: "pt-BR", propose: stance === "request" } });
   },
 );
+
+it("delegates a task directly without exposing unrelated tools, and narrows a status check", async () => {
+  const delegate = vi.fn();
+  const task = { ...inline, mode:"tasks", reply:null };
+  create.mockResolvedValueOnce(ok({ ...task, stance:"request" }))
+    .mockResolvedValueOnce(ok({ ...task, stance:"question" }))
+    .mockResolvedValueOnce(ok({ ...task, stance:"correction", certainty:"ambiguous" }));
+  for (const [current,propose] of [
+    ["Anota na lista que tenho que ligar às três.",true],
+    ["Ainda tá lá?",false],
+    ["Ou talvez mais tarde…",false],
+  ] as const) {
+    expect(await resolveTurn({...input,current},signal,delegate)).toEqual({
+      kind:"tasks",access:{language:"pt-BR",propose},
+    });
+  }
+  expect(delegate).not.toHaveBeenCalled();
+  expect(create).toHaveBeenCalledTimes(3);
+  expect(() => parseTurn({...task,retention:"once"})).toThrow();
+});

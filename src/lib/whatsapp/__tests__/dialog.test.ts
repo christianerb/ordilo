@@ -425,7 +425,8 @@ it("only runs a conversation for the bound recipient after the normal reservatio
   } finally { run.mockRestore(); }
 });
 
-it("plans a timed pickup alongside today's list without a second model call or alarm", async () => {
+it("keeps the previous timed pickup optimization in rollback mode", async () => {
+  vi.stubEnv("ORDILO_SEMANTIC_TURNS","0");
   enableConversationPilot();
   const loop = await import("@/lib/agent/loop");
   const run = vi.spyOn(loop, "runLoop").mockResolvedValue({ kind: "tasks" });
@@ -463,7 +464,30 @@ it("asks about the reminder instead of denying support after a split", async () 
   expect(calls()).not.toContain("wa_remind");
 });
 
-it("skips conversation for explicit tasks and does not split trailing thanks", async () => {
+it("reads and previews from meaning without splitting a social aside", async () => {
+  enableConversationPilot();
+  const loop = await import("@/lib/agent/loop");
+  const run = vi.spyOn(loop, "runLoop")
+    .mockResolvedValueOnce({kind:"tasks", access:{language:"de",propose:false}})
+    .mockResolvedValueOnce({kind:"tasks", access:{language:"de",propose:true}});
+  const thanks = { ...list, action: "clarify" as const, purpose: "thanks", from: null, through: null };
+  vi.mocked(understand).mockResolvedValueOnce([list])
+    .mockResolvedValueOnce([{...list,action:"create",title:"Paket abholen",from:null,through:null},thanks]);
+  try {
+    await text("Zeig mir bitte die offenen Aufgaben. Danke!");
+    expect(calls()).toContain("channel_tasks");
+    expect(calls()).not.toContain("wa_prepare");
+    await text("Leg mir eine Aufgabe an: Paket abholen. Danke!");
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(understand).toHaveBeenCalledTimes(2);
+    expect(calls()).toContain("wa_prepare");
+    expect(calls()).not.toContain("wa_split");
+    expect(calls()).not.toContain("wa_decide");
+  } finally { run.mockRestore(); }
+});
+
+it("keeps local explicit tasks and trailing thanks in rollback mode", async () => {
+  vi.stubEnv("ORDILO_SEMANTIC_TURNS","0");
   enableConversationPilot();
   await text("Zeig mir bitte die offenen Aufgaben. Danke!");
   expect(calls()).toEqual(["wa_reserve", "channel_tasks"]);
@@ -480,7 +504,8 @@ it("skips conversation for explicit tasks and does not split trailing thanks", a
   expect(calls()).not.toContain("wa_split");
 });
 
-it("keeps a spoken clock time in the short task proposal, without an alarm", async () => {
+it("keeps a spoken clock time in the short task proposal in rollback mode", async () => {
+  vi.stubEnv("ORDILO_SEMANTIC_TURNS","0");
   enableConversationPilot();
   const proposal = await text("Aufgabe für heute, um 15 Uhr das Paket holen. Danke!");
   expect(proposal?.text).toContain("15 Uhr");
@@ -539,12 +564,32 @@ it("resumes a single live draft after an interruption through the authorized quo
   expect(answer?.buttons?.[0].title).toBe("Anlegen");
 });
 
-it("prepares a single spoken pickup without planning, background work or an alarm", async () => {
+it("keeps local single pickup handling in rollback mode", async () => {
+  vi.stubEnv("ORDILO_SEMANTIC_TURNS","0");
   enableConversationPilot();
   const proposal = await text("Kannst du eine Aufgabe für mich einstellen, dass ich Hanna heute um 15 Uhr hole?");
   expect(proposal?.buttons?.[0].title).toBe("Anlegen");
   expect(understand).not.toHaveBeenCalled();
   expect(calls()).toEqual(["wa_reserve","wa_prepare"]);
+});
+
+it.each([
+  "Aufgabe für heute, um 15 Uhr das Paket holen. Danke!",
+  "Kannst du eine Aufgabe für mich einstellen, dass ich Hanna heute um 15 Uhr hole?",
+  "Dekliniere den Satz „Aufgabe erstellen um 15 Uhr“.",
+  "Erinnere mich in 15 Minuten an den Brief",
+  "ممكن تشرح لي كيف أقول هذا بالإنجليزي؟",
+])("keeps the meaning of %s under semantic control", async value => {
+  enableConversationPilot();
+  const loop = await import("@/lib/agent/loop");
+  const run = vi.spyOn(loop, "runLoop").mockResolvedValue({ kind:"answer", text:"Was davon meinst du?" });
+  try {
+    expect((await text(value))?.text).toBe("Was davon meinst du?");
+    expect(run.mock.calls[0][1].conversation?.current).toBe(value);
+    expect(understand).not.toHaveBeenCalled();
+    expect(calls()).not.toContain("wa_prepare");
+    expect(calls()).not.toContain("wa_remind");
+  } finally { run.mockRestore(); }
 });
 
 it("never guesses which task to undo", async () => {
