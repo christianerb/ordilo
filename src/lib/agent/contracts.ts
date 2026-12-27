@@ -7,7 +7,9 @@ export const taskIntent = z.strictObject({
   due: z.string().nullable(), clearDue: z.boolean(),
   from: z.string().nullable(), through: z.string().nullable(),
 });
+const ownership = z.enum(["mine", "unassigned", "all"]).nullable().optional();
 export const plannedIntent = taskIntent.extend({
+  ownership,
   position: z.number().int().min(0).max(8).nullable().optional(),
   inherit: z.boolean().optional(),
   tone: z.enum(["compact", "agenda"]).optional(),
@@ -72,7 +74,7 @@ export const references = z.strictObject({
   question: z.enum(["priority", "select"]).optional(),
   pending: plannedIntent.optional(),
   visible: z.array(taskSummarySchema).max(8), more: z.boolean(),
-  filter: taskIntent.pick({ from: true, through: true, match: true }),
+  filter: taskIntent.pick({ from: true, through: true, match: true }).extend({ ownership }),
 });
 
 export const revisionPatch = z.strictObject({

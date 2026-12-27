@@ -9,6 +9,7 @@ import {
   archiveRestricted,
   archiveSearch,
   searchFamilyArchive,
+  latestFamilyDocument,
 } from "../selected-archive";
 
 vi.mock("@/lib/ai/embeddings", async importOriginal => ({
@@ -241,6 +242,43 @@ describe("selected-archive default-on family document search", () => {
     const result = await searchFamilyArchive(client, job, owner, "Mietvertrag");
     expect(result).toEqual({ documents: [], totalMatches: 0 });
     expect(generateQueryEmbedding).not.toHaveBeenCalled();
+  });
+
+  it("limits the latest upload to authorized metadata, even without query terms", async () => {
+    const newest = { id: randomUUID(), family_id: family, status: "confirmed", document_type: "letter",
+      title: "Ferienpost", summary: null, secret: null, ocr_text: "Unrelated body", created_at: "2026-03-03T08:00:00Z" };
+    const docs = [{ ...newest, title: "Private", family_id: randomUUID() },
+      { ...newest, title: "Protected", secret: "sealed" }, newest, { ...newest, id: randomUUID(), title: "Older" }];
+    expect(await latestFamilyDocument(makeClient({ docs }), job, owner)).toEqual({
+      document: { uploadedAt: newest.created_at, title: newest.title, summary: null },
+    });
+    expect(await latestFamilyDocument(makeClient({ docs, consent: false }), job, owner)).toEqual({ document: null });
+  });
+
+  it("keeps relevant sentences beyond the introduction and preserves their source order", async () => {
+    const id = randomUUID();
+    const lines = [
+      "Liebe Familien,", "wir freuen uns auf den Ausflug.", "Wir treffen uns vor der Halle.",
+      "Es gibt eine Pause.", "Bitte bringt eine Trinkflasche mit.", "Sie muss beschriftet sein.",
+      "Die Trinkflasche muss aus Kunststoff sein.", "Passwort: versteckterWert",
+    ];
+    const doc = { id, family_id: family, status: "confirmed", document_type: "letter",
+      title: "Gruppenfahrt", summary: null, secret: null, ocr_text: lines.join("\n") };
+    const client = makeClient({ docs: [doc] });
+    const result = await searchFamilyArchive(client, job, owner, "Trinkflasche Kunststoff");
+    const excerpts = result.documents[0].passages;
+    expect(excerpts).toHaveLength(4);
+    expect(excerpts.slice(-3)).toEqual(lines.slice(4, 7));
+    expect(excerpts.join(" ")).not.toContain("versteckterWert");
+  });
+
+  it("retains the answer following the strongest match despite repeated topic words", async () => {
+    const lines = ["Anmeldung zum Zeltlager", "Sie endet am 12. Mai.",
+      "Das Zeltlager findet im Wald statt.", "Das Zeltlager dauert drei Tage.", "Zeltlager mit Verpflegung."];
+    const client = makeClient({ docs: [{ id: randomUUID(), family_id: family, status: "confirmed",
+      document_type: "letter", title: "Ferien", summary: null, secret: null, ocr_text: lines.join("\n") }] });
+    const result = await searchFamilyArchive(client, job, owner, "Anmeldung Zeltlager");
+    expect(result.documents[0].passages).toEqual(lines.slice(0, 4));
   });
 
   it("finds synonyms beyond the latest fifty documents with a live, quotable source", async () => {

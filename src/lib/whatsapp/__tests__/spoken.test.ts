@@ -34,7 +34,8 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.resetAllMocks(); });
 
 it("only matches direct opt-in questions, never instructions to write", () => {
-  expect(spokenRequest(msg)).toBe("Offene Aufgaben");
+  expect(spokenRequest(msg)).toBe("Meine offenen Aufgaben");
+  expect(spokenRequest({ ...msg, text: "Lies die offenen Aufgaben vor" })).toBe("Offene Aufgaben");
   expect(spokenRequest({...msg,text:"Lies mir den nächsten Schritt vor"})).toBe("Nächster Schritt");
   expect(spokenRequest({...msg,text:"Lies mir die Zutaten vor"})).toBe("zutaten");
   expect(spokenRequest({...msg,text:"Lies mir die Einkaufsliste vor",context:"untrusted"})).toBeUndefined();
