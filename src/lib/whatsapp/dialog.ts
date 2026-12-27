@@ -763,7 +763,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         return reply(socialReply(social,prefs));
       const history=await client.rpc("wa_agent_context",lease);
       const prior=!history.error && history.data ? readContext(config,job.binding,auth,history.data) : undefined;
-      const exchange = prior?.exchange ?? prior?.interrupted;
+      const exchange: import("@/lib/agent/contracts").Exchange | undefined = prior?.exchange ?? prior?.interrupted;
       const age = exchange?.received ? Date.parse(job.received_at) - Date.parse(exchange.received) : Infinity;
       const depth=socialDepth(social,prior?.social);
       // Only a reserved follow-up can check live proposal state. Avoid a second question after a draft.
