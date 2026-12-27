@@ -35,6 +35,7 @@ export const references = z.strictObject({
   briefingTopic: z.literal(true).optional(),
   birthdayTopic: z.literal(true).optional(),
   spokenRequest: z.strictObject({
+    graph: z.string().length(64), memory: z.uuid().nullable(),
     member: z.uuid(), actor: z.uuid(), name: z.string().max(70), text: z.string().max(160), expires: z.iso.datetime(),
   }).optional(),
   absence: z.strictObject({

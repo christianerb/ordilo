@@ -572,7 +572,7 @@ it.each(["Milch ist alle", "Beim Frühstück haben wir die letzte Milch verbrauc
   },
 );
 
-it("routes a natural pickup request only to the named adult and stores the original clause", async () => {
+it("previews a natural pickup request with the original clause and never sends it directly", async () => {
   enableConversationPilot();
   const loop = await import("@/lib/agent/loop");
   const excerpt = "ob er Freitag Mia abholen kann";
@@ -602,12 +602,12 @@ it("routes a natural pickup request only to the named adult and stores the origi
     run.mockResolvedValueOnce({ ...request, input: { ...request.input, excerpt: "Mia morgen um 18 Uhr holen" } });
     await dialog(db, config, job, auth, msg);
     expect(calls()).not.toContain("wa_partner_save");
-    expect(await dialog(db, config, job, auth, msg)).toBeNull();
-    const writes = rpc.mock.calls.filter(([name]) => name === "wa_partner_save");
-    expect(writes).toHaveLength(1);
-    const { decodeMergedMemory } = await import("../memory");
-    const saved = decodeMergedMemory(config, "", auth.family, { sealed: null, family_sealed: writes[0][1].family_sealed });
-    expect(saved.requests).toMatchObject([{ text: excerpt, to: { actor: members[1].linked_user_id } }]);
+    for (const text of [msg.text, "Familienanfrage an Ben: " + excerpt]) {
+      const preview = await dialog(db, config, job, auth, { ...msg, text });
+      expect(preview?.refs?.spokenRequest).toMatchObject({ text: excerpt, actor: members[1].linked_user_id });
+      expect(preview?.buttons?.[0].id).toMatch(/^spoken-request:/);
+    }
+    expect(calls()).not.toContain("wa_partner_save");
   } finally { run.mockRestore(); }
 });
 

@@ -1291,6 +1291,8 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
         }).throwOnError();
         weekCall = ["partnerRequest", { action: "ask", person: "Ben", excerpt: "ob er Freitag Mia abholen kann" }];
         await ask("Frag mal Ben, ob er Freitag Mia abholen kann");
+        expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("ob er Freitag Mia abholen kann");
+        await clickProposal(replies.length);
         expect(replies.at(-1)?.text?.body).toContain("Anfrage an Ben");
         expect(replies.at(-1)?.text?.body).toContain("nicht erreichen");
         vi.stubEnv("RESEND_API_KEY", randomUUID());
@@ -1343,9 +1345,14 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
             last_inbound_at: new Date(Date.now()-10000).toISOString(), sealed_recipient: sealRecipient(config, connection, phone),
           }, { onConflict:"binding" }).throwOnError();
         }
-        const offset = replies.length;
+        const beforePreview = replies.length;
         weekCall = ["partnerRequest", { action: "ask", person: "Ben", excerpt: "ob er Mia morgen abholen kann" }];
         await ask("Kannst du Ben fragen, ob er Mia morgen abholen kann");
+        expect(replies).toHaveLength(beforePreview + 1);
+        expect(replies.at(-1)?.to).toBe(number);
+        expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("ob er Mia morgen abholen kann");
+        const offset = replies.length;
+        await clickProposal(offset);
         expect(replies[offset]?.to).toBe(benPhone);
         expect(JSON.stringify(replies[offset]?.interactive)).toContain("Ja, mache ich");
         expect(replies.at(-1)?.text?.body).toContain("noch nicht bestätigt");
