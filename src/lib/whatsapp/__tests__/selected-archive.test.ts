@@ -251,12 +251,15 @@ describe("selected-archive default-on family document search", () => {
 
   it("limits the latest upload to authorized metadata, even without query terms", async () => {
     const newest = { id: randomUUID(), family_id: family, status: "confirmed", document_type: "letter",
-      title: "Ferienpost", summary: null, secret: null, ocr_text: "Unrelated body", created_at: "2026-03-03T08:00:00Z" };
+      title: "Ferienpost", summary: "Private details", secret: null, ocr_text: "Unrelated body", created_at: "2026-03-03T08:00:00Z" };
     const docs = [{ ...newest, title: "Private", family_id: randomUUID() },
-      { ...newest, title: "Protected", secret: "sealed" }, { ...newest, id: randomUUID(), title: "Older", corrections_text: "Familienkorrektur", created_at: "2025-01-01" }, newest];
+      { ...newest, title: "Protected", secret: "sealed" }, { ...newest, id: randomUUID(), title: newest.title, summary: "Old deadline", corrections_text: "Familienkorrektur", created_at: "2025-01-01" }, newest];
     const client = makeClient({ docs });
     expect(await latestFamilyDocument(client, job, owner)).toEqual({
-      document: { uploadedAt: newest.created_at, title: newest.title, summary: null },
+      document: { uploadedAt: newest.created_at, title: newest.title },
+    });
+    expect(await latestFamilyDocument(client, job, owner, true)).toEqual({
+      document: { uploadedAt: newest.created_at, title: newest.title, summary: newest.summary },
     });
     expect(client.rpc).not.toHaveBeenCalledWith("wa_corrected_body", expect.anything());
     expect(await latestFamilyDocument(makeClient({ docs, consent: false }), job, owner)).toEqual({ document: null });

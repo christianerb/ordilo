@@ -80,7 +80,7 @@ function extractTerms(input: string): string[] {
 
 // Never promote an archive result to a normal WhatsApp upload or conversation reference.
 // Credentials, encrypted secrets, and unconfirmed documents are strictly excluded.
-async function eligibleRows(client: Client, job: Job, owner: Owner, candidateIds?: string[], latest = false) {
+async function eligibleRows(client: Client, job: Job, owner: Owner, candidateIds?: string[], latest: false | "metadata" | "summary" = false) {
   if (!archiveEnabled(job.binding) || !owner.scopes.includes("tasks.read")) return [];
   const allow = configuredArchiveIds();
   if (!allow.valid) return [];
@@ -96,8 +96,10 @@ async function eligibleRows(client: Client, job: Job, owner: Owner, candidateIds
   const consent = await client.rpc("wa_memory_read", { job: job.id, claim: job.lease });
   if (consent.error || !consent.data) return [];
 
-  const projection = latest
-    ? client.from("documents").select("title,summary,created_at")
+  const projection = latest === "summary"
+    ? client.from("documents").select("title,created_at,summary")
+    : latest
+    ? client.from("documents").select("title,created_at")
     : client.from("documents").select("id,title,document_type,ocr_text,corrections_text,summary");
   let query = projection
     .eq("family_id", owner.family)
@@ -107,7 +109,7 @@ async function eligibleRows(client: Client, job: Job, owner: Owner, candidateIds
 
   if (filterIds) query = query.in("id", filterIds);
 
-  const { data, error } = await query.order("created_at", { ascending: false }).limit(latest ? 1 : 50);
+  const { data, error } = await query.order("created_at", { ascending: false }).order("id", { ascending: false }).limit(latest ? 1 : 50);
   if (error) throw Error("Archive unavailable");
   return data ?? [];
 }
@@ -251,13 +253,13 @@ function relevantPassages(body: string, query: string, terms: string[]) {
   return lines.filter((_, index) => selected.has(index)).map(line => line.text);
 }
 
-export async function latestFamilyDocument(client: Client, job: Job, owner: Owner) {
-  const [doc] = await eligibleRows(client, job, owner, undefined, true);
+export async function latestFamilyDocument(client: Client, job: Job, owner: Owner, includeSummary = false) {
+  const [doc] = await eligibleRows(client, job, owner, undefined, includeSummary ? "summary" : "metadata");
   if (!doc || !("created_at" in doc)) return { document: null };
   return { document: {
     uploadedAt: doc.created_at,
+    ...(includeSummary && "summary" in doc ? { summary: typeof doc.summary === "string" ? mask(doc.summary).slice(0, 260) : null } : {}),
     title: mask(doc.title ?? "Dokument").slice(0, 120),
-    summary: doc.summary ? mask(doc.summary).slice(0, 260) : null,
   } };
 }
 

@@ -20,6 +20,8 @@ const pastime=z.strictObject({
 const finish = z.strictObject({
   text: z.string().trim().min(1).max(1500),
 });
+// Leave room for the preview label in the 900-character conversation window.
+const draftText = z.strictObject({ text: z.string().trim().min(1).max(850) });
 const reminder = z.strictObject({
   at: z.iso.datetime({ offset: true }), text: z.string().trim().min(1).max(180).regex(/^[^\p{Cc}\p{Cf}]+$/u),
 });
@@ -59,6 +61,7 @@ export type LoopInput = {
   instructions: string;
   message: string;
   researchOnly?: boolean;
+  allowDraft?: boolean;
   allowFamily?: boolean;
   allowRecall?:boolean;
   allowFamilyDetails?:boolean;
@@ -74,7 +77,7 @@ export type LoopInput = {
   allowProactive?: boolean;
   reads: Record<string, ReadTool>;
 };
-export type Decision = HouseholdTool | {kind:"recallPrivate";query:PrivateQuery} | {kind:"memorySource"} | {kind:"personalDetail";query:DetailRead} | { kind: "familyReference"; query: z.infer<typeof familyReference> } | { kind: "familySummary"; query: z.infer<typeof familySummary> } | { kind: "familyDocument"; query: z.infer<typeof familyDocument> } | { kind: "familyPath"; query: z.infer<typeof familyPath> } | { kind: "familyFollowUp"; field: z.infer<typeof followFamily>["field"] } | { kind: "family"; intent: FamilyIntent } | { kind: "answer"; text: string } | { kind: "tasks" } | { kind: "holidayProposal" } | { kind: "calendarProposal"; proposal: CalendarProposal } | { kind: "proactiveSetting"; setting: ProactiveSetting } | { kind: "reminder"; reminder: z.infer<typeof reminder> };
+export type Decision = HouseholdTool | {kind:"recallPrivate";query:PrivateQuery} | {kind:"memorySource"} | {kind:"personalDetail";query:DetailRead} | { kind: "familyReference"; query: z.infer<typeof familyReference> } | { kind: "familySummary"; query: z.infer<typeof familySummary> } | { kind: "familyDocument"; query: z.infer<typeof familyDocument> } | { kind: "familyPath"; query: z.infer<typeof familyPath> } | { kind: "familyFollowUp"; field: z.infer<typeof followFamily>["field"] } | { kind: "family"; intent: FamilyIntent } | { kind: "answer"; text: string; draft?: true } | { kind: "tasks" } | { kind: "holidayProposal" } | { kind: "calendarProposal"; proposal: CalendarProposal } | { kind: "proactiveSetting"; setting: ProactiveSetting } | { kind: "reminder"; reminder: z.infer<typeof reminder> };
 
 // Only trusted server code registers tools. No user or model input selects
 // credentials, an actor, a channel, or a destination for a write.
@@ -85,7 +88,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
   const deadline = Date.now() + 53000;
   const browserTurns = 8;
   const reads = Object.fromEntries(Object.entries(input.reads).map(([name, spec]) => {
-    if (!/^[a-z][A-Za-z0-9_]{0,40}$/.test(name) || ["groceries", "mealPlan", "partnerRequest", "daycareDraft", "pastimeIdea", "recallPrivate", "finish", "tasks", "reminder", "relativeReminder", "holidayProposal", "calendarProposal", "proactiveSetting", "familyPath", "familyDocument", "familySummary", "familyReference", "familyRead", "familyFollowUp","personalDetail","memorySource"].includes(name)) throw Error("Invalid tool");
+    if (!/^[a-z][A-Za-z0-9_]{0,40}$/.test(name) || ["composeDraft", "groceries", "mealPlan", "partnerRequest", "daycareDraft", "pastimeIdea", "recallPrivate", "finish", "tasks", "reminder", "relativeReminder", "holidayProposal", "calendarProposal", "proactiveSetting", "familyPath", "familyDocument", "familySummary", "familyReference", "familyRead", "familyFollowUp","personalDetail","memorySource"].includes(name)) throw Error("Invalid tool");
     return [name, tool({
       description: spec.description, inputSchema: spec.input,
       execute: async args => {
@@ -196,6 +199,10 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
         description: "Erinnerung nach einer Dauer. Nur Dauer in Minuten und Inhalt übernehmen, keine Uhrzeit berechnen.",
         inputSchema: relativeReminder,
       }) } : {}),
+      ...(input.allowDraft && !input.researchOnly && { composeDraft: tool({
+        description: "First step only. Compose or revise a sample text based solely on current and previous messages. No lookup, factual claims about stored documents, actions or sending. Use placeholders for missing information.",
+        inputSchema: draftText,
+      }) }),
       finish: tool({ description: "Antwort oder Rückfrage an den Nutzer senden.", inputSchema: finish }),
       ...(!input.researchOnly && { tasks: tool({ description: "Use for task list operations (list, create, edit, complete) AND when the user naturally mentions an actionable to-do or obligation they need to get done (e.g. 'Wir müssen bis Donnerstag noch Kuchen backen', 'Ich muss morgen beim Kinderarzt anrufen', 'Steuererklärung abgeben'), so the planner can offer a 1-tap confirmation button. Pure travel/event narratives, agreed roles or contributions at an event, past decisions, household facts, and questions about plans stay with finish unless an open obligation is stated. No execution.", inputSchema: handoff }) }),
     },
@@ -271,6 +278,8 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
     handoff.parse(call.input);
     return { kind: "tasks" };
   }
+  if (call.toolName === "composeDraft" && input.allowDraft && !input.researchOnly && result.steps.length === 1)
+    return { kind: "answer", draft: true, ...draftText.parse(call.input) };
   if (call.toolName !== "finish") throw Error("Incomplete agent decision");
   return { kind: "answer", ...finish.parse(call.input) };
 }

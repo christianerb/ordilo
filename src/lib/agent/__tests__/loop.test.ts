@@ -316,3 +316,14 @@ it("limits quoted shopping cards to the grocery tool within the household catalo
   const forged = new MockLanguageModelV3({ doGenerate: [call("daycareDraft", { child: "Mia", day: null })] });
   await expect(decide(forged, options, new AbortController().signal)).rejects.toThrow();
 });
+
+it("only allows standalone drafts before any read and with explicit capability", async () => {
+  const draft = call("composeDraft", { text: "Hello!" });
+  const enabled = { ...input, allowDraft: true };
+  const generate = (...steps: ReturnType<typeof call>[]) =>
+    decide(new MockLanguageModelV3({ doGenerate: steps }), enabled, new AbortController().signal);
+  await expect(generate(draft)).resolves.toEqual({ kind:"answer", text:"Hello!", draft:true });
+  await expect(generate(call("composeDraft", { text: "x".repeat(851) }))).rejects.toThrow();
+  await expect(run(draft)).rejects.toThrow();
+  await expect(generate(call("count"), draft)).rejects.toThrow();
+});
