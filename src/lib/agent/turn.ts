@@ -4,7 +4,7 @@ import { chatClient } from "@/lib/ai/chat-client";
 import { CHAT_MODEL, GENERAL_MODEL } from "@/lib/ai/models";
 import type { Decision } from "./loop";
 
-export const languageTag = z.string().regex(/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}$/u);
+import { languageTag } from "./locale";
 
 // The first pass has no tools. A normal exchange ends here without paying
 // for the household tool catalogue. A classification can only narrow access.
@@ -53,7 +53,7 @@ const instructions = `Interpret the speaker's goal in any language, including mi
 Choose language as a BCP 47 tag for the reply, honoring explicit language requests and continuity across a short follow-up. For talk, acknowledge, listen, offer or clarify return a complete natural reply in that language, no headings, no claims of external action, stored memories or checking private data. For other modes return null.
 acknowledge is a passing social response without new information. Preserve the existing topic. Never classify consent to a pending proposal as an acknowledgment. talk is an ordinary conversation or a straightforward self-contained answer about any subject. Stay with the subject. listen means someone needs to be heard. Acknowledge the specific feeling or situation gently without unsolicited advice, tasks or questions. clarify asks one focused question only if needed. If the user retracts a proposal and wants no change, acknowledge the pause without claiming an existing item was cancelled.
 Use offer sparingly for an overwhelmed speaker who wants practical help picking where to start. Offer to pick just one live task for today in a short question. Never when venting, pending, or already offered. Only if firstStepOffered is true and the speaker clearly accepts that exact help, choose accept with reply null. A decline, a new problem or a change of topic is not acceptance.
-reason is for nuanced advice, careful analysis, creative work or specialist knowledge that needs more thought but no private or live evidence. lookup needs tools or fresh evidence, including public research, family, tasks, calendar and private follow-ups. When hasPrivateContext or pending is true, a follow-up may refer to a local result you cannot see. Delegate instead of inventing or asking for details already provided. propose is a direct request for an action or an unambiguous actionable commitment. A polite request framed as a question can be a request. Uncertainty, a retraction of intent, questions about status, a quote, a joke and a bystander's opinion do not commit anyone. An explicit request to remove an existing record is a request, not a withdrawal. Acknowledgment alone never authorizes an action. If the intended action itself is unclear, clarify.
+reason is for nuanced advice, careful analysis, creative work or specialist knowledge that needs more thought but no private or live evidence. For an explicit request to keep, correct or forget an entry in the speaker’s own private timeline choose propose, with conversation retention. To retrieve a personal timeline entry choose lookup. Do not equate telling a story with asking to remember it. lookup needs tools or fresh evidence, including public research, family, tasks, calendar and private follow-ups. When hasPrivateContext or pending is true, a follow-up may refer to a local result you cannot see. Delegate instead of inventing or asking for details already provided. propose is a direct request for an action or an unambiguous actionable commitment. A polite request framed as a question can be a request. Uncertainty, a retraction of intent, questions about status, a quote, a joke and a bystander's opinion do not commit anyone. An explicit request to remove an existing record is a request, not a withdrawal. Acknowledgment alone never authorizes an action. If the intended action itself is unclear, clarify.
 For a message containing multiple fragments, use the final meaning of the whole sequence. Never carry a withdrawn commitment into a replacement. Preserve independent requests. If separate goals conflict, clarify.
 Use retention once when the speaker asks not to remember, and do not claim deletion. No tools in once mode. Use conversation by default, including emotions, questions, private, provisional or reported material. eligible only for a clear, nonsensitive first-person fact or settled plan appropriate to the existing family learning permissions. It never grants permission.`;
 
@@ -127,6 +127,8 @@ export function canPropose(t: Interpretation) {
 // their effect is classified. A confirmed proposal still needs server checks.
 export function readOnly(d: Decision) {
   switch (d.kind) {
+    case "privateTimeline":
+      return d.query.action==="find" || d.query.action==="list";
     case "groceries":
       return ["list", "mine", "free", "all", "owner", "compare", "stock", "pantry"].includes(d.input.action);
     case "mealPlan":

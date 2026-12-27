@@ -47,6 +47,7 @@ type Input = {
   firstStepOffered?: boolean;
   actor: string; received: string; text: string; profile: Profile;
   canRepeatField?: boolean;
+  allowTimeline?:boolean;
   allowRecall?:boolean;
   previousPlan?:boolean;
   isolated?: boolean;
@@ -305,6 +306,7 @@ export async function converse(input: Input) {
         input.previousMealDay || input.birthdayTopic || input.briefingTopic || input.listedTasks),
       pending: !!(calendarDraft || input.pendingTasks), firstStepOffered:input.firstStepOffered,
     },
+    allowTimeline: !!input.allowTimeline && !input.researchOnly && !input.isolated,
     allowRecall,
     allowPastime:!!input.allowPastime && !input.isolated && !!revision,
     allowFamilyDetails:input.allowFamilyDetails,allowFamilySource:input.allowFamilySource,
@@ -378,6 +380,10 @@ Wenn die letzte Ferienauskunft in den Kalender soll, nutze direkt holidayProposa
     if(!input.firstStepOffered || input.isolated || input.researchOnly || input.pendingTasks)
       throw Error("Unexpected first step");
     return { firstStep:true as const };
+  }
+  if (decision.kind==="privateTimeline") {
+    if(!input.allowTimeline || input.isolated || input.researchOnly) throw Error("Unexpected timeline");
+    return {timeline: decision.query};
   }
   if (decision.kind==="recallPrivate") {
     if (!allowRecall) throw Error("Unexpected recall");

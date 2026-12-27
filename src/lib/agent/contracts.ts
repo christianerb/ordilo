@@ -1,3 +1,4 @@
+import {episodeChange} from "./episodes";
 import { z } from "zod";
 import { externalTaskWriteSchema, taskSummarySchema } from "@ordilo/action-contract";
 
@@ -38,6 +39,7 @@ export const references = z.strictObject({
   countedTasks: z.number().int().min(0).max(300).optional(),
   briefingTopic: z.literal(true).optional(),
   birthdayTopic: z.literal(true).optional(),
+  preference:z.strictObject({expires:z.iso.datetime(),action:episodeChange}).optional(),
   spokenRequest: z.strictObject({
     graph: z.string().length(64), memory: z.uuid().nullable(),
     member: z.uuid(), actor: z.uuid(), name: z.string().max(70), text: z.string().max(160), expires: z.iso.datetime(),

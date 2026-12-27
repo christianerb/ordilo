@@ -239,7 +239,9 @@ it.runIf(realFamily && process.env.ORDILO_WA_LOCAL==="1" && process.env.ORDILO_D
   "follows an informal conversation through detours, corrections and revocation",
   ()=>runSigned(true,[],false,true,true),360000);
 
-async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding=false, recall=false, dialogue=false) {
+localTest("keeps personal choices separate on a fresh binding", () => runSigned("preferences"), 45000);
+
+async function runSigned(benchmark: boolean | "preferences", rounds: Sample[][] = [], onboarding=false, recall=false, dialogue=false) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
   expect(url).toMatch(/^http:\/\/(localhost|127\.0\.0\.1):\d+$/);
   const number = "49123456789";
@@ -335,6 +337,44 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
     const binding = await admin.rpc("stage_channel", { actor, family, provider: "whatsapp",
       digest: digest(config, "sender", number), display_name: "Test", scopes: ["tasks.read", "tasks.propose"] }).throwOnError();
     await session.rpc("manage_channels", { family, operation: "allow", connection_id: binding.data, scopes: ["tasks.read", "tasks.propose"] }).throwOnError();
+    if (benchmark === "preferences") {
+      for (const setting of ["ORDILO_AGENT_WHATSAPP_BINDINGS","ORDILO_AGENT_FAMILY_READ_BINDING","ORDILO_AGENT_PROACTIVE_BINDING"])
+        vi.stubEnv(setting,binding.data);
+      vi.stubEnv("ORDILO_AGENT_WHATSAPP","1");
+      vi.stubEnv("ORDILO_AGENT_LOOP","1");
+      vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT",number);
+      vi.stubEnv("ORDILO_AGENT_WEB","0");
+      const ask = (body:string) => send({type:"text",text:{body}});
+      const clickProposal = (index:number) => send({type:"interactive", context:{id:"sent-"+index},
+        interactive:{type:"button_reply",button_reply:replies[index-1].interactive!.action.buttons[0].reply}});
+      try {
+        const episode = { language: "de", permission: "explicit", category: "open", days: null };
+        const idea = "Vielleicht fahre ich im Mai nach Sevilla.";
+        weekCall = ["privateTimeline", { ...episode, action: "save", anchor: null, text: idea }];
+        await ask("Halt das in meinem persönlichen Verlauf fest. " + idea);
+        expect(JSON.stringify(replies.at(-1)?.interactive)).toContain(idea);
+        await clickProposal(replies.length);
+        expect(replies.at(-1)?.text?.body).toContain("Gespeichert");
+        // The separate, local-only notes surface must never send a marked
+        // message through free conversation, even with a matching entry.
+        await ask("Zeig mir meinen privaten Eintrag zu Sevilla.");
+        expect(replies.at(-1)?.text?.body).toContain("Meine privaten Notizen");
+        expect(replies.at(-1)?.text?.body).not.toContain(idea);
+        const query = { ...episode, action: "find", anchor: "Sevilla", text: null };
+        weekCall = ["privateTimeline", query];
+        await ask("Was hatte ich mir zu Sevilla notiert?");
+        expect(replies.at(-1)?.text?.body).toContain(idea);
+        weekCall = ["privateTimeline", { ...query, action: "forget" }];
+        await ask("Lösche meinen persönlichen Eintrag über Sevilla.");
+        expect(replies.at(-1)?.interactive?.action.buttons[0].reply).toMatchObject({title:"Löschen"});
+        await clickProposal(replies.length);
+        expect(replies.at(-1)?.text?.body).toContain("gelöscht");
+        weekCall = ["privateTimeline", query];
+        await ask("Was hatte ich mir zu Sevilla notiert?");
+        expect(replies.at(-1)?.text?.body).toContain("keinen Eintrag");
+      } finally { weekCall = undefined; }
+      return;
+    }
     if (benchmark) {
       vi.stubEnv("ORDILO_AGENT_WHATSAPP", "1");
       vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", binding.data);
