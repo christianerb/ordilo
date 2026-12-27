@@ -74,3 +74,38 @@ it("keeps all guides available until a reader filters by topic", () => {
   fireEvent.change(search, { target: { value: "" } });
   expect(library.getAllByRole("article")).toHaveLength(guides.length);
 });
+
+it("links the daycare notice to the single-parent guide and cites the same advice in JSON-LD", async () => {
+  const slug = "mental-load-alleinerziehend";
+  const guide = getGuide(slug)!;
+  const notices = render(
+    await GuidePage({
+      params: Promise.resolve({ slug: "kita-schulbriefe-organisieren" }),
+    }),
+  );
+  const link = within(notices.container).getByRole("link", {
+    name: "Ablauf bei kurzfristigem Kita-Ausfall",
+  });
+  expect(link).toHaveAttribute("href", "/ratgeber/" + slug + "#kita-ausfall");
+  notices.unmount();
+
+  const page = render(await GuidePage({ params: Promise.resolve({ slug }) }));
+  const article = page.container.querySelector("article")!;
+  expect(article.querySelectorAll("#kita-ausfall")).toHaveLength(1);
+  expect(article.querySelector("#kita-ausfall")).toHaveTextContent("7:20 Uhr");
+  expect(article.querySelector("#nachrichten")).toHaveTextContent("10:40 Uhr");
+  expect(article.querySelector("#ganzer-tag")).toHaveTextContent("10:40 Uhr");
+  const url = "https://www.gesetze-im-internet.de/sgb_8/__24.html";
+  expect(article.querySelector('a[href="' + url + '"]')).not.toBeNull();
+  const graph = JSON.parse(
+    page.container.querySelector('script[type="application/ld+json"]')!
+      .textContent!,
+  );
+  expect(graph["@graph"]).toContainEqual(
+    expect.objectContaining({
+      "@type": "BlogPosting",
+      abstract: guide.answer,
+      citation: expect.arrayContaining([url]),
+    }),
+  );
+});

@@ -125,7 +125,7 @@ Ein Scan ist außerdem kein pauschaler Grund, Papier wegzuwerfen. Klärt für da
     description:
       "Elternbriefe aus Kita und Schule im Blick behalten: Termin, Rückmeldung und Zuständigkeit festhalten. Mit einem Beispiel für den nächsten Ausflug.",
     topic: "Kita und Schule",
-    updated: "2026-12-26",
+    updated: "2026-12-27",
     answer:
       "Um Kita- und Schulbriefe zu organisieren, halte pro Brief vier Dinge fest: für welches Kind er gilt, was zu tun ist, bis wann und wer es übernimmt. Bewahre den vollständigen Brief gemeinsam auffindbar auf. Ein Kalendereintrag allein reicht nicht, wenn eine Unterschrift, Zahlung oder Rückmeldung vorher fällig ist.",
     sections: [
@@ -146,7 +146,9 @@ Wenn das Kind schon gewechselt hat und der Abschnitt noch am Kühlschrank hängt
 - **Bis wann?** Rückgabefrist und Veranstaltungstermin getrennt.
 - **Wer?** Eine zuständige erwachsene Person.
 
-Fehlt eine Angabe oder widersprechen sich zwei Schreiben, frage bei der Einrichtung nach. Ergänze keine vermutete Uhrzeit, nur damit der Kalender vollständig aussieht.`,
+Fehlt eine Angabe oder widersprechen sich zwei Schreiben, frage bei der Einrichtung nach. Ergänze keine vermutete Uhrzeit, nur damit der Kalender vollständig aussieht.
+
+„Morgen öffnen wir um 10 Uhr“ und „Morgen melden wir uns um 10 Uhr“ führen zu zwei verschiedenen Plänen. Im zweiten Fall ist die Öffnung noch ungewiss. Wenn dein Dienst früher beginnt, hilft der [Ablauf bei kurzfristigem Kita-Ausfall](/ratgeber/mental-load-alleinerziehend#kita-ausfall) mit einer Bitte an die Vertretung und einer Rückmeldung an die Arbeit.`,
       },
       {
         id: "beispiel",

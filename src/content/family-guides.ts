@@ -117,15 +117,64 @@ export const familyGuides: Guide[] = [
     title: "Mental Load als Alleinerziehende reduzieren",
     topic: "Mental Load",
     description:
-      "Wie du ohne zweite Person im Haushalt Entlastung organisierst. Mit einem Plan für Ausfälle und zwei konkreten Bitten zum Kopieren.",
-    updated: "2026-12-26",
+      "Alleinerziehend und die Kita bleibt zu? Mit einem Zeitplan bis zum Dienstbeginn, drei Nachrichten zum Kopieren und einem Beispiel ohne Vertretung.",
+    updated: "2026-12-27",
     answer:
-      "Wenn du allein für den Alltag zuständig bist, fang mit einem wiederkehrenden Engpass an. Entscheide, was ausfallen darf, was eine andere Person komplett übernehmen kann und was du für den Notfall vorbereitest.",
+      "Fällt die Kita kurzfristig aus, prüfe zuerst, welche Gruppe wie lange betroffen ist. Informiere deine Arbeitsstelle früh und vereinbare eine Rückmeldung. Frag eine vertraute Person für einen genauen Zeitraum. Schreib auf, wer bis wann antwortet und was du ohne Zusage tust.",
     sections: [
+      {
+        id: "kita-ausfall",
+        title: "Die Kita schließt kurzfristig. Was mache ich vor Dienstbeginn?",
+        body: `**6:35 Uhr. Die Kita meldet, dass deine Gruppe heute erst um 10 Uhr öffnet. Dein Dienst beginnt um 8 Uhr.** Alle Zeiten sind Beispiele. Du kannst sie durch deine eigenen ersetzen.
+
+1. **Lies die Meldung der Kita.** Gilt sie für deine Gruppe? Steht die Öffnung um 10 Uhr fest oder gibt es dann erst neue Informationen? Frag bei der Kita nach, wenn das unklar ist.
+2. **Melde dich direkt bei der Arbeit.** Nutze den bei euch vereinbarten Weg. Sag, welcher Dienst betroffen ist und wann du dich wieder meldest. Warte damit nicht auf eine Zusage für die Betreuung.
+3. **Rechne vom Dienstbeginn zurück.** Für den Arbeitsweg brauchst du 25 Minuten, dazu fünf Minuten Reserve. Du musst um **7:30 Uhr** los. Brauchst du zehn Minuten für die Übergabe zu Hause, muss die Vertretung um **7:20 Uhr** da sein.
+4. **Setz dir einen Zeitpunkt für die Entscheidung.** Hier bittest du um eine Antwort bis 7 Uhr und meldest dich um 7:05 Uhr bei der Arbeit. Ohne klares Ja bleibt die Betreuung offen.
+
+**Kommt die Nachricht schon am Vorabend?** Dann kannst du die Rückfrage vorziehen. Bitte zum Beispiel um Antwort bis 19 Uhr. Vereinbare mit der Einsatzplanung, wann und wie du den Stand meldest. Schreib dir nur die nächste offene Entscheidung auf, damit du nicht den ganzen Abend den Chat prüfen musst.`,
+      },
+      {
+        id: "nachrichten",
+        title: "Was schreibe ich der Einsatzplanung und der Vertretung?",
+        body: `**1. Erste Meldung an die Arbeit**
+
+„Meine Kinderbetreuung fällt heute Morgen aus. Ich kann den Dienst um 8 Uhr noch nicht sicher antreten. Ich kläre gerade die Betreuung und melde mich um 7:05 Uhr wieder. Könnt ihr vorsorglich klären, wer um 8 Uhr übernimmt?“
+
+**2. Bitte an eine vertraute Person**
+
+„Kannst du heute um 7:20 Uhr zu uns kommen, auf mein Kind aufpassen und um 9:45 Uhr mit ihm zur Kita losgehen? Der Weg dauert 15 Minuten. Plane bitte bis 10:10 Uhr für die Übergabe ein. Sag mir bis 7 Uhr kurz Ja oder Nein.“
+
+Kläre mit der Kita, wie das Bringen durch die andere Person funktioniert. Vereinbart, wer bei einer weiteren Verzögerung anruft und wie lange die Vertretung bleiben kann. Eine Zusage bis 10 Uhr reicht für die Übergabe in der Kita noch nicht.
+
+**3. Rückmeldung ohne Zusage**
+
+„Ich habe für heute früh keine Vertretung. Wenn die Kita um 10 Uhr öffnet, kann ich ab 10:40 Uhr bei der Arbeit sein. Können wir den Dienstbeginn verschieben oder die Schicht tauschen? Wie gehen wir vor, falls die Kita später öffnet?“
+
+Wie kommst du auf **10:40 Uhr**? Du bist um 10 Uhr mit deinem Kind an der Kita. Du planst zehn Minuten fürs Ankommen, 25 Minuten von dort zur Arbeit und fünf Minuten Reserve ein. Vereinbare die Änderung mit deiner Arbeitsstelle, bevor du sie als geklärt einträgst.`,
+      },
+      {
+        id: "ganzer-tag",
+        title: "Was, wenn die Kita den ganzen Tag geschlossen bleibt?",
+        body: `Dann fällt die Rechnung mit 10:40 Uhr weg. Kläre mit der Kita, ob es eine andere Betreuung gibt und wie du eine Bestätigung bekommst. Besprich mit der Arbeit, was für diesen Dienst möglich ist. Lass die Uhrzeit für deinen Arbeitsbeginn offen, solange die Betreuung ungeklärt ist.
+
+**Wenn niemand einspringen kann**, besprich direkt mit der Einsatzplanung, wann du eine Antwort bekommst. Zum Beispiel „Um 9 Uhr ruft mich die Einsatzplanung wegen des Tauschs zurück. Wenn der Anruf ausbleibt, rufe ich um 9:10 Uhr an.“
+
+Bei wiederkehrenden Ausfällen kannst du das örtliche Jugendamt oder die beauftragte Beratungsstelle nach Betreuungsangeboten fragen. [§ 24 Absatz 6 SGB VIII](https://www.gesetze-im-internet.de/sgb_8/__24.html) beschreibt die Auskunft und Beratung bei der Auswahl. Ob es für heute einen freien Platz gibt, muss die Stelle vor Ort klären.`,
+      },
+      {
+        id: "rueckruf",
+        title: "Wie behalte ich den Rückruf im Blick?",
+        body: `Kopiere diese Zeile in deine eigene Notiz und ersetze die Angaben in Klammern.
+
+**[Tag] · Betreuung fehlt von [Uhrzeit] bis [Uhrzeit] · [Person] antwortet bis [Uhrzeit] · Ohne Zusage mache ich [nächster Schritt] · Rückmeldung an die Arbeit um [Uhrzeit].**
+
+Im Beispiel reicht ein Wecker um 7 Uhr. Im verbundenen Ordilo-Chat kannst du auch schreiben „Erinnere mich heute um 7 Uhr daran, die Antwort zu prüfen.“ Prüfe die vorgeschlagene Zeit und bestätige die [WhatsApp-Erinnerung](/ratgeber/whatsapp-erinnerung-einstellen). Sie ist bis zu 23 Stunden im Voraus möglich. Dafür brauchst du weder Namen noch die Nachricht der Kita.`,
+      },
       {
         id: "engpass",
         title: "Was kostet dich jeden Dienstag Kraft?",
-        body: `Stell dir vor, du hast um 16 Uhr Feierabend. Um 16.15 Uhr schließt die Betreuung. Die Fahrt dauert im besten Fall zwölf Minuten. Der Stress beginnt schon beim Blick in den Kalender am Montag. Ein zusätzlicher Handywecker schafft hier wenig Spielraum.
+        body: `Stell dir vor, du hast um 16 Uhr Feierabend. Um 16:15 Uhr schließt die Betreuung. Die Fahrt dauert im besten Fall zwölf Minuten. Der Stress beginnt schon beim Blick in den Kalender am Montag. Ein zusätzlicher Handywecker schafft hier wenig Spielraum.
 
 Markiere im [Wochenplan](/ratgeber/wochenplan-familie#helfer) zuerst die Termine mit einer festen Grenze. Setze einen Stern an die Stelle, an der schon fünf Minuten Verspätung den Rest des Tages kippen.`,
       },
@@ -138,17 +187,27 @@ Markiere im [Wochenplan](/ratgeber/wochenplan-familie#helfer) zuerst die Termine
 **Für eine einzelne Entlastung**
 „Kannst du beim nächsten Einkauf die Sachen auf dieser Liste mitbringen und vor die Tür stellen? Ich überweise dir den Betrag am Abend.“
 
-Die Zusage gehört in den Kalender. Kläre mit der Einrichtung, wer das Kind abholen darf. Vereinbare vorher, bis wann du von einer Absage erfahren musst.`,
+Wenn du jeden Montag nachfragen musst, ob es am Dienstag noch klappt, bleibt die Planung bei dir. Vereinbart zum Beispiel „Du trägst die drei Abholungen ein und meldest dich von dir aus, falls sich etwas ändert.“
+
+Kläre mit der Einrichtung, wer das Kind abholen darf. Vereinbare vorher, bis wann du von einer Absage erfahren musst.`,
       },
       {
         id: "ohne-hilfe",
-        title: "Was geht, wenn niemand einspringen kann?",
+        title: "Was kann im Alltag wegfallen, wenn niemand einspringt?",
         body: `Streich für eine Woche eine Entscheidung pro Tag. Lege zum Beispiel ein Standardabendessen für späte Tage fest. Lass die Sporttasche fertig gepackt und ersetze nur die benutzten Teile. Frag die Betreuung nach ihrem Ablauf bei Verspätungen, bevor er akut wird.
 
 Schau am Freitag auf genau einen Punkt zurück. Musstest du diese Woche weniger nachfragen? Wenn die Lösung mehr Abstimmung kostet als zuvor, ändere sie.`,
       },
     ],
-    sources: [care],
+    sources: [
+      care,
+      {
+        title: "§ 24 SGB VIII · Auskunft und Beratung zur Kinderbetreuung",
+        url: "https://www.gesetze-im-internet.de/sgb_8/__24.html",
+        note: "Absatz 6 betrifft die Beratung zur Auswahl. Die Uhrzeiten und Nachrichten sind Beispiele von Ordilo. Arbeitszeiten und Vertretung klärst du mit deiner Arbeitsstelle.",
+      },
+      reminder,
+    ],
     related: [
       "mental-load-familie",
       "notfallordner-familie",
