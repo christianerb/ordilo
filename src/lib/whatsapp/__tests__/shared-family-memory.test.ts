@@ -289,3 +289,30 @@ it("never silently turns a shared shopping command into a private entry on legac
   expect(result?.text).toContain("noch nicht verfügbar");
   expect(rpc).toHaveBeenCalledTimes(1);
 });
+
+it("shows a private local result without passing the stored answer to the next model turn", async () => {
+  const family = await import("../family");
+  const { conversationWindow } = await import("@/lib/agent/conversation");
+  const { readContext, storeContext } = await import("../context");
+  const actor = randomUUID(), binding = randomUUID(), revision = randomUUID();
+  const auth = { actor, family: randomUUID(), scopes: ["tasks.read"] };
+  const graph = { actor, members: [{ id: randomUUID(), name: "Alex", linked_user_id: actor, birthdate: null }], edges: [] };
+  const loaded = vi.spyOn(family, "loadFamily").mockResolvedValue({ graph, revision: "a".repeat(64) });
+  const note = "Die Fotobox liegt hinter der Smaragdtür.";
+  const sealed = seal(config, memoryKey(binding, auth), { version: 1, notes: [note] });
+  const rpc = vi.fn().mockResolvedValue({ data: {revision, sealed} });
+  const source = "c".repeat(64);
+  const store = memoryStore({rpc} as never, config, {binding,id:2,lease:randomUUID(),event_key:source}, auth);
+  try {
+    const question = "Was weißt du über die Fotobox?";
+    const reply = await store.retrieve({subject:"self",history:false,name:null,anchor:"Fotobox"},question,config.number,revision);
+    expect(reply.text).toContain(note);
+    const context = readContext(config,binding,auth,{source,sealed:storeContext(config,binding,source,auth,reply.refs!)});
+    const next = conversationWindow(context?.exchange,revision,new Date().toISOString());
+    expect(JSON.stringify({context,next})).not.toContain("Smaragdtür");
+    expect(next.previous).toBeUndefined();
+    expect(next.earlier).toEqual([{text:question,at:expect.any(String)}]);
+    expect(reply.personalLookup).toBe(true);
+    expect(conversationWindow(context?.exchange,randomUUID(),new Date().toISOString()).recent).toEqual([]);
+  } finally { loaded.mockRestore(); }
+});
