@@ -452,7 +452,7 @@ Wenn die letzte Ferienauskunft in den Kalender soll, nutze direkt holidayProposa
           : s.kind === "weekly"
             ? { kind: "weekly", enabled: Boolean(s.enabled), ...(s.day !== null ? { day: s.day } : {}), ...(s.time ? { time: s.time } : {}) }
             : { kind: "nudges", enabled: Boolean(s.enabled) };
-    return { proactiveCommand };
+    return { proactiveCommand, cardLanguage: decision.language };
   }
   if (decision.kind === "reminderStatus") {
     if (!allowReminderStatus) throw Error("Unexpected reminder lookup");

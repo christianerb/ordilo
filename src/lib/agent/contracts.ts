@@ -1,3 +1,4 @@
+import { languageTag } from "./locale";
 import {episodeChange} from "./episodes";
 import { z } from "zod";
 import { externalTaskWriteSchema, taskSummarySchema } from "@ordilo/action-contract";
@@ -9,6 +10,7 @@ export const scheduleSnapshot = z.strictObject({
   weekly_day:weekday,weekly_time:wallClock,nudges_enabled:z.boolean(),timezone:z.string().min(1).max(64),
 });
 export const pendingPreference = z.strictObject({
+  language:languageTag.optional(),
   expires:z.iso.datetime(),
   action:z.discriminatedUnion("kind",[
     episodeChange,

@@ -27,7 +27,7 @@ it("rejects a wrong action or unsupported arguments even for an otherwise valid 
   const test = { id: "negative", text: "Bitte nichts eintragen.", expected: "none" };
   expect(correctRoute(test, undefined)).toBe(false);
   expect(correctRoute(test, { reminderOffer: { at: "2026-03-19T13:00:00Z", text: "Anrufen" } })).toBe(false);
-  expect(correctRoute(test, { proactiveCommand: { kind: "nudges", enabled: true } })).toBe(false);
+  expect(correctRoute(test, { proactiveCommand: { kind: "nudges", enabled: true }, cardLanguage: undefined })).toBe(false);
   expect(correctRoute({ ...test, expected: "groceries.add", text: "Hafermilch fehlt." }, {
     household: { kind: "groceries", input: { action: "add", items: [{ name: "Milch", unit: "Stück", amount: 1 }] } },
   })).toBe(false);

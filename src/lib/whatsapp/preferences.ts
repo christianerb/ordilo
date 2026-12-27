@@ -1,3 +1,4 @@
+import { cardCopy, fillCopy } from "@/lib/agent/card-copy";
 import "server-only";
 
 import type { z } from "zod";
@@ -19,10 +20,20 @@ import { decodePersonalBlob, memoryKey } from "./memory";
 import type { Inbound, Reply } from "./messages";
 
 type Client = ReturnType<typeof createClient>;
-type Job = { id: number; lease: string; binding: string; event_key: string; received_at: string };
+type Job = {
+  id: number;
+  lease: string;
+  binding: string;
+  event_key: string;
+  received_at: string;
+};
 type Auth = { actor: string; family: string; scopes: string[] };
 type Action = z.infer<typeof pendingPreference>["action"];
-const message = (text: string): Reply => ({ private: true, personalLookup: true, text });
+const message = (text: string): Reply => ({
+  private: true,
+  personalLookup: true,
+  text,
+});
 const stale = message("Diese Auswahl ist nicht mehr aktuell. Ich habe nichts geändert.");
 const token = (config: Config, event: string, yes: boolean) =>
   "preference:" + digest(config, "private-preference", JSON.stringify([event, yes]));
@@ -38,29 +49,6 @@ function allowed(job: Job, auth: Auth, msg: Inbound) {
     conversationalPilot(job.binding, msg.to)
   );
 }
-const de = {
-  experience: "Erlebnis",
-  decision: "Entschieden",
-  open: "Noch offen",
-  preference: "Vorliebe",
-  fact: "Angabe",
-  own: "Nur für dich in diesem Chat",
-  save: "Speichern",
-  replace: "Ersetzen",
-  remove: "Löschen",
-  cancel: "Verwerfen",
-  saved: "Gespeichert.",
-  removed: "Eintrag gelöscht.",
-  until: "bis",
-  asOf: "Von dir am",
-  corrected: "Korrigiert am",
-  missing: "Dazu finde ich keinen Eintrag.",
-  ambiguous: "Welchen Eintrag meinst du genau?",
-  anchor: "Nenn mir ein Stichwort aus deinem Eintrag.",
-  unsafe: "Schick einen kurzen eigenen Satz ohne Kontaktdaten oder Geheimnisse.",
-  full: "Dein persönlicher Speicher ist voll. Lösche zuerst einen alten Eintrag.",
-  duplicate: "Das steht schon in deinem Verlauf.",
-};
 function preview(
   config: Config,
   job: Job,
@@ -68,6 +56,7 @@ function preview(
   text: string,
   title: string,
   cancel: string,
+  language?: string,
   deadline?: string,
 ): Reply {
   const expires = new Date(Math.min(Date.now() + 600000, deadline ? Date.parse(deadline) : Infinity)).toISOString();
@@ -83,7 +72,7 @@ function preview(
       visible: [],
       more: false,
       filter: { match: null, from: null, through: null },
-      preference: pendingPreference.parse({ action, expires }),
+      preference: pendingPreference.parse({ action, expires, language }),
     },
   };
 }
@@ -104,15 +93,21 @@ export async function timeline(
     msg.context
   )
     return stale;
-  const { data, error } = await client.rpc("wa_memory_read", { job: job.id, claim: job.lease });
+  const { data, error } = await client.rpc("wa_memory_read", {
+    job: job.id,
+    claim: job.lease,
+  });
   if (error || !data) return stale;
   const personal = decodePersonalBlob(config, memoryKey(job.binding, auth), data.sealed);
   const now = new Date();
   const current = activeEpisodes(personal?.episodes, now);
-  const l = de;
+  const { labels: l, locale } = await cardCopy("timeline", request.language, auth.actor);
   let dates: Intl.DateTimeFormat;
   try {
-    dates = new Intl.DateTimeFormat(request.language, { dateStyle: "medium", timeZone: "Europe/Berlin" });
+    dates = new Intl.DateTimeFormat(locale, {
+      dateStyle: "medium",
+      timeZone: "Europe/Berlin",
+    });
   } catch {
     return stale;
   }
@@ -150,7 +145,7 @@ export async function timeline(
     .filter(Boolean)
     .join("\n\n");
   return {
-    ...preview(config, job, change, note, title, l.cancel, prior?.expires),
+    ...preview(config, job, change, note, title, l.cancel, locale, prior?.expires),
     memoryRevision: data.revision ?? undefined,
   };
 }
@@ -172,15 +167,24 @@ export async function decidePreference(
     return stale;
   const lease = { job: job.id, claim: job.lease };
   const [quoted, latest] = await Promise.all([
-    client.rpc("wa_agent_context", { ...lease, reply_to: digest(config, "sent", msg.context) }),
+    client.rpc("wa_agent_context", {
+      ...lease,
+      reply_to: digest(config, "sent", msg.context),
+    }),
     client.rpc("wa_agent_context", lease),
   ]);
   if (quoted.error || latest.error || !quoted.data || quoted.data.source !== latest.data?.source)
     return stale;
   const pending = readPreference(config, job.binding, auth, quoted.data);
   if (!pending || Date.parse(pending.expires) <= Date.now()) return stale;
-  if (equals(msg.button, token(config, quoted.data.source, false)))
-    return message("Ich habe nichts geändert.");
+  if (equals(msg.button, token(config, quoted.data.source, false))) {
+    const { action } = pending;
+    const ui =
+      action.kind === "episode"
+        ? await cardCopy("timeline", action.language)
+        : await cardCopy("schedule", pending.language);
+    return message(ui.labels.cancelled);
+  }
   if (!equals(msg.button, token(config, quoted.data.source, true))) return stale;
   const { action } = pending;
   const { data, error } = await client.rpc("wa_memory_read", lease);
@@ -188,6 +192,8 @@ export async function decidePreference(
   if (action.kind !== "episode") {
     if (!proactiveFeatureEnabled(job.binding)) return stale;
     const { handleProactiveCommand } = await import("./proactive");
+    const ui = await cardCopy("schedule", pending.language);
+    if (Date.parse(pending.expires) <= Date.now()) return stale;
     return handleProactiveCommand(
       client,
       config,
@@ -196,6 +202,7 @@ export async function decidePreference(
       job.received_at,
       action,
       action.expected,
+      ui.locale === "de" ? undefined : ui.labels,
     );
   }
   if (action.next && action.next.source !== quoted.data.source) return stale;
@@ -203,10 +210,14 @@ export async function decidePreference(
   const personal = decodePersonalBlob(config, key, data.sealed);
   const episodes = applyEpisode(action, personal?.episodes ?? [], data.revision ?? null, new Date());
   if (!episodes) return stale;
-  const l = de;
+  const { labels: l } = await cardCopy("timeline", action.language);
+  if (Date.parse(pending.expires) <= Date.now()) return stale;
   // Preserve legacy unsplit records exactly. No family field or family
   // revision is provided to this compare-and-swap.
-  const sealed_value = seal(config, key, { ...(personal ?? { version: 1 }), episodes });
+  const sealed_value = seal(config, key, {
+    ...(personal ?? { version: 1 }),
+    episodes,
+  });
   if (sealed_value.length > 8192) return message(l.full);
   const content = seal(config, "outbox:" + job.event_key, {
     ...message(action.next ? l.saved : l.removed),
@@ -230,6 +241,7 @@ export async function proposeSchedule(
   auth: Auth,
   msg: Inbound,
   cmd: Exclude<ProactiveCommand, { kind: "status" }>,
+  language?: string,
 ): Promise<Reply> {
   if (
     !allowed(job, auth, msg) ||
@@ -240,7 +252,10 @@ export async function proposeSchedule(
     !msg.messageId
   )
     return stale;
-  const consent = await client.rpc("wa_memory_read", { job: job.id, claim: job.lease });
+  const consent = await client.rpc("wa_memory_read", {
+    job: job.id,
+    claim: job.lease,
+  });
   if (consent.error || !consent.data) return stale;
   const { data, error } = await client
     .from("wa_proactive_schedules")
@@ -261,32 +276,27 @@ export async function proposeSchedule(
         ? { ...cmd, time: cmd.time ?? data?.morning_time ?? "07:30", expected }
         : { ...cmd, expected };
   const timezone = expected?.timezone ?? "Europe/Berlin";
-  const when =
+  const { labels: l, locale } = await cardCopy("schedule", language, auth.actor);
+  const day =
     action.kind === "weekly"
-      ? new Intl.DateTimeFormat("de", { weekday: "long", timeZone: "UTC" }).format(
-          Date.UTC(2026, 0, 4 + action.day),
-        ) +
-        " um " +
-        action.time +
-        " Uhr (" +
-        timezone +
-        ")"
-      : action.kind === "morning"
-        ? "jeden Morgen um " + action.time + " Uhr (" + timezone + ")"
-        : "bei Familienanfragen und höchstens einmal am Tag bei offenen Aufgaben oder Terminkonflikten";
-  const what =
-    action.kind === "weekly"
-      ? "den Wochenüberblick"
-      : action.kind === "morning"
-        ? "das Morgenbriefing"
-        : "die Familienhinweise";
+      ? new Intl.DateTimeFormat(locale, {
+          weekday: "long",
+          timeZone: "UTC",
+        }).format(Date.UTC(2026, 0, 4 + action.day))
+      : "";
+  const template = cmd.enabled ? l[cmd.kind] : l[`${cmd.kind}Off`];
   const review = preview(
     config,
     job,
     action,
-    cmd.enabled ? "Soll ich dir " + what + " " + when + " schicken?" : "Soll ich " + what + " ausschalten?",
-    cmd.enabled ? "Einschalten" : "Ausschalten",
-    "So lassen",
+    fillCopy(template, {
+      day,
+      time: action.kind === "nudges" ? "" : action.time,
+      zone: timezone,
+    }),
+    cmd.enabled ? l.enable : l.disable,
+    l.cancel,
+    locale,
   );
   return { ...review, memoryRevision: consent.data.revision ?? undefined };
 }
