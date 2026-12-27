@@ -1,0 +1,79 @@
+// @vitest-environment node
+import { afterEach, expect, it, vi } from "vitest";
+import { cardCopy, fillCopy } from "../card-copy";
+import { GENERAL_MODEL, CHAT_MODEL } from "@/lib/ai/models";
+const create = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/ai/chat-client", () => ({ chatClient: () => ({ responses: { create } }) }));
+const actor = "test-account-never-forward";
+const result = (data: unknown) => ({ status: "completed", output_text: JSON.stringify(data) });
+afterEach(() => {
+  create.mockReset();
+  vi.unstubAllEnvs();
+});
+function translation(patch: Record<string, string | undefined>, approved = true) {
+  create
+    .mockImplementationOnce(async ({ input }) => result({ ...JSON.parse(input).original, ...patch }))
+    .mockResolvedValueOnce(result({ approved }));
+}
+it("verifies the static copy once for concurrent requests, then inserts values locally", async () => {
+  translation({
+    weekly: "{day} ¿Te envío el resumen a las {time} ({zone})?",
+    enable: "Activar",
+    disable: "Desactivar",
+  });
+  expect((await cardCopy("schedule", "es-MX")).locale).toBe("de");
+  expect(create).not.toHaveBeenCalled();
+  const [a, b] = await Promise.all([
+    cardCopy("schedule", "es-MX", actor),
+    cardCopy("schedule", "es-mx", "second"),
+  ]);
+  expect(a).toEqual(b);
+  expect(a.locale).toBe("es-MX");
+  expect(a.labels.enable).toBe("Activar");
+  const text = fillCopy(a.labels.weekly, { day: "miércoles", time: "17:42", zone: "Europe/Berlin" });
+  expect(text).toBe("miércoles ¿Te envío el resumen a las 17:42 (Europe/Berlin)?");
+  expect(create).toHaveBeenCalledTimes(2);
+  expect(create.mock.calls.map(([r]) => r.model)).toEqual([GENERAL_MODEL, CHAT_MODEL]);
+  for (const [request] of create.mock.calls) {
+    expect(request.store).toBe(false);
+    expect(request.tools).toBeUndefined();
+    for (const secret of [actor, "17:42", "Europe/Berlin", "miércoles"])
+      expect(JSON.stringify(request)).not.toContain(secret);
+  }
+  expect(await cardCopy("schedule", "es-MX")).toEqual(a);
+  expect(create).toHaveBeenCalledTimes(2);
+});
+it.each([
+  { weekly: "{time} {day}" },
+  { weekly: "{time} {day} {zone} {day}" },
+  { weekly: "{time} {day} {zone} {SECRET}" },
+  { disable: "Einschalten" },
+  { enable: "a".repeat(21) },
+  { enable: "test\u202eOK" },
+  { enable: "OK\nNo" },
+  { enable: "example.org" },
+  { extra: "Invented" },
+])("rejects malformed buttons, markup and changed placeholders %#", async (patch) => {
+  translation(patch);
+  expect((await cardCopy("schedule", "fi", actor)).locale).toBe("de");
+  expect(create).toHaveBeenCalledOnce();
+});
+it("abandons unverified or inverted copy and never caches the failure", async () => {
+  translation({ save: "削除", remove: "保存" }, false);
+  expect((await cardCopy("timeline", "ja", actor)).labels.save).toBe("Speichern");
+  translation({ save: "保存", remove: "削除" });
+  expect((await cardCopy("timeline", "ja", actor)).labels.save).toBe("保存");
+  expect(create).toHaveBeenCalledTimes(4);
+});
+it("cannot expand inserted values or substitute missing fields", () => {
+  expect(fillCopy("{name}", { name: "{time} $&", time: "never" })).toBe("{time} $&");
+  expect(() => fillCopy("{name}", {})).toThrow();
+});
+it("does no work for native language, invalid tags or the rollback switch", async () => {
+  for (const tag of [undefined, "de", "de-AT", "es+injection", "en-aa-aa"]) {
+    expect((await cardCopy("schedule", tag, actor)).locale).toBe("de");
+  }
+  vi.stubEnv("ORDILO_TRANSLATE_CARDS", "0");
+  expect((await cardCopy("schedule", "es-MX", actor)).locale).toBe("de");
+  expect(create).not.toHaveBeenCalled();
+});

@@ -209,6 +209,7 @@ export async function handleProactiveCommand(
   receivedAt: string,
   command: ProactiveCommand,
   expected?: z.infer<typeof import("@/lib/agent/contracts").scheduleSnapshot> | null,
+  receipt?: {saved:string; stale:string},
 ): Promise<Reply> {
   if (!proactiveFeatureEnabled(binding)) {
     return { private: true, text: "Automatische Briefings und Hinweise sind hier gerade nicht freigegeben." };
@@ -309,8 +310,8 @@ export async function handleProactiveCommand(
       : schedules.update(patch).eq("binding",binding).match(expected))
       .select("binding").maybeSingle();
     if (result.error) throw Error("Proactive schedule save failed");
-    if (!result.data) return {private:true, text:"Deine Einstellungen haben sich geändert. Ich habe sie so gelassen."};
-    return {private:true, text:confirmation};
+    if (!result.data) return {private:true, text:receipt?.stale ?? "Deine Einstellungen haben sich geändert. Ich habe sie so gelassen."};
+    return {private:true, text:receipt?.saved ?? confirmation};
   }
   const { error } = await client.from("wa_proactive_schedules").upsert(base, { onConflict: "binding" });
   if (error) throw Error("Proactive schedule save failed");

@@ -68,3 +68,9 @@ Für eine Auswertung nur die numerischen Felder der Ereignisse eines festen Zeit
 ```
 
 Start ist die erste Aufnahme in die Datenbankwarteschlange. Die Tippanzeige endet mit der erfolgreichen HTTP-Antwort von Meta, die Antwortzeit mit der Annahme der Nachricht durch Meta. Beides sind Näherungen für das Erlebnis auf dem Gerät. Netzzeit vor der Aufnahme, Zustellung und Lesen auf dem Handy bleiben unbekannt. Die Stichproben getrennt betrachten, da nur berechtigte erste Versuche eine Tippanzeige auslösen. Fehlende Zeiten, fehlgeschlagene Anzeigen und erneute Sendeversuche separat prüfen. Langsame oder ausgefallene Antworten zusätzlich über `scripts/whatsapp-health.sql` und `wa_health_metrics()` untersuchen. Ohne erfolgreiche Messungen bleibt das Perzentil leer.
+
+## Sprache im WhatsApp-Gespräch
+
+Die App-Oberfläche und die verbindliche Textvorlage bleiben auf Deutsch. Für den ausdrücklich mehrsprachigen WhatsApp-Chat gilt eine eng begrenzte Ausnahme. Dort gehören Rückfragen und die zugehörigen Antwortknöpfe zum Gespräch. Sie dürfen gemeinsam in der Sprache der aktuellen Unterhaltung erscheinen. Wer auf Spanisch gefragt wird, ob Ordilo eine Nachricht schicken soll, soll auch die beiden Antworten auf Spanisch verstehen können.
+
+Für die Übersetzung erhält das Modell ausschließlich feste deutsche Vorlagen mit Platzhaltern und das Sprachkürzel. Ein zweiter Aufruf prüft die Bedeutung samt Verneinungen und Knöpfen. Erst danach setzt der Server etwa Uhrzeiten ein. Bei einer fehlenden oder deutschen Sprachangabe, einer ungültigen Antwort, einer Zeitüberschreitung oder mit `ORDILO_TRANSLATE_CARDS=0` verwendet Ordilo den ganzen deutschen Satz an Vorlagen. Beim Antippen zählt ausschließlich die signierte Aktion. Der Text auf dem Knopf kann keine Berechtigung erteilen.

@@ -224,5 +224,7 @@ export async function resolveTurn(
   signal.throwIfAborted();
   if (!canPropose(turn) && !readOnly(decision)) throw Error("Inconsistent action");
   if (decision.kind === "answer") return { ...decision, language: turn.language, retention: "conversation" };
+  if (decision.kind === "proactiveSetting") return { ...decision, language: turn.language };
+  if (decision.kind === "privateTimeline") return {...decision, query:{...decision.query,language:turn.language}};
   return decision;
 }
