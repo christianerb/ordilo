@@ -635,6 +635,23 @@ it("passes only the shopping topic or meal day from a current signed card, with 
   } finally { run.mockRestore(); }
 });
 
+it("distinguishes a draft from an unverified file answer without dispatching anything", async () => {
+  enableConversationPilot();
+  const loop = await import("@/lib/agent/loop");
+  const run = vi.spyOn(loop, "runLoop").mockResolvedValueOnce({kind:"answer",draft:true,text:"Liebe Gruppe," + "x".repeat(820) + "Viele Grüße"})
+    .mockResolvedValue({kind:"answer",text:"Unverified"});
+  const ask = (text:string) => dialog(client,config,job,auth,{command:"text",to:config.number,text},undefined,true);
+  try {
+    const draft = await ask("Wie könnte ich einen Brief zur Begrüßung schreiben?");
+    expect(run.mock.calls[0][1].allowDraft).toBe(true);
+    expect(draft?.text).toContain("nicht verschickt");
+    expect(draft?.refs?.exchange?.answer).toContain("Liebe Gruppe");
+    expect(draft?.refs?.exchange?.answer.endsWith("Viele Grüße")).toBe(true);
+    expect(draft?.buttons).toBeUndefined();
+    expect((await ask("Was steht in dem Brief?"))?.text).not.toContain("Unverified");
+  } finally { run.mockRestore(); }
+});
+
 it("binds unlinked archive answers to the current revisions and keeps the prior topic", async () => {
   enableConversationPilot();
   const loop = await import("@/lib/agent/loop");
