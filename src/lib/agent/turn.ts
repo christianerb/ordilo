@@ -136,11 +136,11 @@ export function readOnly(d: Decision) {
     case "privateTimeline":
       return d.query.action==="find" || d.query.action==="list";
     case "ridePlan":
-      return d.input.stance!=="self_commit" && d.input.stance!=="self_withdraw";
+      return ["status", "conditional", "reported", "negated"].includes(d.input.stance);
     case "groceries":
       return ["list", "mine", "free", "all", "owner", "compare", "stock", "pantry"].includes(d.input.action);
     case "mealPlan":
-      return d.input.action !== "fill";
+      return ["suggest", "day", "week"].includes(d.input.action);
     case "partnerRequest":
       return d.input.action === "list";
     case "proactiveSetting":
