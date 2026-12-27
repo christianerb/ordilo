@@ -145,6 +145,18 @@ export type Database = {
   public: {
     Tables: {
       // Read-only projection. Mutations require the lease-checked RPCs.
+      wa_reminders: {
+        Row: { binding: string; send_at: string; confirmed_by: number | null; is_watch: boolean };
+        Insert: never;
+        Update: never;
+        Relationships: [{
+          foreignKeyName: "wa_reminders_confirmed_by_fkey";
+          columns: ["confirmed_by"];
+          isOneToOne: true;
+          referencedRelation: "wa_jobs";
+          referencedColumns: ["id"];
+        }];
+      };
       wa_introduced: {Row:{binding:string};Insert:never;Update:never;Relationships:[]};
       wa_personal_sources: {
         Row: { binding: string; source: string; revision: string; sealed: string | null;

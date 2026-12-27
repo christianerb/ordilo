@@ -66,3 +66,12 @@ it.each(["mine", "unassigned"] as const)("names the %s scope for single and empt
     expect(result).toMatchObject({ text: expect.stringContaining(ownership === "mine" ? "für dich" : "ohne Zuständigkeit") });
   }
 });
+
+it.each(["undated","dated"] as const)("keeps %s results and signed references aligned", async dueFilter => {
+  const tasks = [{...day[0],due_date:null}, {...day[1],due_date:"2026-03-20"}];
+  const result = await runAgentTurn({ received, text: "Aufgaben", scopes: ["tasks.read"] }, {
+    plan: async () => [{ action:"list", dueFilter, match:null, title:null, from:null, through:null, due:null, clearDue:false }],
+    get: vi.fn(), list: async () => ({tasks,nextOffset:null}),
+  });
+  expect(result).toMatchObject({kind:"answer",refs:{visible:[tasks[dueFilter === "dated" ? 1 : 0]],filter:{dueFilter}}});
+});

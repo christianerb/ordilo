@@ -7,9 +7,10 @@ export const taskIntent = z.strictObject({
   due: z.string().nullable(), clearDue: z.boolean(),
   from: z.string().nullable(), through: z.string().nullable(),
 });
+const dueFilter = z.enum(["undated","dated","all"]).nullable().optional();
 const ownership = z.enum(["mine", "unassigned", "all"]).nullable().optional();
 export const plannedIntent = taskIntent.extend({
-  ownership,
+  ownership, dueFilter,
   position: z.number().int().min(0).max(8).nullable().optional(),
   inherit: z.boolean().optional(),
   tone: z.enum(["compact", "agenda"]).optional(),
@@ -19,6 +20,7 @@ export const plannedIntent = taskIntent.extend({
 export type Intent = z.infer<typeof plannedIntent>;
 
 export const exchange = z.strictObject({
+  calendarDay: z.iso.date().optional(),
   earlierOnly: z.literal(true).optional(),
   received: z.iso.datetime({ offset: true }).optional(),
   earlier: z.array(z.strictObject({text:z.string().max(600), at:z.iso.datetime({offset:true})})).max(6).optional(),
@@ -75,7 +77,7 @@ export const references = z.strictObject({
   question: z.enum(["priority", "select"]).optional(),
   pending: plannedIntent.optional(),
   visible: z.array(taskSummarySchema).max(8), more: z.boolean(),
-  filter: taskIntent.pick({ from: true, through: true, match: true }).extend({ ownership }),
+  filter: taskIntent.pick({ from: true, through: true, match: true }).extend({ ownership, dueFilter }),
 });
 
 export const revisionPatch = z.strictObject({
