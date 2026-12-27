@@ -468,7 +468,7 @@ describe("SucheClient — Chat Interaction (Streaming)", () => {
         }),
       );
     });
-    expect(screen.getByText("Übernommen")).toBeDefined();
+    expect(await screen.findByText("Übernommen")).toBeDefined();
   });
 
   it("shows the complete note text in a streamed note proposal", async () => {
