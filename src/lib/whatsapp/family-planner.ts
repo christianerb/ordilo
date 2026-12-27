@@ -17,7 +17,7 @@ import { begin, converse } from "@/lib/week/conversation";
 import { mealLine, eventLines } from "@/lib/week/cards";
 import { profilesAllowed } from "./family";
 import { type Config, digest, equals } from "./config";
-import { readWeekFocus } from "./context";
+import { readWeekFocus, resumeAfterLookup } from "./context";
 import type { Inbound, Reply } from "./messages";
 
 type Job = { id: number; lease: string; binding: string; event_key: string; received_at: string };
@@ -274,6 +274,9 @@ export async function familyPlannerReply(
       undo: out.undo,
       choices: out.choices.map(([, request]) => request),
     });
+    const interrupted = data && !msg.context && !button && !out.changed && !calendar &&
+      out.card.view === "shopping" && !out.choices.some(([, op]) => op.startsWith("take "))
+      ? resumeAfterLookup(config, job.binding, auth, data, job.received_at) : undefined;
     const buttons = out.choices.map(([title], i) => ({ id: token(config, job.event_key, i), title }));
     return {
       ...message(out.compact ? out.text : linkedText(out.text, out.card.view, out.card.day)),
@@ -282,7 +285,7 @@ export async function familyPlannerReply(
       weekVersion: { ...scope, profiles },
       calendarRead: calendar || undefined,
       expires: new Date(Date.now() + 180000).toISOString(),
-      refs: { visible: [], more: false, filter: { match: null, from: null, through: null }, week },
+      refs: { visible: [], more: false, filter: { match: null, from: null, through: null }, week, interrupted },
     };
   } catch (error) {
     if (error instanceof Conflict) return stale;

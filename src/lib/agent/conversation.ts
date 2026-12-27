@@ -50,10 +50,16 @@ export function conversationWindow(history: Exchange | undefined, revision: stri
 // Keep only previously masked user text across an intervening local profile read.
 // Do not propagate a profile answer, a holiday offer or a new retention timestamp.
 export function interruptedExchange(history: Exchange | undefined, focus: Pick<Focus,"memory"|"field"|"evidence"|"gap">, received: string): Exchange | undefined {
-  if (history?.holiday || focus.evidence || focus.gap || focus.field !== "birthday") return;
-  const revision = focus.memory;
+  if (focus.evidence || focus.gap || focus.field !== "birthday") return;
+  return earlierUserTurns(history, focus.memory, received);
+}
+
+// Carry only masked user turns through a read-only interruption. The model
+// boundary rechecks every timestamp and the current memory revision.
+export function earlierUserTurns(history: Exchange | undefined, revision: string | null, received: string) {
+  if (history?.holiday || history?.calendarDay) return;
   const recent = recentTurns(history, revision, received);
   const last = recent.pop();
   if (!last) return;
-  return { question: last.text, answer: "", received: last.at, revision, earlierOnly: true, earlier: recent };
+  return { question: last.text, answer: "" as const, received: last.at, revision, earlierOnly: true as const, earlier: recent };
 }

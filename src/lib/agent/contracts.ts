@@ -31,6 +31,9 @@ export const exchange = z.strictObject({
 export type Exchange = z.infer<typeof exchange>;
 
 export const references = z.strictObject({
+  interrupted: exchange.pick({question:true,revision:true,earlier:true}).extend({
+    earlierOnly:z.literal(true), answer:z.literal(""), received:z.iso.datetime({offset:true}),
+  }).optional(),
   countedTasks: z.number().int().min(0).max(300).optional(),
   briefingTopic: z.literal(true).optional(),
   birthdayTopic: z.literal(true).optional(),

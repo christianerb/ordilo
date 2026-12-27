@@ -33,7 +33,7 @@ import { documentRequest } from "@/lib/agent/document-plan";
 import { fileDialog } from "./documents";
 import { renderList } from "@/lib/agent/replies";
 import { dialogueIdentity, familyDialogue } from "@/lib/agent/family-dialogue";
-import { readCapture, readContext, storeContext } from "./context";
+import { readCapture, readContext, storeContext, resumeAfterLookup } from "./context";
 import { channelTaskReads } from "@/lib/channels/tasks";
 import { digest, open, seal, whatsappConfig, type Config } from "./config";
 import { stageLearning, runLearning, confirmTranscript } from "./learning";
@@ -265,7 +265,15 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
     const assignees = tasks.length
       ? await loadTaskAssignees(client, auth.family, tasks.map(t => t.id))
       : undefined;
-    return { text: renderList(refs, job.received_at, "compact", assignees), private: true, refs };
+    // Keep the task positions usable independently of the earlier thread.
+    let interrupted;
+    if (conversationalPilot(job.binding, msg.to) && !msg.context && !msg.forwarded &&
+        !msg.part && !msg.afterFile && !msg.run && !msg.voice) {
+      const row = await client.rpc("wa_agent_context", { job: job.id, claim: job.lease });
+      if (!row.error && row.data)
+        interrupted = resumeAfterLookup(config, job.binding, auth, row.data, job.received_at);
+    }
+    return { text: renderList(refs, job.received_at, "compact", assignees), private: true, refs: { ...refs, interrupted } };
   }
   const lines = tasks.map(t => "• " + t.title.replace(/\s+/g, " ").slice(0, 200) +
     (t.due_date ? " · " + t.due_date.split("-").reverse().join(".") : ""));
@@ -486,7 +494,7 @@ async function processJob(client: Backend, config: Config, job: Job) {
         const prior = history?.familyFocus;
         // Never re-send the source of a locally learned fact on a follow-up.
         if (!msg.forwarded && !msg.afterFile && !msg.run && !job.research_parent && !refs.exchange)
-          refs.exchange = interruptedExchange(history?.exchange,refs.familyFocus,job.received_at);
+          refs.exchange = interruptedExchange(history?.exchange ?? history?.interrupted,refs.familyFocus,job.received_at);
         const fingerprint = digest(config,"family-answer",dialogueIdentity(refs.familyFocus,output.text));
         const turn = familyDialogue(output.text,refs.familyFocus,fingerprint,prior,Date.now());
         refs.familyFocus = turn.next;

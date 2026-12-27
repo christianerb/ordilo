@@ -35,7 +35,7 @@ import { draftFollowUp, resolveDraftClock, retimeTitle, singleClockTime } from "
 import { calendarWrites } from "./permissions";
 import { draftDay, quickRequest } from "@/lib/agent/quick";
 import { ordinaryReminder, planTurn } from "@/lib/agent/plan";
-import { readContext, readWeekFocus } from "./context";
+import { readContext, readWeekContext } from "./context";
 import { briefingCalendar, busyDays, dayCalendarSlots, weeklyCalendarEntries } from "@/lib/agent/availability";
 import { holidays } from "./holidays";
 import { pointTime } from "@/lib/agent/initiative";
@@ -277,7 +277,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         // Redaction can expand short inputs. Do not retain an incomplete preview.
         if (decision.draft && masked(text).length > 900)
           return reply("Der Entwurf ist zu lang. Welchen Teil soll ich kurz formulieren?");
-        const refs = isolated ? undefined : remember(msg.text, calendarRead ? "" : text, profile.contextRevision);
+        const refs = isolated ? undefined : remember(msg.text, calendarRead || searched ? "" : text, profile.contextRevision);
         if (refs && matched.size === 1) refs.exchange.calendarDay = [...matched][0];
         if (refs) refs.exchange.received = job.received_at;
         return { private: true, conversational: true, fileSearch: true, calendarRead, text, refs,
@@ -416,8 +416,9 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       !msg.forwarded && !msg.afterFile && !msg.part && !msg.run &&
       !job.research_parent && !fileTask && !unlinkedFileQuestion;
     // The model receives only the topic. The original signed card, cart and undo data stay local.
-    const lastWeek = canUseList && history?.data && !context
-      ? readWeekFocus(config, job.binding, auth, history.data) : undefined;
+    const lastCard = canUseList && history?.data && !context
+      ? readWeekContext(config, job.binding, auth, history.data) : undefined;
+    const lastWeek = lastCard?.week;
     const shoppingCard = lastWeek?.view === "shopping" && lastWeek.asOf === berlinDay(new Date(job.received_at));
     const canProposeCalendar = calendarWrites(job.binding, msg.to, auth.scopes) &&
       !job.research_parent && !msg.part && !msg.afterFile;
@@ -504,7 +505,9 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
             if (names.error || !names.data) throw Error("Privacy filter unavailable");
             return [...protectedNames(auth.actor, names.data), ...currentProfile.privateNames];
           },
-          previous: context?.exchange, profile: { personalRevision: currentProfile.personalRevision, preferences: currentProfile.preferences, revision: currentProfile.revision, contextRevision: currentProfile.contextRevision },
+          previous: context?.exchange ?? (!msg.context
+            ? context?.interrupted ?? (shoppingCard ? lastCard?.interrupted : undefined) : undefined),
+          profile: { personalRevision: currentProfile.personalRevision, preferences: currentProfile.preferences, revision: currentProfile.revision, contextRevision: currentProfile.contextRevision },
         });
         if (job.research_parent) {
           if (!answer?.text) throw new PlanningError("Missing research result");
@@ -761,7 +764,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         return reply(socialReply(social,prefs));
       const history=await client.rpc("wa_agent_context",lease);
       const prior=!history.error && history.data ? readContext(config,job.binding,auth,history.data) : undefined;
-      const exchange = prior?.exchange;
+      const exchange: import("@/lib/agent/contracts").Exchange | undefined = prior?.exchange ?? prior?.interrupted;
       const age = exchange?.received ? Date.parse(job.received_at) - Date.parse(exchange.received) : Infinity;
       const depth=socialDepth(social,prior?.social);
       // Only a reserved follow-up can check live proposal state. Avoid a second question after a draft.

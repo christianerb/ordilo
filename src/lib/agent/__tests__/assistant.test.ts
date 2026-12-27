@@ -37,7 +37,9 @@ it("chains public dates and private deadline counts without sending task titles,
   expect(result?.text).toBe("Wollt ihr ans Meer?");
   expect(reads.list).toHaveBeenCalledOnce();
   vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
-    expect(JSON.parse(input.message).previous.answer).toBe("Wollt ihr ans Meer?");
+    // A reply built from deadlines can contain private dates. Only the public period survives.
+    expect(JSON.parse(input.message).previous.answer).toBe("Herbstferien Hamburg 2027-10-11 – 2027-10-22");
+    expect(input.message).not.toContain("Wollt ihr ans Meer?");
     return { kind: "tasks" };
   });
   expect(await converse({ actor: "actor-id", profile, reads, received,
@@ -451,3 +453,45 @@ it("shares only a masked calendar preview for authorized corrections", async () 
     await expect(converse({ ...input, ...change })).rejects.toThrow("Unexpected calendar revision");
   }
 });
+
+it.each(["searchDocuments", "familyContext", "busyDays", "deadlines"])(
+  "keeps the original question across %s, never the private result",
+  async (tool) => {
+    const start = new Date(Date.parse(received) - 20_000).toISOString();
+    const previous = {
+      question: "We should visit Kyoto in spring",
+      answer: "An old answer",
+      received: start,
+      revision: null,
+    };
+    const base = {
+      actor: "actor",
+      profile,
+      reads,
+      received,
+      calendar: async () => [],
+      searchDocuments: async () => ({ documents: [], totalMatches: 0 }),
+      familyContext: async () => ({ summary: "private fact", hasMemory: true }),
+    };
+    vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+      const args =
+        tool === "searchDocuments"
+          ? { query: "Vertrag" }
+          : tool === "familyContext"
+            ? {}
+            : { from: "2027-01-03", through: "2027-01-03" };
+      await input.reads[tool].read(args, signal);
+      return { kind: "answer", text: "very private answer" };
+    });
+    const result = await converse({ ...base, previous, text: "Quick lookup" });
+    expect(result?.refs?.exchange?.earlier).toEqual([{ text: previous.question, at: start }]);
+    expect(result?.refs?.exchange?.answer).toBe("");
+    vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+      expect(input.message).toContain("Kyoto");
+      expect(input.message).not.toContain("private");
+      expect(input.message).not.toContain("An old answer");
+      return { kind: "answer", text: "Kyoto" };
+    });
+    await converse({ ...base, previous: result?.refs?.exchange, text: "¿Y qué ciudad era?" });
+  },
+);
