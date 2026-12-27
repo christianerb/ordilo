@@ -20,6 +20,9 @@ export const pendingPreference = z.strictObject({
   ])
 });
 
+// Server-derived ceiling for a second planner, never part of its output.
+export type TaskAccess = { language: string; propose: boolean };
+
 export const taskIntent = z.strictObject({
   action: z.enum(["list", "create", "update", "complete", "clarify"]),
   match: z.string().nullable(), title: z.string().nullable(),

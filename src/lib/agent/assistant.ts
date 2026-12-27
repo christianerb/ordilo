@@ -429,7 +429,7 @@ Wenn die letzte Ferienauskunft in den Kalender soll, nutze direkt holidayProposa
       throw Error("Unexpected household action");
     return { household: decision };
   }
-  if (decision.kind === "tasks") return;
+  if (decision.kind === "tasks") return decision.access ? { taskAccess: decision.access } : undefined;
   if (decision.kind === "holidayProposal") {
     if (!known) throw Error("No verified holiday");
     return { holidayOffer: known };

@@ -125,3 +125,14 @@ it("offers one concrete next step only when useful, and acceptance needs the act
   ).rejects.toThrow();
   expect(delegate).not.toHaveBeenCalled();
 });
+
+it.each(["request", "question", "reported", "tentative"] as const)(
+  "derives the second task planner's ceiling from %s even if the delegate claims more",
+  async stance => {
+    const turn = { ...inline, reply: null, mode: "propose" as const, stance };
+    const decision = await resolveTurn(input, signal, async () => ({
+      kind: "tasks", access: { language: "en", propose: true },
+    }), async () => turn);
+    expect(decision).toEqual({ kind: "tasks", access: { language: "pt-BR", propose: stance === "request" } });
+  },
+);

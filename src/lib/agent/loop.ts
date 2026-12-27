@@ -1,4 +1,5 @@
 import { episodeQuery, type EpisodeQuery } from "./episodes";
+import type { TaskAccess } from "./contracts";
 import { resolveTurn, canPropose, type ConversationInput } from "./turn";
 import { groceriesInput, mealInput, requestInput, absenceInput, type HouseholdTool } from "./household-tools";
 import {privateQuery,type PrivateQuery} from "./plan-search";
@@ -87,7 +88,7 @@ export type LoopInput = {
   allowProactive?: boolean;
   reads: Record<string, ReadTool>;
 };
-export type Decision = HouseholdTool | {kind:"privateTimeline";query:EpisodeQuery} | {kind:"firstStep"} | {kind:"recallPrivate";query:PrivateQuery} | {kind:"memorySource"} | {kind:"personalDetail";query:DetailRead} | { kind: "familyReference"; query: z.infer<typeof familyReference> } | { kind: "familySummary"; query: z.infer<typeof familySummary> } | { kind: "familyDocument"; query: z.infer<typeof familyDocument> } | { kind: "familyPath"; query: z.infer<typeof familyPath> } | { kind: "familyFollowUp"; field: z.infer<typeof followFamily>["field"] } | { kind: "family"; intent: FamilyIntent } | { kind: "answer"; text: string; draft?: true; offer?:boolean; acknowledge?:boolean; language?:string; retention?:"once"|"conversation"|"eligible" } | { kind: "reminderStatus" } | { kind: "tasks" } | { kind: "holidayProposal" } | { kind: "calendarRevision"; patch: z.infer<typeof calendarRevision> } | { kind: "calendarProposal"; proposal: CalendarProposal } | { kind: "proactiveSetting"; setting: ProactiveSetting; language?: string } | { kind: "reminder"; reminder: z.infer<typeof reminder> };
+export type Decision = HouseholdTool | {kind:"privateTimeline";query:EpisodeQuery} | {kind:"firstStep"} | {kind:"recallPrivate";query:PrivateQuery} | {kind:"memorySource"} | {kind:"personalDetail";query:DetailRead} | { kind: "familyReference"; query: z.infer<typeof familyReference> } | { kind: "familySummary"; query: z.infer<typeof familySummary> } | { kind: "familyDocument"; query: z.infer<typeof familyDocument> } | { kind: "familyPath"; query: z.infer<typeof familyPath> } | { kind: "familyFollowUp"; field: z.infer<typeof followFamily>["field"] } | { kind: "family"; intent: FamilyIntent } | { kind: "answer"; text: string; draft?: true; offer?:boolean; acknowledge?:boolean; language?:string; retention?:"once"|"conversation"|"eligible" } | { kind: "reminderStatus" } | { kind: "tasks"; access?: TaskAccess } | { kind: "holidayProposal" } | { kind: "calendarRevision"; patch: z.infer<typeof calendarRevision> } | { kind: "calendarProposal"; proposal: CalendarProposal } | { kind: "proactiveSetting"; setting: ProactiveSetting; language?: string } | { kind: "reminder"; reminder: z.infer<typeof reminder> };
 
 // Only trusted server code registers tools. No user or model input selects
 // credentials, an actor, a channel, or a destination for a write.

@@ -137,8 +137,7 @@ export function readOnly(d: Decision) {
       return d.input.action === "list";
     case "proactiveSetting":
       return d.setting.kind === "status";
-    // The task handoff goes to a second planner. It only lists or offers
-    // a signed proposal. It cannot execute an edit.
+    // The task handoff carries the same ceiling through the second planner.
     case "tasks":
     case "reminderStatus":
     case "recallPrivate":
@@ -223,6 +222,8 @@ export async function resolveTurn(
   const decision = await delegate(turn);
   signal.throwIfAborted();
   if (!canPropose(turn) && !readOnly(decision)) throw Error("Inconsistent action");
+  if (decision.kind === "tasks")
+    return { kind: "tasks", access: { language: turn.language, propose: canPropose(turn) } };
   if (decision.kind === "answer") return { ...decision, language: turn.language, retention: "conversation" };
   if (decision.kind === "proactiveSetting") return { ...decision, language: turn.language };
   if (decision.kind === "privateTimeline") return {...decision, query:{...decision.query,language:turn.language}};

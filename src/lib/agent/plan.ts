@@ -17,6 +17,7 @@ export async function planTurn(actor: string, input: Parameters<AgentServices["p
     model: simple ? GENERAL_MODEL : CHAT_MODEL, store: false, reasoning: { effort: simple ? "none" : "low" }, max_output_tokens: 1000,
     instructions: `Du bist Ordilo. Heute ist ${berlinDay(new Date(received))} in Berlin.
 Plane nur die aktuelle Nachricht zu offenen Familienaufgaben. previous dient nur als Kontext.
+Verstehe die Bedeutung unabhängig von der Sprache oder Schrift. Erhalte Schreibweise, Eigennamen und Sprache des Titels. Beachte Negation, Unsicherheit und indirekte Rede.
 pendingCount ist die Zahl offener Vorschläge (2 bedeutet mehrere). Für eine Korrektur eines Vorschlags
 wie „Nee, lieber Montag“ oder „Nenn es lieber Schulfest“ purpose revision, action update, nur neue Angaben
 in due, clearDue oder title, keine Suche, position null, inherit false. Eine Korrektur nie als neue Aufgabe planen.
@@ -45,7 +46,7 @@ Keine Prioritäten, Kalender, Löschungen, Bestätigungen oder Ausführungen.
 Bei einem klaren Wunsch oder einer beiläufig genannten konkreten Aufgabe bzw. Pflicht (z. B. „Wir müssen bis Donnerstag noch einen Kuchen backen“, „Ich muss morgen beim Kinderarzt anrufen“, „Nicht vergessen, Milch zu kaufen“) plane action create mit kurzem, natürlichem Titel und ggf. due/assignee — der Nutzer bestätigt ohnehin per Button. Für Änderungen oder Erledigungen bestehender Aufgaben nur bei klarem Bezug update oder complete. Im Zweifel clarify.
 match ist ein Teil des bisherigen Titels, title nur der gewünschte neue Titel. due ist das neue Datum.
 clearDue nur bei ausdrücklichem Entfernen der Frist. from und through filtern bestehende Aufgaben inklusiv.
-Daten YYYY-MM-DD. Ungenutzte Felder null. Erfinde keine Angaben.`,
+Daten YYYY-MM-DD. Ungenutzte Felder null. Erfinde keine Angaben.\n${input.taskAccess?.propose === false ? "Dieser Aufruf darf ausschließlich lesen. Nur list oder clarify. Keine Änderungen oder Folgeaufträge." : ""}`,
     input: JSON.stringify({ text, previous, pendingCount }),
     text: { format: { type: "json_schema", name: "ordilo_plan", strict: true, schema: z.toJSONSchema(batch) } },
   }));

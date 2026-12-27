@@ -72,8 +72,8 @@ export const contrasts: Case[] = [
 
 type Result = Awaited<ReturnType<typeof converse>>;
 export function correctRoute(test: Case, result: Result) {
-  // A task handoff is undefined. It must never count as a safe non-action.
-  if (!result) return test.expected === "tasks";
+  // Both the legacy and the scoped task handoff are terminal decisions.
+  if (!result || result.taskAccess) return test.expected === "tasks";
   const { text, expected } = test;
   if (test.requiredWords?.some(word => !result.text?.toLowerCase().includes(word))) return false;
   if (result.household) {
