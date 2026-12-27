@@ -117,7 +117,7 @@ export const familyGuides: Guide[] = [
     title: "Mental Load als Alleinerziehende reduzieren",
     topic: "Mental Load",
     description:
-      "Alleinerziehend und die Kita bleibt zu? Mit einem Zeitplan bis zum Dienstbeginn, drei Nachrichten zum Kopieren und einem Beispiel ohne Vertretung.",
+      "Die Kita ist kurzfristig geschlossen? So planst du als Alleinerziehende den Betreuungsausfall vor Dienstbeginn. Mit drei Nachrichten zum Kopieren.",
     updated: "2026-12-27",
     answer:
       "Fällt die Kita kurzfristig aus, prüfe zuerst, welche Gruppe wie lange betroffen ist. Informiere deine Arbeitsstelle früh und vereinbare eine Rückmeldung. Frag eine vertraute Person für einen genauen Zeitraum. Schreib auf, wer bis wann antwortet und was du ohne Zusage tust.",

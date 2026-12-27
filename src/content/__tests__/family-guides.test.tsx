@@ -69,6 +69,12 @@ it("keeps all guides available until a reader filters by topic", () => {
   expect(
     library.getByRole("link", { name: getGuide("mental-load-familie")!.title }),
   ).toBeInTheDocument();
+  fireEvent.change(search, { target: { value: "Kita geschlossen" } });
+  expect(
+    library.getByRole("link", {
+      name: getGuide("mental-load-alleinerziehend")!.title,
+    }),
+  ).toHaveAttribute("href", "/ratgeber/mental-load-alleinerziehend");
   fireEvent.change(search, { target: { value: "zzzz9876" } });
   expect(library.getByRole("status")).toHaveTextContent("Kein Treffer");
   fireEvent.change(search, { target: { value: "" } });
