@@ -204,3 +204,14 @@ it("resolves ordinal references from the semantic plan in any language", async (
   expect(result.kind).toBe("propose");
   expect(get).toHaveBeenCalledWith({ id: day[1].id });
 });
+
+it.each([true, false])("intersects an added title filter with the prior search (count only %s)", async counted => {
+  const tasks = [{ ...day[0], title: "Garage streichen" }, { ...day[1], title: "Zaun streichen" }];
+  const query: Intent = { ...move, action: "list", position: null, due: null,
+    subset: true, inherit: true, match: "streichen" };
+  const result = await runAgentTurn({ ...input, text: "Was davon muss ich streichen?",
+    context: { visible: counted ? [] : [tasks[0]], more: false, countedTasks: counted ? 1 : undefined,
+      filter: { match: "Garage", from: null, through: null } } },
+    { list: async () => ({ tasks, nextOffset: null }), get: vi.fn(), plan: async () => [query] });
+  expect(result).toMatchObject({ kind: "answer", refs: { visible: [tasks[0]], filter: { priorMatches: ["Garage"] } } });
+});

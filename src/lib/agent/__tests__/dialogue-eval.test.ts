@@ -6,7 +6,7 @@ import { it, vi } from "vitest";
 import { z } from "zod";
 import { hideArms, reviewPage, score, type Conversation } from "@/lib/ai/evals/dialogue-blind";
 import { range } from "@/lib/ai/evals/dialogue-range";
-import { homes, scenario } from "@/lib/ai/evals/dialogue-lab";
+import { dialogueSample } from "@/lib/ai/evals/dialogue-sample";
 import { converse } from "../assistant";
 import type { Exchange } from "../contracts";
 import { GENERAL_MODEL, CHAT_MODEL } from "@/lib/ai/models";
@@ -40,36 +40,35 @@ it.runIf(mode === "live" || mode === "demo")(
   "prepares a paired comparison on synthetic households only",
   async () => {
     const demo = mode === "demo";
-    const suite=z.enum(["continuity","range"]).default("continuity").parse(process.env.ORDILO_DIALOGUE_SUITE);
+    const suite = z.enum(["continuity", "range"]).default("continuity").parse(process.env.ORDILO_DIALOGUE_SUITE);
     const max = demo
       ? 0
       : z.coerce.number().int().min(10).max(8192).parse(process.env.ORDILO_DIALOGUE_REQUESTS);
-    const limit = suite === "range" ? range.length : 512;
-    const count = demo ? (suite==="range"?range.length:2) :
-      z.coerce.number().int().min(1).max(limit).parse(process.env.ORDILO_DIALOGUE_CASES);
-    if (!demo && (!process.env.OPENAI_API_KEY || count * 10 > max))
-      throw Error("Supply a key and a sufficient explicit request cap.");
+    const pick = process.env.ORDILO_DIALOGUE_PICK;
+    const count = demo
+      ? pick?.split(",").length ?? (suite === "range" ? range.length : 2)
+      : z.coerce.number().int().min(1).max(512).parse(process.env.ORDILO_DIALOGUE_CASES);
+    const sample = dialogueSample(suite, count, pick);
+    const apiKey = process.env.OPENAI_API_KEY?.trim() || process.env.OpenAIKey?.trim();
+    if (!demo && count * 10 > max) throw Error("Insufficient request cap for the selected cases.");
+    if (!demo && (!apiKey || apiKey === "placeholder-openai-key"))
+      throw Error("Missing OpenAI key. No requests sent.");
     // Avoid accidentally comparing two copies of the old implementation.
     if (!demo) await import("../turn");
     const results: Conversation[] = [];
-    const clocks: { arm: string; elapsed: number; failed: boolean }[] = [];
+    const clocks: { id: string; step: number; arm: string; requests: number; elapsed: number; failed: boolean }[] = [];
     budget.remaining = max;
-    const families = homes().sort((a, b) => a.shape - b.shape || a.index - b.index);
     vi.stubEnv("ORDILO_AGENT_WEB", "0");
     try {
-      for (let i = 0; i < count; i++) {
-        const home = families[i];
-        const control = scenario(home, home.shape % 2 ? "switch" : "normal");
-        const example = suite==="range"?range[i]:undefined;
-        const subject = example ? {
-          start:control.start, language:example.language,after:example.language,questions:example.questions,
-        } : control;
+      if (!demo) vi.stubEnv("OPENAI_API_KEY", apiKey);
+      for (const [i, subject] of sample.entries()) {
+        const { home, guide } = subject;
         const actor = randomUUID();
         const session: Conversation = {
           language:
             subject.language === subject.after ? subject.after : subject.language + " → " + subject.after,
           questions: subject.questions,
-          guide:example?.guide,
+          guide,
           baseline: [],
           candidate: [],
         };
@@ -80,6 +79,7 @@ it.runIf(mode === "live" || mode === "demo")(
           let previous: Exchange | undefined;
           for (const [step, text] of subject.questions.entries()) {
             const started = performance.now();
+            const before = budget.used;
             let answer: string | null = null;
             if (demo) answer = "Beispiel " + (arm === "candidate" ? "◯" : "△") + " " + (step + 1);
             else if (budget.remaining > 0)
@@ -106,7 +106,10 @@ it.runIf(mode === "live" || mode === "demo")(
                 previous = undefined;
               }
             session[arm].push(answer);
-            clocks.push({ arm, elapsed: Math.round(performance.now() - started), failed: !answer });
+            clocks.push({
+              id: subject.id, step, arm, requests: budget.used - before,
+              elapsed: Math.round(performance.now() - started), failed: !answer,
+            });
           }
         }
         results.push(session);

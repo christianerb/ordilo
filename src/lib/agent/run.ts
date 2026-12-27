@@ -107,14 +107,20 @@ async function processTurn(input: TurnInput, services: AgentServices): Promise<A
   const previousIds = refs?.selectedTaskIds ?? refs?.visible.map(task => task.id);
   const selection = intent.subset && previousIds?.length
     ? new Set(previousIds) : undefined;
-  return turnResult.parse(await resolve(next.intent, capabilities, services, received, next.target, selection));
+  // Keep the title predicates server-side, including when a prior count had no visible IDs.
+  const priorMatches = intent.subset && refs
+    ? [...new Set([...(refs.filter.priorMatches ?? []), refs.filter.match])]
+      .filter((term): term is string => !!term && term !== next.intent.match)
+    : [];
+  if (priorMatches.length > 8) return clarify(missing);
+  return turnResult.parse(await resolve(next.intent, capabilities, services, received, next.target, selection, priorMatches));
 }
 
 const missing = "Welche Aufgabe meinst du? Bitte nenne den Titel oder frag noch einmal nach der Liste.";
 const clarify = (text: string) => ({ kind: "clarify" as const, text });
 const reply = (text: string) => ({ kind: "answer" as const, text });
 
-async function resolve(intent: Intent, capabilities: ReturnType<typeof taskCapabilities>, services: AgentServices, received: string, target?: Context["visible"][number], selection?: ReadonlySet<string>) {
+async function resolve(intent: Intent, capabilities: ReturnType<typeof taskCapabilities>, services: AgentServices, received: string, target?: Context["visible"][number], selection?: ReadonlySet<string>, priorMatches: string[] = []) {
   if (intent.purpose === "revision") return clarify(missing);
   if (intent.purpose && intent.purpose !== "task") return reply(smallTalk[intent.purpose]);
   const { action, match, due, from, through, clearDue } = intent;
@@ -140,7 +146,7 @@ async function resolve(intent: Intent, capabilities: ReturnType<typeof taskCapab
   } else if (action !== "create") {
     if (action !== "list" && !match?.trim()) return clarify("Wie heißt die Aufgabe?");
     const tools = taskTools(services, capabilities.read, selection);
-    const filter = { match, from, through, ...(intent.dueFilter && { dueFilter: intent.dueFilter }), ...(action === "list" && intent.ownership && { ownership: intent.ownership }) };
+    const filter = { match, from, through, ...(priorMatches.length ? { priorMatches } : {}), ...(intent.dueFilter && { dueFilter: intent.dueFilter }), ...(action === "list" && intent.ownership && { ownership: intent.ownership }) };
     if (intent.tone === "count") {
       const count = await tools.count(filter);
       if (!count || (count.more && !count.total)) return reply("Ich konnte nicht alle Aufgaben prüfen. Bitte grenze die Suche ein.");

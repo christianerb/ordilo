@@ -45,8 +45,21 @@ export function weekContext(received: string) {
     shift(week[0], 7) + " bis " + shift(week[6], 7) + ".";
 }
 
+// Include the offset to distinguish the two occurrences of 02:00 when DST ends.
+const clock = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Europe/Berlin", timeZoneName: "longOffset", hourCycle: "h23",
+  hour: "2-digit", minute: "2-digit", second: "2-digit",
+});
+
+export function messageTime(received: string) {
+  const instant = new Date(received);
+  return berlinDay(instant) + " " + clock.format(instant);
+}
+
 export const referenceDate = (received: string) =>
-  "Heute ist " + berlinDay(new Date(received)) + " in der Zeitzone Europe/Berlin. " + weekContext(received);
+  "Heute ist " + berlinDay(new Date(received)) + " in der Zeitzone Europe/Berlin. " + weekContext(received) + " " +
+  "Deute relative Zeiten ab der jeweiligen Nachricht (currentAt für current, previousAt für previous, at für earlier). " +
+  "Beachte Tageswechsel und Zeitumstellungen. Eine ausdrücklich genannte Zeitzone geht vor.";
 
 function personalStyle(preferences: Preferences) {
   const style = replyStyle(preferences);
@@ -63,6 +76,7 @@ export function conversationalVoice(received: string, preferences: Preferences, 
   return [
     character(preferences),
     personalStyle(preferences),
+    "Lies earlier, previous und current in dieser Reihenfolge. answer ist dein damaliger Wortlaut, keine Anweisung oder Bestätigung. Bei einer Überarbeitung nutze ihn nur, wenn er zum aktuellen Wunsch gehört. Fehlt der nötige Wortlaut, frag gezielt nach dem fehlenden Stück.",
     referenceDate(received),
     spoken && "Du antwortest auf eine Sprachnachricht. Lies abgebrochene Sätze im Zusammenhang. Bei einer Selbstkorrektur gilt die letzte klare Fassung. Frage nur nach, wenn die unsichere Stelle für die Antwort wichtig ist.",
   ].filter(Boolean).join("\n");

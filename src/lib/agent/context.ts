@@ -28,7 +28,6 @@ export function followUp(intent: Intent, refs: Context | undefined, text: string
   if (intent.subset) {
     if (!refs || (!refs.visible.length && refs.countedTasks == null) || intent.action !== "list" || intent.position != null || refs.pending || refs.question === "select") return null;
     const prev = refs.filter;
-    if (prev.match && intent.match && prev.match !== intent.match) return null;
     if (prev.ownership && prev.ownership !== "all" && intent.ownership && intent.ownership !== prev.ownership) return null;
     const from = [prev.from, intent.from].filter((v): v is string => !!v).sort().at(-1) ?? null;
     const through = [prev.through, intent.through].filter((v): v is string => !!v).sort()[0] ?? null;
