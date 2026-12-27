@@ -1171,9 +1171,14 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
     await ask("Meine Freigaben");
     expect(replies.at(-1)?.text?.body).toContain("Kalenderänderungen");
     expect(replies.at(-1)?.text?.body).toContain("einzeln freigegebenen");
-    await ask("Termin Zahnarzt morgen von 15 bis 15:30 Uhr");
+    await ask("Termin Zahnarzt morgen um 15 Uhr");
+    const originalCalendar = replies.length;
+    expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("15:00 bis 16:00");
+    await ask("Bis 15:30 oder so");
     expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("15:00 bis 15:30");
     const creation = replies.length;
+    await clickProposal(originalCalendar);
+    expect(replies.at(-1)?.text?.body).toContain("nicht mehr gültig");
     await clickProposal(creation);
     expect(replies.at(-1)?.text?.body).toContain("Familienkalender");
     flow.passed("Kalender", 1);

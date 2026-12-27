@@ -38,6 +38,10 @@ export const calendarProposal = z.strictObject({
   repeat: z.enum(["none", "weekly", "biweekly", "monthly", "yearly"]).nullable(),
   assignee: z.string().trim().min(1).max(80).nullable().optional(),
 });
+const calendarRevision = calendarProposal.pick({ title: true, day: true, start: true, end: true })
+  .extend({ title: calendarProposal.shape.title.nullable(), day: z.iso.date().nullable() })
+  .refine(patch => Object.values(patch).some(value => value !== null));
+
 export type CalendarProposal = z.infer<typeof calendarProposal>;
 export const proactiveSetting = z.strictObject({
   kind: z.enum(["morning", "weekly", "nudges", "status"]),
@@ -73,12 +77,13 @@ export type LoopInput = {
   allowReminderStatus?: boolean;
   allowReminder?: boolean;
   allowCalendarProposal?: boolean;
+  allowCalendarRevision?: boolean;
   allowHolidayProposal?: boolean;
   allowHousehold?: boolean | "shopping";
   allowProactive?: boolean;
   reads: Record<string, ReadTool>;
 };
-export type Decision = HouseholdTool | {kind:"recallPrivate";query:PrivateQuery} | {kind:"memorySource"} | {kind:"personalDetail";query:DetailRead} | { kind: "familyReference"; query: z.infer<typeof familyReference> } | { kind: "familySummary"; query: z.infer<typeof familySummary> } | { kind: "familyDocument"; query: z.infer<typeof familyDocument> } | { kind: "familyPath"; query: z.infer<typeof familyPath> } | { kind: "familyFollowUp"; field: z.infer<typeof followFamily>["field"] } | { kind: "family"; intent: FamilyIntent } | { kind: "answer"; text: string; draft?: true } | { kind: "reminderStatus" } | { kind: "tasks" } | { kind: "holidayProposal" } | { kind: "calendarProposal"; proposal: CalendarProposal } | { kind: "proactiveSetting"; setting: ProactiveSetting } | { kind: "reminder"; reminder: z.infer<typeof reminder> };
+export type Decision = HouseholdTool | {kind:"recallPrivate";query:PrivateQuery} | {kind:"memorySource"} | {kind:"personalDetail";query:DetailRead} | { kind: "familyReference"; query: z.infer<typeof familyReference> } | { kind: "familySummary"; query: z.infer<typeof familySummary> } | { kind: "familyDocument"; query: z.infer<typeof familyDocument> } | { kind: "familyPath"; query: z.infer<typeof familyPath> } | { kind: "familyFollowUp"; field: z.infer<typeof followFamily>["field"] } | { kind: "family"; intent: FamilyIntent } | { kind: "answer"; text: string; draft?: true } | { kind: "reminderStatus" } | { kind: "tasks" } | { kind: "holidayProposal" } | { kind: "calendarRevision"; patch: z.infer<typeof calendarRevision> } | { kind: "calendarProposal"; proposal: CalendarProposal } | { kind: "proactiveSetting"; setting: ProactiveSetting } | { kind: "reminder"; reminder: z.infer<typeof reminder> };
 
 // Only trusted server code registers tools. No user or model input selects
 // credentials, an actor, a channel, or a destination for a write.
@@ -89,7 +94,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
   const deadline = Date.now() + 53000;
   const browserTurns = 8;
   const reads = Object.fromEntries(Object.entries(input.reads).map(([name, spec]) => {
-    if (!/^[a-z][A-Za-z0-9_]{0,40}$/.test(name) || ["reminderStatus", "composeDraft", "groceries", "mealPlan", "partnerRequest", "daycareDraft", "pastimeIdea", "recallPrivate", "finish", "tasks", "reminder", "relativeReminder", "holidayProposal", "calendarProposal", "proactiveSetting", "familyPath", "familyDocument", "familySummary", "familyReference", "familyRead", "familyFollowUp","personalDetail","memorySource"].includes(name)) throw Error("Invalid tool");
+    if (!/^[a-z][A-Za-z0-9_]{0,40}$/.test(name) || ["reminderStatus", "composeDraft", "groceries", "mealPlan", "partnerRequest", "daycareDraft", "pastimeIdea", "recallPrivate", "finish", "tasks", "reminder", "relativeReminder", "holidayProposal", "calendarProposal", "calendarRevision", "proactiveSetting", "familyPath", "familyDocument", "familySummary", "familyReference", "familyRead", "familyFollowUp","personalDetail","memorySource"].includes(name)) throw Error("Invalid tool");
     return [name, tool({
       description: spec.description, inputSchema: spec.input,
       execute: async args => {
@@ -184,6 +189,10 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
         description: "Den zuletzt recherchierten Hamburger Ferienzeitraum zum Eintragen vorschlagen. Nur auf ausdrücklichen Wunsch.",
         inputSchema: handoff,
       }) } : {}),
+      ...(input.allowCalendarRevision && input.allowCalendarProposal && !input.researchOnly ? { calendarRevision: tool({
+        description: "First step only. Revise the pending calendar preview only for an explicit correction in current. Set all unchanged fields to null. Never confirm, change the target or create another event. For move only change destination day or times.",
+        inputSchema: calendarRevision,
+      }) } : {}),
       ...(input.allowCalendarProposal && !input.researchOnly ? { calendarProposal: tool({
         description: "First step only, any language. Propose adding, moving, or deleting a family calendar appointment for 1-tap confirmation. Use both on explicit requests and when the user naturally shares a concrete upcoming appointment with clear title, date, and start time (e.g. 'Donnerstag 14 Uhr Zahnarzt mit Mia', 'Freitag 16:30 Elternabend'). Never invent missing dates or times; use finish to ask concisely instead. Only set newDay on move, only set repeat on create. If a family member is named as responsible, put their name in assignee; otherwise null.",
         inputSchema: calendarProposal,
@@ -262,6 +271,9 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
   if (call.toolName === "holidayProposal" && input.allowHolidayProposal && result.steps.length === 1) {
     handoff.parse(call.input);
     return { kind: "holidayProposal" };
+  }
+  if (call.toolName === "calendarRevision" && input.allowCalendarRevision && input.allowCalendarProposal && !input.researchOnly && result.steps.length === 1) {
+    return { kind: "calendarRevision", patch: calendarRevision.parse(call.input) };
   }
   if (call.toolName === "calendarProposal" && input.allowCalendarProposal && !input.researchOnly && result.steps.length === 1) {
     return { kind: "calendarProposal", proposal: calendarProposal.parse(call.input) };

@@ -429,3 +429,25 @@ it("carries a calendar lookup date only for a unique match", async () => {
     expect(result?.refs?.exchange?.answer).toBe("");
   }
 });
+
+it("shares only a masked calendar preview for authorized corrections", async () => {
+  const calendarDraft = { action: "create", title: "Bouldern test@example.org", day: "2027-04-12",
+    start: "11:30", end: "14:30", responsibleMemberId: "private-id", responsibleName: "Vertraulich" };
+  const input = { actor: "actor", profile, reads, received, text: "Nenn es einfach Geburtstagsbouldern", allowCalendarProposal: true, calendarDraft };
+  const patch = { title: "Geburtstagsbouldern", start: null, end: null, day: null };
+  vi.mocked(runLoop).mockImplementationOnce(async (_, turn) => {
+    expect(turn.allowCalendarRevision).toBe(true);
+    expect(JSON.parse(turn.message).calendarDraft).toMatchObject({ day: "2027-04-12", end: "14:30" });
+    expect(turn.message).not.toMatch(/private-id|Vertraulich|test@example/);
+    return { kind: "calendarRevision", patch };
+  });
+  expect((await converse(input))?.calendarRevision).toEqual(patch);
+  for (const change of [{ isolated: true }, { allowCalendarProposal: false }]) {
+    vi.mocked(runLoop).mockImplementationOnce(async (_, turn) => {
+      expect(turn.allowCalendarRevision).toBe(false);
+      expect(JSON.parse(turn.message).calendarDraft).toBeUndefined();
+      return { kind: "calendarRevision", patch };
+    });
+    await expect(converse({ ...input, ...change })).rejects.toThrow("Unexpected calendar revision");
+  }
+});
