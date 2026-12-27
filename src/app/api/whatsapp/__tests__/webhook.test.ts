@@ -65,6 +65,33 @@ it("pairs using only the code digest and rejects a different browser origin", as
   expect(JSON.stringify(rpc.mock.calls)).not.toContain(text.slice(7));
 });
 
+it.each([true, false])("dispatches planned children but never replays their joined parent, child=%s", async child => {
+  const config = whatsappConfig()!;
+  const mod = await import("@/lib/whatsapp/dialog");
+  const plan = vi.spyOn(mod, "dialog").mockResolvedValue(null);
+  const auth = { actor: id, family: id, scopes: ["tasks.read", "tasks.propose"] };
+  const part = { action: "create", title: "Llamar", match: null, due: null, clearDue: false, from: null, through: null };
+  const joined = { command: "text", text: "Llamar\ny escribir", to: number, fragmentCount: 2, ...(child && { part }) };
+  const event = digest(config, "part", "joined:0");
+  const queue = [{ id: 1, subject: digest(config, "sender", number), binding: id, lease: id,
+    event_key: event, received_at: new Date().toISOString(), phase: "inbox", attempts: child ? 1 : 2,
+    payload: seal(config, "inbox:" + event, joined) }];
+  rpc.mockImplementation(name => {
+    if (name === "wa_claim_job") return { data: queue.shift() };
+    if (name === "wa_authority") return { data: auth };
+    return { data: true };
+  });
+  try {
+    await drainWhatsApp({ rpc } as never);
+    expect(plan).toHaveBeenCalledTimes(child ? 1 : 0);
+    if (child) expect(plan.mock.calls[0][4]).toMatchObject({ fragmentCount: 2, part });
+    else expect(rpc.mock.calls.some(([k, a]) => k === "wa_finish" && a.outcome === "outbox")).toBe(true);
+    expect(rpc.mock.calls.map(([k]) => k)).not.toContain("wa_reserve");
+  } finally {
+    plan.mockRestore();
+  }
+});
+
 it.each([true, false])("checks authority again immediately before sending, valid=%s", async allowed => {
   const config = whatsappConfig()!;
   const send = vi.fn().mockResolvedValue(Response.json({ messages: [{ id: "sent" }] }));

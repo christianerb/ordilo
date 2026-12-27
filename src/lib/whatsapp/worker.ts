@@ -78,7 +78,15 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
   }
   // A combined turn has already reserved its one model answer. A retry
   // must never redispatch its component messages as standalone commands.
-  if (msg.fragmentCount) return {private:true,personalLookup:true,text:"Bitte schick mir deine letzte Nachricht noch einmal."};
+  if (msg.fragmentCount) {
+    // A sealed split child already has a plan. Send it through the dialog's
+    // normal consent and scope checks without reinterpreting the parent.
+    if (msg.part && msg.command === "text" && !job.research_parent) {
+      const { dialog } = await import("./dialog");
+      return dialog(client, config, { ...job, binding: job.binding }, auth, msg);
+    }
+    return { private: true, personalLookup: true, text: "Bitte schick mir deine letzte Nachricht noch einmal." };
+  }
   if (job.binding && msg.to) {
     const { touchProactiveInbound } = await import("./proactive");
     await touchProactiveInbound(client, config, job.binding, msg.to, job.received_at);
