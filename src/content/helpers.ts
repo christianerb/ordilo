@@ -7,6 +7,7 @@ export const helpers = {
   notice: "Kündigungsfrist zurückrechnen",
   archive: "Aufbewahrungsfristen-Check",
   letter: "Brief verstehen am Beispiel",
+  callback: "Rückrufplan bei Kita-Ausfall",
 };
 
 export type Helper = keyof typeof helpers;

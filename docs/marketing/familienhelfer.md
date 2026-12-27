@@ -79,6 +79,12 @@ Der [Morgenplan](../../public/ratgeber/vorlagen/kita-ausfall.pdf) gehört zu `me
 
 Für die Prüfung in einer Kopie „10:00“ nur unter „Nächste Info um“ eintragen. „Öffnung bestätigt ab“ bleibt leer. Als Rückruf „09:00“ und zum Nachhaken „09:10“ eintragen. Nach dem Speichern erneut öffnen und in der Druckansicht prüfen, ob die vier Felder getrennt bleiben. Die Links auf beiden Seiten führen nach der Veröffentlichung zum Beispiel und zu den drei Nachrichten.
 
+Der [Rückrufplan](https://ordilo.de/ratgeber/mental-load-alleinerziehend#helfer) ergänzt das Blatt. Beispiel für die Prüfung mit dem [Test zum Planer](../../src/content/__tests__/callback-planner.test.tsx) und dem [Browsertest](../../e2e/callback-planner.spec.ts).
+
+- „Nur eine neue Info“ um 10 Uhr nennt keine Öffnungszeit. Beim Wechsel zu „Öffnung bestätigt“ die Uhrzeit neu eingeben. Bei ganztägiger Schließung entfällt das Zeitfeld.
+- Bei einem vereinbarten Rückruf bis 9 Uhr und zehn Minuten Wartezeit folgt das Nachhaken um 9:10 Uhr. Der Plan gilt für einen Tag. Ein Wechsel über Mitternacht erfordert eine neue Absprache.
+- Der Planer speichert und verschickt keine Eingaben. Kopieren schreibt nur den gewählten Text in die Zwischenablage. Für die optionale Erinnerung gelten Berliner Zeit und das 23-Stunden-Fenster im verbundenen Ordilo-Chat. Dort muss die Erinnerung bestätigt werden.
+
 ## Themen für die nächsten Pakete
 
 | Frage der Familie | Ergänzung | Vorhandener Einstieg |

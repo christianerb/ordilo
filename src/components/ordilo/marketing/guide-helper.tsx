@@ -4,6 +4,7 @@ import { Printer, RotateCcw, ArrowLeft } from "lucide-react";
 
 import { useState } from "react";
 import Link from "next/link";
+import { CallbackPlanner } from "./callback-planner";
 import { Button } from "@/components/ui/button";
 import { helpers, type Helper } from "@/content/helpers";
 import { MentalLoad, Week, Emergency, Cleaning } from "./family-planners";
@@ -18,6 +19,7 @@ const widgets = {
   archive: Archive,
   notice: Notice,
   letter: Letter,
+  callback: CallbackPlanner,
 };
 
 const artwork = {
@@ -29,6 +31,7 @@ const artwork = {
   notice: "kalender",
   archive: "familie",
   emergency: "schlaf",
+  callback: "regen",
 };
 
 export function GuideHelper({ kind }: { kind: Helper }) {

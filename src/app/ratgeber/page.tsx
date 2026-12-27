@@ -9,6 +9,7 @@ import {
   FolderHeart,
   HeartHandshake,
   MailOpen,
+  PhoneCall,
   ReceiptEuro,
   Shapes,
   Sparkles,
@@ -48,6 +49,7 @@ const toolDetails = {
   notice: [CalendarClock, "Kalendertage zurückzählen"],
   archive: [Archive, "Fristen für über 50 Unterlagen"],
   letter: [MailOpen, "Drei Musterbriefe lesen"],
+  callback: [PhoneCall, "Mit der Arbeit absprechen, wann du nachhakst"],
 } as const;
 
 export default function GuidesPage() {
@@ -139,7 +141,7 @@ export default function GuidesPage() {
           Was steht <em>heute</em> an?
         </h2>
         <p className="journal-deck">
-          Acht kostenlose Helfer. Alle ohne Anmeldung.
+          {tools.length} kostenlose Helfer. Alle ohne Anmeldung.
         </p>
         <ul className="journal-tools">
           {tools.map((helper) => {

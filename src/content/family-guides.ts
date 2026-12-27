@@ -114,11 +114,12 @@ const will = {
 export const familyGuides: Guide[] = [
   {
     slug: "mental-load-alleinerziehend",
+    helper: "callback",
     title: "Mental Load als Alleinerziehende reduzieren",
     topic: "Mental Load",
     description:
-      "Die Kita ist kurzfristig geschlossen? So planst du als Alleinerziehende den Betreuungsausfall vor Dienstbeginn. Mit drei Nachrichten zum Kopieren.",
-    updated: "2026-12-27",
+      "Die Kita ist kurzfristig geschlossen? So planst du als Alleinerziehende den Betreuungsausfall vor Dienstbeginn. Mit Rückrufplan und drei Nachrichten zum Kopieren.",
+    updated: "2026-12-28",
     answer:
       "Fällt die Kita kurzfristig aus, prüfe zuerst, welche Gruppe wie lange betroffen ist. Informiere deine Arbeitsstelle früh und vereinbare eine Rückmeldung. Frag eine vertraute Person für einen genauen Zeitraum. Schreib auf, wer bis wann antwortet und was du ohne Zusage tust.",
     sections: [
@@ -165,11 +166,13 @@ Bei wiederkehrenden Ausfällen kannst du das örtliche Jugendamt oder die beauft
       {
         id: "rueckruf",
         title: "Wie behalte ich den Rückruf im Blick?",
-        body: `Kopiere diese Zeile in deine eigene Notiz und ersetze die Angaben in Klammern.
+        body: `Wähle im [Rückrufplan](#helfer) „Nur eine neue Info“, wenn die Kita um 10 Uhr erst Bescheid gibt. So bleibt der Arbeitsbeginn in deiner Bitte an die Einsatzplanung offen. Wähle „Öffnung bestätigt“ erst dann, wenn du weißt, ab wann dein Kind kommen kann.
+
+Für eine Notiz auf Papier ersetze die Angaben in Klammern.
 
 **[Tag] · Betreuung fehlt von [Uhrzeit] bis [Uhrzeit] · [Person] antwortet bis [Uhrzeit] · Ohne Zusage mache ich [nächster Schritt] · Rückmeldung an die Arbeit um [Uhrzeit].**
 
-Im Beispiel reicht ein Wecker um 7 Uhr. Im verbundenen Ordilo-Chat kannst du auch schreiben „Erinnere mich heute um 7 Uhr daran, die Antwort zu prüfen.“ Prüfe die vorgeschlagene Zeit und bestätige die [WhatsApp-Erinnerung](/ratgeber/whatsapp-erinnerung-einstellen). Sie ist bis zu 23 Stunden im Voraus möglich. Dafür brauchst du weder Namen noch die Nachricht der Kita.`,
+Stell dir zum Nachhaken einen Wecker. Im verbundenen Ordilo-Chat kannst du auch schreiben „Erinnere mich heute um 09:10 Uhr an den Rückruf.“ Prüfe die vorgeschlagene Zeit und bestätige die [WhatsApp-Erinnerung](/ratgeber/whatsapp-erinnerung-einstellen). Sie ist bis zu 23 Stunden im Voraus möglich. Dafür brauchst du weder Namen noch die Nachricht der Kita.`,
       },
       {
         id: "engpass",
