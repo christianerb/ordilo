@@ -615,11 +615,8 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           if (action === "list") return store.handle({ kind: "familyRequest", action }, msg.to);
           if (!person || !mentionsName(msg.text, person) || !excerpt || !msg.text.includes(excerpt))
             return reply("Wen soll ich was fragen? Nenn mir bitte den Namen und deine Frage.");
-          if (transcribed) {
-            const { previewRequest } = await import("./spoken-request");
-            return previewRequest(client, config, job, auth, msg, person, excerpt);
-          }
-          return store.handle({ kind: "familyRequest", action, name: person, text: excerpt }, msg.to);
+          const { previewRequest } = await import("./spoken-request");
+          return previewRequest(client, config, job, auth, msg, person, excerpt);
         }
         if (answer?.proactiveCommand) {
           const { handleProactiveCommand } = await import("./proactive");
@@ -718,6 +715,10 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       if (memory.kind === "familyRequest" && (!conversational || !profilesAllowed(job.binding, msg.to) ||
           !msg.messageId || msg.context || msg.part || msg.forwarded || msg.run || msg.afterFile || job.research_parent))
         return reply("Bitte schick Familienanfragen direkt als Text im verbundenen Chat mit freigegebenen Familienprofilen.");
+      if (memory.kind === "familyRequest" && memory.action === "ask") {
+        const { previewRequest } = await import("./spoken-request");
+        return previewRequest(client, config, job, auth, msg, memory.name, memory.text);
+      }
       if (memory.kind==="detail" && memory.renew && (msg.part || msg.run || msg.afterFile || job.research_parent || !learningFeatureEnabled(job.binding)))
         return reply("Bitte bestätige die Routine direkt im verbundenen Chat mit aktivem Lernen.");
       if (memory.kind === "shopping" && (!conversational || !msg.messageId || msg.context || msg.run || msg.part || msg.afterFile || job.research_parent || msg.forwarded))
