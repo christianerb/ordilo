@@ -26,6 +26,7 @@ const change = z.object({
 });
 
 export const inbound = z.object({
+  fragmentCount: z.number().int().min(2).max(5).optional(),
   to: z.string(), text: z.string(), command: z.enum(["pair", "stop", "text", "button", "other"]),
   messageId: message.shape.id.optional(),
   forwarded: z.boolean().optional(),

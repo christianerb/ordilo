@@ -74,7 +74,8 @@ function briefingDelivery(snapshot: Pick<BriefingSnapshot,
 
 export async function dialog(client: ReturnType<typeof createClient>, config: Config, job: Job,
   auth: { actor: string; family: string; scopes: string[] }, msg: Inbound,
-  fileTask?: { title: string; due_date: string }, unlinkedFileQuestion = false, transcribed = false): Promise<Reply | null> {
+  fileTask?: { title: string; due_date: string }, unlinkedFileQuestion = false, transcribed = false,
+  refresh?: () => Promise<{pause?:string} | undefined>): Promise<Reply | null> {
   const reads = channelTaskReads(client, { provider: "whatsapp", binding: job.binding, digest: job.subject });
   const enabled = whatsappPilot(job.binding);
   const conversational = conversationalPilot(job.binding, msg.to) && auth.scopes.includes("tasks.read");
@@ -192,7 +193,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
   }
   let uncertainProfile: "birthday" | "school" | undefined;
 
-  async function pilot() {
+  async function pilot(replanned=false):Promise<Reply|null> {
     if (uncertainProfile) {
       // Reparse only the person. No public tools or writes on a private profile fallback.
       const { runLoop } = await import("@/lib/agent/loop");
@@ -292,26 +293,26 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     if (!job.research_parent && control === "start") {
       return researchJob(client, config, job, msg.to, msg.text, control);
     }
-    if (conversational && !job.research_parent && !msg.part && !msg.afterFile && !msg.context) {
+    if (!msg.fragmentCount && conversational && !job.research_parent && !msg.part && !msg.afterFile && !msg.context) {
       const schedule = scheduledBriefing(msg.text, job.received_at);
       if (schedule === null) return reply("Wann soll ich dir den Überblick schicken? Schreib zum Beispiel „Morgenbriefing morgen um 7 Uhr“.");
       if (schedule) return offerReminder(client, config, job, msg.to, schedule);
       const series = await offerSeries(client, config, job, msg, request => ordinaryReminder(auth.actor, request));
       if (series !== undefined) return series;
     }
-    const quick = conversational && !msg.part && !msg.context ? quickRequest(msg.text, job.received_at) : undefined;
+    const quick = !msg.fragmentCount && conversational && !msg.part && !msg.context ? quickRequest(msg.text, job.received_at) : undefined;
     if (quick?.kind === "reminder") {
       const safe = await ordinaryReminder(auth.actor, msg.text).catch(() => { throw new PlanningError("Check failed"); });
       if (!safe) return reply("Ich kann nur einfache Alltagserinnerungen übernehmen. Woran genau soll ich dich wann erinnern?");
       return offerReminder(client, config, job, msg.to, { at: quick.at, text: quick.subject });
     }
-    const { day, planning } = conversational && !msg.part && !msg.context
+    const { day, planning } = !msg.fragmentCount && conversational && !msg.part && !msg.context
       ? briefingRequest(msg.text, job.received_at) : { day: undefined, planning: false };
-    const week = !day && conversational && !msg.part && !msg.context && !job.research_parent
+    const week = !msg.fragmentCount && !day && conversational && !msg.part && !msg.context && !job.research_parent
       ? weeklyBriefingRequest(msg.text, job.received_at) : undefined;
     const standalone = quick?.kind === "direct";
     const clock = conversational && !msg.part && !job.research_parent ? draftFollowUp(msg.text, job.received_at) : undefined;
-    const chat = !!job.research_parent || conversational && !day && !week && !quick && !msg.part && (msg.context || !timedTaskRequest(msg.text));
+    const chat = !!job.research_parent || conversational && !day && !week && !quick && !msg.part && (!!msg.fragmentCount || msg.context || !timedTaskRequest(msg.text));
     const [history, pending, profile] = await Promise.all([
       !job.research_parent && !day && !week && !standalone && auth.scopes.includes("tasks.read") ? client.rpc("wa_agent_context", source) : null,
       !job.research_parent && !day && !week && !standalone && propose && !msg.part ? client.rpc("wa_revision_sources", source) : null,
@@ -354,7 +355,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       if (error) throw new Error("Revision failed");
       return data ? renderProposal(data, corrected) : reply("Ich konnte den Vorschlag nicht ändern. Bitte prüfe ihn noch einmal.");
     }
-    if (conversational && propose && !msg.part && !msg.forwarded && !msg.run && !msg.afterFile &&
+    if (!msg.fragmentCount && conversational && propose && !msg.part && !msg.forwarded && !msg.run && !msg.afterFile &&
         !job.research_parent && context?.draftTitle && sources.length === 1 && history?.data?.source === sources[0]) {
       if (/^(?:(?:ist (?:das|es) )?schon gespeichert(?: oder muss ich (?:das |es )?noch bestätigen)?|muss ich (?:das |es )?noch bestätigen)\?$/iu.test(msg.text.trim()))
         return reply("Der Vorschlag ist noch offen. Tippe auf den Button unter dem Vorschlag, um ihn zu bestätigen.");
@@ -463,7 +464,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           allowFamilyDocuments: archiveEnabled(job.binding) && calendarReadEnabled(job.binding),
           firstStepOffered: !!offered && !msg.context && !msg.forwarded && !msg.part && !msg.afterFile &&
             !msg.run && !job.research_parent && !sources.length && offered===berlinDay(new Date(job.received_at)),
-          allowTimeline:canUseList && !msg.context && !transcribed,
+          allowTimeline:canUseList && !msg.context && !msg.fragmentCount && !transcribed,
           allowRecall:currentProfile.allowRecall,
           previousPlan:!!quotedPlan || !!context && !msg.context && (context.planFocus
             ? context.planFocus.memory===currentProfile.contextRevision && !!currentProfile.activePlanEvents?.includes(context.planFocus.event)
@@ -480,7 +481,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           canRepeatField: !!focus?.field && focusMatch,
           allowFamilyFollowUp: !!focus && focusMatch,
           allowFamily: !job.research_parent && (!msg.context || !!focus) && profilesAllowed(job.binding, msg.to),
-          actor: auth.actor, received: job.received_at, text: steps[done.length], reads, voiceNote: transcribed,
+          actor: auth.actor, received: job.received_at, text: steps[done.length], reads, voiceNote: transcribed, fragmentCount:msg.fragmentCount,
           researchOnly: !!job.research_parent, originalRequest: job.research_parent ? msg.text : undefined, pendingTasks: sources.length, listedTasks: context?.countedTasks ?? context?.visible.length,
           calendar: calendarReadEnabled(job.binding)
             ? (from, through) => busyDays(client, auth.family, from, through) : undefined,
@@ -512,6 +513,11 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
             ? context?.interrupted ?? (shoppingCard ? lastCard?.interrupted : undefined) : undefined),
           profile: { personalRevision: currentProfile.personalRevision, preferences: currentProfile.preferences, revision: currentProfile.revision, contextRevision: currentProfile.contextRevision },
         });
+        if (refresh && !replanned && canUseList && !msg.context && !transcribed) {
+          const arrived=await refresh();
+          if(arrived?.pause)return {...reply(arrived.pause),personalLookup:true};
+          if(arrived)return pilot(true);
+        }
         if (job.research_parent) {
           if (!answer?.text) throw new PlanningError("Missing research result");
           if (steps.length > 1) {
@@ -821,6 +827,10 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     }
     if (enabled) {
       try {
+        if(refresh && conversational && !msg.context && !msg.forwarded && !msg.afterFile && !msg.run && !transcribed && !control && !uncertainProfile){
+          const arrived=await refresh().catch(()=>{throw new PlanningError("Sequence unavailable")});
+          if(arrived?.pause)return {...reply(arrived.pause),personalLookup:true};
+        }
         return await pilot();
       } catch (error) {
         if (!(error instanceof PlanningError)) throw error;
