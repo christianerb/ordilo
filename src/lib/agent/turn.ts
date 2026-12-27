@@ -42,6 +42,8 @@ export type Interpretation = z.infer<typeof interpretation>;
 export type ConversationInput = {
   style: string;
   current: string;
+  currentAt?: string;
+  previousAt?: string;
   previous?: { question: string; answer: string };
   earlier?: { text: string; at: string; answer?: string }[];
   language?: string;
@@ -237,7 +239,7 @@ export async function resolveTurn(
           "\nAnswer in " +
           turn.language +
           ". Think carefully about the request, adapt depth to the user. For quantitative claims, work from the speaker's latest facts and units. Treat prior answers as fallible. Check the result independently, including time boundaries, unstated gaps and lower or upper bounds. State any assumption that changes the conclusion. No tools, fresh sources or access to private records. Do not claim actions or invent evidence. Up to 2800 characters.",
-        input: JSON.stringify(turn.retention === "once" ? { current: input.current } : context),
+        input: JSON.stringify(turn.retention === "once" ? { current: input.current, currentAt: input.currentAt } : context),
       },
       { signal },
     );
