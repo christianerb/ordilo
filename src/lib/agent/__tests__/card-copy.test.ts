@@ -118,3 +118,25 @@ it("keeps the recipient a required, non-expandable field", async () => {
   translation({ request: "¿Se lo pregunto?" });
   expect((await cardCopy("partner", "es-AR", "test")).locale).toBe("de");
 });
+
+it("renders task edits from the server preview with literal private fields", async () => {
+  const { localizedTask } = await import("../task-copy");
+  translation({
+    edit: "Modificar",
+    changeTask: "¿Modifico esta tarea?",
+    title: "Nuevo título «{value}»",
+    before: "Vencía el {date}",
+    owner: "Para {name}",
+    removeDate: "Quitar la fecha",
+  });
+  const result = await localizedTask({
+    action: "tasks.update", title: "Visita familiar", due: "2027-04-06",
+    values: { title: "Prueba {name}", due_date: null, assigned_to: "private-id" },
+  }, "es", actor, "Testperson");
+  expect(result).toMatchObject({label:"Modificar", locale:"es"});
+  expect(result?.text.split("\n")).toEqual(["¿Modifico esta tarea?", "„Visita familiar“",
+    "Vencía el 6 de abril de 2027", "Nuevo título «Prueba {name}»", "Quitar la fecha", "Para Testperson"]);
+  expect(create).toHaveBeenCalledTimes(2);
+  for (const [request] of create.mock.calls)
+    expect(JSON.stringify(request)).not.toMatch(/Visita familiar|private-id|Testperson|Prueba|2027/);
+});

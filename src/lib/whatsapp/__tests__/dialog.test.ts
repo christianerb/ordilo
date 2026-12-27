@@ -291,7 +291,69 @@ it("puts pending context into the interpretation without treating a typed reply 
   } finally { run.mockRestore(); }
 });
 
+it("keeps the language and permission ceiling on each sealed task without another interpretation", async () => {
+  enableConversationPilot();
+  const loop = await import("@/lib/agent/loop");
+  const { inbound } = await import("../messages");
+  const { open } = await import("../config");
+  const controls = await import("@/lib/agent/card-copy");
+  const fallback = await controls.cardCopy("task", "de");
+  const copy = vi.spyOn(controls, "cardCopy").mockResolvedValue(fallback);
+  const access = { language:"pt-BR", propose:true };
+  const run = vi.spyOn(loop, "runLoop").mockResolvedValue({ kind:"tasks", access });
+  const commands = ["Ligar", "Escrever"].map(title => ({
+    ...list, action:"create" as const, title, due:tomorrow, from:null, through:null,
+  }));
+  vi.mocked(understand).mockResolvedValueOnce(commands);
+  try {
+    await dialog(client, config, job, auth, { command:"text", text:"Ligar\ne escrever", to:config.number, fragmentCount:2 });
+    const children = rpc.mock.calls.find(([k]) => k === "wa_split")?.[1].parts;
+    expect(children).toHaveLength(2);
+    for (const {key,payload} of children) {
+      const child = inbound.parse(open(config, "inbox:" + key, payload));
+      expect(child).toMatchObject({ partAccess:access, fragmentCount:2 });
+      const next = { ...job, event_key:key };
+      const card = await dialog(client, config, next, auth, child);
+      expect(card?.buttons).toHaveLength(2);
+      await dialog(client, config, next, { ...auth, scopes:["tasks.read"] }, child);
+      await dialog(client, config, next, auth, { ...child, partAccess:{...access, propose:false} });
+    }
+    expect(calls().filter(name => name === "wa_prepare")).toHaveLength(2);
+    expect(copy.mock.calls).toEqual([["task","pt-BR",auth.actor],["task","pt-BR",auth.actor]]);
+    expect(run).toHaveBeenCalledOnce();
+    expect(understand).toHaveBeenCalledOnce();
+  } finally { copy.mockRestore(); run.mockRestore(); }
+});
+
+it("binds task controls to the verified locale and never translates a button tap", async () => {
+  enableConversationPilot();
+  const loop = await import("@/lib/agent/loop");
+  const controls = await import("@/lib/agent/card-copy");
+  const fallback = await controls.cardCopy("task", "de");
+  const ui = { locale: "es", labels: { ...fallback.labels, addTask: "¿Creo esta tarea?",
+    create: "Crear", cancel: "Descartar", saved: "Guardado." } };
+  const labels = vi.spyOn(controls, "cardCopy").mockResolvedValue(ui);
+  const run = vi.spyOn(loop, "runLoop").mockResolvedValue({
+    kind: "tasks", access: { language: "es", propose: true },
+  });
+  vi.mocked(understand).mockResolvedValueOnce([{ ...list, action: "create", title: "Llamar a Sol", due: tomorrow }]);
+  try {
+    const card = await text("Ponme llamar a Sol para mañana");
+    expect(card?.text).toContain(ui.labels.addTask);
+    expect(card?.text).toContain("Llamar a Sol");
+    expect(card?.buttons?.map(b => b.title)).toEqual(["Crear","Descartar"]);
+    const id = card!.buttons![0].id;
+    const click = (button:string) => dialog(client, config, job, auth,
+      { command:"button", text:"", to:config.number, context:"quoted", button });
+    await click(id.replace(":es:",":it:"));
+    expect(calls()).not.toContain("wa_decide");
+    expect(await click(id)).toMatchObject({text:ui.labels.saved});
+    expect(labels.mock.calls).toEqual([["task","es",auth.actor],["task","es"]]);
+  } finally { labels.mockRestore(); run.mockRestore(); }
+});
+
 it.each([false, true])("carries proposal permission %s across the task handoff", async propose => {
+  vi.stubEnv("ORDILO_TRANSLATE_CARDS","0");
   enableConversationPilot();
   const loop = await import("@/lib/agent/loop");
   const run = vi.spyOn(loop, "runLoop").mockResolvedValue({

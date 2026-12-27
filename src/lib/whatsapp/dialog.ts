@@ -18,7 +18,8 @@ import { calendarReadEnabled, conversationalPilot, learningFeatureEnabled, proac
 import { protectedNames } from "@/lib/agent/research";
 import { PlanningError, runAgentTurn } from "@/lib/agent/run";
 import type { Intent, revisionPatch, TaskAccess } from "@/lib/agent/contracts";
-import { proposalText, savedText } from "@/lib/agent/task-copy";
+import { cardCopy } from "@/lib/agent/card-copy";
+import { localizedTask, proposalText, savedText } from "@/lib/agent/task-copy";
 import { loadFamily, loadTaskAssignees, profilesAllowed } from "./family";
 import { resolveFamilyAssignee } from "@/lib/agent/family-names";
 import { resolveFamilyIntent, resolveFollowUp } from "@/lib/agent/family-intent";
@@ -81,17 +82,23 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
   const conversational = conversationalPilot(job.binding, msg.to) && auth.scopes.includes("tasks.read");
   const lease = { job: job.id, claim: job.lease };
   const propose = auth.scopes.includes("tasks.propose");
-  const button = (decision: string, key: string) => {
-    const value = decision + ":" + key;
+  const button = (decision: string, key: string, locale?: string) => {
+    const value = decision + ":" + key + (locale ? ":" + locale : "");
     return value + ":" + digest(config, "button", value);
   };
   if (msg.command === "button") {
-    const match = /^(confirm|reject):([a-f0-9]{64}):[a-f0-9]{64}$/.exec(msg.button ?? "");
-    if (!match || !msg.context || !propose || !equals(msg.button!, button(match[1], match[2]))) return stale;
+    const match = /^(confirm|reject):([a-f0-9]{64})(?::([A-Za-z0-9-]{2,30}))?:[a-f0-9]{64}$/.exec(msg.button ?? "");
+    if (!match || !msg.context || !propose || !equals(msg.button!, button(match[1], match[2], match[3]))) return stale;
     const { data, error } = await client.rpc("wa_decide", {
       ...lease, source_key: match[2], reply_to: digest(config, "sent", msg.context), decision: match[1],
     });
     if (error) throw new Error("Decision failed");
+    if (match[3]) {
+      // A receipt can reuse verified copy but never initiate a model request.
+      const ui = await cardCopy("task", match[3]);
+      if (ui.locale !== "de") return reply(data?.state === "completed" ? ui.labels.saved :
+        data?.state === "rejected" ? ui.labels.cancelled : ui.labels.expired);
+    }
     if (enabled && data?.state === "completed" && match[1] === "confirm") {
       // The write has committed. A failed read must never trigger another decision.
       const id = z.uuid().safeParse(data.taskId);
@@ -108,6 +115,9 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     if (data?.state === "rejected") return reply("Abgebrochen.");
     return stale;
   }
+  // A sealed child inherits the language and ceiling, never a grant.
+  // The dialog checks the actor's current scopes on every attempt.
+  let taskAccess: TaskAccess | undefined = msg.part ? msg.partAccess : undefined;
   let familyPromise: ReturnType<typeof loadFamily> | undefined;
   function getFamily() {
     if (!familyPromise) {
@@ -139,7 +149,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     }
     return renderProposal(data, false, assigneeName);
   }
-  function renderProposal(data: unknown, corrected = false, assigneeName?: string): Reply {
+  async function renderProposal(data: unknown, corrected = false, assigneeName?: string): Promise<Reply> {
     const p = preview.parse(data);
     const move = enabled && p.action === "tasks.update" && p.values.due_date && !p.values.title && !p.values.assigned_to && p.title;
     const label = move ? "Verschieben" : labels[p.action];
@@ -149,7 +159,8 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     if (p.values.due_date === null) lines.push("Frist entfernen");
     if (p.values.due_date) lines.push("Fällig am " + p.values.due_date.split("-").reverse().join("."));
     if (assigneeName) lines.push("Zuständig: " + clean(assigneeName));
-    const text = enabled ? proposalText(p, job.received_at, assigneeName) : lines.join("\n");
+    const translated = taskAccess && await localizedTask(p, taskAccess.language, auth.actor, assigneeName);
+    const text = translated?.text ?? (enabled ? proposalText(p, job.received_at, assigneeName) : lines.join("\n"));
     const refs: Reply["refs"] = conversational && p.action === "tasks.create" && p.values.title && !msg.part
       ? { draftTitle: p.values.title, visible: [], more: false, filter: { match: null, from: null, through: null } }
       : conversational && p.action === "tasks.update" && p.title && p.title.length <= 200
@@ -161,8 +172,8 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       ? pointTime(p.values.title) : undefined;
     const proposedSlot=at && p.values.due_date ? {at,day:p.values.due_date} : undefined;
     return { proposedSlot,...reply(corrected ? correction(text) : text), refs, expires: p.expires, buttons: [
-      { id: button("confirm", job.event_key), title: label },
-      { id: button("reject", job.event_key), title: "Abbrechen" },
+      { id: button("confirm", job.event_key, translated?.locale), title: translated?.label ?? label },
+      { id: button("reject", job.event_key, translated?.locale), title: translated?.cancel ?? "Abbrechen" },
     ] };
   }
   if (job.proposal_id) return prepare({});
@@ -184,7 +195,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
   async function splitRequests(requests: Intent[]) {
     const parts = requests.map((part, index) => {
       const key = digest(config, "part", job.event_key + ":" + index);
-      return { key, payload: seal(config, "inbox:" + key, { ...msg, part }) };
+      return { key, payload: seal(config, "inbox:" + key, { ...msg, part, partAccess: taskAccess }) };
     });
     const split = await client.rpc("wa_split", { ...lease, parts });
     if (split.error || !split.data) throw new Error("Split failed");
@@ -348,7 +359,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         ...lease, reply_to: source.reply_to, source_key: history.data.source, prior: context.undo,
       });
       if (undo.error || !undo.data) return reply("Ich konnte die Änderung nicht sicher zurücknehmen. Die Aufgabe bleibt so.");
-      const preview = renderProposal(undo.data);
+      const preview = await renderProposal(undo.data);
       return { ...preview, text: "Zurück zum vorherigen Stand? " + preview.text };
     }
     async function revise(patch: z.infer<typeof revisionPatch>, corrected = false) {
@@ -432,7 +443,6 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     const canProposeCalendar = calendarWrites(job.binding, msg.to, auth.scopes) &&
       !job.research_parent && !msg.part && !msg.afterFile;
     const editingCalendar = context?.calendarDraft && canProposeCalendar && !msg.forwarded && !msg.run;
-    let taskAccess: TaskAccess | undefined;
     if (chat && (!msg.context || context?.exchange || focus || quotedPlan || shoppingCard || editingCalendar)) {
       try {
         const { converse } = await import("@/lib/agent/assistant");
