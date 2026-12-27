@@ -503,3 +503,18 @@ it.each(["searchDocuments", "familyContext", "busyDays", "deadlines"])(
     await converse({ ...base, previous: result?.refs?.exchange, text: "¿Y qué ciudad era?" });
   },
 );
+
+it("can revise the ending of a long creative response after a social aside without losing the language", async()=>{
+  const text="أعد كتابة المشهد. "+"النص ".repeat(141)+"Keep the original ending.";
+  const answer="Plan général. "+"Sur le quai. ".repeat(120)+"Fin sur la lampe rouge.";
+  vi.mocked(runLoop).mockResolvedValueOnce({kind:"answer",text:answer,language:"fr",retention:"conversation"});
+  const result=await converse({actor:"actor",profile,reads,received,text});
+  vi.mocked(runLoop).mockResolvedValueOnce({kind:"answer",text:"Avec plaisir.",language:"fr",acknowledge:true});
+  const aside=await converse({actor:"actor",profile,reads,received,text:"merci",previous:result?.refs?.exchange});
+  vi.mocked(runLoop).mockImplementationOnce(async(_,input)=>{
+    expect(input.conversation).toMatchObject({language:"fr",previous:{question:text,answer}});
+    return {kind:"answer",text:"La lampe s’éteint."};
+  });
+  const reply=await converse({actor:"actor",profile,reads,received,text:"La fin, plus sobre ?",previous:aside?.refs?.exchange});
+  expect(reply?.text).toBe("La lampe s’éteint.");
+});

@@ -17,10 +17,23 @@ export function masked(text: string) {
     .replace(/(?:\+?\d[ ()-]?){9,}/g, "[Nummer]");
 }
 
+// Redaction can expand an input. Preserve the final correction as well as
+// the opening, always cutting between graphemes, even in mixed scripts.
+function excerpt(text: string, limit: number) {
+  const clean = masked(text).replace(/[^\P{Cc}\r\n\t]|\p{Cs}/gu," ");
+  if (clean.length <= limit) return clean;
+  const half = Math.floor((limit - 1) / 2);
+  const segments = new Intl.Segmenter(undefined, { granularity:"grapheme" }).segment(clean);
+  const first = segments.containing(half)?.index ?? 0;
+  const tail = segments.containing(clean.length - half - 1);
+  const last = tail ? tail.index + tail.segment.length : clean.length;
+  return clean.slice(0, first) + "…" + clean.slice(last);
+}
+
 // Store one answer and a bounded window of masked user messages.
 export function remember(question: string, answer: string, revision: string | null) {
   return { visible: [], more: false, filter: { match: null, from: null, through: null },
-    exchange: exchange.parse({ question: masked(question).slice(0, 600), answer: masked(answer).slice(0, 900), revision }) };
+    exchange: exchange.parse({ question: excerpt(question, 1500), answer: excerpt(answer, 3000), revision }) };
 }
 
 export function previousExchange(previous: Exchange | undefined, revision: string | null) {
@@ -32,11 +45,19 @@ export function previousExchange(previous: Exchange | undefined, revision: strin
 export function recentTurns(previous: Exchange | undefined, revision: string | null, received: string) {
   if (!previous?.received || previous.revision !== revision) return [];
   const now = Date.parse(received);
-  return [...(previous.earlier ?? []), { text: previous.question, at: previous.received }]
+  const fresh = [...(previous.earlier ?? []), { text: previous.question, at: previous.received }]
     .filter(turn => {
       const age = now - Date.parse(turn.at);
       return age >= 0 && age < 30 * 60_000;
     }).slice(-6);
+  // Keep the existing total budget for earlier turns. Drop whole old turns
+  // before ever splitting a more recent question or its qualification.
+  let remaining = 3600;
+  let start = fresh.length;
+  while (start && fresh[start - 1].text.length <= remaining) {
+    remaining -= fresh[--start].text.length;
+  }
+  return fresh.slice(start);
 }
 
 export function conversationWindow(history: Exchange | undefined, revision: string | null, received: string) {
