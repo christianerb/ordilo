@@ -208,6 +208,7 @@ export async function handleProactiveCommand(
   to: string,
   receivedAt: string,
   command: ProactiveCommand,
+  expected?: z.infer<typeof import("@/lib/agent/contracts").scheduleSnapshot> | null,
 ): Promise<Reply> {
   if (!proactiveFeatureEnabled(binding)) {
     return { private: true, text: "Automatische Briefings und Hinweise sind hier gerade nicht freigegeben." };
@@ -289,6 +290,28 @@ export async function handleProactiveCommand(
       : "Alles klar, proaktive Familienhinweise sind aus.";
   }
 
+  if (expected !== undefined) {
+    // Inbound delivery refreshes updated_at. Compare the actual preferences instead.
+    // Avoid overwriting changes made after a preview, including on first opt-in.
+    const schedules = client.from("wa_proactive_schedules");
+    const patch = {
+      sealed_recipient: base.sealed_recipient,
+      last_inbound_at: base.last_inbound_at,
+      updated_at: base.updated_at,
+      ...(command.kind === "weekly"
+        ? { weekly_enabled: command.enabled, weekly_day: base.weekly_day, weekly_time: base.weekly_time }
+        : command.kind === "morning"
+          ? { morning_enabled: command.enabled, morning_time: base.morning_time }
+          : { nudges_enabled: command.enabled }),
+    };
+    const result = await (expected === null
+      ? schedules.upsert(base, { onConflict: "binding", ignoreDuplicates: true })
+      : schedules.update(patch).eq("binding",binding).match(expected))
+      .select("binding").maybeSingle();
+    if (result.error) throw Error("Proactive schedule save failed");
+    if (!result.data) return {private:true, text:"Deine Einstellungen haben sich geändert. Ich habe sie so gelassen."};
+    return {private:true, text:confirmation};
+  }
   const { error } = await client.from("wa_proactive_schedules").upsert(base, { onConflict: "binding" });
   if (error) throw Error("Proactive schedule save failed");
   return { private: true, text: confirmation };

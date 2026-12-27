@@ -372,6 +372,20 @@ async function runSigned(benchmark: boolean | "preferences", rounds: Sample[][] 
         weekCall = ["privateTimeline", query];
         await ask("Was hatte ich mir zu Sevilla notiert?");
         expect(replies.at(-1)?.text?.body).toContain("keinen Eintrag");
+
+        await admin.from("wa_proactive_schedules").upsert({
+          binding:binding.data, nudges_enabled:true,
+        },{onConflict:"binding"}).throwOnError();
+        const schedule = async () => (await admin.from("wa_proactive_schedules")
+          .select("weekly_day,weekly_enabled,weekly_time,nudges_enabled").eq("binding",binding.data)
+          .single().throwOnError()).data;
+        const initial = await schedule();
+        weekCall = ["proactiveSetting", {kind:"weekly", enabled:true, day:3, time:"17:42"}];
+        await ask("¿Me mandas un resumen todos los miércoles a las 17:42?");
+        expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("17:42");
+        expect(await schedule()).toEqual(initial);
+        await clickProposal(replies.length);
+        expect(await schedule()).toEqual({weekly_day:3, weekly_time:"17:42", weekly_enabled:true, nudges_enabled:true});
       } finally { weekCall = undefined; }
       return;
     }

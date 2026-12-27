@@ -223,6 +223,10 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
   if (msg.command === "text" && !msg.part && !msg.afterFile && !msg.context && !msg.forwarded && !msg.run && conversationalPilot(job.binding, msg.to)) {
     const { parseProactiveCommand, handleProactiveCommand } = await import("./proactive");
     const cmd = parseProactiveCommand(msg.text);
+    if (cmd && cmd.kind !== "status" && cmd.enabled) {
+      const { proposeSchedule } = await import("./preferences");
+      return proposeSchedule(client, config, { ...job, binding: job.binding }, auth, msg, cmd);
+    }
     if (cmd) return handleProactiveCommand(client, config, job.binding, msg.to, job.received_at, cmd);
   }
   if (msg.command === "text" && !msg.part && !msg.afterFile &&

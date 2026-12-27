@@ -13,7 +13,7 @@ import {
 import { decodePersonalBlob, memoryKey } from "../memory";
 import { digest, seal } from "../config";
 import { storeContext, readContext } from "../context";
-import { decidePreference, timeline } from "../preferences";
+import { decidePreference, timeline, proposeSchedule } from "../preferences";
 import type { Inbound } from "../messages";
 
 const config = {
@@ -234,3 +234,69 @@ it("can retain a non-Latin quotation, but never guesses which of two entries to 
   expect(prepareEpisode(lookup, "京都", both, null, "d".repeat(64), now).error).toBe("ambiguous");
   expect(prepareEpisode(lookup, "京都", entries, null, "d".repeat(64), now).found?.text).toBe(text);
 });
+
+it.each(["first", "change", "stale", "revoked"] as const)(
+  "previews effective times, then updates only an unchanged schedule · %s",
+  async (mode) => {
+    const settings = {
+      morning_enabled: false,
+      morning_time: "07:30",
+      weekly_enabled: false,
+      weekly_day: 3,
+      weekly_time: "18:34",
+      nudges_enabled: false,
+      timezone: "Europe/Berlin",
+    };
+    const current = mode === "first" ? null : settings;
+    const result = { maybeSingle: () => ({ data: mode === "stale" ? null : { binding: job.binding } }) };
+    const match = vi.fn(() => ({ select: () => result }));
+    const update = vi.fn(() => ({ eq: () => ({ match }) }));
+    const upsert = vi.fn(() => ({ select: () => result }));
+    const db = {
+      rpc,
+      from: () => ({
+        select: () => ({ eq: () => ({ maybeSingle: () => ({ data: current }) }) }),
+        update,
+        upsert,
+      }),
+    } as unknown as typeof client;
+    const review = await proposeSchedule(db, config, job, auth, msg, { kind: "weekly", enabled: true });
+    expect(review.text).toContain(current ? "Mittwoch um 18:34" : "Sonntag um 18:00");
+    expect(review.text).toContain(settings.timezone);
+    expect(review.buttons?.[0].title).toBe("Einschalten");
+    record = {
+      source: job.event_key,
+      sealed: storeContext(config, job.binding, job.event_key, auth, review.refs!),
+    };
+    expect(update).not.toHaveBeenCalled();
+    expect(upsert).not.toHaveBeenCalled();
+    if (mode === "revoked") vi.stubEnv("ORDILO_AGENT_PROACTIVE_BINDING", "0");
+    const reply = await decidePreference(db, config, job, auth, {
+      command: "button",
+      text: "",
+      to: msg.to,
+      context: "sent",
+      button: review.buttons![0].id,
+    });
+    if (mode === "revoked") {
+      expect(update).not.toHaveBeenCalled();
+      expect(upsert).not.toHaveBeenCalled();
+      return;
+    }
+    if (mode === "first") {
+      expect(upsert).toHaveBeenCalledWith(
+        expect.objectContaining({ weekly_enabled: true, weekly_day: 0, weekly_time: "18:00" }),
+        { onConflict: "binding", ignoreDuplicates: true },
+      );
+      expect(update).not.toHaveBeenCalled();
+    } else {
+      expect(match).toHaveBeenCalledWith(settings);
+      expect(update).toHaveBeenCalledWith(
+        expect.objectContaining({ weekly_enabled: true, weekly_time: "18:34", weekly_day: 3 }),
+      );
+      expect(update.mock.calls[0]).not.toContainEqual(expect.objectContaining({ morning_enabled: false }));
+      expect(upsert).not.toHaveBeenCalled();
+    }
+    expect(reply?.text).toContain(mode === "stale" ? "geändert" : "Wochenbriefing");
+  },
+);
