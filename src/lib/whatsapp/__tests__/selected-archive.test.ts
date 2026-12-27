@@ -19,6 +19,7 @@ vi.mock("@/lib/ai/embeddings", async importOriginal => ({
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks(); });
 
 type FakeDoc = {
+  created_at?: string;
   id: string;
   family_id: string;
   status: string;
@@ -77,7 +78,11 @@ function makeClient(opts: {
         neq: (col: keyof FakeDoc, val: unknown) => { filters.push(d => d[col] !== val); return chain; },
         is: (col: keyof FakeDoc, val: unknown) => { filters.push(d => d[col] === val); return chain; },
         in: (col: keyof FakeDoc, vals: unknown[]) => { filters.push(d => vals.includes(d[col])); return chain; },
-        order: () => chain,
+        order: (col: keyof FakeDoc, options: { ascending: boolean }) => {
+          if (col === "created_at") docs.sort((a, b) =>
+            (options.ascending ? 1 : -1) * (a.created_at ?? "").localeCompare(b.created_at ?? ""));
+          return chain;
+        },
         limit: async (n: number) => ({
           data: docs.filter(d => filters.every(f => f(d))).slice(0, n),
           error: null,
@@ -248,10 +253,12 @@ describe("selected-archive default-on family document search", () => {
     const newest = { id: randomUUID(), family_id: family, status: "confirmed", document_type: "letter",
       title: "Ferienpost", summary: null, secret: null, ocr_text: "Unrelated body", created_at: "2026-03-03T08:00:00Z" };
     const docs = [{ ...newest, title: "Private", family_id: randomUUID() },
-      { ...newest, title: "Protected", secret: "sealed" }, newest, { ...newest, id: randomUUID(), title: "Older" }];
-    expect(await latestFamilyDocument(makeClient({ docs }), job, owner)).toEqual({
+      { ...newest, title: "Protected", secret: "sealed" }, { ...newest, id: randomUUID(), title: "Older", corrections_text: "Familienkorrektur", created_at: "2025-01-01" }, newest];
+    const client = makeClient({ docs });
+    expect(await latestFamilyDocument(client, job, owner)).toEqual({
       document: { uploadedAt: newest.created_at, title: newest.title, summary: null },
     });
+    expect(client.rpc).not.toHaveBeenCalledWith("wa_corrected_body", expect.anything());
     expect(await latestFamilyDocument(makeClient({ docs, consent: false }), job, owner)).toEqual({ document: null });
   });
 

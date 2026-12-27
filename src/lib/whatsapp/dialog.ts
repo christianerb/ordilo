@@ -1,7 +1,7 @@
 import { mentionsName } from "@/lib/agent/family-names";
 import { locationAnchor, reportedFact } from "@/lib/agent/household-location";
 import { localFamilyRead, routineContinuation } from "@/lib/agent/family-local";
-import { archiveEnabled, memberSearch, searchFamilyArchive } from "./selected-archive";
+import { archiveEnabled, latestFamilyDocument, memberSearch, searchFamilyArchive } from "./selected-archive";
 import "server-only";
 import { z } from "zod";
 import { externalTaskWriteSchema, taskSummarySchema } from "@ordilo/action-contract";
@@ -234,7 +234,6 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
             input: z.strictObject({}),
             async read() {
               searched = true;
-              const { latestFamilyDocument } = await import("./selected-archive");
               return latestFamilyDocument(client, job, auth);
             },
           },
@@ -438,6 +437,8 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           researchOnly: !!job.research_parent, originalRequest: job.research_parent ? msg.text : undefined, pendingTasks: sources.length, listedTasks: context?.visible.length,
           calendar: calendarReadEnabled(job.binding)
             ? (from, through) => busyDays(client, auth.family, from, through) : undefined,
+          latestDocument: archiveEnabled(job.binding) && !job.research_parent
+            ? () => latestFamilyDocument(client, job, auth) : undefined,
           searchDocuments: archiveEnabled(job.binding) && !job.research_parent
             ? (query: string) => searchFamilyArchive(client, job, auth, query) : undefined,
           familyContext: !job.research_parent && !msg.forwarded && !msg.afterFile && !msg.run

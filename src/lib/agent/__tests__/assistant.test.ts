@@ -347,3 +347,14 @@ it("does not carry a shopping topic or proactive changes into an isolated turn",
       allowHousehold: true, previousList: "shopping", allowProactive: true, isolated });
   }
 });
+
+it.each(["Was haben wir zuletzt hochgeladen?", "Which file did we upload last?"])("offers private upload metadata for %s", async text => {
+  const latestDocument = vi.fn(async () => ({ document: null }));
+  vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+    await input.reads.latestDocument.read({}, signal);
+    return { kind: "answer", text: "Keine Datei gefunden." };
+  });
+  const result = await converse({ actor: "actor", profile, reads, received, text, latestDocument });
+  expect(result?.fileSearch).toBe(true);
+  expect(latestDocument).toHaveBeenCalledOnce();
+});

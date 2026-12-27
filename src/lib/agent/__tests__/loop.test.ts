@@ -175,17 +175,17 @@ it("allows calendarProposal only on the first step when explicitly enabled and n
   await expect(direct(true, false, true)).rejects.toThrow();
 });
 
-it("blocks public web tools after searchDocuments and blocks searchDocuments after searchWeb", async () => {
+it.each(["searchDocuments", "latestDocument"])("separates %s and web reads in both directions", async name => {
   const webRead = vi.fn(async () => ({ results: [] }));
   const docRead = vi.fn(async () => ({ documents: [{ title: "Vertrag" }], totalMatches: 1 }));
   const reads = {
-    searchDocuments: { description: "docs", input: z.strictObject({ query: z.string() }), read: docRead },
+    [name]: { description: "docs", input: z.strictObject({ query: z.string() }), read: docRead },
     searchWeb: { description: "web", input: z.strictObject({ query: z.string() }), read: webRead },
   };
   await decide(
     new MockLanguageModelV3({
       doGenerate: [
-        call("searchDocuments", { query: "Vertrag" }),
+        call(name, { query: "Vertrag" }),
         call("searchWeb", { query: "leak" }),
         call("finish", { text: "Fertig" }),
       ],
@@ -202,7 +202,7 @@ it("blocks public web tools after searchDocuments and blocks searchDocuments aft
     new MockLanguageModelV3({
       doGenerate: [
         call("searchWeb", { query: "Wetter" }),
-        call("searchDocuments", { query: "Vertrag" }),
+        call(name, { query: "Vertrag" }),
         call("finish", { text: "Fertig" }),
       ],
     }),

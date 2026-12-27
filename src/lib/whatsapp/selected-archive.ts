@@ -18,7 +18,6 @@ type Owner = { actor: string; family: string; scopes: readonly string[] };
 type Job = { id: number; lease: string; binding: string };
 
 type EligibleDoc = {
-  created_at?: string;
   id: string;
   title: string | null;
   document_type: string | null;
@@ -81,7 +80,7 @@ function extractTerms(input: string): string[] {
 
 // Never promote an archive result to a normal WhatsApp upload or conversation reference.
 // Credentials, encrypted secrets, and unconfirmed documents are strictly excluded.
-async function eligible(client: Client, job: Job, owner: Owner, candidateIds?: string[]): Promise<EligibleDoc[]> {
+async function eligibleRows(client: Client, job: Job, owner: Owner, candidateIds?: string[], latest = false) {
   if (!archiveEnabled(job.binding) || !owner.scopes.includes("tasks.read")) return [];
   const allow = configuredArchiveIds();
   if (!allow.valid) return [];
@@ -97,8 +96,10 @@ async function eligible(client: Client, job: Job, owner: Owner, candidateIds?: s
   const consent = await client.rpc("wa_memory_read", { job: job.id, claim: job.lease });
   if (consent.error || !consent.data) return [];
 
-  let query = client.from("documents")
-    .select("id,title,document_type,ocr_text,corrections_text,summary,created_at")
+  const projection = latest
+    ? client.from("documents").select("title,summary,created_at")
+    : client.from("documents").select("id,title,document_type,ocr_text,corrections_text,summary");
+  let query = projection
     .eq("family_id", owner.family)
     .eq("status", "confirmed")
     .neq("document_type", "credentials")
@@ -106,11 +107,17 @@ async function eligible(client: Client, job: Job, owner: Owner, candidateIds?: s
 
   if (filterIds) query = query.in("id", filterIds);
 
-  const { data, error } = await query.order("created_at", { ascending: false }).limit(50);
+  const { data, error } = await query.order("created_at", { ascending: false }).limit(latest ? 1 : 50);
   if (error) throw Error("Archive unavailable");
+  return data ?? [];
+}
+
+async function eligible(client: Client, job: Job, owner: Owner, candidateIds?: string[]): Promise<EligibleDoc[]> {
+  const data = await eligibleRows(client, job, owner, candidateIds);
   // Resolve only rows that passed the consent, family and allowlist checks.
   // Never fall back to stale OCR if the current evidence could not be read.
-  return Promise.all((data ?? []).map(async (doc): Promise<EligibleDoc> => {
+  return Promise.all(data.map(async (doc): Promise<EligibleDoc> => {
+    if (!("id" in doc)) throw Error("Archive projection unavailable");
     if (doc.corrections_text?.trim() !== "Familienkorrektur") return doc;
     const corrected = await client.rpc("wa_corrected_body", { doc: doc.id });
     if (corrected.error) throw Error("Correction unavailable");
@@ -245,8 +252,8 @@ function relevantPassages(body: string, query: string, terms: string[]) {
 }
 
 export async function latestFamilyDocument(client: Client, job: Job, owner: Owner) {
-  const [doc] = await eligible(client, job, owner);
-  if (!doc) return { document: null };
+  const [doc] = await eligibleRows(client, job, owner, undefined, true);
+  if (!doc || !("created_at" in doc)) return { document: null };
   return { document: {
     uploadedAt: doc.created_at,
     title: mask(doc.title ?? "Dokument").slice(0, 120),
