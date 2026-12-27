@@ -37,8 +37,21 @@ Bei wiederholtem Nachfragen ändere den Ansatz. Sag konkret, was klar ist und we
 }
 
 type Prior={answer:string};
+// Include the offset to distinguish the two occurrences of 02:00 when DST ends.
+const clock = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Europe/Berlin", timeZoneName: "longOffset", hourCycle: "h23",
+  hour: "2-digit", minute: "2-digit", second: "2-digit",
+});
+
+export function messageTime(received: string) {
+  const instant = new Date(received);
+  return berlinDay(instant) + " " + clock.format(instant);
+}
+
 export const referenceDate = (received: string) =>
-  "Heute ist " + berlinDay(new Date(received)) + " in der Zeitzone Europe/Berlin.";
+  "Heute ist " + berlinDay(new Date(received)) + " in der Zeitzone Europe/Berlin. " +
+  "Deute relative Zeiten ab der jeweiligen Nachricht (currentAt für current, previousAt für previous, at für earlier). " +
+  "Beachte Tageswechsel und Zeitumstellungen. Eine ausdrücklich genannte Zeitzone geht vor.";
 
 function personalStyle(preferences: Preferences) {
   const style = replyStyle(preferences);
