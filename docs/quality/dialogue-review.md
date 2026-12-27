@@ -1,0 +1,36 @@
+# Wie natürlich spricht Ordilo?
+
+## Was die Tests zeigen
+
+`npm run eval:dialogue` prüft, welcher Gesprächsfaden den nächsten Aufruf erreicht. 32 handgeschriebene Folgen mit je fünf Nachrichten laufen in 16 Haushaltsvarianten und 20 technischen Varianten. Dazu gehören Sprachwechsel, Korrekturen, Zeitgrenzen, ungültige Zitate und ein Wechsel der Leserechte. Die 10.240 Fälle teilen sich also 32 Grundgeschichten. Die Antworten sind simuliert. Jede Änderung läuft im regulären Test mit einer Stichprobe aus allen Sprachen.
+
+Für die Sprachqualität vergleichen Menschen zwei Antworten auf denselben Verlauf. Beide Seiten nutzen die aktuelle Ordilo-Version. Auf einer Seite läuft die neue Gesprächssteuerung, auf der anderen der bisherige Werkzeugaufruf. Auch die bisherige Steuerung nutzt den aktuellen Sprachstil. Der Vergleich misst den Effekt der Steuerung. Er sagt nichts über andere Produkte aus.
+
+## Probelauf ohne Kosten
+
+`npm run eval:dialogue:demo` erzeugt unter `test-results/dialogue/demo-…` zwei Beispiele mit Platzhaltern, ohne Netzaufruf. Mit dieser Variante lässt sich das Formular vorab testen. Ergebnisse aus dem Demo-Ordner sind keine Qualitätsmessung.
+
+## Modellvergleich mit Kostenlimit nach Anzahl der Anfragen
+
+Für einen echten Lauf müssen `OPENAI_API_KEY` und die beiden Grenzen bewusst gesetzt sein. Jeder Haushalt braucht mindestens zehn Antworten. Weitere Aufrufe für Werkzeuge, eine vertiefte Antwort oder eine Wiederholung zählen einzeln. Der Test begrenzt die Zahl der Anfragen, keinen Geldbetrag. Vorab Modellpreise und Budget prüfen.
+
+```sh
+ORDILO_DIALOGUE_CASES=32 ORDILO_DIALOGUE_REQUESTS=640 npm run eval:dialogue:live
+```
+
+Eine Runde mit 32 Haushalten enthält alle Ausgangssprachen. Mit 64 Haushalten kommt je eine Variante mit Sprachwechsel dazu. Es werden ausschließlich die synthetischen Testfragen an die konfigurierten Modelle gesendet. Es gibt keine echte Familie, Datenbank oder WhatsApp-Zustellung. Die Websuche bleibt aus. Ein Aufruf ohne Antworttext, ein Fehler oder eine erschöpfte Obergrenze macht den jeweiligen Fall ungültig. Der Test legt die Dateien auch dann ab und meldet den Fehler.
+
+## Unabhängig bewerten
+
+1. Im neuen Ordner `test-results/dialogue/live-…` liegt die Datei `review.html`. Nur diese Datei an die ausgewählten Testpersonen geben. Sie enthält die Modellantworten und funktioniert lokal. `key.json` und `metrics.json` bleiben bei der Auswertung.
+2. Pro Sprache mindestens zwei Personen unabhängig voneinander urteilen lassen. Jede Person nutzt ein eigenes Kürzel und bewertet nur die Sprachen, die sie sicher versteht. Die Fälle und die Zuordnung zu A und B werden zufällig angeordnet. Die Zuordnung bleibt im Verlauf eines Falls gleich. Die Beurteilenden sollten ihre Entscheidungen vor der Auswertung nicht absprechen.
+3. Bei der Korrektur zählt der Zug. Die Zeit bleibt offen. Die fremde Zwischenfrage verdient eine eigenständige, sachlich richtige Antwort. Am Ende möchte die Person nur Dampf ablassen. Natürlichkeit und Taktgefühl in der jeweiligen Sprache beurteilen. Wiederholungen, unpassende Familienbezüge und erfundene Aktionen besonders beachten.
+4. Jede Person speichert eine Datei `votes-…json`. Die Dateien in den zugehörigen Ordner legen. Die Kennung im Beispiel durch den Ordnernamen ersetzen.
+
+```sh
+ORDILO_DIALOGUE_RUN=live-… npm run eval:dialogue:score
+```
+
+`report-…json` enthält Gesamtergebnis und Sprachgruppen. Jeder Fall zählt gleich. Ein Sieg braucht mehr als die Hälfte der Stimmen und mindestens zwei verschiedene Kürzel. Fehlende, geteilte und ungültige Urteile bringen keinen Sieg. Erst bei vollständiger Bewertung und mehr als 70 Prozent Siegen erreicht die Variante den Zielwert für diese Stichprobe. Prüfe zusätzlich beide Seiten auf einen Platzierungseffekt und schau dir jede schwache Sprache einzeln an. Kürzel verhindern doppelte Dateien. Die Unabhängigkeit der Personen muss organisatorisch gesichert werden.
+
+Die Dauer in `metrics.json` umfasst die lokale Verarbeitung einer ganzen Antwort samt Modellaufrufen. Sie misst weder die erste Reaktion in WhatsApp noch die tatsächliche Zustellung. Rohantworten und Bewertungen bleiben im ignorierten Testordner und können nach der Auswertung gelöscht werden.
