@@ -195,3 +195,14 @@ it("does not recover a malformed response, denial or one-off message with anothe
   expect(create).toHaveBeenCalledTimes(3);
   expect(delegate).toHaveBeenCalledOnce();
 });
+
+it("distinguishes conversational follow-ups from requests for no retention", async () => {
+  const previous = { question: "Deux idées de sortie ?", answer: "Musée ou jardin." };
+  const earlier = [{ text: "Sans voiture", at: "2027-01-03T10:00:00Z" }];
+  create.mockResolvedValueOnce(ok({ ...inline, language: "fr", mode: "reason", reply: null }))
+    .mockResolvedValueOnce({ status: "completed", output_text: "Le jardin est accessible à pied." });
+  const result = await resolveTurn({ ...input, previous, earlier, current: "Et la deuxième ?" }, signal, vi.fn());
+  expect(result).toMatchObject({ kind: "answer", retention: "conversation" });
+  expect(create.mock.calls[0][0].text.format.schema.properties.retention.description).toContain("without learning");
+  for (const [payload] of create.mock.calls) expect(JSON.parse(payload.input)).toMatchObject({ previous, earlier });
+});
