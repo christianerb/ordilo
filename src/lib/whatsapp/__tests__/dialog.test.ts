@@ -325,6 +325,49 @@ it("keeps the language and permission ceiling on each sealed task without anothe
   } finally { copy.mockRestore(); run.mockRestore(); }
 });
 
+it.each([true, false])("resolves the retained assignee on a revised preview, available=%s", async available => {
+  enableConversationPilot();
+  const loop = await import("@/lib/agent/loop");
+  const controls = await import("@/lib/agent/card-copy");
+  const family = await import("../family");
+  const id = randomUUID();
+  const graph = { actor:auth.actor, edges:[], members:[
+    { id, name:"Sol", linked_user_id:null, birthdate:null },
+  ] };
+  const loaded = vi.spyOn(family,"loadFamily").mockResolvedValue(available ? { graph, revision:"a".repeat(64) } : undefined);
+  const fallback = await controls.cardCopy("task", "de");
+  const copy = vi.spyOn(controls, "cardCopy").mockResolvedValue({
+    locale:"es", labels:{ ...fallback.labels, create:"Crear", owner:"Para {name}" },
+  });
+  const run = vi.spyOn(loop, "runLoop").mockResolvedValue({ kind:"tasks", access:{ language:"es", propose:true } });
+  const revision = {
+    ...list, action:"update", purpose:"revision", due:tomorrow, from:null, through:null,
+  } satisfies import("@/lib/agent/contracts").Intent;
+  vi.mocked(understand).mockResolvedValueOnce([revision]);
+  rpc.mockImplementation(async (name,args) => {
+    if (name === "wa_reserve") return { data:{} };
+    if (name === "wa_memory_read") return { data:{ revision:null, sealed:null } };
+    if (name === "wa_agent_context") return { data:null };
+    if (name === "wa_revision_sources") return { data:["draft"] };
+    if (name === "wa_revise") return { data:{ action:"tasks.create", title:null, due:null,
+      values:{ title:"Comprar pan", assigned_to:id, ...args.patch }, expires:"2026-12-16T12:10:00Z" } };
+    throw Error(name);
+  });
+  try {
+    const card = await text("Mejor para mañana, porfa");
+    expect(calls()).toContain("wa_revise");
+    if (available) {
+      expect(card?.text).toContain("Para Sol");
+      expect(card?.buttons?.[0].title).toBe("Crear");
+      expect(copy.mock.calls).toEqual([["task","es",auth.actor]]);
+    } else {
+      expect(card?.buttons).toBeUndefined();
+      expect(copy).not.toHaveBeenCalled();
+    }
+    expect(calls()).not.toContain("wa_decide");
+  } finally { loaded.mockRestore(); copy.mockRestore(); run.mockRestore(); }
+});
+
 it("binds task controls to the verified locale and never translates a button tap", async () => {
   enableConversationPilot();
   const loop = await import("@/lib/agent/loop");

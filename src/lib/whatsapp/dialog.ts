@@ -141,16 +141,18 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     const { data, error } = await client.rpc("wa_prepare", { ...lease, command });
     if (error) throw new Error("Proposal failed");
     if (!data) return stale;
+    return renderProposal(data);
+  }
+  async function renderProposal(data: unknown, corrected = false): Promise<Reply> {
     const p = preview.parse(data);
+    // Revisions can retain an assignment even when the patch only changes
+    // the date. Resolve from the actual preview on every rendering path.
     let assigneeName: string | undefined;
     if (p.values.assigned_to) {
       const family = await getFamily();
       assigneeName = family?.graph.members.find(m => m.id === p.values.assigned_to)?.name;
+      if (!assigneeName?.trim()) return stale;
     }
-    return renderProposal(data, false, assigneeName);
-  }
-  async function renderProposal(data: unknown, corrected = false, assigneeName?: string): Promise<Reply> {
-    const p = preview.parse(data);
     const move = enabled && p.action === "tasks.update" && p.values.due_date && !p.values.title && !p.values.assigned_to && p.title;
     const label = move ? "Verschieben" : labels[p.action];
     const lines = [label + "?"];
