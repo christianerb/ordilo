@@ -236,7 +236,25 @@ it("answers a direct question without requiring an offer in rollback mode", asyn
   expect(calls()).toContain("channel_tasks");
 });
 
-it("passes short Ja/Ok replies to conversation when no button proposal is pending", async () => {
+it.each(["OK", "Nein", "abbrechen", "أكيد", "🤔"])(
+  "interprets %s in conversation even if there is no previous turn",
+  async (value) => {
+    enableConversationPilot();
+    const loop = await import("@/lib/agent/loop");
+    const run = vi.spyOn(loop, "runLoop").mockResolvedValue({
+      kind: "answer", text: "¿A qué te refieres?", retention: "conversation", language: "es",
+    });
+    try {
+      expect(await text(value)).toMatchObject({ text: "¿A qué te refieres?", personalLookup: true });
+      expect(run).toHaveBeenCalledWith(auth.actor, expect.objectContaining({
+        conversation: expect.objectContaining({ current: value, pending: false }),
+      }));
+      expect(calls()).not.toContain("wa_decide");
+      expect(calls()).not.toContain("wa_prepare");
+    } finally { run.mockRestore(); }
+  },
+);
+it("puts pending context into the interpretation without treating a typed reply as a click", async () => {
   enableConversationPilot();
   const loop = await import("@/lib/agent/loop");
   const run = vi.spyOn(loop, "runLoop").mockResolvedValue({ kind: "answer", text: "Alles klar, dann fangen wir mit heute an." });
@@ -256,7 +274,8 @@ it("passes short Ja/Ok replies to conversation when no button proposal is pendin
     expect((await text("Ja"))?.text).toBe("Alles klar, dann fangen wir mit heute an.");
     expect(run).toHaveBeenCalledOnce();
 
-    // Pending proposal -> still requires button click
+    // The same message has a different meaning when there is a pending proposal.
+    run.mockResolvedValueOnce({ kind: "answer", text: "Bitte nutze den Button unter dem Vorschlag." });
     rpc.mockImplementation(async (name) => {
       if (name === "wa_reserve") return { data: {} };
       if (name === "wa_memory_read") return { data: { revision: null, sealed: null } };
@@ -265,7 +284,10 @@ it("passes short Ja/Ok replies to conversation when no button proposal is pendin
       throw new Error("Unexpected RPC " + name);
     });
     expect((await text("Ja"))?.text).toContain("Button");
-    expect(run).toHaveBeenCalledOnce();
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(run.mock.calls.at(-1)?.[1].conversation?.pending).toBe(true);
+    expect(calls()).not.toContain("wa_decide");
+    expect(calls()).not.toContain("wa_prepare");
   } finally { run.mockRestore(); }
 });
 

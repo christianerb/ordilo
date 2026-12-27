@@ -167,8 +167,12 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
   }
   if (job.proposal_id) return prepare({});
   if (msg.command !== "text") return reply("Bitte schreib eine kurze Nachricht zu einer Aufgabe.");
-  const shortAck = /^(ja|ok|nein)[.!]?$/i.test(msg.text);
-  const buttonOnlyWord = /^(abbrechen|bestätigen)[.!]?$/i.test(msg.text);
+  // A conversational reply never enters wa_decide. Only the legacy task
+  // interface and isolated replies have a fixed button-only protocol.
+  const legacyButtons = !enabled || !conversational || !!msg.context ||
+    process.env.ORDILO_SEMANTIC_TURNS === "0";
+  const shortAck = legacyButtons && /^(ja|ok|nein)[.!]?$/i.test(msg.text);
+  const buttonOnlyWord = legacyButtons && /^(abbrechen|bestätigen)[.!]?$/i.test(msg.text);
   const buttonHint = enabled
     ? "Tippe bitte direkt unter meinem Vorschlag auf den passenden Button. So weiß ich, welchen du meinst."
     : "Bitte tippe auf den Button unter dem Vorschlag.";
