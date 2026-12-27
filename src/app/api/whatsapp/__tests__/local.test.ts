@@ -1256,6 +1256,16 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
         weekCall = ["groceries", { action: "add", items: [{ name: "Haferdrink", amount: 1, unit: "Stück" }] }];
         await ask("Gerade ging beim Frühstück der letzte Haferdrink drauf.");
         expect((await readWeek(admin,partner)).plan.manual.some(i => i.name === "Haferdrink")).toBe(true);
+        // The last signed reply was a shopping card. A different goal must
+        // still reach the model even when the new message starts like an addition.
+        const afterList = await readWeek(admin,partner);
+        weekCall = ["finish", { text: "Welchen Brief meinst du?" }];
+        await ask("Und dazu hätte ich gern den Elternbrief");
+        expect(replies.at(-1)?.text?.body).toContain("Welchen Brief");
+        expect((await readWeek(admin,partner)).plan).toEqual(afterList.plan);
+        weekCall = ["groceries", { action: "add", items: [{ name: "Quinoa", amount: 1, unit: "Stück" }] }];
+        await ask("Bitte Quinoa auf die Liste");
+        expect((await readWeek(admin,partner)).plan.manual.some(i => i.name === "Quinoa")).toBe(true);
         weekCall = ["mealPlan", { action: "suggest", day: null, slot: "Abend", diet: null,
           minutes: null, onlyStock: false, exclude: [] }];
         await ask("Hast du ne Idee fürs Abendessen?");

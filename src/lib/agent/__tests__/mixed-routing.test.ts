@@ -1,0 +1,40 @@
+import { expect, it, vi } from "vitest";
+import { correctRoute, householdCases, contrasts, measureRoutes } from "@/lib/ai/evals/mixed-routing";
+import { probes } from "@/lib/ai/evals/agent-routing";
+import { readBaseline } from "@/lib/ai/evals/family-baseline";
+import { fingerprint } from "@/lib/ai/evals/benchmark";
+import type { converse } from "../assistant";
+
+it("keeps all previous cases and runs every cross-topic case without sending expected labels", async () => {
+  const cases = [...householdCases, ...contrasts];
+  expect(householdCases).toHaveLength(30);
+  expect(new Set(cases.map(c => c.id)).size).toBe(50);
+  const reference = readBaseline("docs/quality/model-routing-v1.json");
+  expect(reference.fingerprint).toBe(fingerprint(["src/lib/ai/evals/agent-routing.ts"]));
+  expect(reference.rounds[0].map(row => row.id)).toEqual(probes.map(p => p.id));
+  const agent = vi.fn<typeof converse>(async () => undefined);
+  const rows = await measureRoutes(cases, agent);
+  expect(agent).toHaveBeenCalledTimes(cases.length);
+  for (const [input] of agent.mock.calls) {
+    expect(input).not.toHaveProperty("expected");
+    expect(input).toMatchObject({ allowFamily: true, allowHousehold: true,
+      allowProactive: true, allowCalendarProposal: true, searchDocuments: expect.any(Function) });
+  }
+  expect(rows.filter(row => row.outcome === "pass").map(row => row.id)).toEqual(["food-task"]);
+});
+
+it("rejects a wrong action or unsupported arguments even for an otherwise valid tool", () => {
+  const test = { id: "negative", text: "Bitte nichts eintragen.", expected: "none" };
+  expect(correctRoute(test, undefined)).toBe(false);
+  expect(correctRoute(test, { reminderOffer: { at: "2026-03-19T13:00:00Z", text: "Anrufen" } })).toBe(false);
+  expect(correctRoute(test, { proactiveCommand: { kind: "nudges", enabled: true } })).toBe(false);
+  expect(correctRoute({ ...test, expected: "groceries.add", text: "Hafermilch fehlt." }, {
+    household: { kind: "groceries", input: { action: "add", items: [{ name: "Milch", unit: "Stück", amount: 1 }] } },
+  })).toBe(false);
+});
+
+it("stops a broken provider run without disclosing response content", async () => {
+  const agent = vi.fn<typeof converse>().mockRejectedValue(Error("private failure"));
+  await expect(measureRoutes(contrasts, agent)).rejects.toThrow("Drei Modellfehler");
+  expect(agent).toHaveBeenCalledTimes(3);
+});

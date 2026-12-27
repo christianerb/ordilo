@@ -216,7 +216,7 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
     const result = await archiveSearch(client, { ...job, binding: job.binding }, auth, msg.text);
     if (result) return result;
   }
-  if (msg.command === "text" && !msg.part && !msg.afterFile && !msg.context && conversationalPilot(job.binding, msg.to)) {
+  if (msg.command === "text" && !msg.part && !msg.afterFile && !msg.context && !msg.forwarded && !msg.run && conversationalPilot(job.binding, msg.to)) {
     const { parseProactiveCommand, handleProactiveCommand } = await import("./proactive");
     const cmd = parseProactiveCommand(msg.text);
     if (cmd) return handleProactiveCommand(client, config, job.binding, msg.to, job.received_at, cmd);

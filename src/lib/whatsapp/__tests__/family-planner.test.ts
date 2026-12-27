@@ -239,3 +239,18 @@ it("loads the actual calendar before displaying a ride undo", async () => {
     schedule.mockRestore();
   }
 });
+
+it.each([
+  "Und frag bitte Ben, ob er Nuri abholt",
+  "Dazu brauche ich den Elternbrief",
+  "Noch ein Termin morgen um 18 Uhr",
+  "Und bitte erinnere mich an den Zahnarzt",
+  "Setz den Rückruf beim Hausarzt auf die Liste",
+  "Und zwei Birnen",
+  "Reis und Kaffee auf die Liste",
+])("lets the agent resolve a new goal or a short addition after shopping · %s", async phrase => {
+  await list();
+  const before = sealed;
+  expect(await turn(text(phrase))).toBeUndefined();
+  expect(sealed).toBe(before);
+});

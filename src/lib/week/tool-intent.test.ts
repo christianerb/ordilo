@@ -20,3 +20,48 @@ it("asks before checking a different quantity, then buys the whole displayed lin
   expect(shopping(result!.plan, c.today, c.today).list).toHaveLength(0);
   expect(p.manual[0].amount).toBe(2);
 });
+
+const today = "2026-03-23";
+const ctx = { today, start: today, actor: "user", id: "turn", events: [],
+  members: [{ id: "partner", name: "Ravi", account: "other" }] };
+const item = (name: string) => ({ name, amount: 1, unit: "Stück" as const });
+it.each([
+  ["Ei", "Wir brauchen beim Einkauf Spinat"],
+  ["Reis", "Wie hoch ist der Preis?"],
+  ["Milch", "Die Hafermilch ist leer"],
+  ["Tee", "Teelichter fehlen"],
+])("does not turn part of another word into a product · %s", (name, text) => {
+  expect(() => toolIntent(emptyPlan(), ctx, { kind: "groceries",
+    input: { action: "add", items: [item(name)] } }, text)).toThrow("Welche Produkte");
+});
+
+it.each([
+  ["Bananen", "🍌 Bitte BANANEN!"],
+  ["Öl", "Öl, Pfeffer und Salz fehlen."],
+  ["Tofu natur", "We're out of Tofu natur."],
+  ["Crème fraîche", "Il manque de la crème fraîche."],
+])("accepts a complete source span · %s", (name, text) => {
+  expect(toolIntent(emptyPlan(), ctx, { kind: "groceries",
+    input: { action: "add", items: [item(name)] } }, text).cmd).toEqual({ type: "add", items: [item(name)] });
+});
+
+it("shares claim conflicts and alternative offers with the existing shopping flow", () => {
+  const p = emptyPlan();
+  p.manual.push({ id: "1", ...item("Kaffee") }, { id: "2", ...item("Linsen") });
+  const rows = shopping(p, today, today).list;
+  p.claims.push({ key: rows.find(row => row.name === "Kaffee")!.key, actor: "other", through: today });
+  const snapshot = structuredClone(p);
+  const items = [item("Kaffee")];
+  const claim = toolIntent(p, ctx, { kind: "groceries", input: { action: "claim", items } }, "Ich besorge Kaffee");
+  expect(claim.cmd).toBeUndefined();
+  expect(claim.note).toContain("Ravi");
+  expect(claim.note).toContain("Linsen");
+  expect(claim.choices?.[0][1]).toBe("take " + rows.find(row => row.name === "Linsen")!.key);
+  for (const action of ["owner", "pantry", "all", "free", "mine"] as const) {
+    const result = toolIntent(p, ctx, { kind: "groceries", input: { action,
+      items: action === "owner" || action === "pantry" ? items : [] } }, "Wie sieht es mit Kaffee aus?");
+    expect(result.cmd).toBeUndefined();
+    expect(result.note).toContain(action === "pantry" ? "Kaffee" : action === "mine" || action === "free" ? "Linsen" : "Ravi");
+  }
+  expect(p).toEqual(snapshot);
+});

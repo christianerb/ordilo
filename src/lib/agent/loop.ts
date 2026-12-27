@@ -120,7 +120,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
       ...reads,
       ...(input.allowHousehold && !input.researchOnly && {
         groceries: tool({
-          description: "Shared shopping list, including implied needs, running out of something, volunteering, releasing or having bought an item. Never for private, hypothetical or negated needs. Use list for questions.",
+          description: "Shared shopping only. Read list, mine (my share), free (unclaimed), all (assignments), owner (who is getting a product), pantry (stock at home). Use add for missing supplies, claim for volunteering, release for giving up a claim and bought for completed purchases. Never change anything for questions, quotes, private, hypothetical or negated needs. A task or reminder about shopping belongs to its own tool.",
           inputSchema: groceriesInput,
         }),
         mealPlan: tool({

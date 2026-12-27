@@ -244,7 +244,8 @@ export async function familyPlannerReply(
     const events = calendar
       ? await schedule(db, auth.family, dataForDay, profiles)
       : { members: profiles ? await participants(db, auth.family) : [], events: [] };
-    const context = { ...events, start: card.day, today, actor: auth.actor, id: job.event_key };
+    const context = { ...events, start: card.day, today, actor: auth.actor, id: job.event_key,
+      modelForListEdits: !button && !tool && !intent };
     if (tool) intent = toolIntent(snapshot.plan, context, tool, msg.text);
     const out = converse(snapshot.plan, context, tool ? "" : msg.text, allowed, prior, choice, voice, intent, tool ? card : undefined);
     if (!out) return;

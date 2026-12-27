@@ -33,7 +33,7 @@ import { draftFollowUp, resolveDraftClock, retimeTitle, singleClockTime } from "
 import { calendarWrites } from "./permissions";
 import { draftDay, quickRequest } from "@/lib/agent/quick";
 import { ordinaryReminder, planTurn } from "@/lib/agent/plan";
-import { readContext } from "./context";
+import { readContext, readWeekFocus } from "./context";
 import { briefingCalendar, busyDays, dayCalendarSlots, weeklyCalendarEntries } from "@/lib/agent/availability";
 import { holidays } from "./holidays";
 import { pointTime } from "@/lib/agent/initiative";
@@ -393,8 +393,13 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         const allowHousehold = conversational && msg.command === "text" && (!!msg.messageId || transcribed) &&
           !msg.context && !msg.forwarded && !msg.afterFile && !msg.part && !msg.run &&
           !job.research_parent && !fileTask && !unlinkedFileQuestion;
+        // The model only needs the kind of list, never the cart, button data or undo snapshot.
+        const lastWeek = allowHousehold && history?.data && !context
+          ? readWeekFocus(config, job.binding, auth, history.data) : undefined;
         const answer = await converse({
           allowHousehold,
+          previousList: lastWeek?.view === "shopping" && lastWeek.asOf === berlinDay(new Date(job.received_at))
+            ? "shopping" : undefined,
           allowFamilyDocuments: archiveEnabled(job.binding) && calendarReadEnabled(job.binding),
           allowRecall:currentProfile.allowRecall,
           previousPlan:!!quotedPlan || !!context && !msg.context && (context.planFocus
