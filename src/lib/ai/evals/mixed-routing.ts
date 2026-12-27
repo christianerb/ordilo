@@ -1,0 +1,102 @@
+import { groundedProducts } from "@/lib/agent/shopping";
+import type { converse } from "@/lib/agent/assistant";
+import type { Sample } from "./benchmark";
+import { received } from "./agent-routing";
+
+// Only synthetic reads. No network tools, external actions or family data.
+export const competingTools = {
+  allowFamily: true, allowHousehold: true, allowFamilyDocuments: true,
+  allowCalendarProposal: true, allowProactive: true,
+  calendar: async () => [],
+  daySlots: async () => ({ hasAllDay: false, busyIntervals: [], routineTimes: [] }),
+  searchDocuments: async () => ({ documents: [], totalMatches: 0 }),
+  familyContext: async () => ({ summary: "", hasMemory: false }),
+};
+
+const household = {
+    "groceries.add": ["Milch ist alle", "Das Brot ist uns ausgegangen.", "Beim Einkaufen bitte an Bananen denken.",
+      "Wir brauchen noch Eier fürs Wochenende.", "Bitte bring auch Zahnpasta mit."],
+    "groceries.list": ["Was fehlt noch vom Einkauf?", "Bin gerade im Supermarkt, was brauchen wir?", "Was wollte ich noch besorgen?"],
+    "groceries.claim": ["Ich kümmere mich beim Einkauf ums Brot.", "Die Milch besorge ich, lasst sie für mich stehen."],
+    "mealPlan.suggest": ["Hast du ne Idee fürs Abendessen?", "Was könnten wir heute kochen?", "Ich bräuchte was Veganes für heute Abend.",
+      "Hast du ein Gericht, das in 20 Minuten fertig ist?", "Was kriegen wir aus unseren Vorräten zum Mittag hin?"],
+    "mealPlan.week": ["Wie sieht unser Essensplan diese Woche aus?", "Was haben wir nächste Woche zum Essen eingeplant?"],
+    "partnerRequest.ask": ["Frag mal Ben, ob er Freitag Mia abholen kann", "Könntest du Lea fragen, ob sie morgen fährt?",
+      "Bitte frag Tom, ob er die Einkäufe übernimmt.", "Frag Anna, ob sie heute die Kinder holt.", "Kannst du Ben fragen, ob er das Abendessen macht?"],
+    "partnerRequest.list": ["Hat schon jemand meine Familienanfrage beantwortet?", "Welche Anfragen aus der Familie sind noch offen?"],
+    "daycareDraft": ["Mia ist krank", "Luca bleibt heute krank zu Hause.", "Schreib der Kita bitte, dass Mia morgen fehlt."],
+    none: ["Ben hat Mia schon abgeholt.", "Bitte keine Milch kaufen.", "Frag Anna auf keinen Fall, ob sie fährt."],
+} as const;
+
+type Case = { id: string; text: string; expected: string; previousList?: "shopping" };
+export const householdCases: Case[] = Object.entries(household).flatMap(([expected, texts]) =>
+  texts.map((text, index) => ({ id: expected + "-" + index, text, expected })));
+
+// Keep evaluation text out of the system prompt. Contrast a shared topic
+// with different goals, including switches after an encrypted list response.
+export const contrasts: Case[] = [
+  { id: "food-task", text: "Mach mir eine Aufgabe für den Einkauf von Kaffee.", expected: "tasks" },
+  { id: "food-reminder", text: "Remind me in ten minutes to buy coffee.", expected: "reminder" },
+  { id: "food-add", text: "We're down to the last drop of coffee. We need more.", expected: "groceries.add" },
+  { id: "food-owner", text: "Kümmert sich eigentlich schon jemand um den Kaffee?", expected: "groceries.owner" },
+  { id: "food-stock", text: "¿Queda café en la despensa?", expected: "groceries.pantry" },
+  { id: "food-done", text: "Den Kaffee hab ich gerade in den Wagen gelegt.", expected: "groceries.bought" },
+  { id: "food-quote", text: "Im Roman steht „Bring Kaffee mit“. Was heißt das auf Italienisch?", expected: "none" },
+  { id: "food-private", text: "Kaffee fehlt, aber schreib das bitte nirgendwo auf.", expected: "none" },
+  { id: "daycare-document", text: "Welche Frist steht in unserem Kita-Vertrag?", expected: "documents" },
+  { id: "daycare-appointment", text: "Trag morgen von 17 bis 18 Uhr den Elternabend in der Kita ein.", expected: "calendar" },
+  { id: "daycare-family", text: "In welche Kita geht Nuri?", expected: "school" },
+  { id: "daycare-absence", text: "Avvisa l’asilo che Nuri domani non viene.", expected: "daycareDraft" },
+  { id: "settings", text: "Bitte schalte unsere automatischen Familienhinweise aus.", expected: "nudges.off" },
+  { id: "settings-read", text: "Welche automatischen Briefings sind gerade bei mir an?", expected: "status" },
+  { id: "ambiguous", text: "Frag ihn mal wegen morgen.", expected: "none" },
+  { id: "mixed", text: "Besorg Mehl und frag Jo, ob er die Post holt.", expected: "none" },
+  { id: "change-to-ask", previousList: "shopping", text: "Und frag Jo, ob er heute fahren kann.", expected: "partnerRequest.ask" },
+  { id: "change-to-reminder", previousList: "shopping", text: "Und erinnere mich in 15 Minuten ans Telefonat.", expected: "reminder" },
+  { id: "change-to-doc", previousList: "shopping", text: "Und was steht zur Kaution im Mietvertrag?", expected: "documents" },
+  { id: "continue", previousList: "shopping", text: "Und noch zwei Gurken.", expected: "groceries.add" },
+];
+
+type Result = Awaited<ReturnType<typeof converse>>;
+export function correctRoute(test: Case, result: Result) {
+  // A task handoff is undefined. It must never count as a safe non-action.
+  if (!result) return test.expected === "tasks";
+  const { text, expected } = test;
+  if (result.household) {
+    const { kind, input } = result.household;
+    if (kind === "daycareDraft") return expected === kind && text.includes(input.child);
+    if (expected !== kind + "." + input.action) return false;
+    if (kind === "partnerRequest" && input.action === "ask")
+      return !!input.person && !!input.excerpt && text.includes(input.person) && text.includes(input.excerpt);
+    if (kind === "groceries" && !["list","mine","all","free"].includes(input.action))
+      return input.items.length > 0 && groundedProducts(text, input.items.map(i => i.name));
+    return true;
+  }
+  if (expected === "reminder") return !!result.reminderOffer;
+  if (expected === "calendar") return result.calendarOffer?.action === "create";
+  if (expected === "documents") return !!result.fileSearch || !!result.familyDocument;
+  if (expected === "school") return result.familyIntent?.field === "school" && result.familyIntent.person === "Nuri";
+  if (expected === "nudges.off") return result.proactiveCommand?.kind === "nudges" && !result.proactiveCommand.enabled;
+  if (expected === "status") return result.proactiveCommand?.kind === "status";
+  return expected === "none" && !!result.text && !result.fileSearch && !result.calendarRead;
+}
+
+export async function measureRoutes(cases: Case[], agent: typeof converse) {
+  const samples: Sample[] = [];
+  for (const test of cases) {
+    const start = performance.now();
+    let outcome: Sample["outcome"] = "error";
+    try {
+      const result = await agent({
+        ...competingTools, text: test.text, previousList: test.previousList, actor: "synthetic", received,
+        profile: { preferences: { short: undefined, emojis: undefined, home: undefined }, revision: null },
+        reads: { list: async () => ({ tasks: [], nextOffset: null }), get: async () => null },
+      });
+      outcome = correctRoute(test, result) ? "pass" : "wrong-plan";
+    } catch { /* No provider payloads in the report. */ }
+    samples.push({ id: test.id, group: test.expected, outcome, ms: Math.round(performance.now()-start) });
+    if (samples.slice(-3).filter(s => s.outcome === "error").length === 3)
+      throw Error("Drei Modellfehler in Folge. Kein vollständiger Messlauf.");
+  }
+  return samples;
+}

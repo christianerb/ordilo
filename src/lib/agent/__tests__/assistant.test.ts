@@ -334,3 +334,16 @@ it("does not substitute the institution for a teacher in a model-directed school
   expect(result?.text).toContain("nicht bestimmen");
   expect(result?.familyFollowUp).toBeUndefined();
 });
+
+it("does not carry a shopping topic or proactive changes into an isolated turn", async () => {
+  for (const isolated of [false, true]) {
+    vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+      expect(input.allowHousehold).toBe(!isolated);
+      expect(input.allowProactive).toBe(!isolated);
+      expect(JSON.parse(input.message).previousList).toBe(isolated ? undefined : "shopping");
+      return { kind: "answer", text: "Was möchtest du damit machen?" };
+    });
+    await converse({ actor: "actor", profile, reads, received, text: "Und morgen?",
+      allowHousehold: true, previousList: "shopping", allowProactive: true, isolated });
+  }
+});

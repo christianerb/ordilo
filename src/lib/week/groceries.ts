@@ -40,12 +40,50 @@ export function cents(raw: string) {
   return Math.round(Number(raw.replace(",", ".")) * 100);
 }
 export const plain = ({ name, amount, unit }: Ingredient) => ({ name, amount, unit });
+// Signed buttons and model tools share the same conflict and alternative offer.
+export function claimIntent(
+  p: Planner,
+  c: Context,
+  rows: ReturnType<typeof shopping>["list"],
+  keys: string[],
+  release: boolean,
+): Intent {
+  const { today } = c;
+  for (const row of rows.filter((i) => keys.includes(i.key))) {
+    const owner = claim(p, today, row.key);
+    if (!owner || owner.actor === c.actor) continue;
+    const available = rows.find((i) => !keys.includes(i.key) && !claim(p, today, i.key));
+    const offer = available && !release && keys.length === 1 ? available : undefined;
+    const choices: Choice[] = [["Einkaufsliste", "shopping"]];
+    if (offer) choices.unshift(["Ja, mach ich", "take " + offer.key]);
+    return {
+      view: "shopping",
+      only: true,
+      choices,
+      note:
+        buyer(c, owner.actor, row) +
+        (offer
+          ? " Kannst du stattdessen " + quantity(offer) + " besorgen?"
+          : keys.length > 1
+            ? " Ich habe die Aufteilung so gelassen."
+            : ""),
+    };
+  }
+  return {
+    view: "shopping",
+    only: true,
+    choices: [["Einkaufsliste", "shopping"]],
+    cmd: { type: "claim", keys, release },
+  };
+}
+
 export function groceries(
   p: Planner,
   c: Context,
   text: string,
   button?: string,
   prior?: Focus,
+  modelForListEdits = false,
 ): Intent | undefined {
   const t = norm(text),
     today = c.today;
@@ -87,32 +125,7 @@ export function groceries(
           return matches[0].key;
         });
     const release = !!assign && norm(assign[1]) === "gebe";
-    for (const row of rows.filter((i) => keys.includes(i.key))) {
-      const owner = claim(p, today, row.key);
-      if (!owner || owner.actor === c.actor) continue;
-      const available = rows.find((i) => !keys.includes(i.key) && !claim(p, today, i.key));
-      const offer = available && !release && keys.length === 1 ? available : undefined;
-      const choices: Choice[] = [["Einkaufsliste", "shopping"]];
-      if (offer) choices.unshift(["Ja, mach ich", "take " + offer.key]);
-      return {
-        view: "shopping",
-        only: true,
-        choices,
-        note:
-          buyer(c, owner.actor, row) +
-          (offer
-            ? " Kannst du stattdessen " + quantity(offer) + " besorgen?"
-            : keys.length > 1
-              ? " Ich habe die Aufteilung so gelassen."
-              : ""),
-      };
-    }
-    return {
-      view: "shopping",
-      only: true,
-      choices: [["Einkaufsliste", "shopping"]],
-      cmd: { type: "claim", keys, release },
-    };
+    return claimIntent(p, c, rows, keys, release);
   }
   if (prior?.view === "shopping") {
     const instead = /^(?:(?:doch )?lieber |doch )?(.+?) statt (.+)$/iu.exec(text);
@@ -210,13 +223,16 @@ export function groceries(
         ],
       };
   }
+  // The shared WhatsApp chat can change topics mid-list. Only keep the
+  // explicit list command here and let the agent interpret conversational edits.
   const add =
+    /^(?:familieneinkauf|einkaufsliste|einkauf)\s*[:+]\s*(.+)$/iu.exec(text) ??
+    (modelForListEdits ? null :
     /^(?:setz(?:e|t)?|schreib(?:e)?|pack(?:e)?|tu|füg(?:e)?) (?:bitte )?(.+?) (?:bitte )?auf (?:die |unsere )?(?:einkaufs)?liste(?: hinzu)?$/iu.exec(
       text,
     ) ??
     /^(.+?) (?:bitte )?auf (?:die |unsere )?(?:einkaufs)?liste$/iu.exec(text) ??
-    /^(?:familieneinkauf|einkaufsliste|einkauf)\s*[:+]\s*(.+)$/iu.exec(text) ??
-    (prior?.view === "shopping" ? /^(?:noch|dazu|und) (.+)$/iu.exec(text) : null);
+    (prior?.view === "shopping" ? /^(?:noch|dazu|und) (.+)$/iu.exec(text) : null));
   if (add || legacy?.op === "add") {
     if (/(?:\bnicht\b|\bkein(?:e|en)?\b|^was |^warum |^streich|^lösche|^ob |^soll )/iu.test(t))
       throw new WeekError("Ich habe nichts ergänzt. Schreib zum Beispiel „Brot auf die Liste“.");

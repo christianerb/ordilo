@@ -13,6 +13,18 @@ Ordilo hält beide Eltern auf demselben Stand und kennt eure freigegebenen Unter
 - „Mia ist krank“ funktioniert per Text und Sprachnachricht. Dafür müssen ein verknüpfter Elternteil mit bestätigter Konto-E-Mail, ein eigenes Kind mit eindeutiger Eltern-Kind-Beziehung und ein bestätigter Kontakt mit Rolle „Kita“, „Kindergarten“ oder „Kindertagesstätte“ und E-Mail-Adresse hinterlegt sein. Bestätige für jede Abmeldung, dass dieses Kind genau diese Einrichtung besucht. Ordilo gleicht das nicht mit einem Kita-Verzeichnis ab. Die Vorschau zeigt Namen, Empfänger und Antwortadresse und enthält keine Diagnose. Erst „E-Mail senden“ unter der aktuellen Vorschau gibt den Versand innerhalb von zehn Minuten frei. Der Maildienst benötigt RESEND_API_KEY und DIGEST_FROM_EMAIL mit verifizierter Absenderdomain. Ohne Konfiguration bleibt der Text zum Kopieren.
 - Wenn die Einkaufsmenge einer einzelnen Position unklar ist, zeigt Ordilo die offene Menge und fragt vor dem Abhaken nach.
 
+## Freie Sprache und Themenwechsel
+
+Ein Produkt kann Thema einer Aufgabe, einer Erinnerung, einer Frage oder eines Einkaufs sein. Der aktuelle Wunsch entscheidet über die Aktion. Nach dem Aufruf der Einkaufsliste erhält das Modell für knappe Ergänzungen nur die Information, dass zuletzt die Einkaufsliste offen war. Diese Angabe gilt für den aktuellen Tag innerhalb des gültigen Gesprächskontexts. Warenkorb, Schaltflächen und Daten zum Rückgängigmachen bleiben bei Ordilo. Für die Zuteilung von Einkäufen gelten für Modell und Schaltflächen dieselben Regeln.
+
+Mit einem für den Test freigegebenen Modellschlüssel startet `npm run eval:routing:model` einen Vergleich mit 106 synthetischen Eingaben. Die Werkzeuge für Haushalt, Familie, Kalender, Aufgaben und Dokumente stehen gemeinsam zur Auswahl. Die Lesedaten sind simuliert. Der Test führt keine externen Aktionen aus. Modellaufrufe können Kosten verursachen.
+
+- Die 40 Einzelanfragen in vier Sprachen werden anhand ihrer Fallkennungen mit der [gespeicherten Messung](model-routing-v1.json) verglichen. Jede früher richtige und jetzt falsche Entscheidung lässt den Vergleich scheitern.
+- Vier Gespräche mit je vier Schritten prüfen, ob der Bezug bei einer Rückfrage erhalten bleibt und nach einem Wechsel zur neuen Person passt.
+- Die 30 Alltagssätze und 20 weitere Fälle prüfen ähnliche Themen mit unterschiedlichen Zielen, Verneinungen und Themenwechsel nach dem Einkauf. Bei einer Nachricht ohne Handlungsauftrag gilt auch eine versehentliche Übergabe an die Aufgabenplanung als Fehler.
+
+Die Berichte stehen lokal in `test-results/ordilo`. Eine Änderung der Modellauswahl oder der Fallliste kann den Vergleich ungültig machen. Ein fehlender Schlüssel, simulierte Werkzeugantworten und grüne Softwaretests belegen keine Erkennungsquote.
+
 ## Abnahme
 
 1. Vor dem Rollout den Migrationsworkflow für den Integrationszweig mit dry_run=true prüfen. 0135 bis 0144 betreffen Ablage, Suche, persönliche Quellen und Verlauf. 0145 bis 0148 ergänzen die verschlüsselte Familienwoche, Gastlinks und Rechteprüfung. 0149 speichert die Versandreservierung mit der Anfrage und prüft fällige Nachrichten minütlich. Nach 14 Tagen entfernt der Dienst die Zustelldaten.

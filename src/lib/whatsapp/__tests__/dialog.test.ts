@@ -610,3 +610,26 @@ it("routes a natural pickup request only to the named adult and stores the origi
     expect(saved.requests).toMatchObject([{ text: excerpt, to: { actor: members[1].linked_user_id } }]);
   } finally { run.mockRestore(); }
 });
+
+it("passes only the shopping topic from a current signed card, with no cart contents or undo data", async () => {
+  enableConversationPilot();
+  const loop = await import("@/lib/agent/loop");
+  const run = vi.spyOn(loop, "runLoop").mockResolvedValue({ kind: "answer", text: "Welchen Brief meinst du?" });
+  const base = rpc.getMockImplementation()!;
+  const source = digest(config, "inbound", "previous");
+  try {
+    for (const asOf of [received.slice(0, 10), "2001-01-01"]) {
+      const sealed = storeContext(config, job.binding, source, auth, {
+        visible: [], more: false, filter: { match: null, from: null, through: null },
+        week: { view: "shopping", slot: "Abend", day: asOf, asOf, revision: null, legacy: null,
+          choices: ["take private-item"], offset: 0, undo: "private-cart" },
+      });
+      rpc.mockImplementation((name, args) => name === "wa_agent_context" ? { data: { sealed, source } } : base(name, args));
+      await dialog(client, config, job, auth, { command: "text", to: config.number,
+        text: "Und dazu hätte ich gern den Elternbrief", messageId: "m" });
+      const prompt = run.mock.lastCall![1].message;
+      expect(JSON.parse(prompt).previousList).toBe(asOf === received.slice(0, 10) ? "shopping" : undefined);
+      expect(prompt).not.toContain("private-");
+    }
+  } finally { run.mockRestore(); }
+});

@@ -1,13 +1,14 @@
 import type { WeekTool } from "@/lib/agent/household-tools";
-import { shoppingList } from "@/lib/agent/shopping";
+import { groundedProducts, shoppingList } from "@/lib/agent/shopping";
 import type { Context } from "./actions";
 import { suggestMeals } from "./alternatives";
-import { type Planner, WeekError, settingsFor, weekDays, norm } from "./model";
+import { type Planner, WeekError, settingsFor, weekDays } from "./model";
 import { logistics } from "./plan";
 import { product, quantity } from "./food";
 import { claim } from "./household";
 import { shopping } from "./shopping";
-import { plain, type Intent } from "./groceries";
+import { shoppingAnswer } from "./shopping-questions";
+import { claimIntent, plain, type Intent } from "./groceries";
 
 export function toolIntent(p: Planner, c: Context, tool: WeekTool, current: string): Intent {
   if (tool.kind === "mealPlan") {
@@ -27,17 +28,25 @@ export function toolIntent(p: Planner, c: Context, tool: WeekTool, current: stri
   }
   const { action, items } = tool.input;
   if (action === "list") return { view: "shopping" };
+  if (action === "mine" || action === "free" || action === "all")
+    return shoppingAnswer(p, c, { kind: action }) ?? { view: "shopping" };
   const names = items.map(i => i.name);
   if (!items.length || !shoppingList.safeParse(names).success ||
-      new Set(names.map(product)).size !== items.length || names.some(name => !norm(current).includes(norm(name))))
+      new Set(names.map(product)).size !== items.length || !groundedProducts(current, names))
     throw new WeekError("Welche Produkte meinst du genau? Ich habe die Liste so gelassen.");
+  if (action === "owner" || action === "pantry") {
+    if (names.length !== 1) throw new WeekError("Welches einzelne Produkt meinst du?");
+    const result = shoppingAnswer(p, c, { kind: action, name: names[0] });
+    if (!result) throw new WeekError("Zu „" + names[0] + "“ habe ich gerade keine Angabe.");
+    return result;
+  }
   if (action === "add") return { view: "shopping", cmd: { type: "add", items } };
   const cart = shopping(p, c.today, weekDays(c.start)[6]).list;
   const rows = names.map(name => {
     const matches = cart.filter(row => product(row.name) === product(name));
     if (matches.length !== 1) throw new WeekError("Ich finde „" + name + "“ nicht eindeutig auf eurer Liste.");
     const owner = claim(p, c.today, matches[0].key);
-    if (owner && owner.actor !== c.actor) throw new WeekError("Um „" + name + "“ kümmert sich schon jemand anderes.");
+    if (action === "bought" && owner && owner.actor !== c.actor) throw new WeekError("Um „" + name + "“ kümmert sich schon jemand anderes.");
     return matches[0];
   });
   if (action === "bought") {
@@ -51,5 +60,5 @@ export function toolIntent(p: Planner, c: Context, tool: WeekTool, current: stri
     }
     return { view: "shopping", cmd: { type: "buy", items: rows.map(plain) } };
   }
-  return { view: "shopping", cmd: { type: "claim", keys: rows.map(r => r.key), release: action === "release" } };
+  return claimIntent(p, c, cart, rows.map(r => r.key), action === "release");
 }

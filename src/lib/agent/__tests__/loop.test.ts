@@ -306,3 +306,13 @@ it.each([
   if (name === "partnerRequest" || name === "daycareDraft")
     await expect(generate({ ...enabled, allowFamily: false }, request)).rejects.toThrow();
 });
+
+it("limits quoted shopping cards to the grocery tool within the household catalogue", async () => {
+  const options = { ...input, allowHousehold: "shopping" as const, allowFamily: true };
+  const model = new MockLanguageModelV3({ doGenerate: [call("groceries", { action: "list", items: [] })] });
+  await expect(decide(model, options, new AbortController().signal)).resolves.toMatchObject({ kind: "groceries" });
+  const names = model.doGenerateCalls[0].tools?.map(t => t.name);
+  for (const name of ["mealPlan", "partnerRequest", "daycareDraft"]) expect(names).not.toContain(name);
+  const forged = new MockLanguageModelV3({ doGenerate: [call("daycareDraft", { child: "Mia", day: null })] });
+  await expect(decide(forged, options, new AbortController().signal)).rejects.toThrow();
+});

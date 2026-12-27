@@ -30,7 +30,7 @@ function inverse(before: Planner, after: Planner) {
 }
 export function converse(
   original: Planner,
-  c: Context,
+  c: Context & { modelForListEdits?: boolean },
   raw: string,
   calendar: boolean,
   prior?: Focus,
@@ -114,7 +114,7 @@ export function converse(
       provided ??
       (!button ? (planRequest(p, c, text) ?? rideRequest(p, c, text, card.day)) : undefined) ??
       (!button ? schoolChat(p, c, text, card.day, calendar) : undefined) ??
-      groceries(p, c, button ? "" : text, button, prior) ??
+      groceries(p, c, button ? "" : text, button, prior, c.modelForListEdits) ??
       (!button ? ride(p, c, text, card.day) : undefined) ??
       meals(p, c, card, button ? "" : text, button, prior);
   if (!intent) return;

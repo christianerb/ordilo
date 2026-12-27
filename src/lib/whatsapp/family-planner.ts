@@ -67,7 +67,7 @@ export async function familyPlannerReply(
   voice = false,
   tool?: WeekTool,
 ): Promise<Reply | undefined> {
-  if (tool && (msg.command !== "text" || msg.context)) return stale;
+  if (tool && (msg.command !== "text" || (msg.context && tool.kind !== "groceries"))) return stale;
   const button = msg.command === "button" && msg.button?.startsWith("fw:");
   const share = !tool &&
     msg.command === "text" &&
@@ -114,6 +114,8 @@ export async function familyPlannerReply(
     });
     if (error) throw new Error("Missing context");
     const prior = data ? readWeekFocus(config, job.binding, auth, data) : undefined;
+    if (tool && msg.context && (prior?.view !== "shopping" || prior.asOf !== berlinDay(new Date(job.received_at))))
+      return stale;
     if (correction && !prior?.draft) return;
     if (!tool && !button && acceptsOffer(msg.text) && !prior?.choices.some((choice) => choice.startsWith("take ")))
       return;
@@ -170,7 +172,7 @@ export async function familyPlannerReply(
     if (
       prior &&
       !same(prior, snapshot) &&
-      !tool &&
+      (!tool || !!msg.context) &&
       !lookup &&
       !(
         !msg.context &&
@@ -244,7 +246,8 @@ export async function familyPlannerReply(
     const events = calendar
       ? await schedule(db, auth.family, dataForDay, profiles)
       : { members: profiles ? await participants(db, auth.family) : [], events: [] };
-    const context = { ...events, start: card.day, today, actor: auth.actor, id: job.event_key };
+    const context = { ...events, start: card.day, today, actor: auth.actor, id: job.event_key,
+      modelForListEdits: !button && !tool && !intent };
     if (tool) intent = toolIntent(snapshot.plan, context, tool, msg.text);
     const out = converse(snapshot.plan, context, tool ? "" : msg.text, allowed, prior, choice, voice, intent, tool ? card : undefined);
     if (!out) return;

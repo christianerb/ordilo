@@ -70,7 +70,7 @@ export type LoopInput = {
   allowReminder?: boolean;
   allowCalendarProposal?: boolean;
   allowHolidayProposal?: boolean;
-  allowHousehold?: boolean;
+  allowHousehold?: boolean | "shopping";
   allowProactive?: boolean;
   reads: Record<string, ReadTool>;
 };
@@ -120,9 +120,11 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
       ...reads,
       ...(input.allowHousehold && !input.researchOnly && {
         groceries: tool({
-          description: "Shared shopping list, including implied needs, running out of something, volunteering, releasing or having bought an item. Never for private, hypothetical or negated needs. Use list for questions.",
+          description: "Shared shopping only. Read list, mine (my share), free (unclaimed), all (assignments), owner (who is getting a product), pantry (stock at home). Use add for missing supplies, claim for volunteering, release for giving up a claim and bought for completed purchases. Never change anything for questions, quotes, private, hypothetical or negated needs. A task or reminder about shopping belongs to its own tool.",
           inputSchema: groceriesInput,
         }),
+      }),
+      ...(input.allowHousehold === true && !input.researchOnly && {
         mealPlan: tool({
           description: "Use suggest for meal ideas, day or week to see existing plans, fill only to explicitly plan the whole week with saved settings. Use Abend by default. Ask if constraints are unclear.",
           inputSchema: mealInput,
@@ -203,8 +205,8 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
   const call = result.steps.at(-1)?.toolCalls[0];
   if (result.steps.some(s => s.toolCalls.length !== 1) || !call || call.invalid) throw Error("Ambiguous agent decision");
   if (input.allowHousehold && !input.researchOnly && result.steps.length === 1) {
-    switch (call.toolName) {
-      case "groceries": return { kind: "groceries", input: groceriesInput.parse(call.input) };
+    if (call.toolName === "groceries") return { kind: "groceries", input: groceriesInput.parse(call.input) };
+    if (input.allowHousehold === true) switch (call.toolName) {
       case "mealPlan": return { kind: "mealPlan", input: mealInput.parse(call.input) };
       case "partnerRequest":
         if (input.allowFamily) return { kind: "partnerRequest", input: requestInput.parse(call.input) };

@@ -54,7 +54,7 @@ export function requestHint(memory: Memory, graph: FamilyGraph, now: Date) {
 const help = "Sag mir einfach, wen ich was fragen soll. Zum Beispiel „Frag Ben, ob er Freitag Mia abholt.“";
 const stale = { text: "Diese Anfrage ist nicht verfügbar. Schreib „Familienanfragen“ für den aktuellen Stand." };
 
-export function editRequests(memory: Memory, cmd: NonNullable<ReturnType<typeof requestCommand>>, now: Date, graph?: FamilyGraph) {
+export function editRequests(memory: Memory, cmd: NonNullable<ReturnType<typeof requestCommand>>, now: Date, graph?: FamilyGraph): { text: string; next?: Memory } {
   if (!graph) return { text: "Dafür brauche ich Zugriff auf die Familienprofile." };
   const self = graph.members.filter(m => m.linked_user_id === graph.actor);
   if (self.length !== 1) return stale;
