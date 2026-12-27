@@ -65,7 +65,8 @@ export function conversationWindow(history: Exchange | undefined, revision: stri
   const latest = !history?.received || recent.at(-1)?.at === history.received;
   const previous = latest ? previousExchange(history, revision) : undefined;
   const earlier = previous ? recent.slice(0, -1) : recent;
-  return { recent, previous, earlier: earlier.length ? earlier : undefined };
+  const language = latest && (previous || recent.length) ? history?.language : undefined;
+  return { recent, previous, earlier: earlier.length ? earlier : undefined, ...(language && {language}) };
 }
 
 // Keep only previously masked user text across an intervening local profile read.
@@ -82,5 +83,9 @@ export function earlierUserTurns(history: Exchange | undefined, revision: string
   const recent = recentTurns(history, revision, received);
   const last = recent.pop();
   if (!last) return;
-  return { question: last.text, answer: "" as const, received: last.at, revision, earlierOnly: true as const, earlier: recent };
+  // A language hint belongs to the most recent eligible turn. Never borrow
+  // the language of a discarded turn or return the local lookup's answer.
+  const language = history?.received === last.at ? history.language : undefined;
+  return { question: last.text, answer: "" as const, received: last.at, revision,
+    earlierOnly: true as const, earlier: recent, ...(language && {language}) };
 }

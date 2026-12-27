@@ -30,7 +30,7 @@ it("expires each turn individually, caps history and invalidates on edits",()=>{
 
 it("excludes a future answer without dropping the latest valid turn", () => {
   const earlier = [{ text: "island", at: "2026-12-16T11:50:00Z" }];
-  const history = { question: "future", answer: "later", received: "2026-12-16T12:05:00Z", revision: null, earlier };
+  const history = { language:"ar", question: "future", answer: "later", received: "2026-12-16T12:05:00Z", revision: null, earlier };
   expect(conversationWindow(history, null, "2026-12-16T12:00:00Z"))
     .toEqual({ earlier, recent: earlier, previous: undefined });
 });
