@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { it, vi } from "vitest";
 import { z } from "zod";
 import { hideArms, reviewPage, score, type Conversation } from "@/lib/ai/evals/dialogue-blind";
+import { range } from "@/lib/ai/evals/dialogue-range";
 import { homes, scenario } from "@/lib/ai/evals/dialogue-lab";
 import { converse } from "../assistant";
 import type { Exchange } from "../contracts";
@@ -39,10 +40,13 @@ it.runIf(mode === "live" || mode === "demo")(
   "prepares a paired comparison on synthetic households only",
   async () => {
     const demo = mode === "demo";
+    const suite=z.enum(["continuity","range"]).default("continuity").parse(process.env.ORDILO_DIALOGUE_SUITE);
     const max = demo
       ? 0
       : z.coerce.number().int().min(10).max(8192).parse(process.env.ORDILO_DIALOGUE_REQUESTS);
-    const count = demo ? 2 : z.coerce.number().int().min(1).max(512).parse(process.env.ORDILO_DIALOGUE_CASES);
+    const limit = suite === "range" ? range.length : 512;
+    const count = demo ? (suite==="range"?range.length:2) :
+      z.coerce.number().int().min(1).max(limit).parse(process.env.ORDILO_DIALOGUE_CASES);
     if (!demo && (!process.env.OPENAI_API_KEY || count * 10 > max))
       throw Error("Supply a key and a sufficient explicit request cap.");
     // Avoid accidentally comparing two copies of the old implementation.
@@ -54,13 +58,18 @@ it.runIf(mode === "live" || mode === "demo")(
     vi.stubEnv("ORDILO_AGENT_WEB", "0");
     try {
       for (let i = 0; i < count; i++) {
-        const home = families[i],
-          subject = scenario(home, home.shape % 2 ? "switch" : "normal");
+        const home = families[i];
+        const control = scenario(home, home.shape % 2 ? "switch" : "normal");
+        const example = suite==="range"?range[i]:undefined;
+        const subject = example ? {
+          start:control.start, language:example.language,after:example.language,questions:example.questions,
+        } : control;
         const actor = randomUUID();
         const session: Conversation = {
           language:
             subject.language === subject.after ? subject.after : subject.language + " → " + subject.after,
           questions: subject.questions,
+          guide:example?.guide,
           baseline: [],
           candidate: [],
         };
@@ -110,7 +119,7 @@ it.runIf(mode === "live" || mode === "demo")(
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     save(dir, "review.html", reviewPage(ballot));
     save(dir, "key.json", key);
-    save(dir, "metrics.json", { demo, requests: budget.used, limit: max, clocks });
+    save(dir, "metrics.json", { demo, suite, requests: budget.used, limit: max, clocks });
     process.stdout.write("Wrote " + dir + " (" + budget.used + " requests)\n");
     if (clocks.some((t) => t.failed)) throw Error("Incomplete comparison. Check local metrics.");
   },

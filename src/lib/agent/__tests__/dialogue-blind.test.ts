@@ -74,3 +74,21 @@ describe("blind multilingual comparisons", () => {
     expect(() => score(key, [{ ...a, votes: [{ ...a.votes[0], id: crypto.randomUUID() }] }])).toThrow();
   });
 });
+
+it("pairs different open topics across the complete language sample without exposing the guides to the agent",async()=>{
+  const {range}=await import("@/lib/ai/evals/dialogue-range");
+  const {scripts}=await import("@/lib/ai/evals/dialogue-scripts");
+  expect(range.map(r=>r.language)).toEqual(scripts.map(s=>s.language));
+  expect(new Set(range.map(r=>r.questions[0])).size).toBe(32);
+  const sessions=range.map(({language,guide,questions})=>{
+    expect(questions).toHaveLength(5);
+    expect(questions.every(q=>q.trim() && !q.includes(guide))).toBe(true);
+    return {language,guide,questions,candidate:questions,baseline:questions};
+  });
+  const {key,ballot}=hideArms(sessions);
+  const page=reviewPage(ballot);
+  for(const sample of range){
+    expect(page).toContain(sample.guide.slice(0,12));
+    expect(JSON.stringify(key)).not.toContain(sample.guide);
+  }
+});
