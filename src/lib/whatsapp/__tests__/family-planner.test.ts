@@ -265,12 +265,70 @@ it("only adds to the signed current shopping card when the model receives a quot
     { ...tool, input: { ...tool.input, items: [...tool.input.items] } });
   const reply = await add();
   expect(reply?.text).toContain("Birnen");
+  expect(decode(family, { sealed, revision }).plan.manual.some(i => i.name === "Birnen")).toBe(false);
+  const oldCard = prior;
+  prior = { source: job.event_key, sealed: storeContext(cfg, job.binding, job.event_key, auth, reply!.refs!) };
+  const button = { ...msg, command: "button" as const, text: "", button: reply!.buttons![0].id };
+  expect((await turn({ ...button, button: button.button + "x" }))?.text).toContain("nicht mehr aktuell");
+  expect((await turn({...button, button: reply!.buttons![1].id}))?.text).toContain("Verworfen");
+  expect(decode(family, { sealed, revision }).plan.manual.some(i => i.name === "Birnen")).toBe(false);
+  await turn(button, digest(cfg, "inbound", "accepted"));
+  expect((await turn(button, digest(cfg, "inbound", "replay")))?.text).toContain("nicht mehr aktuell");
+  prior = oldCard;
   expect(decode(family, { sealed, revision }).plan.manual.find(i => i.name === "Birnen")?.amount).toBe(2);
   const after = sealed;
   expect((await add())?.text).toContain("nicht mehr aktuell");
   prior = null;
   expect((await add())?.text).toContain("nicht mehr aktuell");
   expect(sealed).toBe(after);
+});
+
+it.each(["claim", "bought"] as const)("binds the %s preview to the original cart and latest card", async action => {
+  vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING","0");
+  await list();
+  const original = sealed;
+  const event = digest(cfg,"inbound",action);
+  const review = await familyPlannerReply(db, cfg, {...job,event_key:event}, auth, text("Milch"), false, {
+    kind:"groceries", input:{action,items:[{name:"Milch",unit:"Stück",amount:1}]}
+  });
+  expect(review?.text).toContain("Milch");
+  expect(sealed).toBe(original);
+  prior = {source:event,sealed:storeContext(cfg,job.binding,event,auth,review!.refs!)};
+  for (const value of ["1", "1, 2"]) {
+    const result = await turn(text(value), digest(cfg, "inbound", value));
+    expect(result?.text).toContain("nummerierte Einkaufsliste");
+    expect(sealed).toBe(original);
+  }
+  const tap = {command:"button" as const, to:cfg.number, button:review!.buttons![0].id, context:"card",text:""};
+  rpc.mockResolvedValueOnce({data:prior}).mockResolvedValueOnce({data:{...prior,source:"newer"}});
+  expect((await turn(tap))?.text).toContain("nicht mehr aktuell");
+  expect((await familyPlannerReply(db,cfg,{...job,received_at:"2026-03-24T12:00:00Z"},auth,tap))?.text)
+    .toContain("nicht mehr aktuell");
+  expect(sealed).toBe(original);
+  await turn(tap,digest(cfg,"inbound","confirmed"));
+  expect(sealed).not.toBe(original);
+  expect(rpc.mock.calls.filter(([name,args])=>name==="family_week"&&args.p_sealed)).toHaveLength(2);
+});
+
+it("requires a fresh tap for a meal plan and refuses a forged command, expired offer or changed cart", async () => {
+  vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING","0");
+  const review = await familyPlannerReply(db,cfg,job,auth,text("Planifier les repas"),false,{
+    kind:"mealPlan", input:{action:"fill",day:null,slot:"Abend",minutes:null,diet:null,exclude:[],onlyStock:false}
+  });
+  expect(review?.buttons?.[0].title).toBe("Woche planen");
+  const tap = {command:"button" as const, to:cfg.number, button:review!.buttons![0].id, context:"card",text:""};
+  const refs = review!.refs!;
+  const proposed = refs.week!.proposed!;
+  const encodePreview=()=>({source:job.event_key,sealed:storeContext(cfg,job.binding,job.event_key,auth,refs)});
+  const valid=encodePreview();
+  proposed.expires = new Date(Date.now()-1000).toISOString();
+  prior=encodePreview();
+  expect((await turn(tap))?.text).toContain("nicht mehr aktuell");
+  prior=valid;
+  expect((await turn({...tap,button:"fw:0:bad"}))?.text).toContain("nicht mehr aktuell");
+  expect(sealed).toBeNull();
+  await turn(tap,digest(cfg,"inbound","confirmed"));
+  expect(decode(family,{sealed,revision}).plan.meals.length).toBeGreaterThan(0);
 });
 
 it("continues a conversation across a local list lookup without carrying tool answers or a new clock", async () => {

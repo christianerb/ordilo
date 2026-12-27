@@ -567,12 +567,13 @@ it.each(["Milch ist alle", "Beim Frühstück haben wir die letzte Milch verbrauc
       const result = await dialog(client, config, job, auth, msg);
       expect(run.mock.calls[0]?.[1].allowHousehold).toBe(true);
       expect(result?.text).toContain(meal ? "Portionen" : "Milch");
-      expect(writes.length).toBe(meal ? 0 : 1);
+      expect(writes).toHaveLength(0);
+      if (!meal) expect(result?.buttons?.[0].title).toBe("Hinzufügen");
       expect(calls()).not.toContain("wa_prepare");
       if (!meal) {
         const denied = await dialog(client, config, job, { ...auth, scopes: ["tasks.read"] }, msg);
         expect(denied?.text).toContain("Freigabe");
-        expect(writes).toHaveLength(1);
+        expect(writes).toHaveLength(0);
       }
     } finally { run.mockRestore(); }
   },
