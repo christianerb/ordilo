@@ -74,5 +74,9 @@ export function taskTools(reads: TaskReads, allowed: boolean) {
   async function dayTitles(day:string) {
     return (await dayTasks(day))?.visible.map(task=>task.title);
   }
-  return { search, current, dayTasks, dayTitles };
+  async function count(filter: TaskFilter) {
+    const page = await scan(filter, false, 300);
+    return page && { total: page.visible.length, more: page.more };
+  }
+  return { search, current, dayTasks, dayTitles, count };
 }

@@ -15,7 +15,7 @@ import type { Memory } from "./memory";
 export const privateQuery = z.strictObject({
   subject:z.enum(["self","named","child","son","daughter","previous","unclear"]),
   name:z.string().nullable(), history:z.boolean(),
-  anchor:z.string().nullable().describe("Copy a distinctive literal subject or identifier from current, or null"),
+  anchor:z.string().nullable().describe("Copy the exact distinctive identifier from current without surrounding generic object words, especially across languages. If no identifier, copy the literal subject or null."),
 });
 export type PrivateQuery = z.infer<typeof privateQuery>;
 const words=(s:string):string[]=>key(s).match(/[\p{L}\p{M}\p{N}]+/gu)??[];

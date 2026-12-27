@@ -223,7 +223,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     const text = summarizeFamily(query,current,family.graph,notes, name => {
       refs = focusFor({ kind: "family", field: "about", person: name },notes,family,contextRev(row));
     }, now);
-    const birthdayTopic = ["nextBirthday","nextBirthdayWithAge","listBirthdays","birthdaysInMonth","missingBirthdays","lastBirthdayInYear"].includes(query.query.operation);
+    const birthdayTopic = ["nextBirthdayFrom","nextBirthday","nextBirthdayWithAge","listBirthdays","birthdaysInMonth","missingBirthdays","lastBirthdayInYear"].includes(query.query.operation);
     return { private: true, conversational: true, refs: birthdayTopic ? birthdayRefs() : refs, text: text.length > 3900 ? "Bitte grenze die Frage ein." : text,
       familyRevision: family.revision, ...snapshot(row) };
   }

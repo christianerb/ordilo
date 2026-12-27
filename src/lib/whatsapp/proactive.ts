@@ -224,13 +224,32 @@ export async function handleProactiveCommand(
       ? `an (${WEEKDAY_NAMES[existing.weekly_day] ?? "Sonntag"} ${existing.weekly_time} Uhr)`
       : "aus";
     const nudges = existing?.nudges_enabled ? "an" : "aus";
+    const clock = localClock(new Date(receivedAt), existing?.timezone || "Europe/Berlin");
+    const slots: string[] = [];
+    let inWindow = false;
+    for (let offset = 0; offset <= 7 && !slots.length; offset++) {
+      const day = addDays(clock.day, offset);
+      const upcoming = (time: string) => {
+        if (offset > 0 || time.slice(0, 5) > clock.hhmm) return true;
+        if (!isTimeDue(clock.hhmm, time)) return false;
+        inWindow = true;
+        return true;
+      };
+      if (existing?.morning_enabled && existing.last_morning_day !== day && upcoming(existing.morning_time))
+        slots.push(existing.morning_time.slice(0,5) + " Uhr · Morgenbriefing");
+      if (existing?.weekly_enabled && existing.last_weekly_day !== day && (clock.weekday + offset) % 7 === existing.weekly_day && upcoming(existing.weekly_time))
+        slots.push(existing.weekly_time.slice(0,5) + " Uhr · Wochenbriefing");
+      if (slots.length) slots.sort().unshift(day.split("-").reverse().join("."));
+    }
     return {
       private: true,
+      refs: {briefingTopic:true, visible:[], more:false, filter:{match:null,from:null,through:null}},
       text: [
         "Deine automatischen Briefings",
         `• Morgenbriefing: ${morning}`,
         `• Wochenbriefing: ${weekly}`,
         `• Familienhinweise: ${nudges}`,
+        slots.length ? (inWindow ? "Versandfenster läuft: " : "Nächste Planzeit: ") + slots[0] + " um " + slots[1] : "Kein Briefing geplant.",
         "Sag mir einfach Bescheid, wenn ich eine Zeit ändern oder etwas ein- oder ausschalten soll.",
       ].join("\n"),
     };

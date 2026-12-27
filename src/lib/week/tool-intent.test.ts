@@ -83,3 +83,15 @@ it("distinguishes an absent list item from unknown pantry stock outside the cata
   expect(() => lookup("owner", "Und Saft?")).toThrow();
   expect(plan).toEqual(emptyPlan());
 });
+
+it("compares live shopping and pantry names without claiming stock is sufficient", () => {
+  const plan = emptyPlan();
+  const compare = () => toolIntent(plan,ctx,{kind:"groceries",input:{action:"compare",items:[]}},"Vergleich?");
+  expect(compare().note).toContain("Keine gleichen");
+  plan.manual.push({...item("Kaffee"),id:"cart"});
+  plan.pantry.push({...item("Kaffee"),id:"coffee"});
+  expect(compare().note).toContain("Kaffee");
+  expect(compare().cmd).toBeUndefined();
+  plan.pantry[0].expires = "2020-01-01";
+  expect(compare().note).toContain("Keine gleichen");
+});

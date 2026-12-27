@@ -75,3 +75,13 @@ it.each(["undated","dated"] as const)("keeps %s results and signed references al
   });
   expect(result).toMatchObject({kind:"answer",refs:{visible:[tasks[dueFilter === "dated" ? 1 : 0]],filter:{dueFilter}}});
 });
+
+it("counts beyond the display limit without exposing hidden tasks as positional targets", async () => {
+  const tasks = Array.from({length:12},(_,i)=>({...day[0],id:crypto.randomUUID(),title:"Private "+i}));
+  const result = await runAgentTurn({ received, text:"Anzahl?", scopes:["tasks.read"] }, {
+    plan:async()=>[{action:"list",tone:"count",match:null,title:null,from:null,through:null,due:null,clearDue:false}],
+    get:vi.fn(),list:async()=>({tasks,nextOffset:null}),
+  });
+  expect(result).toMatchObject({kind:"answer",text:expect.stringContaining("12"),refs:{visible:[],countedTasks:12}});
+  expect(JSON.stringify(result)).not.toContain("Private");
+});

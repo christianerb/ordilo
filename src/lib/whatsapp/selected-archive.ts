@@ -253,13 +253,19 @@ function relevantPassages(body: string, query: string, terms: string[]) {
   return lines.filter((_, index) => selected.has(index)).map(line => line.text);
 }
 
+// Upload previews are for topic identification. Suppress numeric identifiers
+// even when OCR omitted their label, including four-digit access values.
+function previewField(value: string) {
+  return mask(value).replace(/\p{Nd}{4,}/gu, "[Zahl]");
+}
+
 export async function latestFamilyDocument(client: Client, job: Job, owner: Owner, includeSummary = false) {
   const [doc] = await eligibleRows(client, job, owner, undefined, includeSummary ? "summary" : "metadata");
   if (!doc || !("created_at" in doc)) return { document: null };
   return { document: {
     uploadedAt: doc.created_at,
-    ...(includeSummary && "summary" in doc ? { summary: typeof doc.summary === "string" ? mask(doc.summary).slice(0, 260) : null } : {}),
-    title: mask(doc.title ?? "Dokument").slice(0, 120),
+    ...(includeSummary && "summary" in doc ? { summary: typeof doc.summary === "string" ? previewField(doc.summary).slice(0, 260) : null } : {}),
+    title: previewField(doc.title ?? "Dokument").slice(0, 120),
   } };
 }
 

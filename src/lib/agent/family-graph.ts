@@ -40,7 +40,7 @@ export function profileQuestion(text: string) {
   if (compare) return { type: "compare", names: compare.slice(1) } as const;
 }
 
-export function profileAnswer(graph: FamilyGraph, query: NonNullable<ReturnType<typeof profileQuestion>> | { type: "oldest" } | { type: "nextWithAge" }, now: Date) {
+export function profileAnswer(graph: FamilyGraph, query: NonNullable<ReturnType<typeof profileQuestion>> | { type: "oldest" } | { type: "nextWithAge" }, now: Date, observed = now) {
   const { members } = graph;
   if (!members.length) return "Ich finde hier noch keine Familienprofile.";
   if (query.type === "list") return "In euren Familienprofilen finde ich " + members.map(m => m.name).join(", ") + ".";
@@ -72,11 +72,15 @@ export function profileAnswer(graph: FamilyGraph, query: NonNullable<ReturnType<
     return "Am " + (youngest ? "jüngsten" : "ältesten") + " in euren Profilen " +
       (names.length === 1 ? "ist " : "sind ") + names.join(" und ") + ".";
   }
-  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(now);
-  const upcoming = dated.filter(m => m.iso <= today).map(m => {
-    let year = Number(today.slice(0,4));
+  const berlin = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" });
+  const today = berlin.format(now);
+  const knownBy = berlin.format(observed);
+  const upcoming = dated.filter(m => m.iso <= knownBy).flatMap(m => {
+    let year = Math.max(Number(today.slice(0,4)), Number(m.iso.slice(0,4)));
     const suffix = m.iso.slice(4);
-    while (String(year) + suffix < today || (suffix === "-02-29" && new Date(Date.UTC(year,1,29)).getUTCDate() !== 29)) year++;
+    if (year === Number(today.slice(0,4)) && suffix < today.slice(4)) year++;
+    while (year <= 9999 && suffix === "-02-29" && new Date(Date.UTC(year,1,29)).getUTCDate() !== 29) year++;
+    if (year > 9999) return [];
     return { name: m.name, iso: year + suffix, age: year - Number(m.iso.slice(0,4)) };
   }).sort((a,b) => a.iso.localeCompare(b.iso));
   if (!upcoming.length) return missing;
