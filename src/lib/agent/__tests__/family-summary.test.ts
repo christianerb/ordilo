@@ -89,3 +89,14 @@ it("retains a subject for a follow-up only after a unique age comparison", () =>
     summarizeFamily(request,text,graph,notes, name => subjects.push(name));
   expect(subjects).toEqual(["Sam"]);
 });
+
+it("counts and ranks only confirmed relatives, preserving gaps and ties", () => {
+  const query = { operation: "oldestRelative", relative: "children" } as const;
+  const other = { ...graph.members[1], name: "Rio", id: "r" };
+  const family = { ...graph, members: [...graph.members, other], edges: [...graph.edges, { ...graph.edges[0], member_id: "r" }] };
+  expect(ask(query, "", family)).toContain("Paz und Rio");
+  other.birthdate = "2010-03-01";
+  expect(ask(query, "", family)).toMatch(/2 Personen.*Paz/);
+  expect(ask({ ...query, operation: "youngestRelative" }, "", family)).toContain("Rio");
+  expect(ask(query, "", { ...family, members: [...graph.members, { ...other, birthdate: null }] })).toContain("fehlen");
+});

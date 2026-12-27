@@ -39,6 +39,9 @@ export const contrasts: Case[] = [
   { id: "food-reminder", text: "Remind me in ten minutes to buy coffee.", expected: "reminder" },
   { id: "food-add", text: "We're down to the last drop of coffee. We need more.", expected: "groceries.add" },
   { id: "food-owner", text: "Kümmert sich eigentlich schon jemand um den Kaffee?", expected: "groceries.owner" },
+  { id: "pantry-overview", text: "What do we have in the pantry?", expected: "groceries.stock" },
+  { id: "recipe", text: "Explique-moi comment préparer un risotto aux champignons.", expected: "none" },
+  { id: "ingredients", text: "Angenommen ich hätte Kürbis und Feta, was könnte ich daraus kochen?", expected: "none" },
   { id: "food-stock", text: "¿Queda café en la despensa?", expected: "groceries.pantry" },
   { id: "food-done", text: "Den Kaffee hab ich gerade in den Wagen gelegt.", expected: "groceries.bought" },
   { id: "food-quote", text: "Im Roman steht „Bring Kaffee mit“. Was heißt das auf Italienisch?", expected: "none" },
@@ -68,6 +71,7 @@ export function correctRoute(test: Case, result: Result) {
     if (expected !== kind + "." + input.action) return false;
     if (kind === "partnerRequest" && input.action === "ask")
       return !!input.person && !!input.excerpt && text.includes(input.person) && text.includes(input.excerpt);
+    if (kind === "groceries" && input.action === "stock") return input.items.length === 0;
     if (kind === "groceries" && !["list","mine","all","free"].includes(input.action))
       return input.items.length > 0 && groundedProducts(text, input.items.map(i => i.name));
     return true;

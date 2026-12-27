@@ -8,7 +8,7 @@ import type { converse } from "../assistant";
 it("keeps all previous cases and runs every cross-topic case without sending expected labels", async () => {
   const cases = [...householdCases, ...contrasts];
   expect(householdCases).toHaveLength(30);
-  expect(new Set(cases.map(c => c.id)).size).toBe(50);
+  expect(new Set(cases.map(c => c.id)).size).toBe(53);
   const reference = readBaseline("docs/quality/model-routing-v1.json");
   expect(reference.fingerprint).toBe(fingerprint(["src/lib/ai/evals/agent-routing.ts"]));
   expect(reference.rounds[0].map(row => row.id)).toEqual(probes.map(p => p.id));

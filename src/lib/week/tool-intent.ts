@@ -27,6 +27,7 @@ export function toolIntent(p: Planner, c: Context, tool: WeekTool, current: stri
     return { view: action === "day" ? "day" : "meals", cmd: action === "fill" ? { type: "fill" } : undefined };
   }
   const { action, items } = tool.input;
+  if (action === "stock") return { view: "stock" };
   if (action === "list") return { view: "shopping" };
   if (action === "mine" || action === "free" || action === "all")
     return shoppingAnswer(p, c, { kind: action }) ?? { view: "shopping" };

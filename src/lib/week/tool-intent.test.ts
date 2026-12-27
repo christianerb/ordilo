@@ -65,3 +65,11 @@ it("shares claim conflicts and alternative offers with the existing shopping flo
   }
   expect(p).toEqual(snapshot);
 });
+
+it("opens the whole pantry without a product or a shopping mutation", () => {
+  const plan = emptyPlan();
+  plan.pantry.push({ ...item("Kiwi"), id: "kiwi" });
+  const result = toolIntent(plan, ctx, { kind: "groceries", input: { action: "stock", items: [] } }, "What's in the cupboard?");
+  expect(result).toEqual({ view: "stock" });
+  expect(toolIntent(plan, ctx, { kind: "groceries", input: { action: "list", items: [] } }, "Einkauf?")).toEqual({ view: "shopping" });
+});
