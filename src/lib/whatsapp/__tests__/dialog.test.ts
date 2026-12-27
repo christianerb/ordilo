@@ -743,3 +743,40 @@ it("checks both sources on a combined unlinked letter and calendar question", as
     expect(result).toMatchObject({calendarRead:true,fileSearch:true,refs:{exchange:{answer:"",calendarDay:"2027-02-04"}}});
   } finally { lookup.mockRestore(); search.mockRestore(); run.mockRestore(); }
 });
+
+it("continues an encrypted calendar preview across a natural language title change", async () => {
+  enableConversationPilot();
+  const loop = await import("@/lib/agent/loop");
+  const run = vi.spyOn(loop, "runLoop").mockResolvedValueOnce({
+    kind: "calendarProposal", proposal: { action: "create", title: "Bouldern zu Milas Geburtstag",
+      day: "2027-04-12", start: "11:30", end: null, repeat: null, newDay: null },
+  }).mockResolvedValueOnce({
+    kind: "calendarRevision", patch: { title: "Geburtstagsbouldern", day: null, start: null, end: null },
+  });
+  const rpcImpl = rpc.getMockImplementation()!;
+  let cipher: string;
+  let sealed: string | undefined;
+  rpc.mockImplementation((name, args) => {
+    if (name === "wa_agent_context" && sealed) return { data: { source: job.event_key, sealed } };
+    if (name !== "wa_calendar") return rpcImpl(name, args);
+    if (args.operation === "followup") return { data: JSON.stringify({ source: job.event_key, cipher }) };
+    cipher = args.cipher;
+    return { data: "prepared" };
+  });
+  try {
+    const initial = await text("Ich glaube 11:30 bouldern");
+    expect(initial?.text).toContain("Bouldern zu Milas Geburtstag");
+    sealed = storeContext(config, job.binding, job.event_key, auth, initial!.refs!);
+    const next = { ...job, id: 2, event_key: digest(config, "inbound", "next") };
+    const result = await dialog(client, config, next, auth, {
+      command: "text", to: config.number, text: "Nenn es einfach Geburtstagsbouldern",
+    });
+    expect(JSON.parse(run.mock.calls[1][1].message).calendarDraft).toMatchObject({
+      title: "Bouldern zu Milas Geburtstag", day: "2027-04-12", start: "11:30", end: "12:30",
+    });
+    expect(result?.text).toContain("„Geburtstagsbouldern“ am 12.04.2027 von 11:30 bis 12:30 Uhr");
+    expect(result?.buttons?.[0].id).not.toEqual(initial?.buttons?.[0].id);
+    expect(rpc.mock.calls.filter(([name]) => name === "wa_calendar").map(([, args]) => args.operation))
+      .toEqual(["prepare", "followup", "revise"]);
+  } finally { run.mockRestore(); }
+});

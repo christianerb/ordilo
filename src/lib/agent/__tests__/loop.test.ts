@@ -335,3 +335,16 @@ it("checks reminder status only with a direct read capability", async () => {
   await expect(decide(new MockLanguageModelV3({doGenerate:[status]}),enabled,new AbortController().signal))
     .resolves.toEqual({kind:"reminderStatus"});
 });
+
+it("only accepts field corrections for a live preview, never a target or execution", async () => {
+  const patch = { title: "Geburtstagsbouldern", start: null, end: null, day: null };
+  const revise = (flags = {}, changes = {}, prior = false) => decide(
+    new MockLanguageModelV3({ doGenerate: [...(prior ? [call("count")] : []), call("calendarRevision", { ...patch, ...changes })] }),
+    { ...input, allowCalendarProposal: true, allowCalendarRevision: true, ...flags }, new AbortController().signal);
+  await expect(revise()).resolves.toEqual({ kind: "calendarRevision", patch });
+  for (const flags of [{ allowCalendarRevision: false }, { allowCalendarProposal: false }, { researchOnly: true }])
+    await expect(revise(flags)).rejects.toThrow();
+  for (const invalid of [{ title: null }, { end: "27:30" }, { id: crypto.randomUUID() }, { action: "delete" }])
+    await expect(revise({}, invalid)).rejects.toThrow();
+  await expect(revise({}, {}, true)).rejects.toThrow();
+});

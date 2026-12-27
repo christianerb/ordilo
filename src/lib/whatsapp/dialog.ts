@@ -419,7 +419,10 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     const lastWeek = canUseList && history?.data && !context
       ? readWeekFocus(config, job.binding, auth, history.data) : undefined;
     const shoppingCard = lastWeek?.view === "shopping" && lastWeek.asOf === berlinDay(new Date(job.received_at));
-    if (chat && (!msg.context || context?.exchange || focus || quotedPlan || shoppingCard)) {
+    const canProposeCalendar = calendarWrites(job.binding, msg.to, auth.scopes) &&
+      !job.research_parent && !msg.part && !msg.afterFile;
+    const editingCalendar = context?.calendarDraft && canProposeCalendar && !msg.forwarded && !msg.run;
+    if (chat && (!msg.context || context?.exchange || focus || quotedPlan || shoppingCard || editingCalendar)) {
       try {
         const { converse } = await import("@/lib/agent/assistant");
         const currentProfile = profile ?? await memoryStore(client, config, job, auth).profile(quotedPlan ? msg.text : undefined);
@@ -438,6 +441,10 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         }
         const focusMatch = focus?.memory === currentProfile.contextRevision;
         const aggregateReads = canUseList && !msg.context && auth.scopes.includes("tasks.read");
+        const pending = editingCalendar
+          ? await (await import("./calendar-actions")).pendingCalendar(client, config, job, msg, history?.data?.source)
+          : undefined;
+        if (editingCalendar && msg.context && !pending) return stale;
         const answer = await converse({
           requestCounts: aggregateReads && profilesAllowed(job.binding, msg.to)
             ? () => memoryStore(client,config,job,auth).requestCounts(msg.to) : undefined,
@@ -461,7 +468,8 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           previousPastimeIdea:!!context?.suggestedPastime && !!focus && !msg.context && focusMatch,
           allowPastime:currentProfile.hasPastime && !msg.context && !msg.voice && !msg.part &&
             learningFeatureEnabled(job.binding) && !job.research_parent && !msg.afterFile,
-          allowCalendarProposal: calendarWrites(job.binding, msg.to, auth.scopes) && !job.research_parent && !msg.part && !msg.afterFile,
+          allowCalendarProposal: canProposeCalendar,
+          calendarDraft: pending?.command,
           allowProactive: proactiveFeatureEnabled(job.binding) && !job.research_parent && !msg.part && !msg.afterFile && !msg.context,
           allowFamilyDetails:currentProfile.hasDetails,
           allowFamilySource:!!focus?.evidence && focusMatch,
@@ -547,6 +555,11 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         }
         if (answer?.holidayOffer) {
           return await holidays(client, config, { ...job, binding: job.binding }, auth, msg, answer.holidayOffer) ?? stale;
+        }
+        if (answer?.calendarRevision) {
+          if (!pending) return stale;
+          const { reviseCalendar } = await import("./calendar-actions");
+          return reviseCalendar(client, config, job, auth.family, pending, answer.calendarRevision);
         }
         if (answer?.calendarOffer) {
           if (!calendarWrites(job.binding, msg.to, auth.scopes)) return stale;

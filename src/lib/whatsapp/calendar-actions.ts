@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { calendarFollowUp, type CalendarChange } from "./calendar-followup";
 import { calendarPrefix } from "./permissions";
 import { checkSlot } from "@/lib/agent/availability";
 import { berlinDay } from "@/lib/berlin-date";
@@ -17,7 +18,7 @@ const existing = event.extend({ id: z.uuid(), responsibleMemberId: z.uuid().null
 const draft = event.extend({
   action: z.enum(["create", "move", "delete"]), repeat: z.enum(repeats),
   id: z.uuid().optional(), oldDay: z.iso.date().optional(), oldStart: z.string().optional(), oldEnd: z.string().optional(),
-  responsibleMemberId: z.uuid().optional(),
+  responsibleMemberId: z.uuid().optional(), responsibleName: z.string().trim().optional(),
 });
 type Job = { id: number; lease: string; event_key: string; received_at: string };
 
@@ -125,18 +126,30 @@ export async function proposeCalendarAction(
     end,
     repeat,
     ...(responsibleMemberId ? { responsibleMemberId } : {}),
+    ...(action === "create" && input.responsibleName ? { responsibleName: input.responsibleName } : {}),
     ...(previous && { id: previous.id, oldDay: day, oldStart: previous.start, oldEnd: previous.end }),
   });
   if (!parsed.success || end <= start) return calendarReply(helpText);
-  const command = parsed.data;
-  const when = label(command.day) + " von " + start + " bis " + end + " Uhr";
-  const ownerNote = action === "create" && input.responsibleName ? " (zuständig: " + input.responsibleName.trim() + ")" : "";
+  return previewCalendar(client, config, job, family, parsed.data);
+}
+
+type Draft = z.infer<typeof draft>;
+type Reference = { source_key: string; reply_to?: string };
+type Pending = { ref: Reference; command: Draft };
+
+async function previewCalendar(
+  client: ReturnType<typeof createClient>, config: Config, job: Job, family: string,
+  command: Draft, ref?: Reference,
+): Promise<Reply> {
+  const { action, day, start, end } = command;
+  const when = label(day) + " von " + start + " bis " + end + " Uhr";
+  const ownerNote = action === "create" && command.responsibleName ? " (zuständig: " + command.responsibleName + ")" : "";
   const change = action === "move"
-    ? "vom " + label(day) + " (" + previous!.start + "–" + previous!.end + " Uhr) auf den " + when + " verschieben"
+    ? "vom " + label(command.oldDay!) + " (" + command.oldStart + "–" + command.oldEnd + " Uhr) auf den " + when + " verschieben"
     : "am " + when + (command.repeat !== "none" ? ", " + rhythms[command.repeat] : "") + ownerNote + (action === "delete" ? " löschen" : " eintragen");
-  const cipher = seal(config, "calendar:" + job.event_key, command);
-  if (await calendarRpc(client, job, "prepare", { cipher }) !== "prepared") return calendarReply(stale);
   const warning = action === "delete" ? "" : await checkSlot(client, family, command);
+  const cipher = seal(config, "calendar:" + job.event_key, command);
+  if (await calendarRpc(client, job, ref ? "revise" : "prepare", { ...ref, cipher }) !== "prepared") return calendarReply(stale);
   const scope = command.repeat === "none" ? "" : "Ich prüfe nur den ersten Termin der Serie. ";
   const button = (op: string, btnTitle: string) => ({
     title: btnTitle,
@@ -144,12 +157,45 @@ export async function proposeCalendarAction(
   });
   return {
     ...calendarReply(scope + warning + "Soll ich „" + command.title + "“ " + change + "?"),
+    refs: action === "delete" ? undefined : {
+      calendarDraft: true, visible: [], more: false, filter: { match: null, from: null, through: null },
+    },
     expires: new Date(Date.parse(job.received_at) + 900000).toISOString(),
     buttons: [
       button("apply", action === "delete" ? "Löschen" : action === "move" ? "Verschieben" : "Eintragen"),
       button("cancel", "Abbrechen"),
     ],
   };
+}
+
+// Keep IDs, the old event snapshot and the signed button reference server-side.
+export async function pendingCalendar(
+  client: ReturnType<typeof createClient>, config: Config, job: Job, msg: Inbound, source?: string,
+): Promise<Pending | undefined> {
+  if (msg.command !== "text" || msg.part || msg.afterFile || msg.forwarded || msg.run) return;
+  const reply_to = msg.context ? digest(config, "sent", msg.context) : undefined;
+  const value = await calendarRpc(client, job, "followup", { source_key: source, reply_to });
+  if (!value) return;
+  const saved = z.object({ source: z.string(), cipher: z.string() }).parse(JSON.parse(value));
+  const command = draft.parse(open(config, "calendar:" + saved.source, saved.cipher));
+  if (command.action === "delete") return;
+  return { ref: { source_key: saved.source, reply_to }, command };
+}
+
+export async function reviseCalendar(
+  client: ReturnType<typeof createClient>, config: Config, job: Job, family: string,
+  pending: Pending, patch: CalendarChange,
+): Promise<Reply> {
+  const { command, ref } = pending;
+  if (command.action === "delete" || (command.action === "move" && patch.title && patch.title !== command.title))
+    return calendarReply("Beim Verschieben kann ich nur Datum und Uhrzeit ändern.");
+  const next = draft.safeParse({
+    ...command, title: patch.title ?? command.title, day: patch.day ?? command.day,
+    start: patch.start ?? command.start, end: patch.end ?? command.end,
+  });
+  if (!next.success || next.data.end <= next.data.start)
+    return calendarReply("Welche Uhrzeiten meinst du für „" + command.title + "“? Antworte bitte direkt auf den Vorschlag mit Start und Ende, zum Beispiel „von 11:30 bis 14:30 Uhr“.");
+  return previewCalendar(client, config, job, family, next.data, ref);
 }
 
 export async function calendarAction(client: ReturnType<typeof createClient>, config: Config, job: Job, msg: Inbound, family: string): Promise<Reply | undefined> {
@@ -166,7 +212,15 @@ export async function calendarAction(client: ReturnType<typeof createClient>, co
   }
   if (msg.command !== "text" || msg.part || msg.afterFile) return;
   const prefix = calendarPrefix.exec(msg.text);
-  if (!prefix) return;
+  if (!prefix) {
+    const followUp = calendarFollowUp(msg.text, job.received_at);
+    if (!followUp) return;
+    const pending = await pendingCalendar(client, config, job, msg);
+    if (!pending) return;
+    const patch = followUp(pending.command);
+    if (patch) return reviseCalendar(client, config, job, family, pending, patch);
+    return;
+  }
   const verb = prefix[1];
   const dateToken = "heute|morgen|übermorgen|\\d{1,2}\\.\\d{1,2}\\.\\d{4}|\\d{1,2}\\.\\d{1,2}\\.";
   const pattern = new RegExp(
