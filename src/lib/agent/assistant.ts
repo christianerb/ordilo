@@ -298,7 +298,10 @@ export async function converse(input: Input) {
   const hasSubject = !!(input.allowFamily && input.allowFamilyFollowUp && !input.researchOnly);
   const allowPastime = !!(input.allowFamily && input.allowPastime && revision &&
     !input.previousPastimeIdea && !input.isolated && !input.researchOnly);
-  const timing = !input.researchOnly && !input.isolated && travelTime(text, previous && !prior ? recent : [], received);
+  // A local sentence match cannot see the requested answer language,
+  // user corrections or a reference to a different subject.
+  const timing = process.env.ORDILO_SEMANTIC_TURNS === "0" && !input.researchOnly && !input.isolated &&
+    travelTime(text, previous && !prior ? recent : [], received);
   const draft = input.allowCalendarProposal && !input.isolated && !input.researchOnly ? input.calendarDraft : undefined;
   const calendarDraft = draft && {
     action: draft.action, title: masked(draft.title), day: draft.day, start: draft.start, end: draft.end,
