@@ -624,6 +624,10 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           return previewRequest(client, config, job, auth, msg, person, excerpt);
         }
         if (answer?.proactiveCommand) {
+          if (answer.proactiveCommand.kind !== "status") {
+            const { proposeSchedule } = await import("./preferences");
+            return proposeSchedule(client, config, job, auth, msg, answer.proactiveCommand);
+          }
           const { handleProactiveCommand } = await import("./proactive");
           return handleProactiveCommand(client, config, job.binding, msg.to, job.received_at, answer.proactiveCommand);
         }

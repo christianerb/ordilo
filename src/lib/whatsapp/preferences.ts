@@ -1,6 +1,9 @@
 import "server-only";
 
-import { conversationalPilot } from "@/lib/agent/capabilities";
+import type { z } from "zod";
+import { scheduleSnapshot, pendingPreference } from "@/lib/agent/contracts";
+import type { ProactiveCommand } from "./proactive";
+import { conversationalPilot, proactiveFeatureEnabled } from "@/lib/agent/capabilities";
 
 import {
   activeEpisodes,
@@ -18,7 +21,7 @@ import type { Inbound, Reply } from "./messages";
 type Client = ReturnType<typeof createClient>;
 type Job = { id: number; lease: string; binding: string; event_key: string; received_at: string };
 type Auth = { actor: string; family: string; scopes: string[] };
-type Action = import("@/lib/agent/episodes").EpisodeChange;
+type Action = z.infer<typeof pendingPreference>["action"];
 const message = (text: string): Reply => ({ private: true, personalLookup: true, text });
 const stale = message("Diese Auswahl ist nicht mehr aktuell. Ich habe nichts geändert.");
 const token = (config: Config, event: string, yes: boolean) =>
@@ -80,7 +83,7 @@ function preview(
       visible: [],
       more: false,
       filter: { match: null, from: null, through: null },
-      preference: { action, expires },
+      preference: pendingPreference.parse({ action, expires }),
     },
   };
 }
@@ -110,7 +113,9 @@ export async function timeline(
   let dates: Intl.DateTimeFormat;
   try {
     dates = new Intl.DateTimeFormat(request.language, { dateStyle: "medium", timeZone: "Europe/Berlin" });
-  } catch { return stale; }
+  } catch {
+    return stale;
+  }
   const day = (at: string) => dates.format(new Date(at));
   const line = (e: Episode) =>
     l[e.category] +
@@ -128,7 +133,9 @@ export async function timeline(
     ...message(text),
     conversational: true,
     memoryRevision: data.revision ?? undefined,
-    expires: new Date(Math.min(Date.now() + 180000, ...current.map(entry => Date.parse(entry.expires)))).toISOString(),
+    expires: new Date(
+      Math.min(Date.now() + 180000, ...current.map((entry) => Date.parse(entry.expires))),
+    ).toISOString(),
   });
   if (request.action === "list" && (request.text || request.days || request.anchor)) return stale;
   if (request.action === "list")
@@ -177,7 +184,21 @@ export async function decidePreference(
   if (!equals(msg.button, token(config, quoted.data.source, true))) return stale;
   const { action } = pending;
   const { data, error } = await client.rpc("wa_memory_read", lease);
-  if (error || !data || (action.next && action.next.source !== quoted.data.source)) return stale;
+  if (error || !data) return stale;
+  if (action.kind !== "episode") {
+    if (!proactiveFeatureEnabled(job.binding)) return stale;
+    const { handleProactiveCommand } = await import("./proactive");
+    return handleProactiveCommand(
+      client,
+      config,
+      job.binding,
+      msg.to,
+      job.received_at,
+      action,
+      action.expected,
+    );
+  }
+  if (action.next && action.next.source !== quoted.data.source) return stale;
   const key = memoryKey(job.binding, auth);
   const personal = decodePersonalBlob(config, key, data.sealed);
   const episodes = applyEpisode(action, personal?.episodes ?? [], data.revision ?? null, new Date());
@@ -200,4 +221,72 @@ export async function decidePreference(
   });
   if (saved.error) throw Error("Timeline checkpoint unavailable");
   return saved.data ? null : stale;
+}
+
+export async function proposeSchedule(
+  client: Client,
+  config: Config,
+  job: Job,
+  auth: Auth,
+  msg: Inbound,
+  cmd: Exclude<ProactiveCommand, { kind: "status" }>,
+): Promise<Reply> {
+  if (
+    !allowed(job, auth, msg) ||
+    !auth.scopes.includes("tasks.propose") ||
+    !proactiveFeatureEnabled(job.binding) ||
+    msg.context ||
+    msg.command !== "text" ||
+    !msg.messageId
+  )
+    return stale;
+  const consent = await client.rpc("wa_memory_read", { job: job.id, claim: job.lease });
+  if (consent.error || !consent.data) return stale;
+  const { data, error } = await client
+    .from("wa_proactive_schedules")
+    .select("morning_enabled,morning_time,weekly_enabled,weekly_time,weekly_day,nudges_enabled,timezone")
+    .eq("binding", job.binding)
+    .maybeSingle();
+  if (error) return stale;
+  const expected = scheduleSnapshot.nullable().parse(data);
+  const action =
+    cmd.kind === "weekly"
+      ? {
+          ...cmd,
+          time: cmd.time ?? data?.weekly_time ?? "18:00",
+          day: cmd.day ?? data?.weekly_day ?? 0,
+          expected,
+        }
+      : cmd.kind === "morning"
+        ? { ...cmd, time: cmd.time ?? data?.morning_time ?? "07:30", expected }
+        : { ...cmd, expected };
+  const timezone = expected?.timezone ?? "Europe/Berlin";
+  const when =
+    action.kind === "weekly"
+      ? new Intl.DateTimeFormat("de", { weekday: "long", timeZone: "UTC" }).format(
+          Date.UTC(2026, 0, 4 + action.day),
+        ) +
+        " um " +
+        action.time +
+        " Uhr (" +
+        timezone +
+        ")"
+      : action.kind === "morning"
+        ? "jeden Morgen um " + action.time + " Uhr (" + timezone + ")"
+        : "bei Familienanfragen und höchstens einmal am Tag bei offenen Aufgaben oder Terminkonflikten";
+  const what =
+    action.kind === "weekly"
+      ? "den Wochenüberblick"
+      : action.kind === "morning"
+        ? "das Morgenbriefing"
+        : "die Familienhinweise";
+  const review = preview(
+    config,
+    job,
+    action,
+    cmd.enabled ? "Soll ich dir " + what + " " + when + " schicken?" : "Soll ich " + what + " ausschalten?",
+    cmd.enabled ? "Einschalten" : "Ausschalten",
+    "So lassen",
+  );
+  return { ...review, memoryRevision: consent.data.revision ?? undefined };
 }

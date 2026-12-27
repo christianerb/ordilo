@@ -2,6 +2,22 @@ import {episodeChange} from "./episodes";
 import { z } from "zod";
 import { externalTaskWriteSchema, taskSummarySchema } from "@ordilo/action-contract";
 
+const wallClock = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/u);
+const weekday = z.number().int().min(0).max(6);
+export const scheduleSnapshot = z.strictObject({
+  morning_enabled:z.boolean(),morning_time:wallClock,weekly_enabled:z.boolean(),
+  weekly_day:weekday,weekly_time:wallClock,nudges_enabled:z.boolean(),timezone:z.string().min(1).max(64),
+});
+export const pendingPreference = z.strictObject({
+  expires:z.iso.datetime(),
+  action:z.discriminatedUnion("kind",[
+    episodeChange,
+    z.strictObject({kind:z.literal("morning"),enabled:z.boolean(),time:wallClock,expected:scheduleSnapshot.nullable()}),
+    z.strictObject({kind:z.literal("weekly"),enabled:z.boolean(),time:wallClock,day:weekday,expected:scheduleSnapshot.nullable()}),
+    z.strictObject({kind:z.literal("nudges"),enabled:z.boolean(),expected:scheduleSnapshot.nullable()}),
+  ])
+});
+
 export const taskIntent = z.strictObject({
   action: z.enum(["list", "create", "update", "complete", "clarify"]),
   match: z.string().nullable(), title: z.string().nullable(),
@@ -39,7 +55,7 @@ export const references = z.strictObject({
   countedTasks: z.number().int().min(0).max(300).optional(),
   briefingTopic: z.literal(true).optional(),
   birthdayTopic: z.literal(true).optional(),
-  preference:z.strictObject({expires:z.iso.datetime(),action:episodeChange}).optional(),
+  preference:pendingPreference.optional(),
   spokenRequest: z.strictObject({
     graph: z.string().length(64), memory: z.uuid().nullable(),
     member: z.uuid(), actor: z.uuid(), name: z.string().max(70), text: z.string().max(160), expires: z.iso.datetime(),
