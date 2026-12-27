@@ -120,13 +120,13 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
       ...reads,
       ...(input.allowHousehold && !input.researchOnly && {
         groceries: tool({
-          description: "Shared shopping only. Read list, mine (my share), free (unclaimed), all (assignments), owner (who is getting a product), stock (all supplies at home, no items), pantry (stock of one specific item at home). Use add for missing supplies, claim for volunteering, release for giving up a claim and bought for completed purchases. Never change anything for questions, quotes, private, hypothetical or negated needs. A task or reminder about shopping belongs to its own tool.",
+          description: "Shared shopping only. Read list, mine (my share), free (unclaimed), all (assignments), owner (whether a product is on the shopping list and who is getting it), stock (all supplies at home, no items), pantry (stock of one specific item at home). Use add for missing supplies, claim for volunteering, release for giving up a claim and bought for completed purchases. Never change anything for questions, quotes, private, hypothetical or negated needs. A task or reminder about shopping belongs to its own tool.",
           inputSchema: groceriesInput,
         }),
       }),
       ...(input.allowHousehold === true && !input.researchOnly && {
         mealPlan: tool({
-          description: "Use suggest for open-ended ideas from the saved recipe catalog or recorded pantry only. It cannot provide cooking instructions or require specific ingredients. Use finish for recipes, substitutions and cooking with ingredients supplied in conversation., day or week to see existing plans, fill only to explicitly plan the whole week with saved settings. Use Abend by default. Ask if constraints are unclear.",
+          description: "Use suggest for open-ended ideas from the saved recipe catalog or recorded pantry only. It cannot provide cooking instructions or require specific ingredients. Use finish for recipes, substitutions and cooking with ingredients supplied in conversation. Use day or week to see existing plans, fill only to explicitly plan the whole week with saved settings. Use Abend by default. Ask if constraints are unclear.",
           inputSchema: mealInput,
         }),
         ...(input.allowFamily && {
