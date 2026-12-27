@@ -35,6 +35,7 @@ let plannedRead = false;
 let eligibleFact = false;
 let conversationalStep: "offer" | "accept" | undefined;
 let weekCall: [string, object] | undefined;
+let taskPlan: { title: string; due: string } | undefined;
 let followUp = false;
 let recallTool:"memorySource"|"personalDetail"|undefined;
 const householdChecks:string[]=[];
@@ -98,7 +99,7 @@ vi.mock("@/lib/analytics/api-usage", () => ({
     if (request.text?.format?.name === "conversation_turn") {
       const answer = eligibleFact
         ? {language:"de",mode:"talk",stance:"statement",certainty:"clear",retention:"eligible",reply:"Danke für die Info!"}
-        : {language:"de",mode:conversationalStep??"propose",stance:"request",certainty:"clear",
+        : {language:"de",mode:taskPlan ? "tasks" : conversationalStep??"propose",stance:"request",certainty:"clear",
         retention:"conversation",reply:conversationalStep==="offer"?"Soll ich dir eine Sache von der Liste für heute raussuchen?":null};
       return Response.json({object:"response",status:"completed",output:[{type:"message",
         content:[{type:"output_text",text:JSON.stringify(answer)}]}]});
@@ -195,7 +196,10 @@ vi.mock("@/lib/analytics/api-usage", () => ({
       expect(JSON.parse(message.previous)).toEqual(complete);
       requests = [{ ...complete, from: "2027-01-04", through: "2027-01-04" }];
     }
-    if (request.text.format.name === "ordilo_plan") {
+    if (request.text.format.name === "ordilo_plan" && taskPlan) {
+      requests = [{ ...first, ...taskPlan, purpose:"task", tone:"compact", position:null, inherit:false,
+        assignee:null, ownership:null, dueFilter:null }];
+    } else if (request.text.format.name === "ordilo_plan") {
       expect(request.input).not.toContain("TÜV");
       const revision = message.text === "Nee, lieber Montag.";
       if (revision) expect(message.pendingCount).toBeGreaterThan(0);
@@ -1157,7 +1161,8 @@ async function runSigned(benchmark: boolean | "preferences", rounds: Sample[][] 
     expect(replies.at(-1)?.text?.body).toContain("Mitdenken aus");
     const slotDay=berlinDay(new Date(nextBerlinMidnight(Date.now())));
     await session.from("tasks").update({title:"Privater Titel um 15 Uhr",due_date:slotDay}).eq("id",task.data.id).throwOnError();
-    await ask("Aufgabe für morgen, das Paket holen.");
+    taskPlan={title:"das Paket holen",due:slotDay};
+    try { await ask("Aufgabe für morgen, das Paket holen."); } finally { taskPlan=undefined; }
     const original = replies.length;
     await ask("15 Uhr", "sent-" + original);
     expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("Paket holen um 15 Uhr");
@@ -1195,7 +1200,8 @@ async function runSigned(benchmark: boolean | "preferences", rounds: Sample[][] 
     await ask("Wo waren wir bei Klassenfahrt?");
     expect(replies.at(-1)?.text?.body).toContain("keinen Stand");
     transcript = "Kannst du eine Aufgabe für mich einstellen, dass ich Hanna heute um 15 Uhr hole?";
-    await send({ type: "audio", audio });
+    taskPlan={title:"Hanna um 15 Uhr holen",due:berlinDay()};
+    try { await send({ type: "audio", audio }); } finally { taskPlan=undefined; }
     expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("Hanna um 15 Uhr holen");
     expect(replies.at(-1)?.interactive?.action.buttons[0].reply).toMatchObject({ title: "Anlegen" });
     flow.passed("Sprache", 1);

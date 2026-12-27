@@ -317,7 +317,9 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       const series = await offerSeries(client, config, job, msg, request => ordinaryReminder(auth.actor, request));
       if (series !== undefined) return series;
     }
-    const quick = !msg.fragmentCount && conversational && !msg.part && !msg.context ? quickRequest(msg.text, job.received_at) : undefined;
+    const legacyPlanner = process.env.ORDILO_SEMANTIC_TURNS === "0";
+    const quick = legacyPlanner && !msg.fragmentCount && conversational && !msg.part && !msg.context
+      ? quickRequest(msg.text, job.received_at) : undefined;
     if (quick?.kind === "reminder") {
       const safe = await ordinaryReminder(auth.actor, msg.text).catch(() => { throw new PlanningError("Check failed"); });
       if (!safe) return reply("Ich kann nur einfache Alltagserinnerungen übernehmen. Woran genau soll ich dich wann erinnern?");
@@ -329,7 +331,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       ? weeklyBriefingRequest(msg.text, job.received_at) : undefined;
     const standalone = quick?.kind === "direct";
     const clock = conversational && !msg.part && !job.research_parent ? draftFollowUp(msg.text, job.received_at) : undefined;
-    const chat = !!job.research_parent || conversational && !day && !week && !quick && !msg.part && (!!msg.fragmentCount || msg.context || !timedTaskRequest(msg.text));
+    const chat = !!job.research_parent || conversational && !day && !week && !quick && !msg.part && (!legacyPlanner || !!msg.fragmentCount || msg.context || !timedTaskRequest(msg.text));
     const [history, pending, profile] = await Promise.all([
       !job.research_parent && !day && !week && !standalone && auth.scopes.includes("tasks.read") ? client.rpc("wa_agent_context", source) : null,
       !job.research_parent && !day && !week && !standalone && propose && !msg.part ? client.rpc("wa_revision_sources", source) : null,
