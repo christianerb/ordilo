@@ -8,7 +8,7 @@ const name = z.string().trim().min(1).max(100);
 export const familySummary = z.strictObject({
   query: z.discriminatedUnion("operation", [
     z.strictObject({ operation: z.enum(["listProfiles","youngest","oldest","countProfiles","listBirthdays","lastBirthdayInYear"]) }),
-    z.strictObject({ operation: z.literal("countRelatives"), relative: familyIntent.shape.relative.unwrap() }),
+    z.strictObject({ operation: z.enum(["countRelatives","oldestRelative","youngestRelative"]), relative: familyIntent.shape.relative.unwrap() }),
     z.strictObject({ operation: z.literal("birthdaysInMonth"), month: z.number().int().min(1).max(12) }),
     z.strictObject({ operation: z.enum(["older","younger"]), first: name, second: name }),
     z.strictObject({ operation: z.literal("participants"),
@@ -41,12 +41,24 @@ export function summarizeFamily({ query }: FamilySummary, current: string, graph
     case "countProfiles":
       if (members.length === 1) return "In Ordilo ist ein Familienprofil eingetragen.";
       return "In Ordilo sind " + members.length + " Familienprofile eingetragen.";
+    case "oldestRelative":
+    case "youngestRelative":
     case "countRelatives": {
       const { names, duplicate } = relationNames(familyFacts(notes),roles[query.relative],graph);
       const people = [...names.values()];
       if (duplicate || !distinct(people)) return unclear;
       if (!people.length) return missing;
-      return "Dazu finde ich " + people.length + " " + (people.length === 1 ? "Person" : "Personen") + ".";
+      const count = "Dazu finde ich " + people.length + " " + (people.length === 1 ? "Person" : "Personen") + ".";
+      if (query.operation === "countRelatives") return count;
+      const dates = people.map(person => named(person)[0]?.birthdate);
+      if (dates.some(date => !date)) return count + " Für den Vergleich fehlen mir Geburtsdaten.";
+      const oldest = query.operation === "oldestRelative";
+      const sorted = [...dates].sort();
+      const target = oldest ? sorted[0] : sorted.at(-1);
+      const selected = people.filter((_, index) => dates[index] === target);
+      if (selected.length === 1) onSubject?.(selected[0]);
+      return count + (oldest ? " Am ältesten" : " Am jüngsten") +
+        (selected.length === 1 ? " ist " : " sind ") + selected.join(" und ") + ".";
     }
     case "birthdaysInMonth": {
       const matches = members.filter(m => m.birthdate && Number(m.birthdate.slice(5,7)) === query.month);

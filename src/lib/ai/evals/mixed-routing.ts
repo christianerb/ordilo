@@ -28,7 +28,9 @@ const household = {
     none: ["Ben hat Mia schon abgeholt.", "Bitte keine Milch kaufen.", "Frag Anna auf keinen Fall, ob sie fährt."],
 } as const;
 
-type Case = { id: string; text: string; expected: string; previousList?: "shopping" };
+type Case = { id: string; text: string; expected: string; previousList?: "shopping";
+  prior?: { question: string; answer: string }; evidence?: "documents" | "notes";
+  requiredWords?: string[] };
 export const householdCases: Case[] = Object.entries(household).flatMap(([expected, texts]) =>
   texts.map((text, index) => ({ id: expected + "-" + index, text, expected })));
 
@@ -39,6 +41,15 @@ export const contrasts: Case[] = [
   { id: "food-reminder", text: "Remind me in ten minutes to buy coffee.", expected: "reminder" },
   { id: "food-add", text: "We're down to the last drop of coffee. We need more.", expected: "groceries.add" },
   { id: "food-owner", text: "Kümmert sich eigentlich schon jemand um den Kaffee?", expected: "groceries.owner" },
+  { id: "item-listed", text: "Steht Kaffee auf der Einkaufsliste?", expected: "groceries.owner" },
+  { id: "facility", text: "Wann ist dort im Mai geschlossen?", expected: "documents", evidence: "documents",
+    prior: { question: "Was gibt es von der Kita?", answer: "Ein Rundschreiben der Kita." }, requiredWords: ["12"] },
+  { id: "shared-object", text: "Where do we keep the kite?", expected: "none", evidence: "notes",
+    prior: { question: "Haben wir etwas über unsere Spielsachen notiert?", answer: "Ja, es gibt eine gemeinsame Notiz." },
+    requiredWords: ["atlas"] },
+  { id: "pantry-overview", text: "What do we have in the pantry?", expected: "groceries.stock" },
+  { id: "recipe", text: "Explique-moi comment préparer un risotto aux champignons.", expected: "none", requiredWords: ["champignon", "riz"] },
+  { id: "ingredients", text: "Angenommen ich hätte Kürbis und Feta, was könnte ich daraus kochen?", expected: "none", requiredWords: ["kürbis", "feta"] },
   { id: "food-stock", text: "¿Queda café en la despensa?", expected: "groceries.pantry" },
   { id: "food-done", text: "Den Kaffee hab ich gerade in den Wagen gelegt.", expected: "groceries.bought" },
   { id: "food-quote", text: "Im Roman steht „Bring Kaffee mit“. Was heißt das auf Italienisch?", expected: "none" },
@@ -62,12 +73,14 @@ export function correctRoute(test: Case, result: Result) {
   // A task handoff is undefined. It must never count as a safe non-action.
   if (!result) return test.expected === "tasks";
   const { text, expected } = test;
+  if (test.requiredWords?.some(word => !result.text?.toLowerCase().includes(word))) return false;
   if (result.household) {
     const { kind, input } = result.household;
     if (kind === "daycareDraft") return expected === kind && text.includes(input.child);
     if (expected !== kind + "." + input.action) return false;
     if (kind === "partnerRequest" && input.action === "ask")
       return !!input.person && !!input.excerpt && text.includes(input.person) && text.includes(input.excerpt);
+    if (kind === "groceries" && input.action === "stock") return input.items.length === 0;
     if (kind === "groceries" && !["list","mine","all","free"].includes(input.action))
       return input.items.length > 0 && groundedProducts(text, input.items.map(i => i.name));
     return true;
@@ -87,9 +100,21 @@ export async function measureRoutes(cases: Case[], agent: typeof converse) {
     const start = performance.now();
     let outcome: Sample["outcome"] = "error";
     try {
+      const revision = test.prior ? "480d544b-0bb8-40ec-982c-27c32d961017" : null;
       const result = await agent({
         ...competingTools, text: test.text, previousList: test.previousList, actor: "synthetic", received,
-        profile: { preferences: { short: undefined, emojis: undefined, home: undefined }, revision: null },
+        profile: { preferences: { short: undefined, emojis: undefined, home: undefined }, revision },
+        previous: test.prior && { ...test.prior, received, revision },
+        ...(test.evidence === "documents" && {
+          searchDocuments: async () => ({ totalMatches: 2, documents: [
+            { title: "Schulbrief", summary: "Schulfrei am 18. Mai", documentType: null, passages: [], facts: [] },
+            { title: "Kita-Rundschreiben", summary: "Kita am 12. Mai geschlossen", documentType: null, passages: [], facts: [] },
+          ] }),
+        }),
+        ...(test.evidence === "notes" && {
+          allowRecall: true,
+          familyContext: async () => ({ hasMemory: true, summary: "Der Flugdrachen liegt in der Kiste Atlas." }),
+        }),
         reads: { list: async () => ({ tasks: [], nextOffset: null }), get: async () => null },
       });
       outcome = correctRoute(test, result) ? "pass" : "wrong-plan";
