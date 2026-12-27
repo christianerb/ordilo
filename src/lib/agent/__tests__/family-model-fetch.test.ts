@@ -23,3 +23,12 @@ it("classifies transport, decoding and incomplete upstream responses as errors",
     expect(calls).toEqual(["providerError"]);
   }
 });
+
+it("measures a structured conversation pass without storing its content",async()=>{
+  const calls:string[]=[];
+  const body={status:"completed",output:[{type:"message",content:"private"}]};
+  const send=async()=>Response.json(body);
+  expect(await (await measureFamilyCall(send,calls,true)).json()).toEqual(body);
+  expect(calls).toEqual(["interpret"]);
+  await expect(measureFamilyCall(send,calls)).rejects.toThrow("Model unavailable");
+});

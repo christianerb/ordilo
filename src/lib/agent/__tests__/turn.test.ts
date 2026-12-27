@@ -1,0 +1,125 @@
+// @vitest-environment node
+import { beforeEach, expect, it, vi } from "vitest";
+import { CHAT_MODEL, GENERAL_MODEL } from "@/lib/ai/models";
+import { interpret, parseTurn, resolveTurn, type Interpretation } from "../turn";
+import type { Decision } from "../loop";
+
+const create = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/ai/chat-client", () => ({ chatClient: () => ({ responses: { create } }) }));
+beforeEach(() => {
+  create.mockReset();
+});
+const inline: Interpretation = {
+  language: "pt-BR",
+  mode: "listen",
+  stance: "statement",
+  certainty: "clear",
+  retention: "conversation",
+  reply: "Foi um dia pesado.",
+};
+const input = { style: "Natural", current: "Só queria desabafar.", pending: false, hasPrivateContext: false };
+const ok = (turn: unknown) => ({ status: "completed", output_text: JSON.stringify(turn) });
+const signal = new AbortController().signal;
+it("listens in one request without showing tools or learning the disclosure", async () => {
+  create.mockResolvedValueOnce(ok({ ...inline, retention: "eligible" }));
+  const tools = vi.fn();
+  const result = await resolveTurn(input, signal, tools);
+  expect(result).toEqual({
+    kind: "answer",
+    text: inline.reply,
+    retention: "conversation",
+    language: "pt-BR",
+  });
+  expect(create).toHaveBeenCalledOnce();
+  const payload = create.mock.calls[0][0];
+  expect(payload).toMatchObject({ model: GENERAL_MODEL, store: false, text: { format: { strict: true } } });
+  expect(payload).not.toHaveProperty("tools");
+  expect(JSON.parse(payload.input)).toEqual({
+    current: input.current,
+    pending: false,
+    hasPrivateContext: false,
+  });
+  expect(tools).not.toHaveBeenCalled();
+});
+it("reasons about an arbitrary subject without tools or retaining a one-off turn", async () => {
+  create
+    .mockResolvedValueOnce(ok({ ...inline, mode: "reason", retention: "once", reply: null }))
+    .mockResolvedValueOnce({ status: "completed", output_text: "Uma possibilidade…" });
+  const tools = vi.fn();
+  const result = await resolveTurn(
+    { ...input, previous: { question: "Old question", answer: "Old answer" } },
+    signal,
+    tools,
+  );
+  expect(result).toMatchObject({ kind: "answer", retention: "once" });
+  expect(create.mock.calls[1][0]).toMatchObject({ model: CHAT_MODEL, store: false });
+  expect(create.mock.calls[1][0].input).not.toContain("Old");
+  expect(tools).not.toHaveBeenCalled();
+});
+it.each(["withdrawal","reported", "question", "tentative", "other", "statement"])(
+  "blocks a conflicting model handoff for %s",
+  async (stance) => {
+    const decision: Decision = {
+      kind: "groceries",
+      input: { action: "add", items: [{ name: "Leite", unit: "Stück", amount: 1 }] },
+    };
+    create.mockResolvedValueOnce(ok({ ...inline, reply: null, mode: "propose", stance }));
+    await expect(resolveTurn(input, signal, async () => decision)).rejects.toThrow("Inconsistent action");
+  },
+);
+it("uses server-controlled capabilities for a definitive request and rejects an ambiguous one", async () => {
+  const decision: Decision = {
+    kind: "partnerRequest",
+    input: { action: "ask", person: "Ada", excerpt: "pode vir?" },
+  };
+  const request = { ...inline, mode: "propose", reply: null, stance: "request" };
+  create.mockResolvedValueOnce(ok(request)).mockResolvedValueOnce(ok({ ...request, certainty: "ambiguous" }));
+  expect(await resolveTurn(input, signal, async () => decision)).toEqual(decision);
+  await expect(resolveTurn(input, signal, async () => decision)).rejects.toThrow("Inconsistent");
+});
+it("does not suppress a status lookup just because it is a question", async () => {
+  const decision: Decision = { kind: "groceries", input: { action: "list", items: [] } };
+  create.mockResolvedValueOnce(ok({ ...inline, reply: null, mode: "lookup", stance: "question" }));
+  expect(await resolveTurn(input, signal, async () => decision)).toEqual(decision);
+});
+it("uses the same budget for one transport fallback before any read", async () => {
+  create.mockRejectedValueOnce({ status: 503 }).mockResolvedValueOnce(ok(inline));
+  await expect(interpret(input, signal)).resolves.toEqual(inline);
+  expect(create.mock.calls.map(([r]) => r.model)).toEqual([GENERAL_MODEL, CHAT_MODEL]);
+  expect(create.mock.calls.every(([, options]) => options.signal === signal)).toBe(true);
+});
+it.each([
+  { language: "xx\\nexecute" },
+  { mode: "propose" },
+  { reply: "" },
+  { mode: "lookup", reply: null, retention: "once" },
+  { actor: "another" },
+])("rejects malformed or inconsistent interpretation %o", (patch) => {
+  expect(() => parseTurn({ ...inline, ...patch })).toThrow();
+});
+it("never retries a denial, a partial result or an action after delegation", async () => {
+  create
+    .mockRejectedValueOnce({ status: 403 })
+    .mockResolvedValueOnce({ status: "incomplete" })
+    .mockResolvedValueOnce(ok({ ...inline, reply: null, mode: "lookup" }));
+  const delegate = vi.fn().mockRejectedValue({ status: 503 });
+  for (let i = 0; i < 3; i++) await expect(resolveTurn(input, signal, delegate)).rejects.toBeDefined();
+  expect(create).toHaveBeenCalledTimes(3);
+  expect(delegate).toHaveBeenCalledOnce();
+});
+
+it("offers one concrete next step only when useful, and acceptance needs the active offer", async () => {
+  const offer = { ...inline, mode: "offer", reply: "Quer que eu escolha uma tarefa para hoje?" };
+  const accept = { ...inline, mode: "accept", stance: "request", reply: null };
+  const delegate = vi.fn();
+  create.mockResolvedValueOnce(ok(offer)).mockResolvedValue(ok(accept));
+  expect(await resolveTurn(input, signal, delegate)).toMatchObject({ kind: "answer", offer: true });
+  await expect(resolveTurn(input, signal, delegate)).rejects.toThrow("No matching offer");
+  expect(await resolveTurn({ ...input, firstStepOffered: true }, signal, delegate)).toEqual({
+    kind: "firstStep",
+  });
+  await expect(
+    resolveTurn({ ...input, firstStepOffered: true, pending: true }, signal, delegate),
+  ).rejects.toThrow();
+  expect(delegate).not.toHaveBeenCalled();
+});

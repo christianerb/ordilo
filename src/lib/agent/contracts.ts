@@ -20,6 +20,7 @@ export const plannedIntent = taskIntent.extend({
 export type Intent = z.infer<typeof plannedIntent>;
 
 export const exchange = z.strictObject({
+  language: z.string().regex(/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}$/u).optional(),
   calendarDay: z.iso.date().optional(),
   earlierOnly: z.literal(true).optional(),
   received: z.iso.datetime({ offset: true }).optional(),
