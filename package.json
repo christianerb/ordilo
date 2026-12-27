@@ -8,6 +8,7 @@
     "packages/*"
   ],
   "scripts": {
+    "eval:dialogue": "ORDILO_DIALOGUE_MATRIX=1 vitest run --reporter=verbose --disableConsoleIntercept src/lib/agent/__tests__/dialogue-lab.test.ts",
     "eval:agent": "ORDILO_BENCH_REPEAT=3 bash scripts/test-whatsapp.sh",
     "eval:family:model": "ORDILO_FAMILY_MODEL=1 bash scripts/test-whatsapp.sh",
     "eval:memory:model": "ORDILO_OBSERVATION_MODEL=1 vitest run src/lib/agent/__tests__/observation-model.test.ts",
