@@ -238,3 +238,23 @@ it("retains the original event snapshot on a move and never retimes a deletion",
   expect(await calendarAction(client, config, next, msg, family)).toBeUndefined();
   expect(rpc.mock.calls.filter(([, args]) => args.operation === "revise")).toHaveLength(1);
 });
+
+it("recovers a committed revision on retry without applying a relative correction twice", async () => {
+  const results: Record<string, string> = { prepare: "prepared", revise: "prepared" };
+  const { client, getSavedCipher, rpc } = makeClient([], results);
+  await proposeCalendarAction(client, config, job, family, {
+    action: "create", title: "Bouldern", day: "2027-04-12", start: "11:30",
+  });
+  results.followup = JSON.stringify({ source: job.event_key, cipher: getSavedCipher() });
+  const next = { ...job, id: 43, event_key: "b".repeat(64), attempts: 1 };
+  const msg = { command: "text" as const, to: config.number, text: "Einen Tag später" };
+  const first = await calendarAction(client, config, next, msg, family);
+  expect(first?.text).toContain("13.04.2027");
+  results.resume = rpc.mock.calls.at(-1)![1].cipher!;
+  delete results.followup;
+  const retry = { ...next, attempts: 2, lease: crypto.randomUUID() };
+  expect(await calendarAction(client, config, retry, msg, family)).toEqual(first);
+  expect(rpc.mock.calls.map(([, args]) => args.operation)).toEqual(["prepare", "followup", "revise", "resume"]);
+  results.resume = "expired";
+  expect((await calendarAction(client, config, retry, msg, family))?.buttons).toBeUndefined();
+});

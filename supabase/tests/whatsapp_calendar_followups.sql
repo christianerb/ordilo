@@ -44,6 +44,15 @@ begin
   assert public.wa_calendar(n,l,'revise','first','preview',changed) is null;
   update public.user_consents set ai_data_sharing='granted' where user_id=a;
   assert public.wa_calendar(n,l,'revise','first','preview',changed)='prepared';
+  -- Simulate losing the revise response before the outbox checkpoint.
+  assert public.wa_calendar(n,l,'resume') is null;
+  update public.wa_jobs set attempts=2,lease=gen_random_uuid() where id=n;
+  assert public.wa_calendar(n,l,'resume') is null;
+  select lease into l from public.wa_jobs where id=n;
+  assert public.wa_calendar(n,l,'resume')=changed;
+  update public.wa_jobs set received_at=now()-interval '16 minutes' where id=n;
+  assert public.wa_calendar(n,l,'resume')='expired';
+  update public.wa_jobs set received_at=now() where id=n;
   assert public.wa_calendar(n,l,'read','first','preview') is null;
   assert public.wa_calendar(n,l,'apply','first','preview',original,cmd) is null;
   assert public.wa_calendar(n,l,'revise','first','preview',original) is null;

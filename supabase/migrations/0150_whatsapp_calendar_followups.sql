@@ -14,6 +14,13 @@ begin
   f:=(a->>'family')::uuid; actor:=(a->>'actor')::uuid;
   perform 1 from public.user_consents where user_id=actor and ai_data_sharing='granted' for share;
   if not found then return null; end if;
+  -- A lost prepare/revise response or outbox checkpoint must not cause
+  -- the same correction to be interpreted again on the next inbox lease.
+  if operation='resume' then
+    if j.attempts<2 or j.calendar_cipher is null then return null; end if;
+    if j.received_at<=now()-interval '15 minutes' then return 'expired'; end if;
+    return j.calendar_cipher;
+  end if;
   if j.calendar_result is not null then return j.calendar_result; end if;
   if operation='lookup' then
     select jsonb_agg(row_to_json(events))::text into answer from (

@@ -20,7 +20,7 @@ const draft = event.extend({
   id: z.uuid().optional(), oldDay: z.iso.date().optional(), oldStart: z.string().optional(), oldEnd: z.string().optional(),
   responsibleMemberId: z.uuid().optional(), responsibleName: z.string().trim().optional(),
 });
-type Job = { id: number; lease: string; event_key: string; received_at: string };
+type Job = { attempts?: number; id: number; lease: string; event_key: string; received_at: string };
 
 export type CalendarProposalInput = {
   action: "create" | "move" | "delete";
@@ -139,7 +139,7 @@ type Pending = { ref: Reference; command: Draft };
 
 async function previewCalendar(
   client: ReturnType<typeof createClient>, config: Config, job: Job, family: string,
-  command: Draft, ref?: Reference,
+  command: Draft, ref?: Reference | "resume",
 ): Promise<Reply> {
   const { action, day, start, end } = command;
   const when = label(day) + " von " + start + " bis " + end + " Uhr";
@@ -148,8 +148,10 @@ async function previewCalendar(
     ? "vom " + label(command.oldDay!) + " (" + command.oldStart + "–" + command.oldEnd + " Uhr) auf den " + when + " verschieben"
     : "am " + when + (command.repeat !== "none" ? ", " + rhythms[command.repeat] : "") + ownerNote + (action === "delete" ? " löschen" : " eintragen");
   const warning = action === "delete" ? "" : await checkSlot(client, family, command);
-  const cipher = seal(config, "calendar:" + job.event_key, command);
-  if (await calendarRpc(client, job, ref ? "revise" : "prepare", { ...ref, cipher }) !== "prepared") return calendarReply(stale);
+  if (ref !== "resume") {
+    const cipher = seal(config, "calendar:" + job.event_key, command);
+    if (await calendarRpc(client, job, ref ? "revise" : "prepare", { ...ref, cipher }) !== "prepared") return calendarReply(stale);
+  }
   const scope = command.repeat === "none" ? "" : "Ich prüfe nur den ersten Termin der Serie. ";
   const button = (op: string, btnTitle: string) => ({
     title: btnTitle,
@@ -211,6 +213,16 @@ export async function calendarAction(client: ReturnType<typeof createClient>, co
     return calendarReply(results[outcome] ?? stale);
   }
   if (msg.command !== "text" || msg.part || msg.afterFile) return;
+  // Recover the exact replacement before either the local parser or the
+  // general dialog can apply the request a second time.
+  if ((job.attempts ?? 1) > 1) {
+    const saved = await calendarRpc(client, job, "resume", {});
+    if (saved === "expired") return calendarReply(stale);
+    if (saved) {
+      const command = draft.parse(open(config, "calendar:" + job.event_key, saved));
+      return previewCalendar(client, config, job, family, command, "resume");
+    }
+  }
   const prefix = calendarPrefix.exec(msg.text);
   if (!prefix) {
     const followUp = calendarFollowUp(msg.text, job.received_at);
