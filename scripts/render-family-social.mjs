@@ -34,6 +34,15 @@ const themes = {
     "kalender",
     "schulbrief",
   ],
+  "13-schichtplan": [
+    "#d7eddf",
+    139,
+    "schichtplan-eltern",
+    "erinnerung",
+    "kalender",
+    "erinnerung",
+    "familie",
+  ],
 };
 const embed = (path, type) =>
   "data:" + type + ";base64," + readFileSync(path).toString("base64");
@@ -43,6 +52,53 @@ const style = readFileSync("scripts/family-social.css", "utf8").replace(
 );
 const escape = (text) =>
   text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+function timetable(stops) {
+  const stations = stops.map(
+    ([time, place]) =>
+      `<div><strong>${escape(time)}</strong><span>${escape(place)}</span></div>`,
+  );
+  return `<aside class="timetable">${stations.join("")}</aside>`;
+}
+
+async function renderStory(page, folder, story, color) {
+  await page.setViewportSize({ width: 1080, height: 1920 });
+  await writeFile(folder + "story-caption.txt", story.caption + "\n");
+  const descriptions = [];
+  for (const [index, frame] of story.frames.entries()) {
+    const n = index + 1;
+    const [first, second] = frame.title.split("\n");
+    const image = embed("public/ordilo-" + frame.art + ".webp", "image/webp");
+    await page.setContent(`<!doctype html><html lang="de"><style>${style}</style>
+      <article class="story" style="--tone:${color}">
+      <header><b>Ordilo</b> ${n} / ${story.frames.length}</header>
+      <main><small>${escape(frame.label)}</small>
+      <h1>${escape(first)}<br><em>${escape(second)}</em></h1>
+      <p>${escape(frame.body)}</p></main>
+      <img src="${image}"><aside>${escape(frame.example)}</aside>
+      </article></html>`);
+    // Leave space for the platform controls and a link sticker below the text.
+    const fits = await page.evaluate(async () => {
+      await document.fonts.ready;
+      await document.querySelector("img").decode();
+      return (
+        document.querySelector("aside").getBoundingClientRect().bottom <=
+          1500 &&
+        [...document.querySelectorAll("h1, p, aside")].every(
+          (el) => el.scrollWidth <= el.clientWidth,
+        )
+      );
+    });
+    if (!fits) throw new Error("Story outside safe area, frame " + n);
+    await page.screenshot({ path: folder + "story-0" + n + ".png" });
+    descriptions.push(n + ". " + frame.alt);
+  }
+  await writeFile(
+    folder + "story-alt-text.txt",
+    descriptions.join("\n\n") + "\n",
+  );
+  await page.setViewportSize({ width: 1080, height: 1350 });
+}
+
 const browser = await chromium.launch({
   executablePath: process.env.PW_CHROMIUM_PATH,
 });
@@ -62,9 +118,11 @@ try {
       const n = index + 1;
       const title = escape(slide.title).split("\n");
       if (title.length === 2) title[1] = "<em>" + title[1] + "</em>";
-      const example = slide.example
-        ? "<aside>" + escape(slide.example) + "</aside>"
-        : "";
+      const example = slide.stops
+        ? timetable(slide.stops)
+        : slide.example
+          ? "<aside>" + escape(slide.example) + "</aside>"
+          : "";
       const img =
         kind === "end"
           ? "public/ratgeber/vorlagen/" + pdf + ".webp"
@@ -110,14 +168,16 @@ try {
       alt.push(
         n +
           ". " +
-          slide.label +
-          ". " +
-          slide.title.replaceAll("\n", " ") +
-          " " +
-          slide.body +
-          (slide.example ? " " + slide.example : ""),
+          (slide.alt ??
+            slide.label +
+              ". " +
+              slide.title.replaceAll("\n", " ") +
+              " " +
+              slide.body +
+              (slide.example ? " " + slide.example : "")),
       );
     }
+    if (pack.story) await renderStory(page, folder, pack.story, color);
     await writeFile(folder + "alt-text.txt", alt.join("\n\n") + "\n");
   }
   await sharp({

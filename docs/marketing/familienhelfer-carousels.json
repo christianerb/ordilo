@@ -112,5 +112,95 @@
         "kind": "end"
       }
     ]
+  },
+  {
+    "id": "13-schichtplan",
+    "article": "/ratgeber/wochenplanung-berufstaetige-eltern",
+    "caption": "Eine Stunde bis zum Kita-Schluss. Der Weg dauert 40 Minuten. Reicht das?\n\nSam plant zehn Minuten Puffer ein und noch mal zehn für Jacke, Schuhe und ein kurzes Gespräch. Die Kita schließt um 16:30 Uhr. Also um 15:30 Uhr los?\n\nDie Bahn fährt um 15:34 Uhr. Vom Büro bis zum Einsteigen braucht Sam acht Minuten. Deshalb muss Sam spätestens um 15:26 Uhr los. Nach 22 Minuten Fahrt und zehn Minuten Fußweg ist Sam um 16:06 Uhr an der Kita.\n\nAm Donnerstag endet die Schicht erst um 16 Uhr. Es fehlen 34 Minuten. Sam fragt Jo und trägt gleich eine zweite Aufgabe ein. „Dienstagabend nach der Zusage schauen. Falls es nicht klappt, kläre ich am Mittwochmorgen, wer die Sitzung übernimmt.“\n\nProbiert das Beispiel mit eurem eigenen Fahrplan aus. Auf ordilo.de unter Ratgeber findet ihr den Kita-Abfahrtsrechner und das ausfüllbare PDF für zwei Schichtwochen. Beides ist kostenlos und ohne Anmeldung nutzbar.\n\n#Schichtarbeit #KitaAlltag #MentalLoad #Familienorganisation #Ordilo",
+    "slides": [
+      {
+        "kind": "cover",
+        "label": "Kita abholen · Ein Beispiel",
+        "title": "15:30 Uhr?\nZu spät.",
+        "body": "Die Kita schließt um 16:30 Uhr. Warum fehlen Sam vier Minuten?",
+        "alt": "Ein Elefant mit Rucksack und Glocke. Im Beispiel schließt die Kita um 16:30 Uhr. Warum ist es vier Minuten zu spät, um 15:30 Uhr loszugehen?"
+      },
+      {
+        "label": "01 · Rückwärts rechnen",
+        "title": "Eine Stunde\nbis Kita-Schluss.",
+        "body": "40 Minuten Weg, zehn Minuten Puffer und zehn für Jacke, Schuhe und ein kurzes Gespräch. Passt doch, oder?",
+        "stops": [
+          [
+            "15:30",
+            "Aufbruch"
+          ],
+          [
+            "16:10",
+            "Ankunft"
+          ],
+          [
+            "16:30",
+            "Kita schließt"
+          ]
+        ],
+        "alt": "Sams erste Rechnung von der Kita-Schließzeit zurück. 16:30 Uhr minus zehn Minuten in der Kita, zehn Minuten Puffer und 40 Minuten Weg ergibt 15:30 Uhr. Geplante Ankunft um 16:10 Uhr."
+      },
+      {
+        "label": "02 · Fahrplan prüfen",
+        "title": "Die Bahn fährt\num 15:34 Uhr.",
+        "body": "Acht Minuten bis zum Gleis. Wer um 15:30 Uhr losgeht, ist um 15:38 Uhr dort. Vier Minuten zu spät.",
+        "stops": [
+          [
+            "15:26",
+            "Aufbruch"
+          ],
+          [
+            "15:34",
+            "Abfahrt"
+          ],
+          [
+            "16:06",
+            "Ankunft Kita"
+          ]
+        ],
+        "alt": "Die Bahn fährt um 15:34 Uhr. Um 15:30 Uhr loszugehen wäre vier Minuten zu spät. Sam geht um 15:26 Uhr los, erreicht die Bahn nach acht Minuten und ist nach 22 Minuten Fahrt und zehn Minuten Fußweg um 16:06 Uhr an der Kita."
+      },
+      {
+        "label": "03 · Schichtende",
+        "title": "Feierabend\nerst um 16 Uhr?",
+        "body": "Sam fehlen 34 Minuten. Klärt auch, wer nach der Abholung beim Kind bleibt.",
+        "example": "„Jo, kannst du Donnerstag um 16:10 Uhr abholen und bis 17 Uhr bleiben? Sag bitte bis Dienstagabend Bescheid.“",
+        "alt": "Bei Feierabend um 16 Uhr fehlen Sam 34 Minuten. Eine Bitte zum Kopieren. „Jo, kannst du Donnerstag um 16:10 Uhr abholen und bis 17 Uhr bleiben? Sag bitte bis Dienstagabend Bescheid.“"
+      },
+      {
+        "kind": "end",
+        "label": "Kostenlos · Ohne Anmeldung",
+        "title": "Wann müsst\nihr los?",
+        "body": "Fahrt berechnen und zwei Schichtwochen im PDF planen.",
+        "example": "ordilo.de · Ratgeber · Kita-Abfahrtsrechner",
+        "alt": "Das vierseitige Ordilo-Arbeitsheft „Wer holt ab?“ für zwei Schichtwochen. Auf ordilo.de unter Ratgeber gibt es den Kita-Abfahrtsrechner und das ausfüllbare PDF ohne Anmeldung."
+      }
+    ],
+    "story": {
+      "caption": "Dienstag, 15:15 Uhr. Sams Bahn fällt aus. Wer kann noch rechtzeitig an der Kita sein?\n\nDie Vertretung braucht 25 Minuten für den Weg und zehn Minuten Reserve. Um 16:20 Uhr muss sie an der Tür sein. Sie müsste also spätestens um 15:45 Uhr los. Sam bittet schon jetzt um einen Rückruf bis 15:30 Uhr.\n\nWenn die Abholung gefährdet ist, ruft direkt in der Kita an. Klärt die Abholberechtigung und bleibt erreichbar, bis die Übergabe feststeht. Alle Zeiten sind Beispiele.",
+      "frames": [
+        {
+          "label": "Kita abholen · Ein Beispiel",
+          "title": "15:15 Uhr.\nDer Zug fällt aus.",
+          "body": "Bis 16:20 Uhr muss jemand an der Kita sein. Die Vertretung braucht 25 Minuten für den Weg und zehn Minuten Puffer.",
+          "example": "Wann muss sie spätestens los?",
+          "art": "regen",
+          "alt": "Ein Elefant mit Schirm im Regen. Sams Zug fällt um 15:15 Uhr aus. Die Vertretung braucht 25 Minuten Weg und zehn Minuten Puffer. Wann muss sie los, um bis 16:20 Uhr da zu sein?"
+        },
+        {
+          "label": "16:20 Uhr − 35 Minuten",
+          "title": "Spätestens\num 15:45 Uhr.",
+          "body": "„Kannst du heute bis 16:20 Uhr abholen? Bitte ruf mich bis 15:30 Uhr zurück. Ich komme danach direkt zu dir.“",
+          "example": "Wird es knapp? Gleich in der Kita anrufen und klären, wer abholen darf.",
+          "art": "erinnerung",
+          "alt": "Die Vertretung muss spätestens um 15:45 Uhr los. Sam fragt „Kannst du heute bis 16:20 Uhr abholen? Bitte ruf mich bis 15:30 Uhr zurück. Ich komme danach direkt zu dir.“ Bei gefährdeter Abholung die Kita anrufen und klären, wer abholen darf."
+        }
+      ]
+    }
   }
 ]

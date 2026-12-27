@@ -53,6 +53,7 @@ Die Vorlagen stehen in `public/ratgeber/vorlagen/`. Der Pfad unter `/ratgeber` b
 | Unsichtbare Arbeit | [Arbeitsheft für sieben Tage](../../public/ratgeber/vorlagen/mental-load-arbeitsheft.pdf) | [Wer hat in den Ranzen geschaut?](familienhelfer-social/10-mental-load/) |
 | Gemeinsame Termine | [Kühlschrankplan](../../public/ratgeber/vorlagen/familienwochenplan.pdf) | [Mittwoch am Sportplatz](familienhelfer-social/11-wochenplan/) |
 | Wechselmodell | [Übergabe zwischen Haushalten](../../public/ratgeber/vorlagen/uebergabe-zwei-haushalte.pdf) | [Wo ist das Lesebuch?](familienhelfer-social/12-wechselmodell/) |
+| Schichtarbeit und Kita | [Zwei Schichtwochen](../../public/ratgeber/vorlagen/schichtplan-eltern.pdf) | [15:30 Uhr? Zu spät.](familienhelfer-social/13-schichtplan/) |
 
 Zum erneuten Erzeugen aus dem Projektverzeichnis mit installiertem Playwright Chromium oder gesetztem `PW_CHROMIUM_PATH` dienen diese Befehle.
 
@@ -61,9 +62,11 @@ node scripts/render-family-pdfs.mjs
 node scripts/render-family-social.mjs
 ```
 
-Prüft die Druckansicht jeder Seite, die Anzahl der Seiten und die Linkziele. Prüft die [Vorschau der 15 Motive](familienhelfer-social/uebersicht.png) vor dem Teilen. Jeder Ordner enthält die Bilder in der vorgesehenen Reihenfolge, die Bildbeschreibungen und einen Textentwurf. Die Entwürfe sind für die Zeit nach dem Deployment gedacht.
+Prüft die Druckansicht jeder Seite, die Anzahl der Seiten und die Linkziele. Prüft die [Vorschau der 20 Karussellkarten](familienhelfer-social/uebersicht.png) vor dem Teilen. Jeder Ordner enthält die Bilder in der vorgesehenen Reihenfolge, die Bildbeschreibungen und einen Textentwurf. Die Entwürfe sind für die Zeit nach dem Deployment gedacht.
 
 ### Schichtplan für Eltern
+
+Das Karussell vergleicht die Rückrechnung mit der konkreten Bahn. Die zusätzliche Story zum Zugausfall besteht aus [Frage](familienhelfer-social/13-schichtplan/story-01.png) und [Auflösung](familienhelfer-social/13-schichtplan/story-02.png). [Hinweise und Linkziele](familienhelfer-social/13-schichtplan/README.txt) gehören zur redaktionellen Übergabe. Für Änderungen zuerst den Eintrag `13-schichtplan` in [familienhelfer-carousels.json](familienhelfer-carousels.json) bearbeiten, dann `node scripts/render-family-social.mjs` ausführen. Das Schichtplan-PDF hat ein eigenes Skript.
 
 Das [Arbeitsheft für zwei Schichtwochen](../../public/ratgeber/vorlagen/schichtplan-eltern.pdf) gehört zum Ratgeber `wochenplanung-berufstaetige-eltern`. Seite 1 führt durch die Rechnung mit dem Fahrplan. Die Wochen A und B auf den Seiten 2 und 3 sind unabhängig voneinander ausfüllbar. Seite 4 hilft beim Schichttausch. Die Felder enthalten keine Berechnungen und senden keine Daten.
 

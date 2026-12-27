@@ -138,7 +138,7 @@ Fragt euch danach, ob die zweite Person die Antwort selbst finden konnte. Falls 
       "Wann musst du zur Kita los? Berechne die Abfahrtszeit mit Puffer und Fahrplan. Zwei Schichtwochen und ein ausfüllbares PDF helfen bei der Übergabe.",
     updated: "2026-12-27",
     answer:
-      "Prüft bei jedem Schichtwechsel zwei Wege. Wer kann das Kind nach Öffnung der Kita bringen und pünktlich zur Arbeit kommen? Wer schafft die Abholung inklusive Fahrt und Puffer? Tragt für jede Lücke ein, wer bis wann eine Vertretung klärt. Erst wenn jemand zugesagt hat und abholen darf, steht der Plan.",
+      "Prüft für jede Schicht, wer nach dem Bringen pünktlich zur Arbeit kommt. Für die Abholung rechnet ihr vom Kita-Schluss zurück. Zieht die Zeit in der Kita, alle Wege und einen Puffer ab. Prüft dann den Fahrplan. Bleibt eine Lücke, legt fest, wer bis wann eine Zusage von einer abholberechtigten Person einholt.",
     sections: [
       {
         id: "rueckwaerts",
@@ -150,6 +150,8 @@ Fragt euch danach, ob die zweite Person die Antwort selbst finden konnte. Falls 
 1. Um **16:20 Uhr** an der Kita sein.
 2. Zehn Minuten Fußweg, 22 Minuten Bahnfahrt, acht Minuten zum Gleis und zehn Minuten Reserve abziehen. Das sind **50 Minuten**.
 3. Spätestens um **15:30 Uhr** im Büro aufbrechen. Fährt die passende Bahn um 15:34 Uhr, muss Sam schon um **15:26 Uhr** los.
+
+Wer um 15:30 Uhr losgeht, steht erst um 15:38 Uhr am Gleis. Die Bahn ist seit vier Minuten weg. Im [Kita-Abfahrtsrechner](#helfer) könnt ihr „Mit Bus oder Bahn planen“ auswählen und die Abfahrt aus eurem Fahrplan eintragen.
 
 Auch morgens zählt der ganze Weg. Die Kita öffnet um 7:30 Uhr. Nach zehn Minuten fürs Ankommen und 35 Minuten Fahrt ist Sam frühestens um 8:15 Uhr im Büro. Ein Dienst um 8 Uhr lässt sich damit nicht erreichen.`,
       },

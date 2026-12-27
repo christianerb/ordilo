@@ -85,3 +85,38 @@ test("families can check the train and print their plan on a narrow phone", asyn
   await planner.getByText("Zurücksetzen").click();
   await expect(planner.getByRole("status")).toContainText("15:30 Uhr");
 });
+
+test("the weekly guide links to the same keyboard-accessible departure planner", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 740 });
+  await page.goto("/ratgeber/wochenplan-familie");
+  const guide = "/ratgeber/wochenplanung-berufstaetige-eltern";
+  await page.getByRole("link", { name: "Kita-Abfahrtsrechner" }).click();
+  await expect(page).toHaveURL(guide + "#helfer");
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+    "href",
+    "https://ordilo.de" + guide,
+  );
+  await expect(
+    page
+      .locator("#rueckwaerts")
+      .getByRole("link", { name: "Kita-Abfahrtsrechner" }),
+  ).toHaveAttribute("href", "#helfer");
+  const tool = page.getByRole("region", { name: "Kita-Abfahrtsrechner" });
+  const transit = tool.getByRole("checkbox", {
+    name: "Mit Bus oder Bahn planen",
+  });
+  await transit.focus();
+  await page.keyboard.press("Space");
+  await page.keyboard.press("Tab");
+  const departure = tool.getByLabel("Abfahrt laut Fahrplan");
+  await expect(departure).toBeFocused();
+  await departure.selectText();
+  await page.keyboard.type("1539");
+  await expect(tool.getByRole("status")).toContainText("spätestens 15:38 Uhr");
+  await departure.clear();
+  await expect(departure).toHaveAccessibleDescription(
+    "Uhrzeit als HH:MM eingeben.",
+  );
+});
