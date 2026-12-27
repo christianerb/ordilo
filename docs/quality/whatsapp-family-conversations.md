@@ -6,7 +6,7 @@ Die erste Prüfung spielt zwei Einzelchats mit demselben Familienstand durch. In
 
     npm run test -- src/lib/week/shopping-questions.test.ts src/lib/week/household.test.ts
 
-Die Tests nutzen den deutschen Gesprächsplaner direkt. Sie speichern je Person einen eigenen Gesprächskontext. Die Uhr, der Plan und die Testidentitäten sind kontrolliert. Für Signatur, Webhook und Zustellung im Testsystem gibt es zusätzlich die WhatsApp-Integration.
+Für den mehrsprachigen WhatsApp-Weg gilt die [Abnahme des freien Gesprächs](whatsapp-dialogue.md). Die folgenden Tests nutzen den deutschen Gesprächsplaner direkt. Sie speichern je Person einen eigenen Gesprächskontext. Die Uhr, der Plan und die Testidentitäten sind kontrolliert. Für Signatur, Webhook und Zustellung im Testsystem gibt es zusätzlich die WhatsApp-Integration.
 
 | Gespräch | Was gelingen muss |
 | --- | --- |
