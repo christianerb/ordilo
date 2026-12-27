@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { beforeEach, expect, it, vi } from "vitest";
 import { CHAT_MODEL, GENERAL_MODEL } from "@/lib/ai/models";
+import { referenceDate } from "../voice";
 import { interpret, parseTurn, resolveTurn, type Interpretation } from "../turn";
 import type { Decision } from "../loop";
 
@@ -47,12 +48,13 @@ it("reasons about an arbitrary subject without tools or retaining a one-off turn
     .mockResolvedValueOnce({ status: "completed", output_text: "Uma possibilidade…" });
   const tools = vi.fn();
   const result = await resolveTurn(
-    { ...input, previous: { question: "Old question", answer: "Old answer" } },
+    { ...input, style: referenceDate("2026-12-31T23:15:00Z"), previous: { question: "Old question", answer: "Old answer" } },
     signal,
     tools,
   );
   expect(result).toMatchObject({ kind: "answer", retention: "once" });
   expect(create.mock.calls[1][0]).toMatchObject({ model: CHAT_MODEL, store: false });
+  for (const [payload] of create.mock.calls) expect(payload.instructions).toContain("2027-01-01 in der Zeitzone Europe/Berlin");
   expect(create.mock.calls[1][0].input).not.toContain("Old");
   expect(tools).not.toHaveBeenCalled();
 });
