@@ -11,7 +11,7 @@ import { webTool } from "./research";
 import { holidayIntent, holidayRequest, researchHamburg } from "./school-holidays";
 import { researchEvidence, supportedFigures } from "./research-plan";
 import { travelTime } from "./travel-time";
-import { character, referenceDate, voice } from "./voice";
+import { conversationalVoice, voice } from "./voice";
 import type { Exchange } from "./contracts";
 
 const dates = z.strictObject({ from: z.iso.date(), through: z.iso.date() });
@@ -305,7 +305,7 @@ export async function converse(input: Input) {
   };
   const decision = timing ? { kind: "answer" as const, text: timing } : await runLoop(actor, {
     conversation: input.researchOnly || input.isolated ? undefined : {
-      style: character(preferences) + "\n" + referenceDate(received),
+      style: conversationalVoice(received, preferences, input.voiceNote),
       current: masked(text), previous, earlier, voice: input.voiceNote, fragments: input.fragmentCount,
       language: previous || earlier ? history?.language : undefined,
       rideQuestion, hasPrivateContext: !!(rideQuestion || hasSubject || previousCalendarDay || input.previousPlan || input.previousList ||
