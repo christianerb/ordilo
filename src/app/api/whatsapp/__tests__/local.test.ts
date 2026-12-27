@@ -1402,9 +1402,14 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
         expect(JSON.stringify(replies.at(-1)?.interactive)).toContain(idea);
         await clickProposal(replies.length);
         expect(replies.at(-1)?.text?.body).toContain("Gespeichert");
+        // The separate, local-only notes surface must never send a marked
+        // message through free conversation, even with a matching entry.
+        await ask("Zeig mir meinen privaten Eintrag zu Sevilla.");
+        expect(replies.at(-1)?.text?.body).toContain("Meine privaten Notizen");
+        expect(replies.at(-1)?.text?.body).not.toContain(idea);
         const query = { ...episode, action: "find", anchor: "Sevilla", text: null };
         weekCall = ["privateTimeline", query];
-        await ask("Zeig mir meinen privaten Eintrag zu Sevilla.");
+        await ask("Was hatte ich mir zu Sevilla notiert?");
         expect(replies.at(-1)?.text?.body).toContain(idea);
         weekCall = ["privateTimeline", { ...query, action: "forget" }];
         await ask("Lösche meinen persönlichen Eintrag über Sevilla.");
@@ -1412,7 +1417,7 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
         await clickProposal(replies.length);
         expect(replies.at(-1)?.text?.body).toContain("gelöscht");
         weekCall = ["privateTimeline", query];
-        await ask("Zeig mir meinen privaten Eintrag zu Sevilla.");
+        await ask("Was hatte ich mir zu Sevilla notiert?");
         expect(replies.at(-1)?.text?.body).toContain("keinen Eintrag");
       } finally { weekCall = undefined; }
       await admin.from("family_memberships").delete().eq("family_id",family).eq("user_id",partner.actor).throwOnError();
