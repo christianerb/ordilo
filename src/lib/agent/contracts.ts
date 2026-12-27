@@ -41,8 +41,8 @@ export const exchange = z.strictObject({
   calendarDay: z.iso.date().optional(),
   earlierOnly: z.literal(true).optional(),
   received: z.iso.datetime({ offset: true }).optional(),
-  earlier: z.array(z.strictObject({text:z.string().max(600), at:z.iso.datetime({offset:true})})).max(6).optional(),
-  question: z.string().max(600), answer: z.string().max(900),
+  earlier: z.array(z.strictObject({text:z.string().max(1500), at:z.iso.datetime({offset:true})})).max(6).optional(),
+  question: z.string().max(1500), answer: z.string().max(3000),
   revision: z.uuid().nullable(),
   holiday: z.strictObject({ name: z.string().max(30), year: z.number().int() }).optional(),
 });
