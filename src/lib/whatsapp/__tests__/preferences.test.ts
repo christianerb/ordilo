@@ -127,6 +127,17 @@ it("saves personal evidence only after a bound tap and preserves unsplit legacy 
   await decidePreference(client, config, job, auth, tap);
   expect(rpc.mock.calls.filter(([name]) => name === "wa_memory_save")).toHaveLength(1);
 });
+it("never delivers the old value in a preview after the original expiration", async () => {
+  await decidePreference(client, config, job, auth, await preview());
+  const expires = now.getTime() + 42 * 86400000;
+  vi.setSystemTime(expires - 1000);
+  const review = await timeline(client,config,job,auth,{...msg,text:"Forget Sevilla"},
+    {...query,action:"forget",anchor:"Sevilla",text:null});
+  expect(review.text).toContain("Sevilla");
+  expect(review.expires).toEqual(new Date(expires).toISOString());
+  expect(review.refs?.preference?.expires).toBe(review.expires);
+});
+
 it.each(["recipient", "other", "scope", "revision", "cancel", "stale", "expired", "tamper", "forwarded"])(
   "rejects a changed or untrusted decision (%s)",
   async (change) => {

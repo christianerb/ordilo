@@ -65,8 +65,9 @@ function preview(
   text: string,
   title: string,
   cancel: string,
+  deadline?: string,
 ): Reply {
-  const expires = new Date(Date.now() + 600000).toISOString();
+  const expires = new Date(Math.min(Date.now() + 600000, deadline ? Date.parse(deadline) : Infinity)).toISOString();
   return {
     ...message(text),
     conversational: true,
@@ -142,7 +143,7 @@ export async function timeline(
     .filter(Boolean)
     .join("\n\n");
   return {
-    ...preview(config, job, change, note, title, l.cancel),
+    ...preview(config, job, change, note, title, l.cancel, prior?.expires),
     memoryRevision: data.revision ?? undefined,
   };
 }
