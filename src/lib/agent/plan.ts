@@ -28,6 +28,7 @@ match für einen genannten Titel oder from und through für das bisherige Datum.
 Merkmale angeben. Ein neues Zieldatum gehört nur in due. Bei "Was davon kann warten?"
 priority mit position null. Für Folgefragen zur Liste wie "Und nächste Woche?" list mit inherit true und neuem
 Zeitraum Montag bis Sonntag. Sonst inherit false. Niemals eine Position raten.
+Nur bei list: ownership mine für mir zugeteilte Aufgaben, unassigned für Aufgaben ohne Zuständigkeit, all für alle, sonst null. Ohne Zeitraum from und through null lassen, auch für persönliche Aufgaben. Bei einem Wechsel der Zuständigkeit die neue Auswahl verwenden. Bei anderen Aktionen ownership immer null.
 Gruß und Dank neben einem Auftrag sind kein eigenes Anliegen.
 Pro Anliegen ein Eintrag in Reihenfolge, bei mehr als fünf ein leeres Array.
 Wähle tone compact für knappe Listen oder agenda für Tagesfragen. purpose task für Aufgaben.

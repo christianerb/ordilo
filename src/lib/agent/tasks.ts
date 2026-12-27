@@ -4,7 +4,9 @@ import { taskSummarySchema, type TaskSummary } from "@ordilo/action-contract";
 import { taskReads } from "@/lib/actions/registry";
 import type { Intent } from "./contracts";
 
+type TaskFilter = Pick<Intent, "from" | "through" | "match" | "ownership">;
 export type TaskReads = {
+  filterTasks?: (ids: string[], ownership: "mine" | "unassigned") => Promise<ReadonlySet<string> | null>;
   list: (input: z.output<typeof taskReads["tasks.list"]["input"]>) => Promise<unknown>;
   get: (input: { id: string }) => Promise<unknown>;
 };
@@ -21,7 +23,7 @@ export const displayDate = (day: string) => day.split("-").reverse().join(".");
 // The caller supplies only already-authorized reads. No model-generated ID is accepted.
 export function taskTools(reads: TaskReads, allowed: boolean) {
   let remaining = 3;
-  async function scan(filter: Pick<Intent, "from" | "through" | "match">, reserveGet = false, limit=8) {
+  async function scan(filter: TaskFilter, reserveGet = false, limit=8) {
     const matches: TaskSummary[] = [];
     let offset = 0;
     while (allowed && remaining > 0) {
@@ -31,7 +33,14 @@ export function taskTools(reads: TaskReads, allowed: boolean) {
       remaining--;
       const result = page.safeParse(await reads.list(query.data));
       if (!result.success) return null;
+      const scope = filter.ownership;
+      const restricted = scope === "mine" || scope === "unassigned";
+      const included = restricted && result.data.tasks.length
+        ? await reads.filterTasks?.(result.data.tasks.map(task => task.id), scope).catch(() => null)
+        : undefined;
+      if (restricted && result.data.tasks.length && !included) return null;
       for (const task of result.data.tasks) {
+        if (included && !included.has(task.id)) continue;
         if (task.status !== "open" || (filter.match && !normalize(task.title).includes(normalize(filter.match)))) continue;
         matches.push(task);
       }
@@ -53,7 +62,7 @@ export function taskTools(reads: TaskReads, allowed: boolean) {
     return task?.status === "open" && task.id === previous.id && task.title === previous.title &&
       task.due_date === previous.due_date ? task : null;
   }
-  function search(filter:Pick<Intent,"from"|"through"|"match">,reserveGet=false) {
+  function search(filter: TaskFilter,reserveGet=false) {
     return scan(filter,reserveGet);
   }
   async function dayTasks(day:string) {

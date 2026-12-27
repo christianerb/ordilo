@@ -633,3 +633,33 @@ it("passes only the shopping topic from a current signed card, with no cart cont
     }
   } finally { run.mockRestore(); }
 });
+
+it("binds unlinked archive answers to the current revisions and keeps the prior topic", async () => {
+  enableConversationPilot();
+  const loop = await import("@/lib/agent/loop");
+  const archive = await import("../selected-archive");
+  const revision = randomUUID();
+  const context_revision = randomUUID();
+  const source = digest(config, "inbound", "previous");
+  const sealed = storeContext(config, job.binding, source, auth, {
+    visible: [], more: false, filter: { match: null, from: null, through: null },
+    exchange: { question: "Was kostet die Fahrt?", answer: "Siehe Wanderbrief.", received, revision: context_revision },
+  });
+  const base = rpc.getMockImplementation()!;
+  rpc.mockImplementation(async (name, args) => {
+    if (name === "wa_memory_read") return { data: { revision, context_revision, sealed: null } };
+    if (name === "wa_agent_context") return { data: { source, sealed } };
+    return base(name, args);
+  });
+  const search = vi.spyOn(archive, "searchFamilyArchive").mockResolvedValue({ documents: [], totalMatches: 0 });
+  const run = vi.spyOn(loop, "runLoop").mockImplementation(async (_, input) => {
+    await input.reads.searchDocuments.read({ query: "Wanderbrief" }, new AbortController().signal);
+    return { kind: "answer", text: "Keine Angabe." };
+  });
+  try {
+    const result = await dialog(client, config, job, auth, { command: "text", to: config.number,
+      text: "Was steht in dem Schreiben?" }, undefined, true);
+    expect(result).toMatchObject({ fileSearch: true, memoryRevision: revision, contextRevision: context_revision });
+    expect(run.mock.calls[0][1].message).toContain("Wanderbrief");
+  } finally { run.mockRestore(); search.mockRestore(); }
+});

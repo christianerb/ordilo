@@ -21,7 +21,8 @@ export function spokenRequest(msg: Inbound) {
   if (kitchen) return kitchen[1] === "nächsten schritt" ? "Nächster Schritt"
     : kitchen[1] === "ersten schritt" ? "Kochmodus" : kitchen[1];
   const read = /^(?:lies|lese) (?:mir )?(?:bitte )?(?:meine[n]? |die |den )?(offenen? aufgaben|aufgaben|tag|woche|wochenüberblick|tagesüberblick) vor$/u.exec(text);
-  if (read) return read[1].includes("aufgaben") ? "Offene Aufgaben" : read[1].includes("woch") ? "Meine Woche" : "Mein Tag";
+  if (read && read[1].includes("aufgaben")) return text.includes("meine ") ? "Meine offenen Aufgaben" : "Offene Aufgaben";
+  if (read) return read[1].includes("woch") ? "Meine Woche" : "Mein Tag";
   const request = /^(?:(?:bitte )?(?:antworte )?als sprachnachricht|sprachantwort)[:,] (.+)$/u.exec(text);
   // Only these read requests can opt into speech. Never interpret arbitrary
   // text inside a quote, caption or forwarded message as a spoken command.

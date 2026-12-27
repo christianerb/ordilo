@@ -8,7 +8,7 @@ export type Context = z.infer<typeof references>;
 export function hint(refs?: Context) {
   if (!refs) return;
   return { count: refs.visible.length, more: refs.more, from: refs.filter.from, through: refs.filter.through,
-    question: refs.question, pending: refs.pending?.action };
+    ownership: refs.filter.ownership, question: refs.question, pending: refs.pending?.action };
 }
 
 const ordinal = ["erst", "zweit", "dritt", "viert", "fünft", "sechst", "siebt", "acht"];
@@ -52,7 +52,7 @@ export function followUp(intent: Intent, refs: Context | undefined, text: string
   if (intent.inherit) {
     if (!refs || intent.action !== "list") return null;
     const newRange = intent.from || intent.through;
-    return { intent: { ...intent, match: intent.match ?? refs.filter.match,
+    return { intent: { ...intent, match: intent.match ?? refs.filter.match, ownership: intent.ownership ?? refs.filter.ownership,
       from: newRange ? intent.from : refs.filter.from, through: newRange ? intent.through : refs.filter.through } };
   }
   return { intent };

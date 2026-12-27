@@ -54,7 +54,9 @@ export function renderList(
   const day = filter.from && filter.from === filter.through ? filter.from : null;
   const when = day === today ? "Heute" : day === next.toISOString().slice(0, 10) ? "Morgen" :
     day ? "Am " + displayDate(day) : "";
-  if (visible.length === 1 && !more && when) {
+  const scope = filter.ownership === "mine" ? "für dich" :
+    filter.ownership === "unassigned" ? "ohne Zuständigkeit" : null;
+  if (!scope && visible.length === 1 && !more && when) {
     const owner = assignees?.get(visible[0].id);
     return when + " steht „" + displayTitle(visible[0].title) + "“" +
       (owner ? " (" + displayTitle(owner) + ")" : "") + " auf deiner Liste.";
@@ -66,6 +68,10 @@ export function renderList(
       (owner ? " · " + displayTitle(owner) : "");
   });
   if (more) lines.push("Es gibt weitere Aufgaben. Für welchen Zeitraum soll ich nachsehen?");
+  if (scope) {
+    if (!lines.length) return (when || "Dazu") + " finde ich keine offenen Aufgaben " + scope + ".";
+    return [(when ? when + " · " : "") + "Offene Aufgaben " + scope, ...lines].join("\n");
+  }
   if (!lines.length) return when && !filter.match ? when + " ist nichts offen." : "Dazu finde ich keine offenen Aufgaben.";
   if (when) lines.unshift(when + " " + (more || filter.match ? "habe ich das für dich gefunden" :
     visible.length === 1 ? "steht eine Aufgabe an" : "stehen " + visible.length + " Aufgaben an") + ":");

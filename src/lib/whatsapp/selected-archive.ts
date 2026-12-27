@@ -80,7 +80,7 @@ function extractTerms(input: string): string[] {
 
 // Never promote an archive result to a normal WhatsApp upload or conversation reference.
 // Credentials, encrypted secrets, and unconfirmed documents are strictly excluded.
-async function eligible(client: Client, job: Job, owner: Owner, candidateIds?: string[]): Promise<EligibleDoc[]> {
+async function eligibleRows(client: Client, job: Job, owner: Owner, candidateIds?: string[], latest = false) {
   if (!archiveEnabled(job.binding) || !owner.scopes.includes("tasks.read")) return [];
   const allow = configuredArchiveIds();
   if (!allow.valid) return [];
@@ -96,8 +96,10 @@ async function eligible(client: Client, job: Job, owner: Owner, candidateIds?: s
   const consent = await client.rpc("wa_memory_read", { job: job.id, claim: job.lease });
   if (consent.error || !consent.data) return [];
 
-  let query = client.from("documents")
-    .select("id,title,document_type,ocr_text,corrections_text,summary")
+  const projection = latest
+    ? client.from("documents").select("title,summary,created_at")
+    : client.from("documents").select("id,title,document_type,ocr_text,corrections_text,summary");
+  let query = projection
     .eq("family_id", owner.family)
     .eq("status", "confirmed")
     .neq("document_type", "credentials")
@@ -105,11 +107,17 @@ async function eligible(client: Client, job: Job, owner: Owner, candidateIds?: s
 
   if (filterIds) query = query.in("id", filterIds);
 
-  const { data, error } = await query.order("created_at", { ascending: false }).limit(50);
+  const { data, error } = await query.order("created_at", { ascending: false }).limit(latest ? 1 : 50);
   if (error) throw Error("Archive unavailable");
+  return data ?? [];
+}
+
+async function eligible(client: Client, job: Job, owner: Owner, candidateIds?: string[]): Promise<EligibleDoc[]> {
+  const data = await eligibleRows(client, job, owner, candidateIds);
   // Resolve only rows that passed the consent, family and allowlist checks.
   // Never fall back to stale OCR if the current evidence could not be read.
-  return Promise.all((data ?? []).map(async (doc): Promise<EligibleDoc> => {
+  return Promise.all(data.map(async (doc): Promise<EligibleDoc> => {
+    if (!("id" in doc)) throw Error("Archive projection unavailable");
     if (doc.corrections_text?.trim() !== "Familienkorrektur") return doc;
     const corrected = await client.rpc("wa_corrected_body", { doc: doc.id });
     if (corrected.error) throw Error("Correction unavailable");
@@ -217,6 +225,42 @@ function verifiedExcerpt(doc: EligibleDoc, excerpt: string | null | undefined) {
   return excerpt.split("\n").filter(line => source.includes(line)).join("\n");
 }
 
+// Rank only already filtered, masked passages. Keep adjacent context when
+// possible and restore reading order without stitching separate quotes together.
+function relevantPassages(body: string, query: string, terms: string[]) {
+  const lines = passages([{ page_number: null, ocr_markdown: body.slice(0, 100000) }], query);
+  const ranked = lines.map(({ text }, index) => {
+    const lower = text.toLowerCase();
+    return { index, score: terms.filter(term => lower.includes(term)).length };
+  }).filter(line => line.score > 0).sort((a, b) => b.score - a.score);
+  // A heading often names the topic while the next sentence gives the answer.
+  const selected = new Set<number>();
+  const best = ranked[0]?.index;
+  if (best !== undefined && lines[best + 1]) selected.add(best + 1);
+  for (const { index } of ranked) {
+    if (selected.size === 4) break;
+    selected.add(index);
+  }
+  for (const { index } of ranked) {
+    for (const neighbor of [index + 1, index - 1]) {
+      if (selected.size < 4 && lines[neighbor]) selected.add(neighbor);
+    }
+  }
+  // With only semantic or title matches, retain the previous opening excerpt.
+  for (let i = 0; i < lines.length && selected.size < 4; i++) selected.add(i);
+  return lines.filter((_, index) => selected.has(index)).map(line => line.text);
+}
+
+export async function latestFamilyDocument(client: Client, job: Job, owner: Owner) {
+  const [doc] = await eligibleRows(client, job, owner, undefined, true);
+  if (!doc || !("created_at" in doc)) return { document: null };
+  return { document: {
+    uploadedAt: doc.created_at,
+    title: mask(doc.title ?? "Dokument").slice(0, 120),
+    summary: doc.summary ? mask(doc.summary).slice(0, 260) : null,
+  } };
+}
+
 export async function searchFamilyArchive(
   client: Client,
   job: Job,
@@ -265,11 +309,7 @@ export async function searchFamilyArchive(
   const hits: ArchiveSearchHit[] = [];
   for (const item of ranked.slice(0, 4)) {
     const body = item.excerpt ?? docBody(item.doc);
-    const extracted = body
-      ? passages([{ page_number: null, ocr_markdown: body.slice(0, 100000) }], query)
-          .slice(0, 4)
-          .map(p => p.text)
-      : [];
+    const extracted = body ? relevantPassages(body, query, terms) : [];
     const safeSummary = item.doc.summary ? mask(item.doc.summary).slice(0, 260) : null;
     if (!extracted.length && !item.facts.length && !safeSummary) continue;
     hits.push({
