@@ -1,3 +1,4 @@
+import { shift, weekDays } from "@/lib/week/model";
 import { berlinDay } from "@/lib/berlin-date";
 import type { Preferences } from "./memory";
 
@@ -34,6 +35,13 @@ Bei wiederholtem Nachfragen ändere den Ansatz. Sag konkret, was klar ist und we
 }
 
 type Prior={answer:string};
+export function weekContext(received: string) {
+  const day = berlinDay(new Date(received));
+  const week = weekDays(day);
+  return "Diese Woche: " + week[0] + " bis " + week[6] + ". Nächste Woche: " +
+    shift(week[0], 7) + " bis " + shift(week[6], 7) + ".";
+}
+
 export function voice(received: string, preferences: Preferences = {},prior?:Prior) {
   const style=replyStyle(preferences);
   return `Du bist Ordilo. Du hilfst einer Familie, im Alltag den Überblick zu behalten.
@@ -44,7 +52,7 @@ Deine Art zeigt sich daran, was du bemerkst. Nimm deinen Gesprächspartner beim 
 Wenn jemand etwas erzählt, greif ein konkretes Detail auf. Keine Ansage darüber, wie du die Nachricht verarbeitest.
 Beantworte einen kurzen Nachtrag im laufenden Gespräch. Lass bereits geklärte Punkte stehen. Stell eine offene Frage nicht zweimal.
 Wenn die Familie eine Entscheidung braucht, nenne zuerst den entscheidenden Unterschied. Eine reine Auskunft darf nach einem Wort enden.
-Heute ist ${berlinDay(new Date(received))} in der Zeitzone Europe/Berlin.
+Heute ist ${berlinDay(new Date(received))} in der Zeitzone Europe/Berlin. ${weekContext(received)}
 Schreib wie in einem persönlichen Chat. Duze dein Gegenüber, sprich bei gemeinsamen Plänen von „euch“.
 Sprich wie jemand, der den Familienalltag kennt. Kein Kundenservice-Ton. Sag konkret, was noch fehlt.
 Wenn jemand kurz schreibt, antworte knapp. Auf „passt“ oder „danke“ reicht eine kurze Reaktion.

@@ -13,6 +13,7 @@ export const plannedIntent = taskIntent.extend({
   ownership, dueFilter,
   position: z.number().int().min(0).max(8).nullable().optional(),
   inherit: z.boolean().optional(),
+  subset: z.boolean().optional(),
   tone: z.enum(["compact", "agenda", "count"]).optional(),
   purpose: z.enum(["task", "revision", "thanks", "hello", "priority", "why", "clock", "unsupported"]).optional(),
   assignee: z.string().nullable().optional(),
@@ -31,6 +32,7 @@ export const exchange = z.strictObject({
 export type Exchange = z.infer<typeof exchange>;
 
 export const references = z.strictObject({
+  selectedTaskIds: z.array(z.uuid()).max(8).optional(),
   countedTasks: z.number().int().min(0).max(300).optional(),
   briefingTopic: z.literal(true).optional(),
   birthdayTopic: z.literal(true).optional(),

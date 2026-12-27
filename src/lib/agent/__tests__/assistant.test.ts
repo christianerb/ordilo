@@ -429,3 +429,14 @@ it("carries a calendar lookup date only for a unique match", async () => {
     expect(result?.refs?.exchange?.answer).toBe("");
   }
 });
+
+it("keeps the day checked in detail after a broader calendar search", async () => {
+  vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+    await input.reads.busyDays.read({ from: "2027-01-01", through: "2027-01-05" }, signal);
+    await input.reads.dayAvailability.read({ day: "2027-01-03" }, signal);
+    return { kind: "answer", text: "Sonntag" };
+  });
+  const result = await converse({ actor: "actor", profile, reads, received, text: "Wann passt es?",
+    calendar: async () => [], daySlots: async () => ({ hasAllDay: false, busyIntervals: [], routineTimes: [] }) });
+  expect(result?.refs?.exchange?.calendarDay).toBe("2027-01-03");
+});

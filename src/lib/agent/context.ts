@@ -25,6 +25,19 @@ function matchesSelection(task: Context["visible"][number], intent: Intent) {
 }
 
 export function followUp(intent: Intent, refs: Context | undefined, text: string, quoted: boolean) {
+  if (intent.subset) {
+    if (!refs || (!refs.visible.length && refs.countedTasks == null) || intent.action !== "list" || intent.position != null || refs.pending || refs.question === "select") return null;
+    const prev = refs.filter;
+    if (prev.match && intent.match && prev.match !== intent.match) return null;
+    if (prev.ownership && prev.ownership !== "all" && intent.ownership && intent.ownership !== prev.ownership) return null;
+    const from = [prev.from, intent.from].filter((v): v is string => !!v).sort().at(-1) ?? null;
+    const through = [prev.through, intent.through].filter((v): v is string => !!v).sort()[0] ?? null;
+    if (prev.dueFilter && prev.dueFilter !== "all" && intent.dueFilter && intent.dueFilter !== prev.dueFilter) return null;
+    const dueFilter = intent.dueFilter ?? prev.dueFilter;
+    if ((from && through && from > through) || (dueFilter === "undated" && (from || through))) return null;
+    return { intent: { ...intent, from, through, dueFilter, match: intent.match ?? prev.match,
+      ownership: intent.ownership ?? prev.ownership } };
+  }
   const explicit = position(text);
   const index = explicit ?? intent.position;
   if (explicit === 0 || (explicit && intent.position && explicit !== intent.position)) return null;

@@ -114,3 +114,58 @@ it("retains count hints for filtering but never exposes an unlisted position", (
   expect(followUp({...move,action:"list",inherit:true,position:null,ownership:"mine"},counted,"Meine davon?",false)?.intent)
     .toMatchObject({from:tomorrow,through:tomorrow,ownership:"mine"});
 });
+
+it("intersects task filters without widening a subset or treating unrelated context as tasks", () => {
+  const subset: Intent = { ...move, action: "list", position: null, due: null, subset: true, ownership: "mine" };
+  expect(followUp(subset, context, "", false)?.intent).toMatchObject({ from: tomorrow, through: tomorrow, ownership: "mine" });
+  expect(followUp(subset, { ...context, visible: [] }, "", false)).toBeNull();
+  expect(followUp({ ...subset, dueFilter: "undated" }, context, "", false)).toBeNull();
+  expect(followUp({ ...subset, action: "complete" }, context, "", false)).toBeNull();
+});
+
+it("keeps an empty selection empty while a new question still refreshes the list", async () => {
+  const list = vi.fn(async () => ({ tasks: [], nextOffset: null }));
+  const query: Intent = { ...move, action: "list", position: null, due: null };
+  const services = { list, get: vi.fn(), plan: async () => [query] };
+  const first = await runAgentTurn({ ...input, text: "Offen?" }, services);
+  if (first.kind !== "answer") throw Error("Expected list");
+  const next = { ...input, text: "Und bei mir?", context: first.refs };
+  expect(await runAgentTurn(next, { ...services, plan: async () => [{ ...query, subset: true }] }))
+    .toMatchObject({ kind: "answer", text: expect.stringContaining("keine offenen") });
+  expect(list).toHaveBeenCalledTimes(1);
+  await runAgentTurn(next, services);
+  expect(list).toHaveBeenCalledTimes(2);
+});
+
+it("counts only previously selected IDs after a positional lookup", async () => {
+  const list = vi.fn(async () => ({ tasks: day, nextOffset: null }));
+  const query: Intent = { ...move, action: "list", position: null, due: null, subset: true, tone: "count" };
+  const result = await runAgentTurn({ ...input, text: "Wie viele davon?",
+    context: { visible: [day[1]], more: false, filter: { match: null, from: null, through: null } } },
+    { list, get: vi.fn(), plan: async () => [query] });
+  expect(result).toMatchObject({ kind: "answer", text: expect.stringContaining("1.") });
+  if (result.kind !== "answer") throw Error("Expected count");
+  const next = await runAgentTurn({ ...input, text: "Welche?", context: result.refs },
+    { list, get: vi.fn(), plan: async () => [{ ...query, tone: "compact" }] });
+  expect(next).toMatchObject({ kind: "answer", refs: { visible: [day[1]] } });
+});
+
+it("clarifies instead of counting just the first eight of nine tasks", async () => {
+  const tasks = Array.from({ length: 9 }, (_, i) => ({ ...day[0], id: "00000000-0000-4000-8000-00000000000" + i }));
+  const query: Intent = { ...move, action: "list", position: null, due: null, subset: true, tone: "count" };
+  const result = await runAgentTurn({ ...input, text: "Wie viele davon?",
+    context: { ...context, visible: tasks.slice(0, 8), more: true } },
+    { list: async () => ({ tasks, nextOffset: null }), get: vi.fn(), plan: async () => [query] });
+  expect(result.kind).toBe("clarify");
+});
+
+it("starts a fresh selection when changing weeks after a scoped count", async () => {
+  const from = "2028-05-01";
+  const fresh = { ...day[1], due_date: from };
+  const query: Intent = { ...move, action: "list", position: null, due: null,
+    subset: false, inherit: true, from, through: "2028-05-07" };
+  const result = await runAgentTurn({ ...input, text: "Und nächste Woche?",
+    context: { ...context, visible: [], selectedTaskIds: [day[0].id], countedTasks: 1 } },
+    { list: async () => ({ tasks: [fresh], nextOffset: null }), get: vi.fn(), plan: async () => [query] });
+  expect(result).toMatchObject({ kind: "answer", refs: { visible: [fresh] } });
+});

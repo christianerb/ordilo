@@ -82,19 +82,26 @@ async function processTurn(input: TurnInput, services: AgentServices): Promise<A
   if (input.quoted && !refs) return clarify("Was soll ich an diesem Vorschlag ändern?");
   if (requests.length > 1) return turnResult.parse({ kind: "split", requests });
   const intent = requests[0];
+  if (intent.subset && intent.action === "list" && refs && refs.countedTasks === 0 && !refs.more)
+    return { ...reply("In der vorherigen Auswahl gab es keine offenen Aufgaben."), refs };
+  if (intent.subset && intent.action === "list" && refs?.more)
+    return clarify("Die vorige Auswahl war unvollständig. Welche Aufgaben soll ich genau prüfen?");
   if (intent.purpose === "priority") {
     return turnResult.parse({ ...clarify(smallTalk.priority), refs: refs && { ...refs, question: "priority" } });
   }
   const next = followUp(intent, refs, part ? "" : text, !!input.quoted);
   if (!next) return clarify(missing);
-  return turnResult.parse(await resolve(next.intent, capabilities, services, received, next.target));
+  const previousIds = refs?.selectedTaskIds ?? refs?.visible.map(task => task.id);
+  const selection = intent.subset && previousIds?.length
+    ? new Set(previousIds) : undefined;
+  return turnResult.parse(await resolve(next.intent, capabilities, services, received, next.target, selection));
 }
 
 const missing = "Welche Aufgabe meinst du? Bitte nenne den Titel oder frag noch einmal nach der Liste.";
 const clarify = (text: string) => ({ kind: "clarify" as const, text });
 const reply = (text: string) => ({ kind: "answer" as const, text });
 
-async function resolve(intent: Intent, capabilities: ReturnType<typeof taskCapabilities>, services: AgentServices, received: string, target?: Context["visible"][number]) {
+async function resolve(intent: Intent, capabilities: ReturnType<typeof taskCapabilities>, services: AgentServices, received: string, target?: Context["visible"][number], selection?: ReadonlySet<string>) {
   if (intent.purpose === "revision") return clarify(missing);
   if (intent.purpose && intent.purpose !== "task") return reply(smallTalk[intent.purpose]);
   const { action, match, due, from, through, clearDue } = intent;
@@ -119,12 +126,15 @@ async function resolve(intent: Intent, capabilities: ReturnType<typeof taskCapab
     id = current.id;
   } else if (action !== "create") {
     if (action !== "list" && !match?.trim()) return clarify("Wie heißt die Aufgabe?");
-    const tools = taskTools(services, capabilities.read);
+    const tools = taskTools(services, capabilities.read, selection);
     const filter = { match, from, through, ...(intent.dueFilter && { dueFilter: intent.dueFilter }), ...(action === "list" && intent.ownership && { ownership: intent.ownership }) };
     if (intent.tone === "count") {
       const count = await tools.count(filter);
       if (!count || (count.more && !count.total)) return reply("Ich konnte nicht alle Aufgaben prüfen. Bitte grenze die Suche ein.");
       const text = "Offene Aufgaben in dieser Auswahl: " + (count.more ? "mindestens " : "") + count.total + ".";
+      if (selection && count.ids && !count.more) return { ...reply(text), refs: {
+        countedTasks: count.total, selectedTaskIds: count.ids, visible: [], more: false, filter,
+      } };
       return { ...reply(text), refs: { countedTasks: count.total, visible: [], more: count.more, filter } };
     }
     const result = await tools.search(filter, action !== "list");
@@ -134,7 +144,8 @@ async function resolve(intent: Intent, capabilities: ReturnType<typeof taskCapab
       ? await services.resolveTaskAssignees(result.visible.map(t => t.id)).catch(() => new Map<string, string>())
       : undefined;
     const list = renderList(refs, received, intent.tone, assignees);
-    if (action === "list") return { ...reply(list), refs };
+    if (action === "list") return { ...reply(list), refs: !result.visible.length && !result.more
+      ? { ...refs, countedTasks: 0 } : refs };
     if (result.visible.length !== 1 || result.more) {
       return { ...clarify(["Welche Aufgabe meinst du? Nenne bitte den genauen Titel oder das bisherige Datum.", list].join("\n")),
         refs: { ...refs, question: "select", pending: intent } };

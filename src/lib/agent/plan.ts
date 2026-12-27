@@ -4,6 +4,7 @@ import { chatClient } from "@/lib/ai/chat-client";
 import { masked } from "./conversation";
 import { CHAT_MODEL, GENERAL_MODEL } from "@/lib/ai/models";
 import { withUsageScope } from "@/lib/analytics/api-usage";
+import { weekContext } from "./voice";
 import { berlinDay } from "@/lib/berlin-date";
 import { plannedIntent } from "./contracts";
 import type { AgentServices } from "./run";
@@ -15,7 +16,7 @@ export async function planTurn(actor: string, input: Parameters<AgentServices["p
   const ai = chatClient(15_000);
   const response = await withUsageScope({ userId: actor, operation: "chat" }, () => ai.responses.create({
     model: simple ? GENERAL_MODEL : CHAT_MODEL, store: false, reasoning: { effort: simple ? "none" : "low" }, max_output_tokens: 1000,
-    instructions: `Du bist Ordilo. Heute ist ${berlinDay(new Date(received))} in Berlin.
+    instructions: `Du bist Ordilo. Heute ist ${berlinDay(new Date(received))} in Berlin. ${weekContext(received)}
 Plane nur die aktuelle Nachricht zu offenen Familienaufgaben. previous dient nur als Kontext.
 pendingCount ist die Zahl offener Vorschläge (2 bedeutet mehrere). Für eine Korrektur eines Vorschlags
 wie „Nee, lieber Montag“ oder „Nenn es lieber Schulfest“ purpose revision, action update, nur neue Angaben
@@ -29,7 +30,7 @@ Merkmale angeben. Ein neues Zieldatum gehört nur in due. Bei "Was davon kann wa
 priority mit position null. Für Folgefragen zur Liste wie "Und nächste Woche?" list mit inherit true und neuem
 Zeitraum Montag bis Sonntag. Sonst inherit false. Niemals eine Position raten.
 Nur bei list: dueFilter undated für Aufgaben ohne Datum, dated für Aufgaben mit Frist, all zum Aufheben dieses Filters, sonst null. Bei undated sind from und through null. Bei anderen Aktionen dueFilter null.
-Bei einer Teilmenge der vorherigen Liste inherit true und den Zeitraum mit dem vorherigen Zeitraum schneiden. Bei explizitem neuen Zeitraum diesen verwenden. Bei einer eigenständigen neuen Frage keine vorherigen Filter übernehmen.
+Bei einer Teilmenge der vorherigen Liste (auch leere Treffer) subset true, inherit true, die weiteren Filter angeben. Sonst subset false. Bei explizitem neuen Zeitraum diesen verwenden. Bei einer eigenständigen neuen Frage keine vorherigen Filter übernehmen.
 Nur bei list: ownership mine für mir zugeteilte Aufgaben, unassigned für Aufgaben ohne Zuständigkeit, all für alle, sonst null. Ohne Zeitraum from und through null lassen, auch für persönliche Aufgaben. Bei einem Wechsel der Zuständigkeit die neue Auswahl verwenden. Bei anderen Aktionen ownership immer null.
 Gruß und Dank neben einem Auftrag sind kein eigenes Anliegen.
 Pro Anliegen ein Eintrag in Reihenfolge, bei mehr als fünf ein leeres Array.
