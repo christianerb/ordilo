@@ -834,3 +834,27 @@ it("does not offer an uninterpreted turn to automatic learning", async () => {
     expect(calls()).not.toContain("wa_prepare");
   } finally { run.mockRestore(); }
 });
+
+it.each(["pause","continue"])("discards a superseded handoff before any write · %s", async mode=>{
+  enableConversationPilot();
+  const loop=await import("@/lib/agent/loop");
+  const run=vi.spyOn(loop,"runLoop")
+    .mockResolvedValueOnce({kind:"proactiveSetting",setting:{kind:"nudges",enabled:true,time:null,day:null}})
+    .mockResolvedValue({kind:"answer",text:"Entendido."});
+  const msg={command:"text" as const,to:config.number,messageId:"a",text:"Me gustaría recibir noticias."};
+  vi.stubEnv("ORDILO_AGENT_PROACTIVE_BINDING",job.binding);
+  const refresh=vi.fn().mockResolvedValueOnce(undefined).mockImplementationOnce(async()=>{
+    Object.assign(msg,{fragmentCount:2,text:msg.text+"\nEspera."});
+    return mode==="pause"?{pause:"Vale, espero."}:{};
+  });
+  try {
+    const response=await dialog(client,config,job,auth,msg,undefined,false,false,refresh);
+    expect(response?.text).toBe(mode==="pause"?"Vale, espero.":"Entendido.");
+    expect(response?.buttons).toBeUndefined();
+    expect(run).toHaveBeenCalledTimes(mode==="pause"?1:2);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(calls().filter(name=>name==="wa_reserve")).toHaveLength(1);
+    expect(calls()).not.toContain("wa_prepare");
+    if(mode==="continue")expect(run.mock.calls.at(-1)?.[1].conversation).toMatchObject({current:msg.text,fragments:2});
+  }finally{run.mockRestore()}
+});

@@ -76,6 +76,17 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
       return info("Bitte gib WhatsApp zuerst unter „Verbindungen“ in Ordilo frei und tippe dann noch einmal auf deine Auswahl.");
     return info("Hallo! Zum Kennenlernen schreib „" + greeting + "“ oder verbinde dein Konto. Schick persönliche Infos bitte erst nach der Freigabe. " + settingsUrl);
   }
+  // A combined turn has already reserved its one model answer. A retry
+  // must never redispatch its component messages as standalone commands.
+  if (msg.fragmentCount) {
+    // A sealed split child already has a plan. Send it through the dialog's
+    // normal consent and scope checks without reinterpreting the parent.
+    if (msg.part && msg.command === "text" && !job.research_parent) {
+      const { dialog } = await import("./dialog");
+      return dialog(client, config, { ...job, binding: job.binding }, auth, msg);
+    }
+    return { private: true, personalLookup: true, text: "Bitte schick mir deine letzte Nachricht noch einmal." };
+  }
   if (job.binding && msg.to) {
     const { touchProactiveInbound } = await import("./proactive");
     await touchProactiveInbound(client, config, job.binding, msg.to, job.received_at);
@@ -261,7 +272,9 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
   if (holiday) return holiday;
   if (!/^offene aufgaben[?!.]?$/i.test(msg.text)) {
     const { dialog } = await import("./dialog");
-    return dialog(client, config, { ...job, binding: job.binding }, auth, msg, undefined, false, spokenWeek);
+    const { sequenceReader } = await import("./fragments");
+    return dialog(client, config, { ...job, binding: job.binding }, auth, msg, undefined, false, spokenWeek,
+      !spokenWeek && !spokenRequest(msg) ? sequenceReader(client, config, job, msg, auth.actor) : undefined);
   }
   if (!auth.scopes.includes("tasks.read")) return info("Bitte erlaube in Ordilo zuerst das Lesen von Aufgaben.");
   const result = await channelTaskReads(client, {
@@ -402,11 +415,11 @@ async function recordVoiceTiming(client: Backend, job: Job, sample: VoiceTiming)
 
 export function shouldStageLearning(
   job: Pick<Job, "binding" | "research_parent">,
-  msg: Pick<Inbound, "command" | "voice"> & { text?: string },
+  msg: Pick<Inbound, "command" | "voice" | "fragmentCount"> & { text?: string },
   response: Pick<Reply, "buttons" | "personalLookup" | "fileSearch" | "deferred" | "archiveDoc">,
   transcript?: string,
 ) {
-  if (!job.binding || job.research_parent) return false;
+  if (!job.binding || job.research_parent || msg.fragmentCount) return false;
   if (temporaryRequest(transcript ?? msg.text ?? "") !== undefined) return false;
   if (captureSelection(transcript ?? msg.text ?? "")) return false;
   if (captureRequest(transcript ?? msg.text ?? "") !== undefined) return false;
@@ -489,7 +502,7 @@ async function processJob(client: Backend, config: Config, job: Job) {
         } catch { console.warn("whatsapp.learning_stage_failed"); }
       }
       const original=response;
-      if (auth && job.binding && !job.research_parent && !response.personalLookup && learningFeatureEnabled(job.binding)) {
+      if (auth && job.binding && !job.research_parent && !msg.fragmentCount && !response.personalLookup && learningFeatureEnabled(job.binding)) {
         try {
           const proposed = {...response};
           let timer: ReturnType<typeof setTimeout> | undefined;

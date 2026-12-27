@@ -90,6 +90,11 @@ vi.mock("@/lib/analytics/api-usage", () => ({
       return measureFamilyCall(() => modelFetch(_url, { ...init, redirect: "error" }), decisions,
         request.text?.format?.name === "conversation_turn");
     }
+    if (request.text?.format?.name === "message_sequence") {
+      const result = {take:1,meaning:"pause",reply:"Vale, espero."};
+      return Response.json({object:"response",status:"completed",output:[{type:"message",
+        content:[{type:"output_text",text:JSON.stringify(result)}]}]});
+    }
     if (request.text?.format?.name === "conversation_turn") {
       const answer = eligibleFact
         ? {language:"de",mode:"talk",stance:"statement",certainty:"clear",retention:"eligible",reply:"Danke für die Info!"}
@@ -321,10 +326,12 @@ async function runSigned(benchmark: boolean | "preferences", rounds: Sample[][] 
   expect(error).toBeNull();
   const flow = flowTracker();
   const actor = user!.id, family = randomUUID();
-  async function send(content: object, id = randomUUID()) {
+  async function send(content: object, id = randomUUID(), followUps: {id:string;text:string}[] = []) {
     const body = JSON.stringify({ object: "whatsapp_business_account", entry: [{ changes: [{
       field: "messages", value: { messaging_product: "whatsapp", metadata: { phone_number_id: config.phoneId },
-        messages: [{ from: number, id, timestamp: String(Math.floor(Date.now() / 1000)), ...content }] },
+        messages: [{ from: number, id, timestamp: String(Math.floor(Date.now() / 1000)), ...content },
+          ...followUps.map(part => ({from:number, id:part.id, timestamp:String(Math.floor(Date.now()/1000)),
+            type:"text",text:{body:part.text}}))] },
     }] }] });
     const signature = "sha256=" + createHmac("sha256", config.secret).update(body).digest("hex");
     expect((await POST(new Request(url, { method: "POST", body, headers: { "x-hub-signature-256": signature } }))).status).toBe(200);
@@ -1335,6 +1342,19 @@ async function runSigned(benchmark: boolean | "preferences", rounds: Sample[][] 
       vi.stubEnv("ORDILO_WHATSAPP_SPEECH","0");
       await ask("Lies mir die Einkaufsliste vor.");
       expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("Live öffnen");
+      // Distinct provider events, a language switch and a redelivered correction.
+      const retraction = randomUUID(), head = randomUUID();
+      const beforeBurst = replies.length;
+      await send({type:"text",text:{body:"I'll pick up the cinnamon"}}, head,
+        [{id:retraction,text:"Espera, mejor no."}]);
+      expect(replies).toHaveLength(beforeBurst+1);
+      expect(replies.at(-1)?.text?.body).toBe("Vale, espero.");
+      const joined = await admin.from("wa_jobs").select("phase,payload")
+        .eq("event_key",digest(config,"inbound",retraction)).single().throwOnError();
+      expect(joined.data).toEqual({phase:"joined",payload:null});
+      await send({type:"text",text:{body:"Espera, mejor no."}}, retraction);
+      expect(replies).toHaveLength(beforeBurst+1);
+      expect((await readWeek(admin,partner)).plan).toEqual(bought.plan);
       await ask("Einkaufslink sperren");
       await expect(guestCart(admin,key!)).rejects.toBeInstanceOf(Denied);
       try {
