@@ -424,6 +424,10 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     const lastCard = canUseList && history?.data && !context
       ? readWeekContext(config, job.binding, auth, history.data) : undefined;
     const lastWeek = lastCard?.week;
+    const ride = !msg.context && lastWeek?.asOf === berlinDay(new Date(job.received_at)) && lastWeek.rideQuestion;
+    const rideQuestion = ride && Date.parse(ride.until)>Date.now() ? {
+      missing:ride.missing, stance:ride.input.stance, leg:ride.input.leg,
+    } : undefined;
     const shoppingCard = lastWeek?.view === "shopping" && lastWeek.asOf === berlinDay(new Date(job.received_at));
     const canProposeCalendar = calendarWrites(job.binding, msg.to, auth.scopes) &&
       !job.research_parent && !msg.part && !msg.afterFile;
@@ -459,6 +463,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           completedCount: aggregateReads ? day => completedCount(client,auth.family,day) : undefined,
           matchingDays: aggregateReads && calendarReadEnabled(job.binding)
             ? (term,from,through) => matchingDays(client,auth.family,msg.text,term,from,through) : undefined,
+          rideQuestion,
           allowHousehold: canUseList && (!msg.context || (shoppingCard && "shopping")),
           allowReminderStatus: canUseList && !msg.context && auth.scopes.includes("tasks.read"),
           briefingTopic: !msg.context && canUseList && context?.briefingTopic,
@@ -617,7 +622,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         if (answer?.household) {
           if (!canUseList || (msg.context && (!shoppingCard || answer.household.kind !== "groceries"))) return stale;
           const tool = answer.household;
-          if (tool.kind === "groceries" || tool.kind === "mealPlan") {
+          if (tool.kind === "groceries" || tool.kind === "mealPlan" || tool.kind === "ridePlan") {
             const { familyPlannerReply } = await import("./family-planner");
             return await familyPlannerReply(client, config, job, auth, msg, transcribed, tool) ?? stale;
           }

@@ -113,7 +113,7 @@ export function converse(
   } else
     intent =
       provided ??
-      (!button ? (planRequest(p, c, text) ?? rideRequest(p, c, text, card.day)) : undefined) ??
+      (!button ? (planRequest(p, c, text) ?? (c.modelForListEdits ? undefined : rideRequest(p, c, text, card.day))) : undefined) ??
       (!button ? schoolChat(p, c, text, card.day, calendar) : undefined) ??
       groceries(p, c, button ? "" : text, button, prior, c.modelForListEdits) ??
       (!button ? ride(p, c, text, card.day) : undefined) ??

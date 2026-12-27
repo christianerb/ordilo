@@ -74,13 +74,21 @@ const partner = {
   send: "Ja, so fragen",
   cancel: "Verwerfen",
 };
-const catalog = { timeline, schedule, shopping, partner };
+const ride = {
+  held:"Ich konnte die Fahrt nicht sicher zuordnen. Ich habe nichts geändert.",
+  who:"Für wen ist die Fahrt?", when:"An welchem Tag?", which:"Zu welchem Termin?",
+  collect:"Abholen",bring:"Hinbringen",open:"Noch offen",self:"Du",
+  confirm:"Soll ich das für euch eintragen?", volunteer:"Ich übernehme",release:"Fahrt abgeben",
+  cancel:"Verwerfen", cancelled:"Ich habe nichts geändert.", saved:"Gespeichert.",
+};
+const catalog = { timeline, schedule, shopping, partner, ride };
 type Card = keyof typeof catalog;
 const buttons: Record<Card, string[]> = {
   timeline: ["save", "replace", "remove", "cancel"],
   schedule: ["enable", "disable", "cancel"],
   shopping: ["plan", "claim", "release", "buy", "add", "cancel"],
   partner: ["send", "cancel"],
+  ride: ["volunteer","release","cancel"],
 };
 const fields = (source: string) => source.match(/\{[a-z]+\}/gu)?.sort() ?? [];
 export function fillCopy(template: string, values: Record<string, string>) {
