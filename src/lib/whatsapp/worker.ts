@@ -42,6 +42,7 @@ import { inbound, replySchema, type Inbound, type Reply } from "./messages";
 
 type Backend = ReturnType<typeof createClient>;
 const jobSchema = z.object({
+  queued_at: z.string().nullish(),
   research_parent: z.number().positive().nullish(), attempts: z.number().int().positive().optional(), proposal_id: z.uuid().nullish(), id: z.number(), event_key: z.string(), subject: z.string(), binding: z.uuid().nullable(),
   received_at: z.string(), payload: z.string(), phase: z.enum(["inbox", "outbox"]), lease: z.uuid(),
 });
@@ -294,8 +295,15 @@ const graphCode = z.number().int().nonnegative().max(9999999).optional().catch(u
 const graphFailure = z.object({ error: z.object({ code: graphCode, error_subcode: graphCode }) });
 const graphSuccess = z.object({ messages: z.array(z.object({ id: z.string() })).min(1) });
 
+// queued_at is assigned by the database on initial enqueue. Never derive
+// latency from the phone's clock, or count a missing clock as a fast sample.
+function queueAge(queued?: string | null) {
+  const ms = Date.now() - Date.parse(queued ?? "");
+  return Number.isFinite(ms) && ms >= 0 ? ms : undefined;
+}
+
 // Only mark the original inbound message. A receipt must never retry the user action.
-async function acknowledge(config: Config, messageId: string) {
+async function acknowledge(config: Config, messageId: string, queued?: string | null) {
   try {
     const response = await fetch(`https://graph.facebook.com/${config.version}/${config.phoneId}/messages`, {
       method: "POST", redirect: "error", signal: AbortSignal.timeout(1800),
@@ -303,7 +311,7 @@ async function acknowledge(config: Config, messageId: string) {
       body: JSON.stringify({ messaging_product: "whatsapp", status: "read",
         message_id: messageId, typing_indicator: { type: "text" } }),
     });
-    console.info("whatsapp.ack", { status: response.status });
+    console.info("whatsapp.ack", { status: response.status, queueToAckMs: response.ok ? queueAge(queued) : undefined });
   } catch {
     console.warn("whatsapp.ack_failed", { stage: "receipt" });
   }
@@ -441,7 +449,7 @@ async function processJob(client: Backend, config: Config, job: Job) {
       const receipt = msg.messageId && !msg.part && !msg.afterFile && job.attempts === 1 &&
         job.binding && auth?.scopes.includes("tasks.read") && conversationalPilot(job.binding, msg.to) &&
         digest(config, "inbound", msg.messageId) === job.event_key
-        ? acknowledge(config, msg.messageId) : undefined;
+        ? acknowledge(config, msg.messageId, job.queued_at) : undefined;
       // Start the optional measurement alongside planning. A failed sample must never retry a turn.
       let measurement: Promise<void> | undefined;
       const timing = (sample: VoiceTiming) => {
@@ -699,6 +707,9 @@ async function processJob(client: Backend, config: Config, job: Job) {
     if (output.expires && Date.parse(output.expires) <= Date.now()) return drop("expired");
     const sent = await deliver(config, output.to, output, job.attempts);
     if (!sent) return finish("retry");
+    const queueToReplyMs = queueAge(job.queued_at);
+    if (queueToReplyMs !== undefined && job.binding && !job.research_parent)
+      console.info("whatsapp.accepted", { queueToReplyMs, attempt: job.attempts });
     // A delayed confirmation can land inside the dispatch window. Wake only
     // after its sent checkpoint, never replay the acknowledgement on failure.
     return finish("sent", sent).then(() => output.reminder && !output.buttons && !output.expires &&
