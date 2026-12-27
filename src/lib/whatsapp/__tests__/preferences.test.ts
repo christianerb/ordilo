@@ -1,0 +1,225 @@
+// @vitest-environment node
+import { afterEach, beforeEach, it, expect, vi } from "vitest";
+import { randomBytes, randomUUID } from "node:crypto";
+import { activeEpisodes, prepareEpisode, applyEpisode, type EpisodeQuery } from "@/lib/agent/episodes";
+import {
+  compactMemory,
+  splitMemory,
+  mergeMemory,
+  personalMemorySchema,
+  sharedFamilyMemorySchema,
+} from "@/lib/agent/memory";
+
+import { decodePersonalBlob, memoryKey } from "../memory";
+import { digest, seal } from "../config";
+import { storeContext, readContext } from "../context";
+import { decidePreference, timeline } from "../preferences";
+import type { Inbound } from "../messages";
+
+const config = {
+  version: "v27.0",
+  access: "",
+  secret: "",
+  phoneId: "123",
+  number: "49123456789",
+  verify: "",
+  key: randomBytes(32).toString("hex"),
+};
+const auth = { actor: randomUUID(), family: randomUUID(), scopes: ["tasks.read", "tasks.propose"] };
+const job = {
+  id: 1,
+  lease: randomUUID(),
+  binding: randomUUID(),
+  received_at: "2026-03-20T10:00:00Z",
+  event_key: digest(config, "inbound", "a"),
+};
+const now = new Date(job.received_at);
+const raw = "Noch offen nur für mich: Vielleicht ziehe ich nach Sevilla.";
+const msg: Inbound = { command: "text", text: raw, to: config.number, messageId: "a" };
+const query: EpisodeQuery = {
+  language: "de",
+  action: "save",
+  permission: "explicit",
+  category: "open",
+  text: "Vielleicht ziehe ich nach Sevilla.",
+  anchor: null,
+  days: null,
+};
+const key = memoryKey(job.binding, auth);
+const rpc = vi.fn();
+const client = { rpc } as unknown as Parameters<typeof timeline>[0];
+const previous = { version: 1, notes: ["Alte Notiz"], privateNotes: ["vertraulich"] };
+const base = { revision: randomUUID(), sealed: seal(config, key, previous), family_revision: randomUUID() };
+let row = { ...base };
+let record: { source: string; sealed: string } | null;
+let latest: boolean;
+let cipher: string | undefined;
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(now);
+  for (const name of [
+    "ORDILO_AGENT_WHATSAPP",
+    "ORDILO_AGENT_LOOP",
+    "ORDILO_AGENT_WHATSAPP_BINDINGS",
+    "ORDILO_AGENT_PROACTIVE_BINDING",
+  ])
+    vi.stubEnv(name, "1");
+  vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", config.number);
+  row = { ...base };
+  latest = true;
+  record = null;
+  cipher = undefined;
+  rpc.mockReset().mockImplementation((name, args) => {
+    if (name === "wa_memory_read") return { data: row };
+    if (name === "wa_agent_context") return { data: args.reply_to || latest ? record : null };
+    expect(name).toBe("wa_memory_save");
+    expect(args).toMatchObject({ expected: row.revision, update_family: false });
+    expect(args).not.toHaveProperty("family_sealed");
+    expect(JSON.stringify(args)).not.toContain("Sevilla");
+    cipher = args.sealed_value;
+    row = { ...row, revision: randomUUID(), sealed: args.sealed_value };
+    return { data: true };
+  });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
+async function preview() {
+  const result = await timeline(client, config, job, auth, msg, query);
+  expect(result.text).toContain("Noch offen");
+  expect(result.buttons?.[0].title).toBe("Speichern");
+  record = {
+    source: job.event_key,
+    sealed: storeContext(config, job.binding, job.event_key, auth, result.refs!),
+  };
+  expect(record.sealed).not.toContain("Sevilla");
+  expect(readContext(config, job.binding, auth, record)).toBeUndefined();
+  expect(cipher).toBeUndefined();
+  return { command: "button" as const, text: "", to: msg.to, context: "sent", button: result.buttons![0].id };
+}
+
+it("saves personal evidence only after a bound tap and preserves unsplit legacy notes", async () => {
+  const tap = await preview();
+  await expect(decidePreference(client, config, job, auth, tap)).resolves.toBeNull();
+  const personal = decodePersonalBlob(config, key, cipher!);
+  expect(personal).toMatchObject(previous);
+  expect(personal?.episodes?.[0]).toMatchObject({
+    text: query.text,
+    category: "open",
+    source: job.event_key,
+  });
+  const merged = mergeMemory(personal, null);
+  const parts = splitMemory(merged);
+  expect(personalMemorySchema.parse(parts.personal).episodes).toEqual(personal?.episodes);
+  expect(JSON.stringify(parts.shared)).not.toContain("Sevilla");
+  expect(sharedFamilyMemorySchema.safeParse({ ...parts.shared, episodes: personal?.episodes }).success).toBe(
+    false,
+  );
+  expect(mergeMemory(null, parts.shared).episodes).toBeUndefined();
+  expect(() =>
+    decodePersonalBlob(config, memoryKey(job.binding, { ...auth, actor: randomUUID() }), cipher!),
+  ).toThrow();
+  const expiry = new Date(now.getTime() + 42 * 86400000);
+  expect(compactMemory(merged, expiry).episodes).toEqual([]);
+  expect(activeEpisodes(personal?.episodes, expiry)).toEqual([]);
+  expect(activeEpisodes(personal?.episodes, new Date(expiry.getTime() - 1))).toHaveLength(1);
+  await decidePreference(client, config, job, auth, tap);
+  expect(rpc.mock.calls.filter(([name]) => name === "wa_memory_save")).toHaveLength(1);
+});
+it.each(["recipient", "other", "scope", "revision", "cancel", "stale", "expired", "tamper", "forwarded"])(
+  "rejects a changed or untrusted decision (%s)",
+  async (change) => {
+    const tap = await preview();
+    if (change === "revision") row.revision = randomUUID();
+    if (change === "stale") latest = false;
+    if (change === "expired") vi.advanceTimersByTime(600001);
+    if (change === "tamper") tap.button += "0";
+    if (change === "recipient") vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", "0");
+    if (change === "cancel")
+      tap.button =
+        "preference:" + digest(config, "private-preference", JSON.stringify([job.event_key, false]));
+    const access =
+      change === "scope"
+        ? { ...auth, scopes: ["tasks.read"] }
+        : change === "other"
+          ? { ...auth, actor: randomUUID() }
+          : auth;
+    const response = await decidePreference(client, config, job, access, {
+      ...tap,
+      forwarded: change === "forwarded",
+    });
+    expect(response?.text).not.toContain("Sevilla");
+    expect(cipher).toBeUndefined();
+  },
+);
+it("can correct, retrieve and forget without reviving or extending an old episode", () => {
+  const original = prepareEpisode(query, raw, [], null, job.event_key, now).change!;
+  const entries = applyEpisode(original, [], null, now)!;
+  const later = new Date(now.getTime() + 7000);
+  const correction = "Korrigiere im Verlauf: Sevilla -> Vielleicht ziehe ich nach Granada.";
+  const change = prepareEpisode(
+    { ...query, action: "replace", anchor: "Sevilla", text: "Vielleicht ziehe ich nach Granada." },
+    correction,
+    entries,
+    row.revision,
+    "d".repeat(64),
+    later,
+  ).change!;
+  expect(change.next?.expires).toBe(entries[0].expires);
+  expect(change.next?.correctedFrom).toBe(entries[0].recorded);
+  expect(change.next?.category).toBe("open");
+  const changed = applyEpisode(change, entries, row.revision, later)!;
+  expect(JSON.stringify(changed)).not.toContain("Sevilla");
+  const find = (anchor: string, action: "forget" | "find" = "find") =>
+    prepareEpisode(
+      { ...query, action, anchor, text: null },
+      "🔎 " + anchor,
+      changed,
+      row.revision,
+      "c".repeat(64),
+      later,
+    );
+  expect(find("Granada").found?.text).toContain("Granada");
+  expect(find("Sevilla").error).toBe("missing");
+  expect(find("Gran").error).toBe("missing");
+  const remove = find("Granada", "forget").change!;
+  expect(applyEpisode(remove, changed, row.revision, later)).toEqual([]);
+  expect(applyEpisode(change, [], row.revision, later)).toBeUndefined();
+});
+it.each(["mail@test.de", "https://example.org", "12345", "Geht an Alex", "wort"])(
+  "does not accept unrelated, secret or partial evidence %s",
+  (text) => {
+    const current =
+      text === "Geht an Alex" ? raw : "Erlebnis nur für mich: " + (text === "wort" ? "Stichwort" : text);
+    expect(prepareEpisode({ ...query, text }, current, [], null, job.event_key, now).change).toBeUndefined();
+  },
+);
+it.each(["sensitive", "unclear"] as const)("refuses %s data before reading memory", async (permission) => {
+  expect((await timeline(client, config, job, auth, msg, { ...query, permission })).buttons).toBeUndefined();
+  expect(rpc).not.toHaveBeenCalled();
+});
+it("can retain a non-Latin quotation, but never guesses which of two entries to replace", () => {
+  const text = "次の旅は京都に行く。";
+  const first = prepareEpisode(
+    { ...query, text, language: "ja", category: "decision" },
+    text,
+    [],
+    null,
+    job.event_key,
+    now,
+  ).change!;
+  const entries = applyEpisode(first, [], null, now)!;
+  const second = prepareEpisode(
+    { ...query, text: "京都の話。", language: "ja" },
+    "京都の話。",
+    entries,
+    null,
+    "a".repeat(64),
+    now,
+  ).change!;
+  const both = applyEpisode(second, entries, null, now)!;
+  const lookup = { ...query, action: "find" as const, anchor: "京都", text: null, language: "ja" };
+  expect(prepareEpisode(lookup, "京都", both, null, "d".repeat(64), now).error).toBe("ambiguous");
+  expect(prepareEpisode(lookup, "京都", entries, null, "d".repeat(64), now).found?.text).toBe(text);
+});

@@ -1,3 +1,4 @@
+import { activeEpisodes, episodes } from "./episodes";
 import { caseBook, caseCommand, editCases } from "./cases";
 import { privateNoteCommand, editPrivateNotes } from "./private-notes";
 import { planGrant, planCommand, controlPlans, decisionsAt } from "./plan-history";
@@ -16,6 +17,7 @@ export { maxNotes };
 export const memorySchema = z.strictObject({
   version: z.literal(1),
   cases: caseBook.optional(),
+  episodes: episodes.optional(),
   privateNotes: z.array(z.string().min(1).max(160)).max(20).optional(),
   learningOff: z.boolean().optional(),
   disabledPlans: z.array(z.uuid()).max(16).optional(),
@@ -38,6 +40,7 @@ export const memorySchema = z.strictObject({
 export const personalMemorySchema = z.strictObject({
   version: z.literal(1),
   cases: caseBook.optional(),
+  episodes: episodes.optional(),
   privateNotes: z.array(z.string().min(1).max(160)).max(20).optional(),
   learningOff: z.boolean().optional(),
   disabledPlans: z.array(z.uuid()).max(16).optional(),
@@ -70,6 +73,7 @@ export type Preferences = Pick<Memory, "short" | "emojis" | "tone">;
 export function splitMemory(memory: Memory): { personal: PersonalMemory; shared: SharedFamilyMemory } {
   const personal: PersonalMemory = {
     version: 1,
+    ...(memory.episodes?.length ? { episodes: memory.episodes } : {}),
     ...(memory.cases ? { cases: memory.cases } : {}),
     ...(memory.privateNotes?.length ? { privateNotes: memory.privateNotes } : {}),
     ...(memory.learningOff !== undefined ? { learningOff: memory.learningOff } : {}),
@@ -116,6 +120,7 @@ export function mergeMemory(
 
   return memorySchema.parse({
     version: 1,
+    ...(base.episodes?.length ? { episodes: base.episodes } : {}),
     ...(base.cases ? { cases: base.cases } : {}),
     ...(base.privateNotes?.length ? { privateNotes: base.privateNotes } : {}),
     ...(base.learningOff !== undefined ? { learningOff: base.learningOff } : {}),
@@ -158,7 +163,7 @@ export function compactMemory(memory: Memory, now: Date, dropEnded = false): Mem
   if (dropEnded && plans) {
     plans = plans.map(g => ({ ...g, versions: g.versions.filter(v => !v.ended) }));
   }
-  return { ...memory, details, plans };
+  return { ...memory, ...(memory.episodes ? { episodes:activeEpisodes(memory.episodes,now) } : {}), details, plans };
 }
 
 export function memoryCommand(input: string) {

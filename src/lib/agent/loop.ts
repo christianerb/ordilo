@@ -1,3 +1,4 @@
+import { episodeQuery, type EpisodeQuery } from "./episodes";
 import { resolveTurn, canPropose, type ConversationInput } from "./turn";
 import { groceriesInput, mealInput, requestInput, absenceInput, type HouseholdTool } from "./household-tools";
 import {privateQuery,type PrivateQuery} from "./plan-search";
@@ -69,6 +70,7 @@ export type LoopInput = {
   researchOnly?: boolean;
   allowDraft?: boolean;
   allowFamily?: boolean;
+  allowTimeline?:boolean;
   allowRecall?:boolean;
   allowFamilyDetails?:boolean;
   allowPastime?:boolean;
@@ -85,7 +87,7 @@ export type LoopInput = {
   allowProactive?: boolean;
   reads: Record<string, ReadTool>;
 };
-export type Decision = HouseholdTool | {kind:"firstStep"} | {kind:"recallPrivate";query:PrivateQuery} | {kind:"memorySource"} | {kind:"personalDetail";query:DetailRead} | { kind: "familyReference"; query: z.infer<typeof familyReference> } | { kind: "familySummary"; query: z.infer<typeof familySummary> } | { kind: "familyDocument"; query: z.infer<typeof familyDocument> } | { kind: "familyPath"; query: z.infer<typeof familyPath> } | { kind: "familyFollowUp"; field: z.infer<typeof followFamily>["field"] } | { kind: "family"; intent: FamilyIntent } | { kind: "answer"; text: string; draft?: true; offer?:boolean; acknowledge?:boolean; language?:string; retention?:"once"|"conversation"|"eligible" } | { kind: "reminderStatus" } | { kind: "tasks" } | { kind: "holidayProposal" } | { kind: "calendarRevision"; patch: z.infer<typeof calendarRevision> } | { kind: "calendarProposal"; proposal: CalendarProposal } | { kind: "proactiveSetting"; setting: ProactiveSetting } | { kind: "reminder"; reminder: z.infer<typeof reminder> };
+export type Decision = HouseholdTool | {kind:"privateTimeline";query:EpisodeQuery} | {kind:"firstStep"} | {kind:"recallPrivate";query:PrivateQuery} | {kind:"memorySource"} | {kind:"personalDetail";query:DetailRead} | { kind: "familyReference"; query: z.infer<typeof familyReference> } | { kind: "familySummary"; query: z.infer<typeof familySummary> } | { kind: "familyDocument"; query: z.infer<typeof familyDocument> } | { kind: "familyPath"; query: z.infer<typeof familyPath> } | { kind: "familyFollowUp"; field: z.infer<typeof followFamily>["field"] } | { kind: "family"; intent: FamilyIntent } | { kind: "answer"; text: string; draft?: true; offer?:boolean; acknowledge?:boolean; language?:string; retention?:"once"|"conversation"|"eligible" } | { kind: "reminderStatus" } | { kind: "tasks" } | { kind: "holidayProposal" } | { kind: "calendarRevision"; patch: z.infer<typeof calendarRevision> } | { kind: "calendarProposal"; proposal: CalendarProposal } | { kind: "proactiveSetting"; setting: ProactiveSetting } | { kind: "reminder"; reminder: z.infer<typeof reminder> };
 
 // Only trusted server code registers tools. No user or model input selects
 // credentials, an actor, a channel, or a destination for a write.
@@ -96,7 +98,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
   const deadline = Date.now() + 53000;
   const browserTurns = 8;
   const reads = Object.fromEntries(Object.entries(input.reads).map(([name, spec]) => {
-    if (!/^[a-z][A-Za-z0-9_]{0,40}$/.test(name) || ["reminderStatus", "composeDraft", "groceries", "mealPlan", "partnerRequest", "daycareDraft", "pastimeIdea", "recallPrivate", "finish", "tasks", "reminder", "relativeReminder", "holidayProposal", "calendarProposal", "calendarRevision", "proactiveSetting", "familyPath", "familyDocument", "familySummary", "familyReference", "familyRead", "familyFollowUp","personalDetail","memorySource"].includes(name)) throw Error("Invalid tool");
+    if (!/^[a-z][A-Za-z0-9_]{0,40}$/.test(name) || ["reminderStatus", "composeDraft", "groceries", "mealPlan", "partnerRequest", "daycareDraft", "pastimeIdea", "privateTimeline", "recallPrivate", "finish", "tasks", "reminder", "relativeReminder", "holidayProposal", "calendarProposal", "calendarRevision", "proactiveSetting", "familyPath", "familyDocument", "familySummary", "familyReference", "familyRead", "familyFollowUp","personalDetail","memorySource"].includes(name)) throw Error("Invalid tool");
     return [name, tool({
       description: spec.description, inputSchema: spec.input,
       execute: async args => {
@@ -157,6 +159,10 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
         description:"First step only. Use for an open invitation to suggest how the speaker could spend their own free time. Always choose this tool before finish for an open invitation, including short questions without a verb. A time window alone is not a constraint. Never for another person, specific constraints, a request to try something new, bookings or work. Use finish for unsupported languages.",
         inputSchema:pastime,
       })}:{}),
+      ...(input.allowTimeline && !input.researchOnly ? { privateTimeline: tool({
+        description:"First step only, any language. Use only for an explicit request to keep, retrieve, correct or forget a private timeline entry for this speaker alone. Never for a shared fact, for merely telling a story or for a third party. An experience, a decision, an unresolved thought, a preference and a personal fact are distinct. A possibility is not a decision. For list require an explicit request to see all private timeline entries, text and anchor null. For find or forget use an exact keyword, text null. Never guess a secret or reconstruct masked input.",
+        inputSchema:episodeQuery,
+      }) } : {}),
       ...(input.allowRecall && !input.researchOnly ? { recallPrivate: tool({
         description: "First step only, any language. Retrieve an earlier private decision, object location or plan. Use finish instead if the user just shared an idea in previous and wants to know whether it was decided. An undecided idea is not a decision. Excludes profile, school, birthday, hobby, routines, tasks and public questions. Use previous for implicit follow-ups to the last plan without a new subject, including a child’s plan. Use self for own or shared plans and household items without a named owner. Use finish if the conversation already answers the question. For named, copy the exact name from current. For a direct child use the indicated relationship. Otherwise name is null. Use history only for an explicitly superseded plan.",
         inputSchema: privateQuery,
@@ -245,6 +251,8 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
     return {kind:"personalDetail",query:{field:"hobby",relative:"self",person:null,
       activity:null,weekday:null,language,suggest:invitation}};
   }
+  if (call.toolName==="privateTimeline" && input.allowTimeline && !input.researchOnly && result.steps.length===1)
+    return {kind:"privateTimeline",query:episodeQuery.parse(call.input)};
   if (call.toolName==="recallPrivate" && input.allowRecall && !input.researchOnly && result.steps.length===1)
     return {kind:"recallPrivate",query:privateQuery.parse(call.input)};
   if (call.toolName==="memorySource" && input.allowFamily && input.allowFamilySource &&

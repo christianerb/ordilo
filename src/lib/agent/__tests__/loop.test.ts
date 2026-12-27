@@ -361,3 +361,14 @@ it.each(["deadlines", "busyDays", "dayAvailability", "futurePrivateTool"])(
     expect(web).not.toHaveBeenCalled();
   },
 );
+
+it("restricts the private timeline to a direct authorized handoff",async()=>{
+  const read=call("privateTimeline",{action:"find",language:"ja",category:"open",permission:"explicit",
+    anchor:"京都",text:null,days:null});
+  const direct=(steps:typeof read[],researchOnly=false)=>decide(new MockLanguageModelV3({doGenerate:steps}),
+    {...input,allowTimeline:true,researchOnly},new AbortController().signal);
+  await expect(direct([read])).resolves.toMatchObject({kind:"privateTimeline"});
+  await expect(run(read)).rejects.toThrow();
+  await expect(direct([read],true)).rejects.toThrow();
+  await expect(direct([call("count"),read])).rejects.toThrow();
+});

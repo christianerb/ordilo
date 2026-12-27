@@ -84,6 +84,10 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
       const { answerChoice } = await import("./nudge-choice");
       return answerChoice(client, config, { ...job, binding: job.binding }, msg);
     }
+    if (msg.button?.startsWith("preference:")) {
+      const { decidePreference } = await import("./preferences");
+      return decidePreference(client, config, { ...job, binding: job.binding }, auth, msg);
+    }
     if (msg.button?.startsWith("spoken-request:")) {
       const { decideRequest } = await import("./spoken-request");
       return decideRequest(client, config, { ...job, binding: job.binding }, auth, msg);

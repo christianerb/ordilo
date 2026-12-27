@@ -41,7 +41,11 @@ function decodeContext(
 // A quoted thought preview is not a conversation turn or a pending task.
 export function readContext(...args: Parameters<typeof decodeContext>) {
   const refs = decodeContext(...args);
-  return refs?.capture || refs?.absence || refs?.spokenRequest ? undefined : refs;
+  return refs?.preference || refs?.capture || refs?.absence || refs?.spokenRequest ? undefined : refs;
+}
+
+export function readPreference(...args: Parameters<typeof decodeContext>) {
+  return decodeContext(...args)?.preference;
 }
 
 export function readSpokenRequest(...args: Parameters<typeof decodeContext>) {

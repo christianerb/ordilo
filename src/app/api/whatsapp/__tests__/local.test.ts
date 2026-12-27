@@ -1395,6 +1395,25 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
         expect(replies.at(-1)?.text?.body).toContain("Du hast zugesagt");
         await send(accept);
         expect(replies.at(-1)?.text?.body).toContain("nicht mehr offen");
+        const episode = { language: "de", permission: "explicit", category: "open", days: null };
+        const idea = "Vielleicht fahre ich im Mai nach Sevilla.";
+        weekCall = ["privateTimeline", { ...episode, action: "save", anchor: null, text: idea }];
+        await ask("Halt das in meinem persönlichen Verlauf fest. " + idea);
+        expect(JSON.stringify(replies.at(-1)?.interactive)).toContain(idea);
+        await clickProposal(replies.length);
+        expect(replies.at(-1)?.text?.body).toContain("Gespeichert");
+        const query = { ...episode, action: "find", anchor: "Sevilla", text: null };
+        weekCall = ["privateTimeline", query];
+        await ask("Zeig mir meinen privaten Eintrag zu Sevilla.");
+        expect(replies.at(-1)?.text?.body).toContain(idea);
+        weekCall = ["privateTimeline", { ...query, action: "forget" }];
+        await ask("Lösche meinen persönlichen Eintrag über Sevilla.");
+        expect(replies.at(-1)?.interactive?.action.buttons[0].reply.title).toBe("Löschen");
+        await clickProposal(replies.length);
+        expect(replies.at(-1)?.text?.body).toContain("gelöscht");
+        weekCall = ["privateTimeline", query];
+        await ask("Zeig mir meinen privaten Eintrag zu Sevilla.");
+        expect(replies.at(-1)?.text?.body).toContain("keinen Eintrag");
       } finally { weekCall = undefined; }
       await admin.from("family_memberships").delete().eq("family_id",family).eq("user_id",partner.actor).throwOnError();
       await expect(readWeek(admin,partner)).rejects.toBeInstanceOf(Denied);
