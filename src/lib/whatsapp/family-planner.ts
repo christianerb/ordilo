@@ -1,4 +1,6 @@
 import type { WeekTool } from "@/lib/agent/household-tools";
+import { suggestedEdit } from "@/lib/week/actions";
+import { describeEdit } from "@/lib/week/edit-preview";
 import { toolIntent } from "@/lib/week/tool-intent";
 import { shoppingQuestion } from "@/lib/week/shopping-questions";
 import { linkedText } from "./week-presentation";
@@ -126,6 +128,15 @@ export async function familyPlannerReply(
       choice = prior.choices.find((_, i) => equals(msg.button!, token(config, data.source, i)));
       if (!choice) return stale;
     }
+    const offer = button && prior?.proposed;
+    if (offer) {
+      if (!data || !prior || Date.parse(offer.expires) <= Date.now() ||
+          prior.asOf !== berlinDay(new Date(job.received_at))) return stale;
+      const latest = await db.rpc("wa_agent_context", { job: job.id, claim: job.lease });
+      if (latest.error || latest.data?.source !== data.source) return stale;
+      if (choice === "discardEdit") return message("Verworfen. Ich habe nichts geändert.");
+      if (choice !== "confirmEdit" || !auth.scopes.includes("tasks.propose")) return stale;
+    }
     const credentials = access(job, auth);
     if (share) {
       if (voice) return message("Für einen Gastlink schick „Einkaufsliste teilen“ als Text.");
@@ -184,7 +195,9 @@ export async function familyPlannerReply(
     )
       return stale;
     const today = berlinDay(new Date(job.received_at));
-    const card = tool ? {
+    const card = offer && prior ? {
+      day: prior.day, slot: prior.slot, view: prior.view, offset: 0,
+    } : tool ? {
       day: tool.kind === "mealPlan" ? tool.input.day ?? today : today,
       slot: tool.kind === "mealPlan" ? tool.input.slot : "Abend" as const,
       view: "home" as const, offset: 0,
@@ -235,9 +248,9 @@ export async function familyPlannerReply(
       }
     }
     const allowed = calendarReadEnabled(job.binding);
-    const calendar = !lookup && allowed && (tool ? tool.kind === "mealPlan" : needsSchedule(msg.text, choice, prior));
+    const calendar = !lookup && allowed && (offer ? offer.edit.type === "fill" : tool ? tool.kind === "mealPlan" : needsSchedule(msg.text, choice, prior));
     const names =
-      !!tool || calendar ||
+      !!tool || !!offer || calendar ||
       snapshot.plan.claims.length > 0 ||
       /familienverlauf|geändert|wer kauft|ich (übernehme|kaufe)/iu.test(msg.text);
     const profiles = names && profilesAllowed(job.binding, msg.to);
@@ -249,7 +262,15 @@ export async function familyPlannerReply(
     const context = { ...events, start: card.day, today, actor: auth.actor, id: job.event_key,
       modelForListEdits: !button && !tool && !intent };
     if (tool) intent = toolIntent(snapshot.plan, context, tool, msg.text);
-    const out = converse(snapshot.plan, context, tool ? "" : msg.text, allowed, prior, choice, voice, intent, tool ? card : undefined);
+    const scheduleVersion = calendar ? digest(config, "week-schedule", JSON.stringify(events)) : null;
+    if (offer) {
+      if (offer.schedule !== scheduleVersion) return stale;
+      intent = { view: offer.edit.type === "fill" ? "meals" : "shopping", cmd: offer.edit };
+    }
+    // Compute the result on a copy. Nothing reaches saveWeek until a fresh,
+    // authenticated button matches the exact normalized operation.
+    const out = converse(snapshot.plan, context, tool || offer ? "" : msg.text, allowed, prior,
+      offer ? undefined : choice, voice, intent, tool || offer ? card : undefined);
     if (!out) return;
     if (lookup && out.changed) return stale;
     // The projected rows can change at Berlin midnight even without a write.
@@ -262,6 +283,18 @@ export async function familyPlannerReply(
       return stale;
     if (out.changed && !auth.scopes.includes("tasks.propose"))
       return message("Für Änderungen fehlt die Freigabe. Ich habe nichts gespeichert.");
+    if (tool && out.changed) {
+      const edit = suggestedEdit.parse(intent?.cmd);
+      const review = describeEdit(snapshot.plan, context, edit, calendar);
+      const scope = { revision: snapshot.revision, legacy: snapshot.legacy };
+      const expires = new Date(Date.now() + 600000).toISOString();
+      const week = focus.parse({ ...card, view: out.card.view, ...scope, asOf: today,
+        choices: ["confirmEdit", "discardEdit"], proposed: { edit, expires, schedule: scheduleVersion } });
+      return { ...message(review.text), expires, weekVersion: { ...scope, profiles },
+        calendarRead: calendar || undefined,
+        buttons: [review.confirm, "Verwerfen"].map((title, i) => ({ title, id: token(config, job.event_key, i) })),
+        refs: { visible: [], more: false, filter: { match: null, from: null, through: null }, week } };
+    }
     const result = out.changed
       ? await saveWeek(db, credentials, { ...snapshot, plan: out.plan }, op)
       : snapshot;

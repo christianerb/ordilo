@@ -32,21 +32,25 @@ import { keyFor, quantity } from "./food";
 import type { Schedule } from "./schedule";
 
 const position = { day: z.iso.date(), slot };
-export const command = z.discriminatedUnion("type", [
+export const suggestedEdit = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("fill") }),
   z.strictObject({
     type: z.literal("claim"),
     keys: z.array(z.string().max(110)).min(1).max(50),
     release: z.boolean(),
   }),
-  z.strictObject({ type: z.literal("briefing"), enabled: z.boolean() }),
   z.strictObject({
     type: z.literal("add"),
     items: z.array(ingredient).min(1).max(50),
     reason: label.optional(),
   }),
+  z.strictObject({ type: z.literal("buy"), items: z.array(ingredient).min(1).max(60) }),
+]);
+export const command = z.discriminatedUnion("type", [
+  ...suggestedEdit.options,
+  z.strictObject({ type: z.literal("briefing"), enabled: z.boolean() }),
   z.strictObject({ type: z.literal("replace"), id: label, item: ingredient }),
   z.strictObject({ type: z.literal("remove"), id: label }),
-  z.strictObject({ type: z.literal("buy"), items: z.array(ingredient).min(1).max(60) }),
   z.strictObject({
     type: z.literal("stock"),
     items: z
@@ -70,7 +74,6 @@ export const command = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("offer"), value: offer.omit({ id: true }) }),
   z.strictObject({ type: z.literal("deleteOffer"), id: label }),
   z.strictObject({ type: z.literal("planWeek"), rules: weekly, days: z.array(occasion).max(7) }),
-  z.strictObject({ type: z.literal("fill") }),
   z.strictObject({ type: z.literal("schoolLunch") }),
   z.strictObject({ type: z.literal("day"), value: occasion }),
   z.strictObject({ type: z.literal("settings"), value: foodRules }),

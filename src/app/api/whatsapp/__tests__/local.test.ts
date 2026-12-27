@@ -1260,6 +1260,9 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
       try {
         weekCall = ["groceries", { action: "add", items: [{ name: "Haferdrink", amount: 1, unit: "Stück" }] }];
         await ask("Gerade ging beim Frühstück der letzte Haferdrink drauf.");
+        expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("Haferdrink");
+        expect((await readWeek(admin,partner)).plan.manual.some(i => i.name === "Haferdrink")).toBe(false);
+        await clickProposal(replies.length);
         expect((await readWeek(admin,partner)).plan.manual.some(i => i.name === "Haferdrink")).toBe(true);
         // The last signed reply was a shopping card. A different goal must
         // still reach the model even when the new message starts like an addition.
@@ -1270,9 +1273,15 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
         expect((await readWeek(admin,partner)).plan).toEqual(afterList.plan);
         weekCall = ["groceries", { action: "add", items: [{ name: "Quinoa", amount: 1, unit: "Stück" }] }];
         await ask("Bitte Quinoa auf die Liste");
+        expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("Quinoa");
+        expect((await readWeek(admin,partner)).plan.manual.some(i => i.name === "Quinoa")).toBe(false);
+        await clickProposal(replies.length);
         expect((await readWeek(admin,partner)).plan.manual.some(i => i.name === "Quinoa")).toBe(true);
         weekCall = ["groceries", { action: "add", items: [{ name: "Birnen", amount: 2, unit: "Stück" }] }];
         await ask("Und zwei Birnen", "sent-" + replies.length);
+        expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("Birnen");
+        expect((await readWeek(admin,partner)).plan.manual.some(i => i.name === "Birnen")).toBe(false);
+        await clickProposal(replies.length);
         expect((await readWeek(admin,partner)).plan.manual.find(i => i.name === "Birnen")?.amount).toBe(2);
         weekCall = ["mealPlan", { action: "suggest", day: null, slot: "Abend", diet: null,
           minutes: null, onlyStock: false, exclude: [] }];
