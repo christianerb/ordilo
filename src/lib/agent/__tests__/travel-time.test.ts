@@ -1,4 +1,4 @@
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { converse } from "../assistant";
 import { publicProfile } from "../conversation";
 import { runLoop } from "../loop";
@@ -22,7 +22,27 @@ const previous = {
   revision: null,
 };
 
-it("checks a missed train using only the actual times in the user's turns", async () => {
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.mocked(runLoop).mockReset();
+});
+
+it("keeps the active language and the whole problem in the semantic path even for a known German pattern", async () => {
+  const answer = "Llegaríais a las 18:15, diez minutos tarde.";
+  vi.mocked(runLoop).mockResolvedValueOnce({ kind:"answer", text:answer, language:"es" });
+  const result = await converse({ ...request, previous: { ...previous, language:"es" } });
+  expect(runLoop).toHaveBeenCalledOnce();
+  expect(vi.mocked(runLoop).mock.calls[0][1].conversation).toMatchObject({
+    language:"es",
+    current:leave,
+    previous:{ question:train, answer:previous.answer },
+  });
+  expect(result?.text).toBe(answer);
+  expect(result?.refs?.exchange.language).toBe("es");
+});
+
+it("checks a missed train locally during a rollback", async () => {
+  vi.stubEnv("ORDILO_SEMANTIC_TURNS", "0");
   vi.mocked(runLoop).mockClear();
   const result = await converse({ ...request, previous });
   expect(result?.text).toBe("Nein, ihr wärt um 18:15 Uhr da, zehn Minuten zu spät.");
@@ -33,7 +53,8 @@ it("checks a missed train using only the actual times in the user's turns", asyn
   });
   expect(runLoop).not.toHaveBeenCalled();
 });
-it("resolves a spoken reference against the stated departure only", async () => {
+it("resolves a spoken reference against the stated departure only during a rollback", async () => {
+  vi.stubEnv("ORDILO_SEMANTIC_TURNS", "0");
   const recent = [next(port), next(path)];
   const result = await converse({
     ...request,

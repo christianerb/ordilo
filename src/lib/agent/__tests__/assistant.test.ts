@@ -12,6 +12,31 @@ const profile = { preferences: { home: "Hamburg", short: true, emojis: false }, 
 const reads = { list: vi.fn(async () => ({ tasks: day, nextOffset: null })), get: vi.fn() };
 const signal = new AbortController().signal;
 
+it.each([true,false])("shares tone, brevity and emoji settings with the tool-free pass for voice %s", async voiceNote => {
+  const prefs = { ...profile.preferences, tone: "warm" as const };
+  vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+    for (const prompt of [input.instructions, input.conversation?.style]) {
+      expect(prompt).toContain("Schreib locker");
+      expect(prompt).toContain("zwei kurze Sätze");
+      expect(prompt).toContain("Keine Emojis");
+      expect(prompt).toContain("Höflichkeit");
+    }
+    expect(input.conversation?.style.includes("Sprachnachricht")).toBe(voiceNote);
+    expect(input.conversation?.style).not.toContain(prefs.home);
+    return { kind:"answer", text:"Voilà." };
+  });
+  await converse({ actor:"actor", received, text:"Tu peux le raccourcir ?", voiceNote,
+    profile:{ ...profile, preferences:prefs }, reads });
+});
+
+it("anchors tool-free conversations to the incoming Berlin day", async () => {
+  vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+    expect(input.conversation?.style).toContain("2027-07-01 in der Zeitzone Europe/Berlin");
+    return { kind: "answer", text: "Two days." };
+  });
+  await converse({ actor:"actor", received:"2027-06-30T22:05:00Z", text:"How long until July 3?", profile, reads });
+});
+
 it.each([["Trag die bitte ein", 2027], ["Trag die bitte für 2028 ein", 2028]] as const)(
   "passes the requested year to the fresh holiday lookup for %s", async (text, year) => {
     vi.mocked(runLoop).mockResolvedValueOnce({ kind: "holidayProposal" });
@@ -37,7 +62,9 @@ it("chains public dates and private deadline counts without sending task titles,
   expect(result?.text).toBe("Wollt ihr ans Meer?");
   expect(reads.list).toHaveBeenCalledOnce();
   vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
-    expect(JSON.parse(input.message).previous.answer).toBe("Wollt ihr ans Meer?");
+    // A reply built from deadlines can contain private dates. Only the public period survives.
+    expect(JSON.parse(input.message).previous.answer).toBe("Herbstferien Hamburg 2027-10-11 – 2027-10-22");
+    expect(input.message).not.toContain("Wollt ihr ans Meer?");
     return { kind: "tasks" };
   });
   expect(await converse({ actor: "actor-id", profile, reads, received,
@@ -439,4 +466,114 @@ it("keeps the day checked in detail after a broader calendar search", async () =
   const result = await converse({ actor: "actor", profile, reads, received, text: "Wann passt es?",
     calendar: async () => [], daySlots: async () => ({ hasAllDay: false, busyIntervals: [], routineTimes: [] }) });
   expect(result?.refs?.exchange?.calendarDay).toBe("2027-01-03");
+});
+
+it("shares only a masked calendar preview for authorized corrections", async () => {
+  const calendarDraft = { action: "create", title: "Bouldern test@example.org", day: "2027-04-12",
+    start: "11:30", end: "14:30", responsibleMemberId: "private-id", responsibleName: "Vertraulich" };
+  const input = { actor: "actor", profile, reads, received, text: "Nenn es einfach Geburtstagsbouldern", allowCalendarProposal: true, calendarDraft };
+  const patch = { title: "Geburtstagsbouldern", start: null, end: null, day: null };
+  vi.mocked(runLoop).mockImplementationOnce(async (_, turn) => {
+    expect(turn.allowCalendarRevision).toBe(true);
+    expect(JSON.parse(turn.message).calendarDraft).toMatchObject({ day: "2027-04-12", end: "14:30" });
+    expect(turn.message).not.toMatch(/private-id|Vertraulich|test@example/);
+    return { kind: "calendarRevision", patch };
+  });
+  expect((await converse(input))?.calendarRevision).toEqual(patch);
+  for (const change of [{ isolated: true }, { allowCalendarProposal: false }]) {
+    vi.mocked(runLoop).mockImplementationOnce(async (_, turn) => {
+      expect(turn.allowCalendarRevision).toBe(false);
+      expect(JSON.parse(turn.message).calendarDraft).toBeUndefined();
+      return { kind: "calendarRevision", patch };
+    });
+    await expect(converse({ ...input, ...change })).rejects.toThrow("Unexpected calendar revision");
+  }
+});
+
+it.each(["searchDocuments", "familyContext", "busyDays", "deadlines"])(
+  "keeps the original question across %s, never the private result",
+  async (tool) => {
+    const start = new Date(Date.parse(received) - 20_000).toISOString();
+    const previous = {
+      question: "We should visit Kyoto in spring",
+      answer: "An old answer",
+      received: start,
+      revision: null,
+    };
+    const base = {
+      actor: "actor",
+      profile,
+      reads,
+      received,
+      calendar: async () => [],
+      searchDocuments: async () => ({ documents: [], totalMatches: 0 }),
+      familyContext: async () => ({ summary: "private fact", hasMemory: true }),
+    };
+    vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+      const args =
+        tool === "searchDocuments"
+          ? { query: "Vertrag" }
+          : tool === "familyContext"
+            ? {}
+            : { from: "2027-01-03", through: "2027-01-03" };
+      await input.reads[tool].read(args, signal);
+      return { kind: "answer", text: "very private answer" };
+    });
+    const result = await converse({ ...base, previous, text: "Quick lookup" });
+    expect(result?.refs?.exchange?.earlier).toEqual([{ text: previous.question, at: start }]);
+    expect(result?.refs?.exchange?.answer).toBe("");
+    vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+      expect(input.message).toContain("Kyoto");
+      expect(input.message).not.toContain("private");
+      expect(input.message).not.toContain("An old answer");
+      return { kind: "answer", text: "Kyoto" };
+    });
+    await converse({ ...base, previous: result?.refs?.exchange, text: "¿Y qué ciudad era?" });
+  },
+);
+
+it("can revise the ending of a long creative response after a social aside without losing the language", async()=>{
+  const text="أعد كتابة المشهد. "+"النص ".repeat(141)+"Keep the original ending.";
+  const answer="Plan général. "+"Sur le quai. ".repeat(120)+"Fin sur la lampe rouge.";
+  vi.mocked(runLoop).mockResolvedValueOnce({kind:"answer",text:answer,language:"fr",retention:"conversation"});
+  const result=await converse({actor:"actor",profile,reads,received,text});
+  vi.mocked(runLoop).mockResolvedValueOnce({kind:"answer",text:"Avec plaisir.",language:"fr",acknowledge:true});
+  const aside=await converse({actor:"actor",profile,reads,received,text:"merci",previous:result?.refs?.exchange});
+  vi.mocked(runLoop).mockImplementationOnce(async(_,input)=>{
+    expect(input.conversation).toMatchObject({language:"fr",previous:{question:text,answer}});
+    return {kind:"answer",text:"La lampe s’éteint."};
+  });
+  const reply=await converse({actor:"actor",profile,reads,received,text:"La fin, plus sobre ?",previous:aside?.refs?.exchange});
+  expect(reply?.text).toBe("La lampe s’éteint.");
+});
+
+it("passes just the missing ride field and stance across turns with the right permissions",async()=>{
+  const rideQuestion={missing:"when",leg:"collect",stance:"self_commit"} as const;
+  const decision={kind:"ridePlan",input:{leg:"collect",person:null,event:null,day:"2027-10-12",
+    when:"明日",stance:"self_commit",followUp:true}} as const;
+  const base={actor:"actor",profile,reads,received,text:"明日",allowHousehold:true as const,allowFamily:true,
+    calendar:async()=>[],rideQuestion};
+  vi.mocked(runLoop).mockImplementationOnce(async(_,args)=>{
+    expect(args.allowRide).toBe(true);
+    expect(JSON.parse(args.message).rideQuestion).toEqual(rideQuestion);
+    expect(args.conversation?.rideQuestion).toEqual(rideQuestion);
+    return decision;
+  });
+  expect((await converse(base))?.household).toEqual(decision);
+  for(const scope of [{isolated:true},{allowFamily:false},{calendar:undefined},{allowHousehold:"shopping" as const}]){
+    vi.mocked(runLoop).mockImplementationOnce(async(_,args)=>{
+      expect(args.allowRide).toBe(false);
+      expect(JSON.parse(args.message)).not.toHaveProperty("rideQuestion");
+      return decision;
+    });
+    await expect(converse({...base,...scope})).rejects.toThrow("Unexpected ride");
+  }
+});
+
+it.each([0, undefined])("distinguishes empty task results from absent context (%s)", async listedTasks => {
+  vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+    expect(input.conversation?.hasPrivateContext).toBe(listedTasks === 0);
+    return { kind: "answer", text: "OK" };
+  });
+  await converse({ actor: "actor", profile, reads, received, text: "Und bei mir?", listedTasks });
 });

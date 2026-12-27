@@ -1,3 +1,6 @@
+import { rideInput } from "@/lib/agent/household-tools";
+import { languageTag } from "@/lib/agent/locale";
+import { suggestedEdit } from "./actions";
 import { shoppingQuestion } from "./shopping-questions";
 import { shoppingCommand } from "@/lib/agent/shopping";
 import { draft } from "./draft";
@@ -34,6 +37,18 @@ export const focus = z.strictObject({
   legacy: z.uuid().nullable(),
   choices: z.array(z.string().max(180)).max(3),
   draft: draft.optional(),
+  rideQuestion: z.strictObject({
+    missing:z.enum(["person","when","event"]), input:rideInput, until:z.iso.datetime(),
+  }).optional(),
+  pendingRide: z.strictObject({
+    input:rideInput, passenger:z.uuid(),driver:z.uuid(),snapshot:z.string().length(64),
+    language:languageTag,until:z.iso.datetime(),
+  }).optional(),
+  proposed: z.strictObject({
+    edit: suggestedEdit,
+    expires: z.iso.datetime(),
+    schedule: z.string().length(64).nullable(),
+  }).optional(),
   undo: z.string().max(34000).optional(),
 });
 export type Focus = z.infer<typeof focus>;

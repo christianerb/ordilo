@@ -1,5 +1,27 @@
+import { languageTag } from "./locale";
+import {episodeChange} from "./episodes";
 import { z } from "zod";
 import { externalTaskWriteSchema, taskSummarySchema } from "@ordilo/action-contract";
+
+const wallClock = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/u);
+const weekday = z.number().int().min(0).max(6);
+export const scheduleSnapshot = z.strictObject({
+  morning_enabled:z.boolean(),morning_time:wallClock,weekly_enabled:z.boolean(),
+  weekly_day:weekday,weekly_time:wallClock,nudges_enabled:z.boolean(),timezone:z.string().min(1).max(64),
+});
+export const pendingPreference = z.strictObject({
+  language:languageTag.optional(),
+  expires:z.iso.datetime(),
+  action:z.discriminatedUnion("kind",[
+    episodeChange,
+    z.strictObject({kind:z.literal("morning"),enabled:z.boolean(),time:wallClock,expected:scheduleSnapshot.nullable()}),
+    z.strictObject({kind:z.literal("weekly"),enabled:z.boolean(),time:wallClock,day:weekday,expected:scheduleSnapshot.nullable()}),
+    z.strictObject({kind:z.literal("nudges"),enabled:z.boolean(),expected:scheduleSnapshot.nullable()}),
+  ])
+});
+
+// Server-derived ceiling for a second planner, never part of its output.
+export type TaskAccess = { language: string; propose: boolean };
 
 export const taskIntent = z.strictObject({
   action: z.enum(["list", "create", "update", "complete", "clarify"]),
@@ -21,11 +43,12 @@ export const plannedIntent = taskIntent.extend({
 export type Intent = z.infer<typeof plannedIntent>;
 
 export const exchange = z.strictObject({
+  language: z.string().regex(/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}$/u).optional(),
   calendarDay: z.iso.date().optional(),
   earlierOnly: z.literal(true).optional(),
   received: z.iso.datetime({ offset: true }).optional(),
-  earlier: z.array(z.strictObject({text:z.string().max(600), at:z.iso.datetime({offset:true})})).max(6).optional(),
-  question: z.string().max(600), answer: z.string().max(900),
+  earlier: z.array(z.strictObject({text:z.string().max(1500), at:z.iso.datetime({offset:true})})).max(6).optional(),
+  question: z.string().max(1500), answer: z.string().max(3000),
   revision: z.uuid().nullable(),
   holiday: z.strictObject({ name: z.string().max(30), year: z.number().int() }).optional(),
 });
@@ -33,10 +56,15 @@ export type Exchange = z.infer<typeof exchange>;
 
 export const references = z.strictObject({
   selectedTaskIds: z.array(z.uuid()).max(8).optional(),
+  interrupted: exchange.pick({question:true,revision:true,earlier:true,language:true}).extend({
+    earlierOnly:z.literal(true), answer:z.literal(""), received:z.iso.datetime({offset:true}),
+  }).optional(),
   countedTasks: z.number().int().min(0).max(300).optional(),
   briefingTopic: z.literal(true).optional(),
   birthdayTopic: z.literal(true).optional(),
+  preference:pendingPreference.optional(),
   spokenRequest: z.strictObject({
+    graph: z.string().length(64), memory: z.uuid().nullable(),
     member: z.uuid(), actor: z.uuid(), name: z.string().max(70), text: z.string().max(160), expires: z.iso.datetime(),
   }).optional(),
   absence: z.strictObject({
@@ -72,6 +100,7 @@ export const references = z.strictObject({
     memory: z.uuid().nullable(),
   }).optional(),
   undo: z.strictObject({ title: z.string().min(1).max(200).optional(), due_date: z.iso.date().nullable().optional() }).optional(),
+  calendarDraft: z.literal(true).optional(),
   draftTitle: z.string().min(1).max(200).optional(),
   suggestedPastime:z.literal(true).optional(),
   planFocus: z.strictObject({

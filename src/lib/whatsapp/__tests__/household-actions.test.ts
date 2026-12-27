@@ -205,6 +205,14 @@ it("never sends a voice request on a forwarded, forged or stale confirmation", a
   const click = { command: "button" as const, to: config.number, text: "", context: "sent", button: preview.buttons![0].id };
   expect((await decideRequest(db, config, job, auth, { ...click, forwarded: true }))?.text).toContain("niemanden");
   expect((await decideRequest(db, config, job, auth, { ...click, button: click.button+"x" }))?.text).toContain("niemanden");
+  state.role = "Sohn";
+  expect((await decideRequest(db, config, job, auth, click))?.text).toContain("niemanden");
+  state.role = "Tochter";
+  state.consent = false;
+  expect((await decideRequest(db, config, job, auth, click))?.text).toContain("niemanden");
+  state.consent = true;
+  expect((await decideRequest(db, config, job, auth, {...click,button:preview.buttons![1].id}))?.text).toContain("Verworfen");
+  expect(state.saves).toBe(0);
   state.source = randomUUID();
   expect((await decideRequest(db, config, job, auth, click))?.text).toContain("niemanden");
   expect(deliverWhatsAppMessage).not.toHaveBeenCalled();

@@ -1,4 +1,8 @@
-import type { WeekTool } from "@/lib/agent/household-tools";
+import { cardCopy } from "@/lib/agent/card-copy";
+import { completeRide, resolveRide } from "@/lib/week/ride-plan";
+import type { WeekTool, RideTool } from "@/lib/agent/household-tools";
+import { suggestedEdit } from "@/lib/week/actions";
+import { describeEdit } from "@/lib/week/edit-preview";
 import { toolIntent } from "@/lib/week/tool-intent";
 import { shoppingQuestion } from "@/lib/week/shopping-questions";
 import { linkedText } from "./week-presentation";
@@ -17,7 +21,7 @@ import { begin, converse } from "@/lib/week/conversation";
 import { mealLine, eventLines } from "@/lib/week/cards";
 import { profilesAllowed } from "./family";
 import { type Config, digest, equals } from "./config";
-import { readWeekFocus } from "./context";
+import { readWeekFocus, resumeAfterLookup } from "./context";
 import type { Inbound, Reply } from "./messages";
 
 type Job = { id: number; lease: string; binding: string; event_key: string; received_at: string };
@@ -65,7 +69,7 @@ export async function familyPlannerReply(
   auth: Auth,
   msg: Inbound,
   voice = false,
-  tool?: WeekTool,
+  tool?: WeekTool | RideTool,
 ): Promise<Reply | undefined> {
   if (tool && (msg.command !== "text" || (msg.context && tool.kind !== "groceries"))) return stale;
   const button = msg.command === "button" && msg.button?.startsWith("fw:");
@@ -114,6 +118,11 @@ export async function familyPlannerReply(
     });
     if (error) throw new Error("Missing context");
     const prior = data ? readWeekFocus(config, job.binding, auth, data) : undefined;
+    // Only the interpreter can distinguish an answer to a current ride
+    // question from a new topic. Do not consume it as calendar navigation.
+    if (!tool && !button && !msg.context && !share && !importing && prior?.rideQuestion &&
+        prior.asOf === berlinDay(new Date(job.received_at)) && Date.parse(prior.rideQuestion.until) > Date.now() &&
+        process.env.ORDILO_SEMANTIC_TURNS !== "0") return;
     if (tool && msg.context && (prior?.view !== "shopping" || prior.asOf !== berlinDay(new Date(job.received_at))))
       return stale;
     if (correction && !prior?.draft) return;
@@ -125,6 +134,24 @@ export async function familyPlannerReply(
       if (!prior || !data) return stale;
       choice = prior.choices.find((_, i) => equals(msg.button!, token(config, data.source, i)));
       if (!choice) return stale;
+    }
+    const offer = button && prior?.proposed;
+    if (offer) {
+      if (!data || !prior || Date.parse(offer.expires) <= Date.now() ||
+          prior.asOf !== berlinDay(new Date(job.received_at))) return stale;
+      const latest = await db.rpc("wa_agent_context", { job: job.id, claim: job.lease });
+      if (latest.error || latest.data?.source !== data.source) return stale;
+      if (choice === "discardEdit") return message("Verworfen. Ich habe nichts geändert.");
+      if (choice !== "confirmEdit" || !auth.scopes.includes("tasks.propose")) return stale;
+    }
+    const confirmRide=button && prior?.pendingRide ? prior.pendingRide : undefined;
+    if(confirmRide){
+      if(!data || !prior || prior.asOf!==berlinDay(new Date(job.received_at)) ||
+        prior.day!==confirmRide.input.day || Date.parse(confirmRide.until)<=Date.now())return stale;
+      const latest=await db.rpc("wa_agent_context",{job:job.id,claim:job.lease});
+      if(latest.error || latest.data?.source!==data.source)return stale;
+      if(choice==="discardRide")return message((await cardCopy("ride",confirmRide.language)).labels.cancelled);
+      if(choice!=="confirmRide" || !auth.scopes.includes("tasks.propose"))return stale;
     }
     const credentials = access(job, auth);
     if (share) {
@@ -184,8 +211,14 @@ export async function familyPlannerReply(
     )
       return stale;
     const today = berlinDay(new Date(job.received_at));
-    const card = tool ? {
-      day: tool.kind === "mealPlan" ? tool.input.day ?? today : today,
+    const ride = tool?.kind==="ridePlan" ? completeRide(tool.input,msg.text,
+      prior?.asOf===today && same(prior,snapshot) ? prior.rideQuestion : undefined) : confirmRide?.input;
+    if(tool?.kind==="ridePlan" && !ride)return stale;
+    if(ride && (!calendarReadEnabled(job.binding) || !profilesAllowed(job.binding, msg.to)))return stale;
+    const card = (offer || confirmRide) && prior ? {
+      day: prior.day, slot: prior.slot, view: prior.view, offset: 0,
+    } : tool ? {
+      day: tool.kind === "mealPlan" ? tool.input.day ?? today : ride?.day ?? today,
       slot: tool.kind === "mealPlan" ? tool.input.slot : "Abend" as const,
       view: "home" as const, offset: 0,
     } : begin(importing ? "" : msg.text, today, prior, choice);
@@ -235,9 +268,9 @@ export async function familyPlannerReply(
       }
     }
     const allowed = calendarReadEnabled(job.binding);
-    const calendar = !lookup && allowed && (tool ? tool.kind === "mealPlan" : needsSchedule(msg.text, choice, prior));
+    const calendar = !lookup && allowed && (!!ride || (offer ? offer.edit.type === "fill" : tool ? tool.kind === "mealPlan" : needsSchedule(msg.text, choice, prior)));
     const names =
-      !!tool || calendar ||
+      !!tool || !!offer || calendar ||
       snapshot.plan.claims.length > 0 ||
       /familienverlauf|geändert|wer kauft|ich (übernehme|kaufe)/iu.test(msg.text);
     const profiles = names && profilesAllowed(job.binding, msg.to);
@@ -248,8 +281,20 @@ export async function familyPlannerReply(
       : { members: profiles ? await participants(db, auth.family) : [], events: [] };
     const context = { ...events, start: card.day, today, actor: auth.actor, id: job.event_key,
       modelForListEdits: !button && !tool && !intent };
-    if (tool) intent = toolIntent(snapshot.plan, context, tool, msg.text);
-    const out = converse(snapshot.plan, context, tool ? "" : msg.text, allowed, prior, choice, voice, intent, tool ? card : undefined);
+    const rideResult = ride ? await resolveRide(snapshot.plan,context,ride,
+      confirmRide?.language ?? tool?.language,confirmRide) : undefined;
+    if(rideResult)intent=rideResult;
+    else if (tool && tool.kind!=="ridePlan") intent = toolIntent(snapshot.plan, context, tool, msg.text);
+    const scheduleVersion = calendar ? digest(config, "week-schedule", JSON.stringify(events)) : null;
+    if (offer) {
+      if (offer.schedule !== scheduleVersion) return stale;
+      intent = { view: offer.edit.type === "fill" ? "meals" : "shopping", cmd: offer.edit };
+    }
+    // Compute the result on a copy. Nothing reaches saveWeek until a fresh,
+    // authenticated button matches the exact normalized operation.
+    const supplied = tool || offer || confirmRide;
+    const out = converse(snapshot.plan, context, supplied ? "" : msg.text, allowed, prior,
+      supplied ? undefined : choice, voice, intent, supplied ? card : undefined);
     if (!out) return;
     if (lookup && out.changed) return stale;
     // The projected rows can change at Berlin midnight even without a write.
@@ -260,8 +305,20 @@ export async function familyPlannerReply(
       (prior.asOf !== today || !same(prior, snapshot))
     )
       return stale;
-    if (out.changed && !auth.scopes.includes("tasks.propose"))
+    if ((out.changed || rideResult?.pendingRide) && !auth.scopes.includes("tasks.propose"))
       return message("Für Änderungen fehlt die Freigabe. Ich habe nichts gespeichert.");
+    if (tool && out.changed) {
+      const edit = suggestedEdit.parse(intent?.cmd);
+      const review = await describeEdit(snapshot.plan, context, edit, calendar, tool.language);
+      const scope = { revision: snapshot.revision, legacy: snapshot.legacy };
+      const expires = new Date(Date.now() + 600000).toISOString();
+      const week = focus.parse({ ...card, view: out.card.view, ...scope, asOf: today,
+        choices: ["confirmEdit", "discardEdit"], proposed: { edit, expires, schedule: scheduleVersion } });
+      return { ...message(review.text), expires, weekVersion: { ...scope, profiles },
+        calendarRead: calendar || undefined,
+        buttons: [review.confirm, review.cancel].map((title, i) => ({ title, id: token(config, job.event_key, i) })),
+        refs: { visible: [], more: false, filter: { match: null, from: null, through: null }, week } };
+    }
     const result = out.changed
       ? await saveWeek(db, credentials, { ...snapshot, plan: out.plan }, op)
       : snapshot;
@@ -269,20 +326,25 @@ export async function familyPlannerReply(
     const scope = { revision: result.revision, legacy: result.legacy };
     const week = focus.parse({
       ...out.card,
+      pendingRide:rideResult?.pendingRide,
+      rideQuestion:rideResult?.rideQuestion,
       asOf: today,
       ...scope,
       undo: out.undo,
       choices: out.choices.map(([, request]) => request),
     });
+    const interrupted = data && !msg.context && !button && !out.changed && !calendar &&
+      out.card.view === "shopping" && !out.choices.some(([, op]) => op.startsWith("take "))
+      ? resumeAfterLookup(config, job.binding, auth, data, job.received_at) : undefined;
     const buttons = out.choices.map(([title], i) => ({ id: token(config, job.event_key, i), title }));
     return {
-      ...message(out.compact ? out.text : linkedText(out.text, out.card.view, out.card.day)),
+      ...message(out.compact || ride ? out.text : linkedText(out.text, out.card.view, out.card.day)),
       fileRef,
       buttons: buttons.length ? buttons : undefined,
       weekVersion: { ...scope, profiles },
       calendarRead: calendar || undefined,
-      expires: new Date(Date.now() + 180000).toISOString(),
-      refs: { visible: [], more: false, filter: { match: null, from: null, through: null }, week },
+      expires: rideResult?.pendingRide?.until ?? new Date(Date.now() + 180000).toISOString(),
+      refs: { visible: [], more: false, filter: { match: null, from: null, through: null }, week, interrupted },
     };
   } catch (error) {
     if (error instanceof Conflict) return stale;

@@ -65,6 +65,33 @@ it("pairs using only the code digest and rejects a different browser origin", as
   expect(JSON.stringify(rpc.mock.calls)).not.toContain(text.slice(7));
 });
 
+it.each([true, false])("dispatches planned children but never replays their joined parent, child=%s", async child => {
+  const config = whatsappConfig()!;
+  const mod = await import("@/lib/whatsapp/dialog");
+  const plan = vi.spyOn(mod, "dialog").mockResolvedValue(null);
+  const auth = { actor: id, family: id, scopes: ["tasks.read", "tasks.propose"] };
+  const part = { action: "create", title: "Llamar", match: null, due: null, clearDue: false, from: null, through: null };
+  const joined = { command: "text", text: "Llamar\ny escribir", to: number, fragmentCount: 2, ...(child && { part }) };
+  const event = digest(config, "part", "joined:0");
+  const queue = [{ id: 1, subject: digest(config, "sender", number), binding: id, lease: id,
+    event_key: event, received_at: new Date().toISOString(), phase: "inbox", attempts: child ? 1 : 2,
+    payload: seal(config, "inbox:" + event, joined) }];
+  rpc.mockImplementation(name => {
+    if (name === "wa_claim_job") return { data: queue.shift() };
+    if (name === "wa_authority") return { data: auth };
+    return { data: true };
+  });
+  try {
+    await drainWhatsApp({ rpc } as never);
+    expect(plan).toHaveBeenCalledTimes(child ? 1 : 0);
+    if (child) expect(plan.mock.calls[0][4]).toMatchObject({ fragmentCount: 2, part });
+    else expect(rpc.mock.calls.some(([k, a]) => k === "wa_finish" && a.outcome === "outbox")).toBe(true);
+    expect(rpc.mock.calls.map(([k]) => k)).not.toContain("wa_reserve");
+  } finally {
+    plan.mockRestore();
+  }
+});
+
 it.each([true, false])("checks authority again immediately before sending, valid=%s", async allowed => {
   const config = whatsappConfig()!;
   const send = vi.fn().mockResolvedValue(Response.json({ messages: [{ id: "sent" }] }));
@@ -345,4 +372,37 @@ it("only advances a matching partner ticket through signed delivery callbacks", 
   await send("failed");
   expect(rpc.mock.calls.at(-1)?.[1].delivered).toBe(false);
   expect(after).not.toHaveBeenCalled();
+});
+
+it.each([200, 429])("measures acceptance independently of receipt status %i without identifiers", async status => {
+  const config = whatsappConfig()!;
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP", "1");
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", id);
+  vi.stubEnv("ORDILO_AGENT_LOOP", "1");
+  vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", number);
+  const event = digest(config, "inbound", "incoming-id");
+  const common = { id: 1, subject: digest(config, "sender", number), binding: id, event_key: event,
+    lease: id, received_at: new Date(Date.now() - 150000).toISOString(), queued_at: new Date(Date.now() - 1500).toISOString(), attempts: 1 };
+  const jobs = [{ ...common, phase: "inbox", payload: seal(config, "inbox:" + event, {
+    command: "text", text: "Hilfe", to: number, messageId: "incoming-id",
+  }) }];
+  rpc.mockImplementation((name, args) => {
+    if (name === "wa_claim_job") return { data: jobs.shift() };
+    if (name === "wa_authority") return { data: { actor: id, family: id, scopes: ["tasks.read"] } };
+    if (args.outcome === "outbox") jobs.push({ ...common, phase: "outbox", payload: args.content });
+    return { data: name === "wa_finish" ? true : null };
+  });
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json({}, { status }))
+    .mockResolvedValueOnce(Response.json({ messages: [{ id: "sent-id" }] })));
+  const log = vi.spyOn(console, "info").mockImplementation(() => {});
+  try {
+    await drainWhatsApp({ rpc } as never);
+    expect(log).toHaveBeenCalledWith("whatsapp.ack", { status, queueToAckMs: status === 200 ? expect.any(Number) : undefined });
+    expect(log).toHaveBeenCalledWith("whatsapp.accepted", { queueToReplyMs: expect.any(Number), attempt: 1 });
+    const sample = log.mock.calls.find(([name]) => name === "whatsapp.accepted")?.[1];
+    expect(sample.queueToReplyMs).toBeGreaterThanOrEqual(1500);
+    expect(sample.queueToReplyMs).toBeLessThan(60000);
+    for (const value of [id, number, event, "incoming-id", "sent-id", "Hilfe"])
+      expect(JSON.stringify(log.mock.calls)).not.toContain(value);
+  } finally { log.mockRestore(); }
 });

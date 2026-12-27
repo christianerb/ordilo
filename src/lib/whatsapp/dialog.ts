@@ -17,8 +17,9 @@ import type { Inbound, Reply } from "./messages";
 import { calendarReadEnabled, conversationalPilot, learningFeatureEnabled, proactiveFeatureEnabled, webSearchEnabled, whatsappPilot } from "@/lib/agent/capabilities";
 import { protectedNames } from "@/lib/agent/research";
 import { PlanningError, runAgentTurn } from "@/lib/agent/run";
-import type { Intent, revisionPatch } from "@/lib/agent/contracts";
-import { proposalText, savedText } from "@/lib/agent/task-copy";
+import type { Intent, revisionPatch, TaskAccess } from "@/lib/agent/contracts";
+import { cardCopy } from "@/lib/agent/card-copy";
+import { localizedTask, proposalText, savedText } from "@/lib/agent/task-copy";
 import { loadFamily, loadTaskAssignees, profilesAllowed } from "./family";
 import { resolveFamilyAssignee } from "@/lib/agent/family-names";
 import { resolveFamilyIntent, resolveFollowUp } from "@/lib/agent/family-intent";
@@ -35,7 +36,7 @@ import { draftFollowUp, resolveDraftClock, retimeTitle, singleClockTime } from "
 import { calendarWrites } from "./permissions";
 import { draftDay, quickRequest } from "@/lib/agent/quick";
 import { ordinaryReminder, planTurn } from "@/lib/agent/plan";
-import { readContext, readWeekFocus } from "./context";
+import { readContext, readWeekContext } from "./context";
 import { briefingCalendar, busyDays, dayCalendarSlots, weeklyCalendarEntries } from "@/lib/agent/availability";
 import { holidays } from "./holidays";
 import { pointTime } from "@/lib/agent/initiative";
@@ -74,23 +75,30 @@ function briefingDelivery(snapshot: Pick<BriefingSnapshot,
 
 export async function dialog(client: ReturnType<typeof createClient>, config: Config, job: Job,
   auth: { actor: string; family: string; scopes: string[] }, msg: Inbound,
-  fileTask?: { title: string; due_date: string }, unlinkedFileQuestion = false, transcribed = false): Promise<Reply | null> {
+  fileTask?: { title: string; due_date: string }, unlinkedFileQuestion = false, transcribed = false,
+  refresh?: () => Promise<{pause?:string} | undefined>): Promise<Reply | null> {
   const reads = channelTaskReads(client, { provider: "whatsapp", binding: job.binding, digest: job.subject });
   const enabled = whatsappPilot(job.binding);
   const conversational = conversationalPilot(job.binding, msg.to) && auth.scopes.includes("tasks.read");
   const lease = { job: job.id, claim: job.lease };
   const propose = auth.scopes.includes("tasks.propose");
-  const button = (decision: string, key: string) => {
-    const value = decision + ":" + key;
+  const button = (decision: string, key: string, locale?: string) => {
+    const value = decision + ":" + key + (locale ? ":" + locale : "");
     return value + ":" + digest(config, "button", value);
   };
   if (msg.command === "button") {
-    const match = /^(confirm|reject):([a-f0-9]{64}):[a-f0-9]{64}$/.exec(msg.button ?? "");
-    if (!match || !msg.context || !propose || !equals(msg.button!, button(match[1], match[2]))) return stale;
+    const match = /^(confirm|reject):([a-f0-9]{64})(?::([A-Za-z0-9-]{2,30}))?:[a-f0-9]{64}$/.exec(msg.button ?? "");
+    if (!match || !msg.context || !propose || !equals(msg.button!, button(match[1], match[2], match[3]))) return stale;
     const { data, error } = await client.rpc("wa_decide", {
       ...lease, source_key: match[2], reply_to: digest(config, "sent", msg.context), decision: match[1],
     });
     if (error) throw new Error("Decision failed");
+    if (match[3]) {
+      // A receipt can reuse verified copy but never initiate a model request.
+      const ui = await cardCopy("task", match[3]);
+      if (ui.locale !== "de") return reply(data?.state === "completed" ? ui.labels.saved :
+        data?.state === "rejected" ? ui.labels.cancelled : ui.labels.expired);
+    }
     if (enabled && data?.state === "completed" && match[1] === "confirm") {
       // The write has committed. A failed read must never trigger another decision.
       const id = z.uuid().safeParse(data.taskId);
@@ -107,6 +115,9 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     if (data?.state === "rejected") return reply("Abgebrochen.");
     return stale;
   }
+  // A sealed child inherits the language and ceiling, never a grant.
+  // The dialog checks the actor's current scopes on every attempt.
+  let taskAccess: TaskAccess | undefined = msg.part ? msg.partAccess : undefined;
   let familyPromise: ReturnType<typeof loadFamily> | undefined;
   function getFamily() {
     if (!familyPromise) {
@@ -130,16 +141,18 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     const { data, error } = await client.rpc("wa_prepare", { ...lease, command });
     if (error) throw new Error("Proposal failed");
     if (!data) return stale;
+    return renderProposal(data);
+  }
+  async function renderProposal(data: unknown, corrected = false): Promise<Reply> {
     const p = preview.parse(data);
+    // Revisions can retain an assignment even when the patch only changes
+    // the date. Resolve from the actual preview on every rendering path.
     let assigneeName: string | undefined;
     if (p.values.assigned_to) {
       const family = await getFamily();
       assigneeName = family?.graph.members.find(m => m.id === p.values.assigned_to)?.name;
+      if (!assigneeName?.trim()) return stale;
     }
-    return renderProposal(data, false, assigneeName);
-  }
-  function renderProposal(data: unknown, corrected = false, assigneeName?: string): Reply {
-    const p = preview.parse(data);
     const move = enabled && p.action === "tasks.update" && p.values.due_date && !p.values.title && !p.values.assigned_to && p.title;
     const label = move ? "Verschieben" : labels[p.action];
     const lines = [label + "?"];
@@ -148,7 +161,8 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     if (p.values.due_date === null) lines.push("Frist entfernen");
     if (p.values.due_date) lines.push("Fällig am " + p.values.due_date.split("-").reverse().join("."));
     if (assigneeName) lines.push("Zuständig: " + clean(assigneeName));
-    const text = enabled ? proposalText(p, job.received_at, assigneeName) : lines.join("\n");
+    const translated = taskAccess && await localizedTask(p, taskAccess.language, auth.actor, assigneeName);
+    const text = translated?.text ?? (enabled ? proposalText(p, job.received_at, assigneeName) : lines.join("\n"));
     const refs: Reply["refs"] = conversational && p.action === "tasks.create" && p.values.title && !msg.part
       ? { draftTitle: p.values.title, visible: [], more: false, filter: { match: null, from: null, through: null } }
       : conversational && p.action === "tasks.update" && p.title && p.title.length <= 200
@@ -160,14 +174,18 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       ? pointTime(p.values.title) : undefined;
     const proposedSlot=at && p.values.due_date ? {at,day:p.values.due_date} : undefined;
     return { proposedSlot,...reply(corrected ? correction(text) : text), refs, expires: p.expires, buttons: [
-      { id: button("confirm", job.event_key), title: label },
-      { id: button("reject", job.event_key), title: "Abbrechen" },
+      { id: button("confirm", job.event_key, translated?.locale), title: translated?.label ?? label },
+      { id: button("reject", job.event_key, translated?.locale), title: translated?.cancel ?? "Abbrechen" },
     ] };
   }
   if (job.proposal_id) return prepare({});
   if (msg.command !== "text") return reply("Bitte schreib eine kurze Nachricht zu einer Aufgabe.");
-  const shortAck = /^(ja|ok|nein)[.!]?$/i.test(msg.text);
-  const buttonOnlyWord = /^(abbrechen|bestätigen)[.!]?$/i.test(msg.text);
+  // A conversational reply never enters wa_decide. Only the legacy task
+  // interface and isolated replies have a fixed button-only protocol.
+  const legacyButtons = !enabled || !conversational || !!msg.context ||
+    process.env.ORDILO_SEMANTIC_TURNS === "0";
+  const shortAck = legacyButtons && /^(ja|ok|nein)[.!]?$/i.test(msg.text);
+  const buttonOnlyWord = legacyButtons && /^(abbrechen|bestätigen)[.!]?$/i.test(msg.text);
   const buttonHint = enabled
     ? "Tippe bitte direkt unter meinem Vorschlag auf den passenden Button. So weiß ich, welchen du meinst."
     : "Bitte tippe auf den Button unter dem Vorschlag.";
@@ -179,7 +197,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
   async function splitRequests(requests: Intent[]) {
     const parts = requests.map((part, index) => {
       const key = digest(config, "part", job.event_key + ":" + index);
-      return { key, payload: seal(config, "inbox:" + key, { ...msg, part }) };
+      return { key, payload: seal(config, "inbox:" + key, { ...msg, part, partAccess: taskAccess }) };
     });
     const split = await client.rpc("wa_split", { ...lease, parts });
     if (split.error || !split.data) throw new Error("Split failed");
@@ -192,7 +210,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
   }
   let uncertainProfile: "birthday" | "school" | undefined;
 
-  async function pilot() {
+  async function pilot(replanned=false):Promise<Reply|null> {
     if (uncertainProfile) {
       // Reparse only the person. No public tools or writes on a private profile fallback.
       const { runLoop } = await import("@/lib/agent/loop");
@@ -277,7 +295,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         // Redaction can expand short inputs. Do not retain an incomplete preview.
         if (decision.draft && masked(text).length > 900)
           return reply("Der Entwurf ist zu lang. Welchen Teil soll ich kurz formulieren?");
-        const refs = isolated ? undefined : remember(msg.text, calendarRead ? "" : text, profile.contextRevision);
+        const refs = isolated ? undefined : remember(msg.text, calendarRead || searched ? "" : text, profile.contextRevision);
         if (refs && matched.size === 1) refs.exchange.calendarDay = [...matched][0];
         if (refs) refs.exchange.received = job.received_at;
         return { private: true, conversational: true, fileSearch: true, calendarRead, text, refs,
@@ -292,26 +310,28 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     if (!job.research_parent && control === "start") {
       return researchJob(client, config, job, msg.to, msg.text, control);
     }
-    if (conversational && !job.research_parent && !msg.part && !msg.afterFile && !msg.context) {
+    if (!msg.fragmentCount && conversational && !job.research_parent && !msg.part && !msg.afterFile && !msg.context) {
       const schedule = scheduledBriefing(msg.text, job.received_at);
       if (schedule === null) return reply("Wann soll ich dir den Überblick schicken? Schreib zum Beispiel „Morgenbriefing morgen um 7 Uhr“.");
       if (schedule) return offerReminder(client, config, job, msg.to, schedule);
       const series = await offerSeries(client, config, job, msg, request => ordinaryReminder(auth.actor, request));
       if (series !== undefined) return series;
     }
-    const quick = conversational && !msg.part && !msg.context ? quickRequest(msg.text, job.received_at) : undefined;
+    const legacyPlanner = process.env.ORDILO_SEMANTIC_TURNS === "0";
+    const quick = legacyPlanner && !msg.fragmentCount && conversational && !msg.part && !msg.context
+      ? quickRequest(msg.text, job.received_at) : undefined;
     if (quick?.kind === "reminder") {
       const safe = await ordinaryReminder(auth.actor, msg.text).catch(() => { throw new PlanningError("Check failed"); });
       if (!safe) return reply("Ich kann nur einfache Alltagserinnerungen übernehmen. Woran genau soll ich dich wann erinnern?");
       return offerReminder(client, config, job, msg.to, { at: quick.at, text: quick.subject });
     }
-    const { day, planning } = conversational && !msg.part && !msg.context
+    const { day, planning } = !msg.fragmentCount && conversational && !msg.part && !msg.context
       ? briefingRequest(msg.text, job.received_at) : { day: undefined, planning: false };
-    const week = !day && conversational && !msg.part && !msg.context && !job.research_parent
+    const week = !msg.fragmentCount && !day && conversational && !msg.part && !msg.context && !job.research_parent
       ? weeklyBriefingRequest(msg.text, job.received_at) : undefined;
     const standalone = quick?.kind === "direct";
     const clock = conversational && !msg.part && !job.research_parent ? draftFollowUp(msg.text, job.received_at) : undefined;
-    const chat = !!job.research_parent || conversational && !day && !week && !quick && !msg.part && (msg.context || !timedTaskRequest(msg.text));
+    const chat = !!job.research_parent || conversational && !day && !week && !quick && !msg.part && (!legacyPlanner || !!msg.fragmentCount || msg.context || !timedTaskRequest(msg.text));
     const [history, pending, profile] = await Promise.all([
       !job.research_parent && !day && !week && !standalone && auth.scopes.includes("tasks.read") ? client.rpc("wa_agent_context", source) : null,
       !job.research_parent && !day && !week && !standalone && propose && !msg.part ? client.rpc("wa_revision_sources", source) : null,
@@ -321,7 +341,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     const sources = pending?.data ?? [];
     if (history?.error || pending?.error) throw new PlanningError("Context unavailable");
     const context = history?.data ? readContext(config, job.binding, auth, history.data) : undefined;
-    const step = conversational && !msg.context && !msg.forwarded && !msg.run && !msg.part &&
+    const step = process.env.ORDILO_SEMANTIC_TURNS === "0" && conversational && !msg.context && !msg.forwarded && !msg.run && !msg.part &&
       !msg.afterFile && !job.research_parent && !unlinkedFileQuestion && stepRequest(msg.text);
     const offered = context?.social?.firstStepDay;
     if (step && (step === "today" || offered)) {
@@ -335,7 +355,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       return { private: true, conversational: true, memoryRevision: currentProfile.personalRevision ?? undefined,
         contextRevision: currentProfile.contextRevision ?? undefined, ...await firstStep(reads, now) };
     }
-    if (shortAck && (sources.length > 0 || !context?.exchange)) return reply(buttonHint);
+    if (shortAck && (sources.length > 0 || (!context?.exchange && !offered))) return reply(buttonHint);
     if (conversational && !msg.part && !job.research_parent && /^(?:bitte )?(?:rückgängig|mach das rückgängig|undo)[.!]?$/iu.test(msg.text)) {
       if (!source.reply_to) return reply("Antworte mit „Rückgängig“ direkt auf meinen ursprünglichen Änderungsvorschlag.");
       if (!propose || !context?.undo || !history?.data) return stale;
@@ -343,7 +363,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         ...lease, reply_to: source.reply_to, source_key: history.data.source, prior: context.undo,
       });
       if (undo.error || !undo.data) return reply("Ich konnte die Änderung nicht sicher zurücknehmen. Die Aufgabe bleibt so.");
-      const preview = renderProposal(undo.data);
+      const preview = await renderProposal(undo.data);
       return { ...preview, text: "Zurück zum vorherigen Stand? " + preview.text };
     }
     async function revise(patch: z.infer<typeof revisionPatch>, corrected = false) {
@@ -354,7 +374,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       if (error) throw new Error("Revision failed");
       return data ? renderProposal(data, corrected) : reply("Ich konnte den Vorschlag nicht ändern. Bitte prüfe ihn noch einmal.");
     }
-    if (conversational && propose && !msg.part && !msg.forwarded && !msg.run && !msg.afterFile &&
+    if (!msg.fragmentCount && conversational && propose && !msg.part && !msg.forwarded && !msg.run && !msg.afterFile &&
         !job.research_parent && context?.draftTitle && sources.length === 1 && history?.data?.source === sources[0]) {
       if (/^(?:(?:ist (?:das|es) )?schon gespeichert(?: oder muss ich (?:das |es )?noch bestätigen)?|muss ich (?:das |es )?noch bestätigen)\?$/iu.test(msg.text.trim()))
         return reply("Der Vorschlag ist noch offen. Tippe auf den Button unter dem Vorschlag, um ihn zu bestätigen.");
@@ -416,10 +436,18 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       !msg.forwarded && !msg.afterFile && !msg.part && !msg.run &&
       !job.research_parent && !fileTask && !unlinkedFileQuestion;
     // The model receives only the topic. The original signed card, cart and undo data stay local.
-    const lastWeek = canUseList && history?.data && !context
-      ? readWeekFocus(config, job.binding, auth, history.data) : undefined;
+    const lastCard = canUseList && history?.data && !context
+      ? readWeekContext(config, job.binding, auth, history.data) : undefined;
+    const lastWeek = lastCard?.week;
+    const ride = !msg.context && lastWeek?.asOf === berlinDay(new Date(job.received_at)) && lastWeek.rideQuestion;
+    const rideQuestion = ride && Date.parse(ride.until)>Date.now() ? {
+      missing:ride.missing, stance:ride.input.stance, leg:ride.input.leg,
+    } : undefined;
     const shoppingCard = lastWeek?.view === "shopping" && lastWeek.asOf === berlinDay(new Date(job.received_at));
-    if (chat && (!msg.context || context?.exchange || focus || quotedPlan || shoppingCard)) {
+    const canProposeCalendar = calendarWrites(job.binding, msg.to, auth.scopes) &&
+      !job.research_parent && !msg.part && !msg.afterFile;
+    const editingCalendar = context?.calendarDraft && canProposeCalendar && !msg.forwarded && !msg.run;
+    if (chat && (!msg.context || context?.exchange || focus || quotedPlan || shoppingCard || editingCalendar)) {
       try {
         const { converse } = await import("@/lib/agent/assistant");
         const currentProfile = profile ?? await memoryStore(client, config, job, auth).profile(quotedPlan ? msg.text : undefined);
@@ -438,6 +466,10 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         }
         const focusMatch = focus?.memory === currentProfile.contextRevision;
         const aggregateReads = canUseList && !msg.context && auth.scopes.includes("tasks.read");
+        const pending = editingCalendar
+          ? await (await import("./calendar-actions")).pendingCalendar(client, config, job, msg, history?.data?.source)
+          : undefined;
+        if (editingCalendar && msg.context && !pending) return stale;
         const answer = await converse({
           requestCounts: aggregateReads && profilesAllowed(job.binding, msg.to)
             ? () => memoryStore(client,config,job,auth).requestCounts(msg.to) : undefined,
@@ -445,6 +477,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           completedCount: aggregateReads ? day => completedCount(client,auth.family,day) : undefined,
           matchingDays: aggregateReads && calendarReadEnabled(job.binding)
             ? (term,from,through) => matchingDays(client,auth.family,msg.text,term,from,through) : undefined,
+          rideQuestion,
           allowHousehold: canUseList && (!msg.context || (shoppingCard && "shopping")),
           allowReminderStatus: canUseList && !msg.context && auth.scopes.includes("tasks.read"),
           briefingTopic: !msg.context && canUseList && context?.briefingTopic,
@@ -453,6 +486,9 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
             ? lastWeek.day : undefined,
           previousList: shoppingCard ? "shopping" : undefined,
           allowFamilyDocuments: archiveEnabled(job.binding) && calendarReadEnabled(job.binding),
+          firstStepOffered: !!offered && !msg.context && !msg.forwarded && !msg.part && !msg.afterFile &&
+            !msg.run && !job.research_parent && !sources.length && offered===berlinDay(new Date(job.received_at)),
+          allowTimeline:canUseList && !msg.context && !msg.fragmentCount && !transcribed,
           allowRecall:currentProfile.allowRecall,
           previousPlan:!!quotedPlan || !!context && !msg.context && (context.planFocus
             ? context.planFocus.memory===currentProfile.contextRevision && !!currentProfile.activePlanEvents?.includes(context.planFocus.event)
@@ -461,15 +497,16 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           previousPastimeIdea:!!context?.suggestedPastime && !!focus && !msg.context && focusMatch,
           allowPastime:currentProfile.hasPastime && !msg.context && !msg.voice && !msg.part &&
             learningFeatureEnabled(job.binding) && !job.research_parent && !msg.afterFile,
-          allowCalendarProposal: calendarWrites(job.binding, msg.to, auth.scopes) && !job.research_parent && !msg.part && !msg.afterFile,
+          allowCalendarProposal: canProposeCalendar,
+          calendarDraft: pending?.command,
           allowProactive: proactiveFeatureEnabled(job.binding) && !job.research_parent && !msg.part && !msg.afterFile && !msg.context,
           allowFamilyDetails:currentProfile.hasDetails,
           allowFamilySource:!!focus?.evidence && focusMatch,
           canRepeatField: !!focus?.field && focusMatch,
           allowFamilyFollowUp: !!focus && focusMatch,
           allowFamily: !job.research_parent && (!msg.context || !!focus) && profilesAllowed(job.binding, msg.to),
-          actor: auth.actor, received: job.received_at, text: steps[done.length], reads,
-          researchOnly: !!job.research_parent, originalRequest: job.research_parent ? msg.text : undefined, pendingTasks: sources.length, listedTasks: context?.countedTasks ?? context?.visible.length,
+          actor: auth.actor, received: job.received_at, text: steps[done.length], reads, voiceNote: transcribed, fragmentCount:msg.fragmentCount,
+          researchOnly: !!job.research_parent, originalRequest: job.research_parent ? msg.text : undefined, pendingTasks: sources.length, listedTasks: context?.countedTasks ?? (context?.visible.length || undefined),
           calendar: calendarReadEnabled(job.binding)
             ? (from, through) => busyDays(client, auth.family, from, through) : undefined,
           latestDocument: archiveEnabled(job.binding) && !job.research_parent
@@ -496,8 +533,15 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
             if (names.error || !names.data) throw Error("Privacy filter unavailable");
             return [...protectedNames(auth.actor, names.data), ...currentProfile.privateNames];
           },
-          previous: context?.exchange, profile: { personalRevision: currentProfile.personalRevision, preferences: currentProfile.preferences, revision: currentProfile.revision, contextRevision: currentProfile.contextRevision },
+          previous: context?.exchange ?? (!msg.context
+            ? context?.interrupted ?? (shoppingCard ? lastCard?.interrupted : undefined) : undefined),
+          profile: { personalRevision: currentProfile.personalRevision, preferences: currentProfile.preferences, revision: currentProfile.revision, contextRevision: currentProfile.contextRevision },
         });
+        if (refresh && !replanned && canUseList && !msg.context && !transcribed) {
+          const arrived=await refresh();
+          if(arrived?.pause)return {...reply(arrived.pause),personalLookup:true};
+          if(arrived)return pilot(true);
+        }
         if (job.research_parent) {
           if (!answer?.text) throw new PlanningError("Missing research result");
           if (steps.length > 1) {
@@ -516,6 +560,21 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
             !msg.run && !msg.afterFile && !msg.part && !job.research_parent && reportedFact(msg.text))
           return { private:true, conversational:true, text:"Danke für die Info!",
             memoryRevision:currentProfile.personalRevision ?? undefined, contextRevision:currentProfile.contextRevision ?? undefined };
+        if (answer?.firstStep) {
+          if (!offered || sources.length || msg.context || msg.forwarded || msg.part || msg.afterFile ||
+              msg.run || job.research_parent || offered!==berlinDay(new Date(job.received_at))) return stale;
+          return { private:true, conversational:true, personalLookup:true,
+            memoryRevision:currentProfile.personalRevision ?? undefined,
+            contextRevision:currentProfile.contextRevision ?? undefined,
+            ...await firstStep(reads, new Date(job.received_at)) };
+        }
+        if(answer?.offerStep && answer.refs && !msg.context && !sources.length){
+          return {...answer, refs:{...answer.refs,social:{turn:"overwhelmed" as const,depth:1,firstStepDay:berlinDay(new Date(job.received_at))}}};
+        }
+        if (answer?.timeline) {
+          const { timeline } = await import("./preferences");
+          return timeline(client,config,job,auth,msg,answer.timeline);
+        }
         if (answer?.privateQuery) return memoryStore(client,config,job,auth).retrieve(
           answer.privateQuery,msg.text,msg.to,currentProfile.revision,
           quotedPlan ? { focus: quotedPlan, hints: false } :
@@ -548,6 +607,11 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         if (answer?.holidayOffer) {
           return await holidays(client, config, { ...job, binding: job.binding }, auth, msg, answer.holidayOffer) ?? stale;
         }
+        if (answer?.calendarRevision) {
+          if (!pending) return stale;
+          const { reviseCalendar } = await import("./calendar-actions");
+          return reviseCalendar(client, config, job, auth.family, pending, answer.calendarRevision);
+        }
         if (answer?.calendarOffer) {
           if (!calendarWrites(job.binding, msg.to, auth.scopes)) return stale;
           let responsibleMemberId: string | null = null;
@@ -572,7 +636,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         if (answer?.household) {
           if (!canUseList || (msg.context && (!shoppingCard || answer.household.kind !== "groceries"))) return stale;
           const tool = answer.household;
-          if (tool.kind === "groceries" || tool.kind === "mealPlan") {
+          if (tool.kind === "groceries" || tool.kind === "mealPlan" || tool.kind === "ridePlan") {
             const { familyPlannerReply } = await import("./family-planner");
             return await familyPlannerReply(client, config, job, auth, msg, transcribed, tool) ?? stale;
           }
@@ -586,13 +650,14 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           if (action === "list") return store.handle({ kind: "familyRequest", action }, msg.to);
           if (!person || !mentionsName(msg.text, person) || !excerpt || !msg.text.includes(excerpt))
             return reply("Wen soll ich was fragen? Nenn mir bitte den Namen und deine Frage.");
-          if (transcribed) {
-            const { previewRequest } = await import("./spoken-request");
-            return previewRequest(client, config, job, auth, msg, person, excerpt);
-          }
-          return store.handle({ kind: "familyRequest", action, name: person, text: excerpt }, msg.to);
+          const { previewRequest } = await import("./spoken-request");
+          return previewRequest(client, config, job, auth, msg, person, excerpt, tool.language);
         }
         if (answer?.proactiveCommand) {
+          if (answer.proactiveCommand.kind !== "status") {
+            const { proposeSchedule } = await import("./preferences");
+            return proposeSchedule(client, config, job, auth, msg, answer.proactiveCommand, answer.cardLanguage);
+          }
           const { handleProactiveCommand } = await import("./proactive");
           return handleProactiveCommand(client, config, job.binding, msg.to, job.received_at, answer.proactiveCommand);
         }
@@ -606,13 +671,14 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           if (!safe) return reply("Woran und wann soll ich dich erinnern? Ich kann nur einfache Alltagserinnerungen übernehmen.");
           return offerReminder(client, config, job, msg.to, answer.reminderOffer);
         }
-        if (answer) return answer;
+        if (answer?.taskAccess) taskAccess = answer.taskAccess;
+        else if (answer) return answer;
       } catch {
         throw new PlanningError("Conversation unavailable");
       }
     }
     const result = await runAgentTurn({
-      pendingCount: sources.length, text: msg.text, received: job.received_at,
+      actor: auth.actor, taskAccess, pendingCount: sources.length, text: msg.text, received: job.received_at,
       context: context?.familyFocus || context?.planFocus || context?.exchange || context?.draftTitle ? undefined : context, quoted: !!msg.context, part: msg.part, scopes: auth.scopes,
     }, {
       plan: async input => standalone ? [quick.intent] : planTurn(auth.actor, input, quick?.kind === "planCreate"),
@@ -689,6 +755,10 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       if (memory.kind === "familyRequest" && (!conversational || !profilesAllowed(job.binding, msg.to) ||
           !msg.messageId || msg.context || msg.part || msg.forwarded || msg.run || msg.afterFile || job.research_parent))
         return reply("Bitte schick Familienanfragen direkt als Text im verbundenen Chat mit freigegebenen Familienprofilen.");
+      if (memory.kind === "familyRequest" && memory.action === "ask") {
+        const { previewRequest } = await import("./spoken-request");
+        return previewRequest(client, config, job, auth, msg, memory.name, memory.text);
+      }
       if (memory.kind==="detail" && memory.renew && (msg.part || msg.run || msg.afterFile || job.research_parent || !learningFeatureEnabled(job.binding)))
         return reply("Bitte bestätige die Routine direkt im verbundenen Chat mit aktivem Lernen.");
       if (memory.kind === "shopping" && (!conversational || !msg.messageId || msg.context || msg.run || msg.part || msg.afterFile || job.research_parent || msg.forwarded))
@@ -740,14 +810,15 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       const known = await memoryStore(client, config, job, auth).about(name, msg.to);
       if (known) return known;
     }
-    const social = enabled && !msg.context && !job.research_parent && socialTurn(msg.text);
+    const social = enabled && (!conversational || process.env.ORDILO_SEMANTIC_TURNS === "0") &&
+      !msg.context && !job.research_parent && socialTurn(msg.text);
     if (social) {
       const prefs=await memoryStore(client,config,job,auth).preferences();
       if (!conversational || !auth.scopes.includes("tasks.read") || msg.part || msg.forwarded || msg.afterFile || msg.run)
         return reply(socialReply(social,prefs));
       const history=await client.rpc("wa_agent_context",lease);
       const prior=!history.error && history.data ? readContext(config,job.binding,auth,history.data) : undefined;
-      const exchange = prior?.exchange;
+      const exchange: import("@/lib/agent/contracts").Exchange | undefined = prior?.exchange ?? prior?.interrupted;
       const age = exchange?.received ? Date.parse(job.received_at) - Date.parse(exchange.received) : Infinity;
       const depth=socialDepth(social,prior?.social);
       // Only a reserved follow-up can check live proposal state. Avoid a second question after a draft.
@@ -781,11 +852,15 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     }
     if (enabled) {
       try {
+        if(refresh && conversational && !msg.context && !msg.forwarded && !msg.afterFile && !msg.run && !transcribed && !control && !uncertainProfile){
+          const arrived=await refresh().catch(()=>{throw new PlanningError("Sequence unavailable")});
+          if(arrived?.pause)return {...reply(arrived.pause),personalLookup:true};
+        }
         return await pilot();
       } catch (error) {
         if (!(error instanceof PlanningError)) throw error;
         if (monthly) await releaseMonthlyUsage(quota, client);
-        return reply("Ich konnte deine Nachricht gerade nicht verstehen. Bitte versuch es später noch einmal.");
+        return { ...reply("Ich konnte deine Nachricht gerade nicht verstehen. Bitte versuch es später noch einmal."), personalLookup: true };
       }
     }
     const requests = await understand(auth.actor, job.received_at, msg.text, previous).catch(() => null);

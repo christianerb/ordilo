@@ -33,7 +33,7 @@ import { documentRequest } from "@/lib/agent/document-plan";
 import { fileDialog } from "./documents";
 import { renderList } from "@/lib/agent/replies";
 import { dialogueIdentity, familyDialogue } from "@/lib/agent/family-dialogue";
-import { readCapture, readContext, storeContext } from "./context";
+import { readCapture, readContext, storeContext, resumeAfterLookup } from "./context";
 import { channelTaskReads } from "@/lib/channels/tasks";
 import { digest, open, seal, whatsappConfig, type Config } from "./config";
 import { stageLearning, runLearning, confirmTranscript } from "./learning";
@@ -42,6 +42,7 @@ import { inbound, replySchema, type Inbound, type Reply } from "./messages";
 
 type Backend = ReturnType<typeof createClient>;
 const jobSchema = z.object({
+  queued_at: z.string().nullish(),
   research_parent: z.number().positive().nullish(), attempts: z.number().int().positive().optional(), proposal_id: z.uuid().nullish(), id: z.number(), event_key: z.string(), subject: z.string(), binding: z.uuid().nullable(),
   received_at: z.string(), payload: z.string(), phase: z.enum(["inbox", "outbox"]), lease: z.uuid(),
 });
@@ -75,6 +76,17 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
       return info("Bitte gib WhatsApp zuerst unter „Verbindungen“ in Ordilo frei und tippe dann noch einmal auf deine Auswahl.");
     return info("Hallo! Zum Kennenlernen schreib „" + greeting + "“ oder verbinde dein Konto. Schick persönliche Infos bitte erst nach der Freigabe. " + settingsUrl);
   }
+  // A combined turn has already reserved its one model answer. A retry
+  // must never redispatch its component messages as standalone commands.
+  if (msg.fragmentCount) {
+    // A sealed split child already has a plan. Send it through the dialog's
+    // normal consent and scope checks without reinterpreting the parent.
+    if (msg.part && msg.command === "text" && !job.research_parent) {
+      const { dialog } = await import("./dialog");
+      return dialog(client, config, { ...job, binding: job.binding }, auth, msg);
+    }
+    return { private: true, personalLookup: true, text: "Bitte schick mir deine letzte Nachricht noch einmal." };
+  }
   if (job.binding && msg.to) {
     const { touchProactiveInbound } = await import("./proactive");
     await touchProactiveInbound(client, config, job.binding, msg.to, job.received_at);
@@ -83,6 +95,10 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
     if (msg.button?.startsWith("nudge-choice:")) {
       const { answerChoice } = await import("./nudge-choice");
       return answerChoice(client, config, { ...job, binding: job.binding }, msg);
+    }
+    if (msg.button?.startsWith("preference:")) {
+      const { decidePreference } = await import("./preferences");
+      return decidePreference(client, config, { ...job, binding: job.binding }, auth, msg);
     }
     if (msg.button?.startsWith("spoken-request:")) {
       const { decideRequest } = await import("./spoken-request");
@@ -219,6 +235,10 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
   if (msg.command === "text" && !msg.part && !msg.afterFile && !msg.context && !msg.forwarded && !msg.run && conversationalPilot(job.binding, msg.to)) {
     const { parseProactiveCommand, handleProactiveCommand } = await import("./proactive");
     const cmd = parseProactiveCommand(msg.text);
+    if (cmd && cmd.kind !== "status" && cmd.enabled) {
+      const { proposeSchedule } = await import("./preferences");
+      return proposeSchedule(client, config, { ...job, binding: job.binding }, auth, msg, cmd);
+    }
     if (cmd) return handleProactiveCommand(client, config, job.binding, msg.to, job.received_at, cmd);
   }
   if (msg.command === "text" && !msg.part && !msg.afterFile &&
@@ -252,7 +272,9 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
   if (holiday) return holiday;
   if (!/^offene aufgaben[?!.]?$/i.test(msg.text)) {
     const { dialog } = await import("./dialog");
-    return dialog(client, config, { ...job, binding: job.binding }, auth, msg, undefined, false, spokenWeek);
+    const { sequenceReader } = await import("./fragments");
+    return dialog(client, config, { ...job, binding: job.binding }, auth, msg, undefined, false, spokenWeek,
+      !spokenWeek && !spokenRequest(msg) ? sequenceReader(client, config, job, msg, auth.actor) : undefined);
   }
   if (!auth.scopes.includes("tasks.read")) return info("Bitte erlaube in Ordilo zuerst das Lesen von Aufgaben.");
   const result = await channelTaskReads(client, {
@@ -265,7 +287,15 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
     const assignees = tasks.length
       ? await loadTaskAssignees(client, auth.family, tasks.map(t => t.id))
       : undefined;
-    return { text: renderList(refs, job.received_at, "compact", assignees), private: true, refs };
+    // Keep the task positions usable independently of the earlier thread.
+    let interrupted;
+    if (conversationalPilot(job.binding, msg.to) && !msg.context && !msg.forwarded &&
+        !msg.part && !msg.afterFile && !msg.run && !msg.voice) {
+      const row = await client.rpc("wa_agent_context", { job: job.id, claim: job.lease });
+      if (!row.error && row.data)
+        interrupted = resumeAfterLookup(config, job.binding, auth, row.data, job.received_at);
+    }
+    return { text: renderList(refs, job.received_at, "compact", assignees), private: true, refs: { ...refs, interrupted } };
   }
   const lines = tasks.map(t => "• " + t.title.replace(/\s+/g, " ").slice(0, 200) +
     (t.due_date ? " · " + t.due_date.split("-").reverse().join(".") : ""));
@@ -278,8 +308,15 @@ const graphCode = z.number().int().nonnegative().max(9999999).optional().catch(u
 const graphFailure = z.object({ error: z.object({ code: graphCode, error_subcode: graphCode }) });
 const graphSuccess = z.object({ messages: z.array(z.object({ id: z.string() })).min(1) });
 
+// queued_at is assigned by the database on initial enqueue. Never derive
+// latency from the phone's clock, or count a missing clock as a fast sample.
+function queueAge(queued?: string | null) {
+  const ms = Date.now() - Date.parse(queued ?? "");
+  return Number.isFinite(ms) && ms >= 0 ? ms : undefined;
+}
+
 // Only mark the original inbound message. A receipt must never retry the user action.
-async function acknowledge(config: Config, messageId: string) {
+async function acknowledge(config: Config, messageId: string, queued?: string | null) {
   try {
     const response = await fetch(`https://graph.facebook.com/${config.version}/${config.phoneId}/messages`, {
       method: "POST", redirect: "error", signal: AbortSignal.timeout(1800),
@@ -287,7 +324,7 @@ async function acknowledge(config: Config, messageId: string) {
       body: JSON.stringify({ messaging_product: "whatsapp", status: "read",
         message_id: messageId, typing_indicator: { type: "text" } }),
     });
-    console.info("whatsapp.ack", { status: response.status });
+    console.info("whatsapp.ack", { status: response.status, queueToAckMs: response.ok ? queueAge(queued) : undefined });
   } catch {
     console.warn("whatsapp.ack_failed", { stage: "receipt" });
   }
@@ -378,11 +415,11 @@ async function recordVoiceTiming(client: Backend, job: Job, sample: VoiceTiming)
 
 export function shouldStageLearning(
   job: Pick<Job, "binding" | "research_parent">,
-  msg: Pick<Inbound, "command" | "voice"> & { text?: string },
+  msg: Pick<Inbound, "command" | "voice" | "fragmentCount"> & { text?: string },
   response: Pick<Reply, "buttons" | "personalLookup" | "fileSearch" | "deferred" | "archiveDoc">,
   transcript?: string,
 ) {
-  if (!job.binding || job.research_parent) return false;
+  if (!job.binding || job.research_parent || msg.fragmentCount) return false;
   if (temporaryRequest(transcript ?? msg.text ?? "") !== undefined) return false;
   if (captureSelection(transcript ?? msg.text ?? "")) return false;
   if (captureRequest(transcript ?? msg.text ?? "") !== undefined) return false;
@@ -425,7 +462,7 @@ async function processJob(client: Backend, config: Config, job: Job) {
       const receipt = msg.messageId && !msg.part && !msg.afterFile && job.attempts === 1 &&
         job.binding && auth?.scopes.includes("tasks.read") && conversationalPilot(job.binding, msg.to) &&
         digest(config, "inbound", msg.messageId) === job.event_key
-        ? acknowledge(config, msg.messageId) : undefined;
+        ? acknowledge(config, msg.messageId, job.queued_at) : undefined;
       // Start the optional measurement alongside planning. A failed sample must never retry a turn.
       let measurement: Promise<void> | undefined;
       const timing = (sample: VoiceTiming) => {
@@ -465,7 +502,7 @@ async function processJob(client: Backend, config: Config, job: Job) {
         } catch { console.warn("whatsapp.learning_stage_failed"); }
       }
       const original=response;
-      if (auth && job.binding && !job.research_parent && learningFeatureEnabled(job.binding)) {
+      if (auth && job.binding && !job.research_parent && !msg.fragmentCount && !response.personalLookup && learningFeatureEnabled(job.binding)) {
         try {
           const proposed = {...response};
           let timer: ReturnType<typeof setTimeout> | undefined;
@@ -486,7 +523,7 @@ async function processJob(client: Backend, config: Config, job: Job) {
         const prior = history?.familyFocus;
         // Never re-send the source of a locally learned fact on a follow-up.
         if (!msg.forwarded && !msg.afterFile && !msg.run && !job.research_parent && !refs.exchange)
-          refs.exchange = interruptedExchange(history?.exchange,refs.familyFocus,job.received_at);
+          refs.exchange = interruptedExchange(history?.exchange ?? history?.interrupted,refs.familyFocus,job.received_at);
         const fingerprint = digest(config,"family-answer",dialogueIdentity(refs.familyFocus,output.text));
         const turn = familyDialogue(output.text,refs.familyFocus,fingerprint,prior,Date.now());
         refs.familyFocus = turn.next;
@@ -683,6 +720,9 @@ async function processJob(client: Backend, config: Config, job: Job) {
     if (output.expires && Date.parse(output.expires) <= Date.now()) return drop("expired");
     const sent = await deliver(config, output.to, output, job.attempts);
     if (!sent) return finish("retry");
+    const queueToReplyMs = queueAge(job.queued_at);
+    if (queueToReplyMs !== undefined && job.binding && !job.research_parent)
+      console.info("whatsapp.accepted", { queueToReplyMs, attempt: job.attempts });
     // A delayed confirmation can land inside the dispatch window. Wake only
     // after its sent checkpoint, never replay the acknowledgement on failure.
     return finish("sent", sent).then(() => output.reminder && !output.buttons && !output.expires &&

@@ -1,4 +1,5 @@
 import { plannedIntent } from "@/lib/agent/contracts";
+import { languageTag } from "@/lib/agent/locale";
 import { z } from "zod";
 import { digest, seal, type Config } from "./config";
 
@@ -26,6 +27,7 @@ const change = z.object({
 });
 
 export const inbound = z.object({
+  fragmentCount: z.number().int().min(2).max(5).optional(),
   to: z.string(), text: z.string(), command: z.enum(["pair", "stop", "text", "button", "other"]),
   messageId: message.shape.id.optional(),
   forwarded: z.boolean().optional(),
@@ -37,6 +39,8 @@ export const inbound = z.object({
     results: z.array(z.string().max(960)).min(1).max(2),
   }).optional(),
   afterFile: z.uuid().optional(),
+  // Internal to a sealed child. The external webhook never accepts this field.
+  partAccess: z.strictObject({ language: languageTag, propose: z.boolean() }).optional(),
   part: plannedIntent.optional(), button: z.string().optional(), context: z.string().optional(),
 });
 export type Inbound = z.infer<typeof inbound>;

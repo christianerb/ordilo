@@ -104,7 +104,7 @@ async function handleTranscription(request: Request): Promise<Response> {
   const body = new FormData();
   body.append("file", audio, audio.name || "ordilo-frage.m4a");
   body.append("model", TRANSCRIPTION_MODEL);
-  body.append("language", "de");
+  // Keep the original spoken language, including mixed-language notes.
 
   let response: Response;
   try {

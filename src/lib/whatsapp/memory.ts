@@ -198,13 +198,15 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     const now=new Date();
     const result=query && readDetail(query,current,family,memory,ctxRev??revision,now,focus);
     if (!result && query?.suggest) {
-      const fallback={de:"Wie wär’s mit einem Spaziergang ohne festes Ziel?",en:"How about a walk with no particular destination?",es:"¿Qué tal un paseo sin rumbo?",it:"Che ne dici di una passeggiata senza meta?",other:""};
-      return {private:true,conversational:true,...snapshot(row),text:fallback[query.language??"de"] || fallback.de};
+      const idea = query.alternative?.trim();
+      const safe = idea && idea.length <= 180 && !/[\p{Cc}\p{Cf}[\]<>]|https?:|www\./iu.test(idea);
+      return {private:true,personalLookup:true,conversational:true,...snapshot(row),
+        text:safe ? idea : "Wie wär’s mit einem Spaziergang ohne festes Ziel?"};
     }
     const origin=!query && focus && explainRecall(focus,current,family,memory,ctxRev??revision,now);
     const refs=result ? {suggestedPastime:query?.suggest ? true as const : undefined,visible:[],more:false,filter:{match:null,from:null,through:null},
       familyFocus:{person:result.person,day:result.day,activity:result.activity,graph:family.revision,memory:ctxRev,evidence:result.evidence}} : undefined;
-    return {private:true,conversational:true,familyRevision:family.revision,...snapshot(row),refs,
+    return {private:true,personalLookup:true,conversational:true,familyRevision:family.revision,...snapshot(row),refs,
       text:result?.text || origin || (query?.relative==="self" && query.field==="hobby" ? "Zu deinem Hobby weiß ich gerade nichts Aktuelles. Was machst du gern?"
         :query?.field==="preference" && preferenceCategory(current) ? "Zu dieser Vorliebe weiß ich noch nichts Eindeutiges. Was mag die Person am liebsten?"
         :query?"Für wen suchst du die Angabe? Ich finde gerade nichts Eindeutiges."
@@ -421,14 +423,14 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     const family = await loadFamily(client,config,job.binding,to,auth);
     const local = family ? scopedLocalEvidence(memory, family.graph, text, query) : [];
     const base={private:true,conversational:true,...snapshot(row)};
-    const makeRefs=(answerText:string)=>{
-      const r=remember(text,answerText,ctxRev);
-      r.exchange.received=new Date().toISOString();
-      return r;
-    };
     if (local.length && family) {
       const answerText=local.length===1?"„"+local[0]+"“":"Welche der Absprachen meinst du genau?";
-      return {...base,familyRevision:family.revision,text:answerText,refs:makeRefs(answerText)};
+      // A local note is authorized for display, never for model history.
+      // Keep just the masked question for a follow-up, and skip learning.
+      const refs = remember(text, "", ctxRev);
+      refs.exchange.received = new Date().toISOString();
+      refs.exchange.earlierOnly = true;
+      return {...base, familyRevision:family.revision, personalLookup:true, text:answerText, refs};
     }
     if (enabled && family) {
       // Only a reference survives the turn. Re-authorize its evidence before resolving pronouns.

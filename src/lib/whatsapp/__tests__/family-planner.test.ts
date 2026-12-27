@@ -2,7 +2,7 @@
 import { it, vi, expect, afterEach, beforeEach } from "vitest";
 import { randomUUID, randomBytes } from "node:crypto";
 import { familyPlannerReply, currentWeek, weekBriefing } from "../family-planner";
-import { readContext, storeContext } from "../context";
+import { readContext, readWeekContext, storeContext } from "../context";
 import { digest } from "../config";
 import type { Inbound } from "../messages";
 import { encode, decode } from "@/lib/week/store";
@@ -265,10 +265,255 @@ it("only adds to the signed current shopping card when the model receives a quot
     { ...tool, input: { ...tool.input, items: [...tool.input.items] } });
   const reply = await add();
   expect(reply?.text).toContain("Birnen");
+  expect(decode(family, { sealed, revision }).plan.manual.some(i => i.name === "Birnen")).toBe(false);
+  const oldCard = prior;
+  prior = { source: job.event_key, sealed: storeContext(cfg, job.binding, job.event_key, auth, reply!.refs!) };
+  const button = { ...msg, command: "button" as const, text: "", button: reply!.buttons![0].id };
+  expect((await turn({ ...button, button: button.button + "x" }))?.text).toContain("nicht mehr aktuell");
+  expect((await turn({...button, button: reply!.buttons![1].id}))?.text).toContain("Verworfen");
+  expect(decode(family, { sealed, revision }).plan.manual.some(i => i.name === "Birnen")).toBe(false);
+  await turn(button, digest(cfg, "inbound", "accepted"));
+  expect((await turn(button, digest(cfg, "inbound", "replay")))?.text).toContain("nicht mehr aktuell");
+  prior = oldCard;
   expect(decode(family, { sealed, revision }).plan.manual.find(i => i.name === "Birnen")?.amount).toBe(2);
   const after = sealed;
   expect((await add())?.text).toContain("nicht mehr aktuell");
   prior = null;
   expect((await add())?.text).toContain("nicht mehr aktuell");
   expect(sealed).toBe(after);
+});
+
+it.each(["claim", "bought"] as const)("binds the %s preview to the original cart and latest card", async action => {
+  vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING","0");
+  await list();
+  const original = sealed;
+  const event = digest(cfg,"inbound",action);
+  const review = await familyPlannerReply(db, cfg, {...job,event_key:event}, auth, text("Milch"), false, {
+    kind:"groceries", input:{action,items:[{name:"Milch",unit:"Stück",amount:1}]}
+  });
+  expect(review?.text).toContain("Milch");
+  expect(sealed).toBe(original);
+  prior = {source:event,sealed:storeContext(cfg,job.binding,event,auth,review!.refs!)};
+  for (const value of ["1", "1, 2"]) {
+    const result = await turn(text(value), digest(cfg, "inbound", value));
+    expect(result?.text).toContain("nummerierte Einkaufsliste");
+    expect(sealed).toBe(original);
+  }
+  const tap = {command:"button" as const, to:cfg.number, button:review!.buttons![0].id, context:"card",text:""};
+  rpc.mockResolvedValueOnce({data:prior}).mockResolvedValueOnce({data:{...prior,source:"newer"}});
+  expect((await turn(tap))?.text).toContain("nicht mehr aktuell");
+  expect((await familyPlannerReply(db,cfg,{...job,received_at:"2026-03-24T12:00:00Z"},auth,tap))?.text)
+    .toContain("nicht mehr aktuell");
+  expect(sealed).toBe(original);
+  await turn(tap,digest(cfg,"inbound","confirmed"));
+  expect(sealed).not.toBe(original);
+  expect(rpc.mock.calls.filter(([name,args])=>name==="family_week"&&args.p_sealed)).toHaveLength(2);
+});
+
+it("requires a fresh tap for a meal plan and refuses a forged command, expired offer or changed cart", async () => {
+  vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING","0");
+  const review = await familyPlannerReply(db,cfg,job,auth,text("Planifier les repas"),false,{
+    kind:"mealPlan", input:{action:"fill",day:null,slot:"Abend",minutes:null,diet:null,exclude:[],onlyStock:false}
+  });
+  expect(review?.buttons?.[0].title).toBe("Woche planen");
+  const tap = {command:"button" as const, to:cfg.number, button:review!.buttons![0].id, context:"card",text:""};
+  const refs = review!.refs!;
+  const proposed = refs.week!.proposed!;
+  const encodePreview=()=>({source:job.event_key,sealed:storeContext(cfg,job.binding,job.event_key,auth,refs)});
+  const valid=encodePreview();
+  proposed.expires = new Date(Date.now()-1000).toISOString();
+  prior=encodePreview();
+  expect((await turn(tap))?.text).toContain("nicht mehr aktuell");
+  prior=valid;
+  expect((await turn({...tap,button:"fw:0:bad"}))?.text).toContain("nicht mehr aktuell");
+  expect(sealed).toBeNull();
+  await turn(tap,digest(cfg,"inbound","confirmed"));
+  expect(decode(family,{sealed,revision}).plan.meals.length).toBeGreaterThan(0);
+});
+
+it("continues a conversation across a local list lookup without carrying tool answers or a new clock", async () => {
+  const { resumeAfterLookup } = await import("../context");
+  const { conversationWindow, remember } = await import("@/lib/agent/conversation");
+  const memory = randomUUID();
+  const exchange = remember("旅先は京都。mail@test.de", "Private tool reply", memory);
+  const started = "2026-03-23T11:40:00.000Z";
+  exchange.exchange.received = started;
+  exchange.exchange.language = "ja";
+  prior = { source: job.event_key, sealed: storeContext(cfg, job.binding, job.event_key, auth, exchange) };
+  const lookup = await turn(text("Einkaufsliste"));
+  expect(lookup?.refs?.interrupted?.earlierOnly).toBe(true);
+  const source = digest(cfg, "inbound", "b");
+  prior = { source, sealed: storeContext(cfg, job.binding, source, auth, lookup!.refs!) };
+  const earlier = resumeAfterLookup(cfg, job.binding, auth, prior, job.received_at);
+  expect(earlier?.received).toBe(started);
+  expect(earlier?.question).toContain("京都");
+  expect(earlier?.language).toBe("ja");
+  expect(JSON.stringify(earlier)).not.toMatch(/mail@test|Private tool reply|Einkaufsliste|choices/u);
+  const window = conversationWindow(earlier, memory, job.received_at);
+  expect(window.previous).toBeUndefined();
+  expect(window.earlier).toHaveLength(1);
+  expect(window.language).toBe("ja");
+  expect(conversationWindow(earlier, randomUUID(), job.received_at).language).toBeUndefined();
+  expect(conversationWindow(earlier, randomUUID(), job.received_at).earlier).toBeUndefined();
+  expect(resumeAfterLookup(cfg, job.binding, auth, prior, "2026-03-23T12:10:00.000Z")).toBeUndefined();
+  for (const other of [{ actor: randomUUID() }, { family: randomUUID() }, { scopes: ["tasks.read"] }])
+    expect(
+      resumeAfterLookup(cfg, job.binding, { ...auth, ...other }, prior, job.received_at),
+    ).toBeUndefined();
+  expect(resumeAfterLookup(cfg, randomUUID(), auth, prior, job.received_at)).toBeUndefined();
+  expect((await turn(text("Familieneinkauf: Eier")))?.refs?.interrupted).toBeUndefined();
+});
+
+const mia=randomUUID(), me=randomUUID(), event=randomUUID();
+const tomorrow="2026-03-24";
+const pickup={followUp:false,leg:"collect",stance:"self_commit",day:tomorrow,when:"mañana",person:"Mia",event:null} as const;
+async function withRide() {
+  vi.useFakeTimers();vi.setSystemTime(new Date(job.received_at));
+  vi.stubEnv("ORDILO_AGENT_CALENDAR_BINDING","1");
+  vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING","1");
+  const calendar=await import("@/lib/week/schedule");
+  const entry={id:event,day:tomorrow,title:"Turnen",attendees:[mia],start:"12:00",end:"13:00",
+    owner:null,location:null,document:null};
+  const data={members:[{id:me,account:actor,name:"Ada"},{id:mia,name:"Mia"}],events:[entry]};
+  const mock=vi.spyOn(calendar,"schedule").mockImplementation(async()=>structuredClone(data));
+  return {data,mock};
+}
+async function previewRide() {
+  const result=await familyPlannerReply(db,cfg,job,auth,text("Recojo a Mia mañana"),false,{kind:"ridePlan",input:pickup});
+  expect(result?.text).toContain("Abholen · Mia · Turnen");
+  expect(result?.text).toContain("13:00");
+  expect(result?.buttons?.[0].title).toBe("Ich übernehme");
+  expect(sealed).toBeNull();
+  prior={source:job.event_key,sealed:storeContext(cfg,job.binding,job.event_key,auth,result!.refs!)};
+  // Three letters can occur by chance in a sealed payload. Check the
+  // protected record and its actual access boundary instead.
+  expect(prior.sealed).not.toContain('"person":"Mia"');
+  expect(readWeekContext(cfg, job.binding, auth, prior)?.week.pendingRide?.passenger).toBe(mia);
+  expect(readWeekContext(cfg, job.binding, { ...auth, actor: randomUUID() }, prior)).toBeUndefined();
+  return {command:"button" as const, to:cfg.number, text:"",context:"sent",button:result!.buttons![0].id};
+}
+it("binds a multilingual pickup to an authorized person, scope, occurrence, expiry and week revision",async()=>{
+  const {mock}=await withRide();
+  try{
+    const tap=await previewRide();
+    expect((await turn({...tap,button:tap.button+"f"}))?.text).toContain("aktuell");
+    await turn(text("sí"));
+    await familyPlannerReply(db,cfg,job,{...auth,scopes:["tasks.read"]},tap);
+    vi.advanceTimersByTime(600001);
+    await turn(tap);
+    vi.setSystemTime(new Date(job.received_at));
+    expect(sealed).toBeNull();
+    const done=await turn(tap,digest(cfg,"inbound","b"));
+    expect(done?.text).toContain("Gespeichert");
+    expect(decode(family,{sealed,revision}).plan.rides).toEqual([{event,day:tomorrow,collect:me,bring:null,travel:0,pack:[]}]);
+    expect((await turn(tap))?.text).toContain("aktuell");
+  }finally{mock.mockRestore();vi.useRealTimers()}
+});
+it.each(["title","time","attendees","account","names","calendar","revision","double"])("does not apply an obsolete pickup after a change to %s",async(field)=>{
+  const {data,mock}=await withRide();
+  try{
+    const tap=await previewRide();
+    if(field==="title") data.events[0].title="Lesen";
+    if(field==="time") data.events[0].end="13:10";
+    if(field==="attendees") data.events[0].attendees=[];
+    if(field==="account") data.members[0].account=randomUUID();
+    if(field==="names") vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING","0");
+    if(field==="calendar") vi.stubEnv("ORDILO_AGENT_CALENDAR_BINDING","0");
+    if(field==="revision") {revision=randomUUID();sealed=encode(family,emptyPlan())}
+    const before=sealed;
+    if(field==="double") data.events.push({...data.events[0],id:randomUUID()});
+    const result=await turn(tap,digest(cfg,"inbound","second"));
+    expect(result?.text).not.toContain("Gespeichert");
+    expect(sealed).toBe(before);
+  }finally{mock.mockRestore();vi.useRealTimers()}
+});
+it("keeps a short answer to a live ride question out of calendar navigation", async () => {
+  const { mock } = await withRide();
+  try {
+    const ask = await familyPlannerReply(db, cfg, job, auth, text("Recojo a Mia"), false,
+      { kind:"ridePlan", input:{ ...pickup, when:null, day:null } });
+    prior = { source:job.event_key, sealed:storeContext(cfg, job.binding, job.event_key, auth, ask!.refs!) };
+    const next = text("morgen");
+    expect(await turn(next)).toBeUndefined();
+    const card = await familyPlannerReply(db, cfg, job, auth, next, false,
+      { kind:"ridePlan", input:{ ...pickup, when:next.text, person:null, followUp:true } });
+    expect(card?.refs?.week?.pendingRide?.passenger).toBe(mia);
+    expect(sealed).toBeNull();
+    vi.advanceTimersByTime(600001);
+    expect(await turn(next)).toBeDefined();
+  } finally { mock.mockRestore(); vi.useRealTimers(); }
+});
+
+it("completes just the missing date from a second turn and re-reads the plan", async()=>{
+  const {mock}=await withRide();
+  try{
+    const ask=await familyPlannerReply(db,cfg,job,auth,text("Recojo a Mia"),false,{kind:"ridePlan",input:{...pickup,when:null,day:null}});
+    expect(ask?.text).toBe("An welchem Tag?");
+    prior={source:job.event_key,sealed:storeContext(cfg,job.binding,job.event_key,auth,ask!.refs!)};
+    const out=await familyPlannerReply(db,cfg,job,auth,text("mañana"),false,{kind:"ridePlan",input:{...pickup,person:null,followUp:true}});
+    expect(out?.text).toContain("Mia · Turnen");
+    expect(out?.refs?.week?.pendingRide?.passenger).toBe(mia);
+    expect(sealed).toBeNull();
+  }finally{mock.mockRestore();vi.useRealTimers()}
+});
+
+it.each(["status","conditional","negated","reported"] as const)("never offers to drive on %s",async stance=>{
+  const {mock}=await withRide();
+  try{
+    const reply=await familyPlannerReply(db,cfg,job,auth,text("Mia mañana"),false,{kind:"ridePlan",input:{...pickup,stance}});
+    expect(reply?.text).toContain("Noch offen");
+    expect(reply?.buttons).toBeUndefined();
+    expect(reply?.refs?.week?.pendingRide).toBeUndefined();
+    expect(sealed).toBeNull();
+  }finally{mock.mockRestore();vi.useRealTimers()}
+});
+it("never substitutes a new passenger or an implicit date and cannot use a past question for a new promise",async()=>{
+  const {mock}=await withRide();
+  try{
+    const ask=await familyPlannerReply(db,cfg,job,auth,text("Recojo a Mia"),false,{kind:"ridePlan",input:{...pickup,stance:"conditional",when:null,day:null}});
+    prior={source:job.event_key,sealed:storeContext(cfg,job.binding,job.event_key,auth,ask!.refs!)};
+    for (const [body,input] of [
+      ["mañana",{...pickup,person:null,followUp:true}],
+      ["Recojo a Luis mañana",pickup],
+      ["Recojo a Mia",{...pickup,when:null}],
+      ["Mia mañana",{...pickup,followUp:true}],
+    ] as const){
+      const result=await familyPlannerReply(db,cfg,job,auth,text(body),false,{kind:"ridePlan",input});
+      expect(result?.buttons).toBeUndefined();
+    }
+    await turn(text("Ich hole Mia morgen vom Turnen ab"));
+    expect(sealed).toBeNull();
+  }finally{mock.mockRestore();vi.useRealTimers()}
+});
+it("keeps a different driver and releases only an explicitly confirmed own assignment",async()=>{
+  const {mock,data}=await withRide();
+  try {
+    const other=randomUUID();
+    data.members.push({id:other,name:"Sam"});
+    const plan=emptyPlan();
+    plan.rides=[{event,day:tomorrow,bring:other,collect:other,travel:10,pack:["Tasche"]}];
+    revision=randomUUID();sealed=encode(family,plan);
+    const offer=()=>familyPlannerReply(db,cfg,job,auth,text("Mia mañana"),false,{kind:"ridePlan",input:{...pickup,stance:"self_withdraw"}});
+    expect((await offer())?.buttons).toBeUndefined();
+    plan.rides[0].collect=me;
+    revision=randomUUID();sealed=encode(family,plan);
+    const review=await offer();
+    expect(review?.buttons?.[0].title).toBe("Fahrt abgeben");
+    prior={source:job.event_key,sealed:storeContext(cfg,job.binding,job.event_key,auth,review!.refs!)};
+    const tap={command:"button" as const,to:cfg.number,context:"sent",text:"",button:review!.buttons![0].id};
+    await turn(tap,digest(cfg,"inbound","release"));
+    expect(decode(family,{sealed,revision}).plan.rides).toEqual([{...plan.rides[0],collect:null}]);
+  }finally{mock.mockRestore();vi.useRealTimers()}
+});
+it("cannot accept an old preview after the actual pickup time or a superseding card",async()=>{
+  const {mock}=await withRide();
+  try{
+    vi.setSystemTime(new Date("2026-03-24T11:59:30Z"));
+    const tap=await previewRide();
+    rpc.mockResolvedValueOnce({data:prior}).mockResolvedValueOnce({data:{...prior,source:"new"}});
+    expect((await turn(tap))?.text).toContain("nicht mehr aktuell");
+    vi.advanceTimersByTime(60000);
+    await turn(tap);
+    expect(sealed).toBeNull();
+  }finally{mock.mockRestore();vi.useRealTimers()}
 });

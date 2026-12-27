@@ -12,7 +12,7 @@ it("keeps a bounded masked exchange separate from task hints and invalidates aft
   const revision = crypto.randomUUID();
   const context = references.parse(remember("Mail an mail@example.com", "Reise ".repeat(200), revision));
   expect(previousExchange(context.exchange, revision)?.question).toBe("Mail an [E-Mail]");
-  expect(context.exchange?.answer).toHaveLength(900);
+  expect(context.exchange?.answer).toBe("Reise ".repeat(200));
   expect(hint(context)).not.toHaveProperty("exchange");
   expect(previousExchange(context.exchange, null)).toBeUndefined();
 });
@@ -30,7 +30,7 @@ it("expires each turn individually, caps history and invalidates on edits",()=>{
 
 it("excludes a future answer without dropping the latest valid turn", () => {
   const earlier = [{ text: "island", at: "2026-12-16T11:50:00Z" }];
-  const history = { question: "future", answer: "later", received: "2026-12-16T12:05:00Z", revision: null, earlier };
+  const history = { language:"ar", question: "future", answer: "later", received: "2026-12-16T12:05:00Z", revision: null, earlier };
   expect(conversationWindow(history, null, "2026-12-16T12:00:00Z"))
     .toEqual({ earlier, recent: earlier, previous: undefined });
 });
@@ -50,4 +50,32 @@ it("retains earlier masked user text across a profile lookup without renewing th
   });
   expect(interruptedExchange(carried,focus,"2026-12-16T12:30:00Z")).toBeUndefined();
   expect(interruptedExchange(carried,{...focus,memory:null},received)).toBeUndefined();
+});
+
+it("retains a late correction and a long answer for an edit in another language",()=>{
+  const question="Voici mon brouillon. "+"Café ".repeat(203)+"Actually, keep the ending in Korean.";
+  const answer="첫 번째. "+"다음 장면. ".repeat(305)+"끝에는 편지를 넣어 주세요.";
+  const {exchange}=remember(question,answer,null);
+  expect(previousExchange(exchange,null)).toEqual({question,answer});
+});
+
+it("clips expanded text on whole graphemes while retaining a last-minute correction",()=>{
+  const cluster="👩🏽‍🚀";
+  const middle="अक्षर".repeat(900);
+  const question=cluster.repeat(301)+" — melhor esperar.";
+  const {exchange}=remember(question,"Start "+middle+" Ende",null);
+  expect(exchange.question.length).toBeLessThanOrEqual(1500);
+  expect(exchange.answer.length).toBeLessThanOrEqual(3000);
+  expect(exchange.answer).toMatch(/^Start .*….* Ende$/u);
+  expect(exchange.question.replaceAll(cluster,"")).toBe("… — melhor esperar.");
+  expect(exchange.question).not.toMatch(/\p{Cs}/u);
+});
+
+it("retains only whole older questions within the prior character budget",()=>{
+  const received="2026-12-16T12:00:00Z";
+  const earlier=["a","b","c","d","e","f"].map(letter=>({text:letter.repeat(1300),at:received}));
+  const q="g".repeat(1400);
+  const recent=recentTurns({question:q,answer:"",earlier,received,revision:null},null,received);
+  expect(recent).toEqual([earlier[5],{text:q,at:received}]);
+  expect(recent.reduce((n,t)=>n+t.text.length,0)).toBeLessThanOrEqual(3600);
 });

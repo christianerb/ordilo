@@ -5,7 +5,7 @@ import { taskTools, type TaskReads } from "./tasks";
 import { smallTalk, directReply, renderList } from "./replies";
 import { followUp, hint, type Context } from "./context";
 import { taskCapabilities } from "./capabilities";
-import { revisionPatch, plannedIntent, turnResult, type AgentTurnResult, type Intent } from "./contracts";
+import { revisionPatch, plannedIntent, turnResult, type AgentTurnResult, type Intent, type TaskAccess } from "./contracts";
 
 export type TurnInput = {
   text: string;
@@ -14,10 +14,12 @@ export type TurnInput = {
   quoted?: boolean;
   pendingCount?: number;
   part?: Intent;
+  taskAccess?: TaskAccess;
+  actor?: string;
   scopes: readonly string[];
 };
 export type AgentServices = TaskReads & {
-  plan: (input: Pick<TurnInput, "text" | "received"> & { previous?: ReturnType<typeof hint>; pendingCount: number }) => Promise<unknown>;
+  plan: (input: Pick<TurnInput, "text" | "received" | "taskAccess"> & { previous?: ReturnType<typeof hint>; pendingCount: number }) => Promise<unknown>;
   resolveAssignee?: (name: string) => Promise<{ id: string; name: string } | "ambiguous" | null>;
   resolveTaskAssignees?: (taskIds: readonly string[]) => Promise<ReadonlyMap<string, string>>;
 };
@@ -29,7 +31,7 @@ function taskPatch({ title, due, clearDue }: Intent) {
 export class PlanningError extends Error {}
 
 export async function runAgentTurn(input: TurnInput, services: AgentServices): Promise<AgentTurnResult> {
-  const early = !input.part && directReply(input.text);
+  const early = !input.taskAccess && !input.part && directReply(input.text);
   if (early) return reply(early);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = Date.now() + 20_000;
@@ -59,7 +61,7 @@ async function processTurn(input: TurnInput, services: AgentServices): Promise<A
   const previous = hint(refs);
   let requests: Intent[];
   try {
-    requests = z.array(plannedIntent).parse(part ? [part] : await services.plan({ text, received, previous, pendingCount }));
+    requests = z.array(plannedIntent).parse(part ? [part] : await services.plan({ text, received, previous, pendingCount, taskAccess: input.taskAccess }));
   } catch {
     throw new PlanningError("Invalid task plan");
   }
@@ -68,6 +70,15 @@ async function processTurn(input: TurnInput, services: AgentServices): Promise<A
   }
   const substantive = requests.filter(r => r.purpose !== "thanks" && r.purpose !== "hello");
   if (substantive.length) requests = substantive;
+  // A read handoff cannot mint a proposal, a revision, or a child job
+  // with a broader scope. Check the resolved intent again after selection.
+  const readOnly = input.taskAccess?.propose === false;
+  const read = (intent: Intent) =>
+    (intent.action === "list" || intent.action === "clarify") &&
+    intent.purpose !== "revision" && intent.purpose !== "clock";
+  const clarifyAction = () => clarify("Was genau möchtest du zur Aufgabenliste wissen?");
+  if (readOnly && (!requests.every(read) ||
+      (requests.length > 1 && requests.some(r => r.action !== "list")))) return clarifyAction();
   if (requests.some(r => r.purpose === "revision")) {
     if (!pendingCount) return clarify("Ich finde keinen passenden offenen Vorschlag. Was möchtest du ändern?");
     if (pendingCount > 1) return clarify("Ich habe mehrere Vorschläge offen. Antworte bitte direkt auf den, den du ändern möchtest.");
@@ -82,15 +93,17 @@ async function processTurn(input: TurnInput, services: AgentServices): Promise<A
   if (input.quoted && !refs) return clarify("Was soll ich an diesem Vorschlag ändern?");
   if (requests.length > 1) return turnResult.parse({ kind: "split", requests });
   const intent = requests[0];
-  if (intent.subset && intent.action === "list" && refs && refs.countedTasks === 0 && !refs.more)
-    return { ...reply("In der vorherigen Auswahl gab es keine offenen Aufgaben."), refs };
-  if (intent.subset && intent.action === "list" && refs?.more)
-    return clarify("Die vorige Auswahl war unvollständig. Welche Aufgaben soll ich genau prüfen?");
+  if (intent.subset && intent.action === "list" && refs && (refs.more || refs.countedTasks === 0)) {
+    const { cardCopy } = await import("./card-copy");
+    const { labels } = await cardCopy("task", input.taskAccess?.language, input.actor);
+    return refs.more ? clarify(labels.partialSelection) : { ...reply(labels.emptySelection), refs };
+  }
   if (intent.purpose === "priority") {
     return turnResult.parse({ ...clarify(smallTalk.priority), refs: refs && { ...refs, question: "priority" } });
   }
-  const next = followUp(intent, refs, part ? "" : text, !!input.quoted);
+  const next = followUp(intent, refs, part || input.taskAccess ? "" : text, !!input.quoted);
   if (!next) return clarify(missing);
+  if (readOnly && !read(next.intent)) return clarifyAction();
   const previousIds = refs?.selectedTaskIds ?? refs?.visible.map(task => task.id);
   const selection = intent.subset && previousIds?.length
     ? new Set(previousIds) : undefined;

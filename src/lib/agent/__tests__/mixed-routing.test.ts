@@ -27,7 +27,7 @@ it("rejects a wrong action or unsupported arguments even for an otherwise valid 
   const test = { id: "negative", text: "Bitte nichts eintragen.", expected: "none" };
   expect(correctRoute(test, undefined)).toBe(false);
   expect(correctRoute(test, { reminderOffer: { at: "2026-03-19T13:00:00Z", text: "Anrufen" } })).toBe(false);
-  expect(correctRoute(test, { proactiveCommand: { kind: "nudges", enabled: true } })).toBe(false);
+  expect(correctRoute(test, { proactiveCommand: { kind: "nudges", enabled: true }, cardLanguage: undefined })).toBe(false);
   expect(correctRoute({ ...test, expected: "groceries.add", text: "Hafermilch fehlt." }, {
     household: { kind: "groceries", input: { action: "add", items: [{ name: "Milch", unit: "Stück", amount: 1 }] } },
   })).toBe(false);
@@ -41,7 +41,7 @@ it("stops a broken provider run without disclosing response content", async () =
 
 it("requires the requested content and rejects unrelated evidence", () => {
   const cases = (id: string) => contrasts.find(row => row.id === id)!;
-  const answer = { private: true, memoryRevision: undefined, contextRevision: undefined, familyRevision: undefined,
+  const answer = { offerStep:undefined, personalLookup:undefined, private: true, memoryRevision: undefined, contextRevision: undefined, familyRevision: undefined,
     familyMemoryRevision: undefined, weekVersion: undefined, expires: undefined, conversational: true, calendarRead: false, fileSearch: undefined, refs: undefined };
   expect(correctRoute(cases("recipe"), { ...answer, text: "Das weiß ich nicht." })).toBe(false);
   expect(correctRoute(cases("ingredients"), { ...answer, text: "Wraps mit Salat." })).toBe(false);

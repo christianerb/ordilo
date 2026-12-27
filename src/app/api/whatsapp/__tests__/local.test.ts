@@ -21,7 +21,7 @@ import { family100 } from "@/lib/ai/evals/family-100";
 import { familyCases, familyNotes, familyProfiles } from "@/lib/ai/evals/whatsapp-family-v1";
 
 import { measureFamilyCall } from "@/lib/ai/evals/family-model-fetch";
-import { CHAT_MODEL } from "@/lib/ai/models";
+import { CHAT_MODEL, GENERAL_MODEL } from "@/lib/ai/models";
 
 const realFamily = process.env.ORDILO_FAMILY_MODEL === "1";
 const modelFetch = globalThis.fetch;
@@ -32,7 +32,10 @@ let benchmarking = false;
 let docRead = false;
 let pathRead: boolean | "school" = false;
 let plannedRead = false;
+let eligibleFact = false;
+let conversationalStep: "offer" | "accept" | undefined;
 let weekCall: [string, object] | undefined;
+let taskPlan: { title: string; due: string } | undefined;
 let followUp = false;
 let recallTool:"memorySource"|"personalDetail"|undefined;
 const householdChecks:string[]=[];
@@ -51,7 +54,7 @@ vi.mock("@/lib/analytics/api-usage", () => ({
     if (init.body instanceof FormData) {
       expect(_url).toBe("https://api.openai.com/v1/audio/transcriptions");
       expect(init.body.get("model")).toBe("gpt-4o-mini-transcribe");
-      expect(init.body.get("language")).toBe("de");
+      expect(init.body.has("language")).toBe(false);
       expect(init.body.get("file")).toMatchObject({ type: "audio/ogg", name: "voice.ogg" });
       expect(init.body.get("include[]")).toBe("logprobs");
       return Response.json({ text: transcript,
@@ -83,9 +86,23 @@ vi.mock("@/lib/analytics/api-usage", () => ({
     }
     expect(request.store).toBe(false);
     if (measuring) {
-      if (String(_url) !== "https://api.openai.com/v1/responses" || request.model !== CHAT_MODEL)
+      if (String(_url) !== "https://api.openai.com/v1/responses" || ![CHAT_MODEL, GENERAL_MODEL].includes(request.model))
         throw Error("Unexpected model request");
-      return measureFamilyCall(() => modelFetch(_url, { ...init, redirect: "error" }), decisions);
+      return measureFamilyCall(() => modelFetch(_url, { ...init, redirect: "error" }), decisions,
+        request.text?.format?.name === "conversation_turn");
+    }
+    if (request.text?.format?.name === "message_sequence") {
+      const result = {take:1,meaning:"pause",reply:"Vale, espero."};
+      return Response.json({object:"response",status:"completed",output:[{type:"message",
+        content:[{type:"output_text",text:JSON.stringify(result)}]}]});
+    }
+    if (request.text?.format?.name === "conversation_turn") {
+      const answer = eligibleFact
+        ? {language:"de",mode:"talk",stance:"statement",certainty:"clear",retention:"eligible",reply:"Danke für die Info!"}
+        : {language:"de",mode:taskPlan ? "tasks" : conversationalStep??"propose",stance:"request",certainty:"clear",
+        retention:"conversation",reply:conversationalStep==="offer"?"Soll ich dir eine Sache von der Liste für heute raussuchen?":null};
+      return Response.json({object:"response",status:"completed",output:[{type:"message",
+        content:[{type:"output_text",text:JSON.stringify(answer)}]}]});
     }
     if (request.text?.format?.name === "plan_observation" && /Pilze|Schwimmkarten/.test(request.input)) {
       const answer={intent:"ignore",speaker:false,subject:"",topic:"",anchor:null,evidence:"",previous:null};
@@ -179,7 +196,10 @@ vi.mock("@/lib/analytics/api-usage", () => ({
       expect(JSON.parse(message.previous)).toEqual(complete);
       requests = [{ ...complete, from: "2027-01-04", through: "2027-01-04" }];
     }
-    if (request.text.format.name === "ordilo_plan") {
+    if (request.text.format.name === "ordilo_plan" && taskPlan) {
+      requests = [{ ...first, ...taskPlan, purpose:"task", tone:"compact", position:null, inherit:false,
+        assignee:null, ownership:null, dueFilter:null }];
+    } else if (request.text.format.name === "ordilo_plan") {
       expect(request.input).not.toContain("TÜV");
       const revision = message.text === "Nee, lieber Montag.";
       if (revision) expect(message.pendingCount).toBeGreaterThan(0);
@@ -196,7 +216,7 @@ vi.mock("@/lib/analytics/api-usage", () => ({
 }));
 
 const localTest = it.runIf(process.env.ORDILO_WA_LOCAL === "1");
-localTest("runs signed messages against disposable local Supabase", () => runSigned(false), 20000);
+localTest("runs signed messages against disposable local Supabase", () => runSigned(false), 90000);
 localTest("benchmarks family questions with signed WhatsApp turns", async () => {
   const rounds: Sample[][] = [];
   if (realFamily && !process.env.OPENAI_API_KEY) throw Error("Missing model key");
@@ -228,7 +248,9 @@ it.runIf(realFamily && process.env.ORDILO_WA_LOCAL==="1" && process.env.ORDILO_D
   "follows an informal conversation through detours, corrections and revocation",
   ()=>runSigned(true,[],false,true,true),360000);
 
-async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding=false, recall=false, dialogue=false) {
+localTest("keeps personal choices separate on a fresh binding", () => runSigned("preferences"), 45000);
+
+async function runSigned(benchmark: boolean | "preferences", rounds: Sample[][] = [], onboarding=false, recall=false, dialogue=false) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
   expect(url).toMatch(/^http:\/\/(localhost|127\.0\.0\.1):\d+$/);
   const number = "49123456789";
@@ -308,10 +330,12 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
   expect(error).toBeNull();
   const flow = flowTracker();
   const actor = user!.id, family = randomUUID();
-  async function send(content: object, id = randomUUID()) {
+  async function send(content: object, id = randomUUID(), followUps: {id:string;text:string}[] = []) {
     const body = JSON.stringify({ object: "whatsapp_business_account", entry: [{ changes: [{
       field: "messages", value: { messaging_product: "whatsapp", metadata: { phone_number_id: config.phoneId },
-        messages: [{ from: number, id, timestamp: String(Math.floor(Date.now() / 1000)), ...content }] },
+        messages: [{ from: number, id, timestamp: String(Math.floor(Date.now() / 1000)), ...content },
+          ...followUps.map(part => ({from:number, id:part.id, timestamp:String(Math.floor(Date.now()/1000)),
+            type:"text",text:{body:part.text}}))] },
     }] }] });
     const signature = "sha256=" + createHmac("sha256", config.secret).update(body).digest("hex");
     expect((await POST(new Request(url, { method: "POST", body, headers: { "x-hub-signature-256": signature } }))).status).toBe(200);
@@ -324,6 +348,88 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
     const binding = await admin.rpc("stage_channel", { actor, family, provider: "whatsapp",
       digest: digest(config, "sender", number), display_name: "Test", scopes: ["tasks.read", "tasks.propose"] }).throwOnError();
     await session.rpc("manage_channels", { family, operation: "allow", connection_id: binding.data, scopes: ["tasks.read", "tasks.propose"] }).throwOnError();
+    if (benchmark === "preferences") {
+      for (const setting of ["ORDILO_AGENT_WHATSAPP_BINDINGS","ORDILO_AGENT_FAMILY_READ_BINDING","ORDILO_AGENT_PROACTIVE_BINDING"])
+        vi.stubEnv(setting,binding.data);
+      vi.stubEnv("ORDILO_AGENT_WHATSAPP","1");
+      vi.stubEnv("ORDILO_AGENT_LOOP","1");
+      vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT",number);
+      vi.stubEnv("ORDILO_AGENT_WEB","0");
+      const ask = (body:string) => send({type:"text",text:{body}});
+      const clickProposal = (index:number) => send({type:"interactive", context:{id:"sent-"+index},
+        interactive:{type:"button_reply",button_reply:replies[index-1].interactive!.action.buttons[0].reply}});
+      try {
+        const episode = { language: "de", permission: "explicit", category: "open", days: null };
+        const idea = "Vielleicht fahre ich im Mai nach Sevilla.";
+        weekCall = ["privateTimeline", { ...episode, action: "save", anchor: null, text: idea }];
+        await ask("Halt das in meinem persönlichen Verlauf fest. " + idea);
+        expect(JSON.stringify(replies.at(-1)?.interactive)).toContain(idea);
+        await clickProposal(replies.length);
+        expect(replies.at(-1)?.text?.body).toContain("Gespeichert");
+        // The separate, local-only notes surface must never send a marked
+        // message through free conversation, even with a matching entry.
+        await ask("Zeig mir meinen privaten Eintrag zu Sevilla.");
+        expect(replies.at(-1)?.text?.body).toContain("Meine privaten Notizen");
+        expect(replies.at(-1)?.text?.body).not.toContain(idea);
+        const query = { ...episode, action: "find", anchor: "Sevilla", text: null };
+        weekCall = ["privateTimeline", query];
+        await ask("Was hatte ich mir zu Sevilla notiert?");
+        expect(replies.at(-1)?.text?.body).toContain(idea);
+        weekCall = ["privateTimeline", { ...query, action: "forget" }];
+        await ask("Lösche meinen persönlichen Eintrag über Sevilla.");
+        expect(replies.at(-1)?.interactive?.action.buttons[0].reply).toMatchObject({title:"Löschen"});
+        await clickProposal(replies.length);
+        expect(replies.at(-1)?.text?.body).toContain("gelöscht");
+        weekCall = ["privateTimeline", query];
+        await ask("Was hatte ich mir zu Sevilla notiert?");
+        expect(replies.at(-1)?.text?.body).toContain("keinen Eintrag");
+
+        await admin.from("wa_proactive_schedules").upsert({
+          binding:binding.data, nudges_enabled:true,
+        },{onConflict:"binding"}).throwOnError();
+        const schedule = async () => (await admin.from("wa_proactive_schedules")
+          .select("weekly_day,weekly_enabled,weekly_time,nudges_enabled").eq("binding",binding.data)
+          .single().throwOnError()).data;
+        const initial = await schedule();
+        weekCall = ["proactiveSetting", {kind:"weekly", enabled:true, day:3, time:"17:42"}];
+        await ask("¿Me mandas un resumen todos los miércoles a las 17:42?");
+        expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("17:42");
+        expect(await schedule()).toEqual(initial);
+        await clickProposal(replies.length);
+        expect(await schedule()).toEqual({weekly_day:3, weekly_time:"17:42", weekly_enabled:true, nudges_enabled:true});
+
+        vi.stubEnv("ORDILO_AGENT_CALENDAR_BINDING",binding.data);
+        const { readWeek } = await import("@/lib/week/store");
+        const driver = randomUUID(), child = randomUUID(), event = randomUUID();
+        const day = new Date(Date.parse(berlinDay())+86400000).toISOString().slice(0,10);
+        await admin.from("family_members").insert([
+          { id:driver, family_id:family, name:"Alex", linked_user_id:actor },
+          { id:child, family_id:family, name:"Noa" },
+        ]).throwOnError();
+        await admin.from("calendar_events").insert({
+          id:event, family_id:family, created_by:actor, title:"Teatro", starts_on:day, ends_on:day,
+          all_day:false, starts_time:"14:30", ends_time:"15:30",
+        }).throwOnError();
+        await admin.from("calendar_event_attendees").insert({
+          event_id:event, family_member_id:child,
+        }).throwOnError();
+        const rides = async () => (await readWeek(admin,{actor,family})).plan.rides;
+        const request = "Mañana recojo yo a Noa de Teatro.";
+        weekCall = ["ridePlan", {leg:"collect", person:"Noa", event:"Teatro", day,
+          when:"Mañana", stance:"self_commit", followUp:false}];
+        await ask(request);
+        expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("15:30");
+        expect(await rides()).toEqual([]);
+        await admin.from("calendar_events").update({ends_time:"16:00"}).eq("id",event).throwOnError();
+        await clickProposal(replies.length);
+        expect(await rides()).toEqual([]);
+        await ask(request);
+        expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("16:00");
+        await clickProposal(replies.length);
+        expect(await rides()).toMatchObject([{day,event,bring:null,collect:driver}]);
+      } finally { weekCall = undefined; }
+      return;
+    }
     if (benchmark) {
       vi.stubEnv("ORDILO_AGENT_WHATSAPP", "1");
       vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", binding.data);
@@ -608,19 +714,25 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
       const school="Welche Schule besucht Arin?";
       expect(await ask(school)).not.toContain("Sternschule");
       await nextSecond();
+      eligibleFact=true;
       await ask("Sternschule");
+      eligibleFact=false;
       expect(await ask(school)).toContain("Sternschule");
       recallTool="memorySource";
       expect(await ask("How do you know that?")).toContain("hier im Chat");
       recallTool=undefined;
       await nextSecond();
+      eligibleFact=true;
       await ask("Arin besucht jetzt die Birkenschule.");
+      eligibleFact=false;
       expect(await ask(school)).toContain("Birkenschule");
       await nextSecond();
       vi.stubEnv("ORDILO_AGENT_VOICE_CONFIRM","1");
       const previousTranscript=transcript;
       transcript="Arin besucht jetzt die Waldschule.";
+      eligibleFact=true;
       await send({type:"audio",audio});
+      eligibleFact=false;
       transcript=previousTranscript;
       const button=replies.at(-1)?.interactive?.action.buttons[0].reply;
       expect(button?.id).toMatch(/^transcript:/);
@@ -646,23 +758,29 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
         expect(await ask("Vergiss privat: Mondperle im Tresor")).toContain("gelöscht");
       }
       expect(await ask("Vorlieben löschen für Arin")).toContain("gelöscht");
+      eligibleFact=true;
       await ask("Ich mag keine Pilze.");
       await ask("Unsere Schwimmkarten liegen im Flur.");
+      eligibleFact=false;
       expect(householdChecks).not.toContain("Ich mag keine Pilze.");
       expect(householdChecks).toContain("Unsere Schwimmkarten liegen im Flur.");
       const learnedNotes=await ask("Was hast du dir gemerkt?");
       expect(learnedNotes).toContain("Schwimmkarten");
       expect(learnedNotes).not.toContain("Pilze");
+      eligibleFact=true;
       await ask("Ich habe die Schwimmkarten jetzt dauerhaft im Keller verstaut.");
+      eligibleFact=false;
       const moved=await ask("Was hast du dir gemerkt?");
       expect(moved).toContain("Schwimmkarten jetzt dauerhaft im Keller");
       expect(moved).not.toContain("Schwimmkarten liegen im Flur");
       const storage="Wir bewahren Schulranzen immer in der Speisekammer auf.";
+      eligibleFact=true;
       await ask(storage);
       expect(householdChecks).toContain(storage);
       const fixed="Für Rodelseil haben wir jetzt einen festen Platz im Bastelschrank.";
       await ask(fixed);
       expect(householdChecks).toContain(fixed);
+      eligibleFact=false;
       expect(await ask("Wo fnde ich Rodelseil?")).toContain("Bastelschrank");
       expect(await ask("Ich brauch Rodelseil, wo muss ich gucken?")).toContain("Bastelschrank");
       expect(await ask("Was hast du dir gemerkt?")).toContain("Speisekammer");
@@ -776,11 +894,14 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
     vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", binding.data);
     vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", number);
     vi.stubEnv("ORDILO_AGENT_LOOP", "1");
+    conversationalStep="offer";
     await send({ type: "text", text: { body: "Ich hab den Überblick verloren" } });
     expect(replies.at(-1)?.text?.body).toContain("eine Sache von der Liste");
     await session.from("tasks").update({ title: "Wecker um 23:59 stellen", due_date: berlinDay() })
       .eq("id", task.data.id).throwOnError();
+    conversationalStep="accept";
     await send({ type: "text", text: { body: "Ja" } });
+    conversationalStep=undefined;
     expect(replies.at(-1)?.text?.body).toBe("Wecker um 23:59 stellen.");
     expect(replies.at(-1)?.interactive).toBeUndefined();
     await session.from("tasks").update({ title: "TÜV", due_date: "2027-01-04" })
@@ -1040,7 +1161,8 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
     expect(replies.at(-1)?.text?.body).toContain("Mitdenken aus");
     const slotDay=berlinDay(new Date(nextBerlinMidnight(Date.now())));
     await session.from("tasks").update({title:"Privater Titel um 15 Uhr",due_date:slotDay}).eq("id",task.data.id).throwOnError();
-    await ask("Aufgabe für morgen, das Paket holen.");
+    taskPlan={title:"das Paket holen",due:slotDay};
+    try { await ask("Aufgabe für morgen, das Paket holen."); } finally { taskPlan=undefined; }
     const original = replies.length;
     await ask("15 Uhr", "sent-" + original);
     expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("Paket holen um 15 Uhr");
@@ -1078,7 +1200,8 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
     await ask("Wo waren wir bei Klassenfahrt?");
     expect(replies.at(-1)?.text?.body).toContain("keinen Stand");
     transcript = "Kannst du eine Aufgabe für mich einstellen, dass ich Hanna heute um 15 Uhr hole?";
-    await send({ type: "audio", audio });
+    taskPlan={title:"Hanna um 15 Uhr holen",due:berlinDay()};
+    try { await send({ type: "audio", audio }); } finally { taskPlan=undefined; }
     expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("Hanna um 15 Uhr holen");
     expect(replies.at(-1)?.interactive?.action.buttons[0].reply).toMatchObject({ title: "Anlegen" });
     flow.passed("Sprache", 1);
@@ -1171,9 +1294,14 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
     await ask("Meine Freigaben");
     expect(replies.at(-1)?.text?.body).toContain("Kalenderänderungen");
     expect(replies.at(-1)?.text?.body).toContain("einzeln freigegebenen");
-    await ask("Termin Zahnarzt morgen von 15 bis 15:30 Uhr");
+    await ask("Termin Zahnarzt morgen um 15 Uhr");
+    const originalCalendar = replies.length;
+    expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("15:00 bis 16:00");
+    await ask("Bis 15:30 oder so");
     expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("15:00 bis 15:30");
     const creation = replies.length;
+    await clickProposal(originalCalendar);
+    expect(replies.at(-1)?.text?.body).toContain("nicht mehr gültig");
     await clickProposal(creation);
     expect(replies.at(-1)?.text?.body).toContain("Familienkalender");
     flow.passed("Kalender", 1);
@@ -1250,11 +1378,27 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
       vi.stubEnv("ORDILO_WHATSAPP_SPEECH","0");
       await ask("Lies mir die Einkaufsliste vor.");
       expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("Live öffnen");
+      // Distinct provider events, a language switch and a redelivered correction.
+      const retraction = randomUUID(), head = randomUUID();
+      const beforeBurst = replies.length;
+      await send({type:"text",text:{body:"I'll pick up the cinnamon"}}, head,
+        [{id:retraction,text:"Espera, mejor no."}]);
+      expect(replies).toHaveLength(beforeBurst+1);
+      expect(replies.at(-1)?.text?.body).toBe("Vale, espero.");
+      const joined = await admin.from("wa_jobs").select("phase,payload")
+        .eq("event_key",digest(config,"inbound",retraction)).single().throwOnError();
+      expect(joined.data).toEqual({phase:"joined",payload:null});
+      await send({type:"text",text:{body:"Espera, mejor no."}}, retraction);
+      expect(replies).toHaveLength(beforeBurst+1);
+      expect((await readWeek(admin,partner)).plan).toEqual(bought.plan);
       await ask("Einkaufslink sperren");
       await expect(guestCart(admin,key!)).rejects.toBeInstanceOf(Denied);
       try {
         weekCall = ["groceries", { action: "add", items: [{ name: "Haferdrink", amount: 1, unit: "Stück" }] }];
         await ask("Gerade ging beim Frühstück der letzte Haferdrink drauf.");
+        expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("Haferdrink");
+        expect((await readWeek(admin,partner)).plan.manual.some(i => i.name === "Haferdrink")).toBe(false);
+        await clickProposal(replies.length);
         expect((await readWeek(admin,partner)).plan.manual.some(i => i.name === "Haferdrink")).toBe(true);
         // The last signed reply was a shopping card. A different goal must
         // still reach the model even when the new message starts like an addition.
@@ -1265,9 +1409,15 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
         expect((await readWeek(admin,partner)).plan).toEqual(afterList.plan);
         weekCall = ["groceries", { action: "add", items: [{ name: "Quinoa", amount: 1, unit: "Stück" }] }];
         await ask("Bitte Quinoa auf die Liste");
+        expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("Quinoa");
+        expect((await readWeek(admin,partner)).plan.manual.some(i => i.name === "Quinoa")).toBe(false);
+        await clickProposal(replies.length);
         expect((await readWeek(admin,partner)).plan.manual.some(i => i.name === "Quinoa")).toBe(true);
         weekCall = ["groceries", { action: "add", items: [{ name: "Birnen", amount: 2, unit: "Stück" }] }];
         await ask("Und zwei Birnen", "sent-" + replies.length);
+        expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("Birnen");
+        expect((await readWeek(admin,partner)).plan.manual.some(i => i.name === "Birnen")).toBe(false);
+        await clickProposal(replies.length);
         expect((await readWeek(admin,partner)).plan.manual.find(i => i.name === "Birnen")?.amount).toBe(2);
         weekCall = ["mealPlan", { action: "suggest", day: null, slot: "Abend", diet: null,
           minutes: null, onlyStock: false, exclude: [] }];
@@ -1286,6 +1436,8 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
         }).throwOnError();
         weekCall = ["partnerRequest", { action: "ask", person: "Ben", excerpt: "ob er Freitag Mia abholen kann" }];
         await ask("Frag mal Ben, ob er Freitag Mia abholen kann");
+        expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("ob er Freitag Mia abholen kann");
+        await clickProposal(replies.length);
         expect(replies.at(-1)?.text?.body).toContain("Anfrage an Ben");
         expect(replies.at(-1)?.text?.body).toContain("nicht erreichen");
         vi.stubEnv("RESEND_API_KEY", randomUUID());
@@ -1338,9 +1490,14 @@ async function runSigned(benchmark: boolean, rounds: Sample[][] = [], onboarding
             last_inbound_at: new Date(Date.now()-10000).toISOString(), sealed_recipient: sealRecipient(config, connection, phone),
           }, { onConflict:"binding" }).throwOnError();
         }
-        const offset = replies.length;
+        const beforePreview = replies.length;
         weekCall = ["partnerRequest", { action: "ask", person: "Ben", excerpt: "ob er Mia morgen abholen kann" }];
         await ask("Kannst du Ben fragen, ob er Mia morgen abholen kann");
+        expect(replies).toHaveLength(beforePreview + 1);
+        expect(replies.at(-1)?.to).toBe(number);
+        expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("ob er Mia morgen abholen kann");
+        const offset = replies.length;
+        await clickProposal(offset);
         expect(replies[offset]?.to).toBe(benPhone);
         expect(JSON.stringify(replies[offset]?.interactive)).toContain("Ja, mache ich");
         expect(replies.at(-1)?.text?.body).toContain("noch nicht bestätigt");

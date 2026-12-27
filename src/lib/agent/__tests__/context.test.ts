@@ -169,3 +169,38 @@ it("starts a fresh selection when changing weeks after a scoped count", async ()
     { list: async () => ({ tasks: [fresh], nextOffset: null }), get: vi.fn(), plan: async () => [query] });
   expect(result).toMatchObject({ kind: "answer", refs: { visible: [fresh] } });
 });
+
+it("retains a read-only decision through a second model, including a selection or split", async () => {
+  const taskAccess = { language: "ko", propose: false };
+  const lookup = { ...input, text: "두 번째 거 어떻게 됐어?", taskAccess, pendingCount: 1,
+    context: { ...context, pending: move, question: "select" as const } };
+  const get = vi.fn(), list = vi.fn();
+  const read = { ...move, action: "list" as const, position: null, due: null };
+  for (const requests of [
+    [move],
+    [{ ...move, action: "clarify" }],
+    [{ ...move, purpose: "revision", position: null }],
+    [{ ...move, action: "create", title: "Test", position: null }],
+    [read, { ...move, action: "complete" }],
+    [read, { ...move, action: "clarify", purpose: "clock" }],
+  ]) {
+    const plan = vi.fn(async () => requests);
+    expect(await runAgentTurn(lookup, { get, list, plan })).toMatchObject({ kind: "clarify" });
+    expect(plan).toHaveBeenCalledWith(expect.objectContaining({ taskAccess }));
+  }
+  expect(get).not.toHaveBeenCalled();
+  expect(list).not.toHaveBeenCalled();
+  list.mockResolvedValue({ tasks: day, nextOffset: null });
+  expect(await runAgentTurn(lookup, { get, list, plan: async () => [read] })).toMatchObject({
+    kind: "answer", refs: { visible: day },
+  });
+});
+
+it("resolves ordinal references from the semantic plan in any language", async () => {
+  const taskAccess = { language: "ko", propose: true };
+  const get = vi.fn(async () => ({ task: day[1] }));
+  const result = await runAgentTurn({ ...input, taskAccess, text: "두 번째 건 금요일로 옮겨줘" },
+    { plan, list: vi.fn(), get });
+  expect(result.kind).toBe("propose");
+  expect(get).toHaveBeenCalledWith({ id: day[1].id });
+});

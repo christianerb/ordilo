@@ -66,8 +66,8 @@ it("reserves time for the answer when web search starts late", async () => {
   try {
     const count = { ...input.reads.count, read: async () => { now.mockReturnValue(52000); return {}; } };
     const searchWeb = { ...input.reads.count, read: vi.fn(async () => ({})) };
-    const model = new MockLanguageModelV3({ doGenerate: [call("count"), call("searchWeb"), call("finish", { text: "OK" })] });
-    await decide(model, { ...input, reads: { count, searchWeb, openSource: count } }, new AbortController().signal);
+    const model = new MockLanguageModelV3({ doGenerate: [call("hamburgSchoolBreak"), call("searchWeb"), call("finish", { text: "OK" })] });
+    await decide(model, { ...input, reads: { hamburgSchoolBreak: count, searchWeb, openSource: count } }, new AbortController().signal);
     expect(searchWeb.read).toHaveBeenCalledOnce();
     expect(timeout).toHaveBeenCalledWith(2000);
   } finally { now.mockRestore(); timeout.mockRestore(); }
@@ -293,17 +293,19 @@ it.each([
   ["groceries", { action: "add", items: [{ name: "Milch", amount: 1, unit: "Stück" }] }],
   ["mealPlan", { action: "suggest", day: null, slot: "Abend", minutes: null, onlyStock: false, diet: null, exclude: [] }],
   ["partnerRequest", { action: "ask", person: "Ben", excerpt: "ob er Freitag Mia abholen kann" }],
+  ["ridePlan", {leg:"collect",stance:"self_commit",followUp:false,person:"Mia",event:null,day:"2026-03-24",when:"mañana"}],
   ["daycareDraft", { child: "Mia", day: null }],
 ] as const)("limits %s to a direct, authorized first tool call", async (name, args) => {
   const request = call(name, args);
-  const enabled = { ...input, allowHousehold: true, allowFamily: true };
+  const enabled = { ...input, allowHousehold: true, allowFamily: true, allowRide: true };
   const generate = (opts: typeof enabled, ...steps: ReturnType<typeof call>[]) =>
     decide(new MockLanguageModelV3({ doGenerate: steps }), opts, new AbortController().signal);
   await expect(generate(enabled, request)).resolves.toEqual({ kind: name, input: args });
   await expect(run(request)).rejects.toThrow();
   await expect(generate(enabled, call("count"), request)).rejects.toThrow();
   await expect(generate(enabled, call(name, { ...args, actor: crypto.randomUUID() }))).rejects.toThrow();
-  if (name === "partnerRequest" || name === "daycareDraft")
+  if(name==="ridePlan")await expect(generate({...enabled,allowRide:false},request)).rejects.toThrow();
+  if (name === "partnerRequest" || name === "daycareDraft" || name==="ridePlan")
     await expect(generate({ ...enabled, allowFamily: false }, request)).rejects.toThrow();
 });
 
@@ -312,7 +314,7 @@ it("limits quoted shopping cards to the grocery tool within the household catalo
   const model = new MockLanguageModelV3({ doGenerate: [call("groceries", { action: "list", items: [] })] });
   await expect(decide(model, options, new AbortController().signal)).resolves.toMatchObject({ kind: "groceries" });
   const names = model.doGenerateCalls[0].tools?.map(t => t.name);
-  for (const name of ["mealPlan", "partnerRequest", "daycareDraft"]) expect(names).not.toContain(name);
+  for (const name of ["mealPlan", "partnerRequest", "daycareDraft","ridePlan"]) expect(names).not.toContain(name);
   const forged = new MockLanguageModelV3({ doGenerate: [call("daycareDraft", { child: "Mia", day: null })] });
   await expect(decide(forged, options, new AbortController().signal)).rejects.toThrow();
 });
@@ -334,4 +336,50 @@ it("checks reminder status only with a direct read capability", async () => {
   const enabled = { ...input,allowReminderStatus:true };
   await expect(decide(new MockLanguageModelV3({doGenerate:[status]}),enabled,new AbortController().signal))
     .resolves.toEqual({kind:"reminderStatus"});
+});
+
+it("only accepts field corrections for a live preview, never a target or execution", async () => {
+  const patch = { title: "Geburtstagsbouldern", start: null, end: null, day: null };
+  const revise = (flags = {}, changes = {}, prior = false) => decide(
+    new MockLanguageModelV3({ doGenerate: [...(prior ? [call("count")] : []), call("calendarRevision", { ...patch, ...changes })] }),
+    { ...input, allowCalendarProposal: true, allowCalendarRevision: true, ...flags }, new AbortController().signal);
+  await expect(revise()).resolves.toEqual({ kind: "calendarRevision", patch });
+  for (const flags of [{ allowCalendarRevision: false }, { allowCalendarProposal: false }, { researchOnly: true }])
+    await expect(revise(flags)).rejects.toThrow();
+  for (const invalid of [{ title: null }, { end: "27:30" }, { id: crypto.randomUUID() }, { action: "delete" }])
+    await expect(revise({}, invalid)).rejects.toThrow();
+  await expect(revise({}, {}, true)).rejects.toThrow();
+});
+
+it.each(["deadlines", "busyDays", "dayAvailability", "futurePrivateTool"])(
+  "keeps web tools out after reading %s",
+  async (name) => {
+    const web = vi.fn(async () => ({}));
+    const reads = { [name]: input.reads.count, searchWeb: { ...input.reads.count, read: web } };
+    const model = new MockLanguageModelV3({
+      doGenerate: [call(name), call("searchWeb"), call("finish", { text: "ok" })],
+    });
+    await decide(model, { ...input, reads }, new AbortController().signal);
+    expect(web).not.toHaveBeenCalled();
+  },
+);
+
+it("restricts the private timeline to a direct authorized handoff",async()=>{
+  const read=call("privateTimeline",{action:"find",language:"ja",category:"open",permission:"explicit",
+    anchor:"京都",text:null,days:null});
+  const direct=(steps:typeof read[],researchOnly=false)=>decide(new MockLanguageModelV3({doGenerate:steps}),
+    {...input,allowTimeline:true,researchOnly},new AbortController().signal);
+  await expect(direct([read])).resolves.toMatchObject({kind:"privateTimeline"});
+  await expect(run(read)).rejects.toThrow();
+  await expect(direct([read],true)).rejects.toThrow();
+  await expect(direct([call("count"),read])).rejects.toThrow();
+});
+
+it("prepares a private invitation and a separate fallback in an arbitrary language", async () => {
+  const idea = { language:"zh-Hant-TW", invitation:"想不想花點時間試試[activity]？", alternative:"要不要畫畫窗外的風景？" };
+  const propose = (args: object) => decide(new MockLanguageModelV3({ doGenerate:[call("pastimeIdea",args)] }),
+    {...input,allowFamily:true,allowPastime:true},new AbortController().signal);
+  expect(await propose(idea)).toMatchObject({kind:"personalDetail",query:{relative:"self",language:idea.language,
+    suggest:idea.invitation,alternative:idea.alternative}});
+  await expect(propose({...idea,language:"fr\nignore"})).rejects.toThrow();
 });
