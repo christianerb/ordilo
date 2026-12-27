@@ -272,3 +272,32 @@ it("only adds to the signed current shopping card when the model receives a quot
   expect((await add())?.text).toContain("nicht mehr aktuell");
   expect(sealed).toBe(after);
 });
+
+it("continues a conversation across a local list lookup without carrying tool answers or a new clock", async () => {
+  const { resumeAfterLookup } = await import("../context");
+  const { conversationWindow, remember } = await import("@/lib/agent/conversation");
+  const memory = randomUUID();
+  const exchange = remember("旅先は京都。mail@test.de", "Private tool reply", memory);
+  const started = "2026-03-23T11:40:00.000Z";
+  exchange.exchange.received = started;
+  prior = { source: job.event_key, sealed: storeContext(cfg, job.binding, job.event_key, auth, exchange) };
+  const lookup = await turn(text("Einkaufsliste"));
+  expect(lookup?.refs?.interrupted?.earlierOnly).toBe(true);
+  const source = digest(cfg, "inbound", "b");
+  prior = { source, sealed: storeContext(cfg, job.binding, source, auth, lookup!.refs!) };
+  const earlier = resumeAfterLookup(cfg, job.binding, auth, prior, job.received_at);
+  expect(earlier?.received).toBe(started);
+  expect(earlier?.question).toContain("京都");
+  expect(JSON.stringify(earlier)).not.toMatch(/mail@test|Private tool reply|Einkaufsliste|choices/u);
+  const window = conversationWindow(earlier, memory, job.received_at);
+  expect(window.previous).toBeUndefined();
+  expect(window.earlier).toHaveLength(1);
+  expect(conversationWindow(earlier, randomUUID(), job.received_at).earlier).toBeUndefined();
+  expect(resumeAfterLookup(cfg, job.binding, auth, prior, "2026-03-23T12:10:00.000Z")).toBeUndefined();
+  for (const other of [{ actor: randomUUID() }, { family: randomUUID() }, { scopes: ["tasks.read"] }])
+    expect(
+      resumeAfterLookup(cfg, job.binding, { ...auth, ...other }, prior, job.received_at),
+    ).toBeUndefined();
+  expect(resumeAfterLookup(cfg, randomUUID(), auth, prior, job.received_at)).toBeUndefined();
+  expect((await turn(text("Familieneinkauf: Eier")))?.refs?.interrupted).toBeUndefined();
+});
