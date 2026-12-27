@@ -294,6 +294,11 @@ it.each(["claim", "bought"] as const)("binds the %s preview to the original cart
   expect(review?.text).toContain("Milch");
   expect(sealed).toBe(original);
   prior = {source:event,sealed:storeContext(cfg,job.binding,event,auth,review!.refs!)};
+  for (const value of ["1", "1, 2"]) {
+    const result = await turn(text(value), digest(cfg, "inbound", value));
+    expect(result?.text).toContain("nummerierte Einkaufsliste");
+    expect(sealed).toBe(original);
+  }
   const tap = {command:"button" as const, to:cfg.number, button:review!.buttons![0].id, context:"card",text:""};
   rpc.mockResolvedValueOnce({data:prior}).mockResolvedValueOnce({data:{...prior,source:"newer"}});
   expect((await turn(tap))?.text).toContain("nicht mehr aktuell");
