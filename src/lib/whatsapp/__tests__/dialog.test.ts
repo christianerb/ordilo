@@ -723,3 +723,23 @@ it("binds a reminder status read to the current personal revision", async () => 
     expect(lookup).toHaveBeenCalledWith(client,job.binding,received);
   } finally { run.mockRestore(); lookup.mockRestore(); }
 });
+
+it("checks both sources on a combined unlinked letter and calendar question", async () => {
+  enableConversationPilot();
+  const loop = await import("@/lib/agent/loop");
+  const archive = await import("../selected-archive");
+  const household = await import("../household-reads");
+  const lookup = vi.spyOn(household,"matchingDays").mockResolvedValue(["2027-02-04"]);
+  const search = vi.spyOn(archive,"searchFamilyArchive").mockResolvedValue({documents:[],totalMatches:0});
+  const run = vi.spyOn(loop,"runLoop").mockImplementation(async (_,input) => {
+    const signal = new AbortController().signal;
+    await input.reads.searchDocuments.read({query:"Festival"},signal);
+    await input.reads.matchingDays.read({term:"Festival",from:"2027-02-01",through:"2027-02-10"},signal);
+    return {kind:"answer",text:"Calendar evidence"};
+  });
+  try {
+    const result = await dialog(client,config,job,auth,{command:"text",to:config.number,
+      text:"Wann ist das Festival laut Brief und Kalender?"},undefined,true);
+    expect(result).toMatchObject({calendarRead:true,fileSearch:true,refs:{exchange:{answer:"",calendarDay:"2027-02-04"}}});
+  } finally { lookup.mockRestore(); search.mockRestore(); run.mockRestore(); }
+});

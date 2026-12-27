@@ -377,3 +377,55 @@ it("retains a single queried day only while fresh without carrying calendar resu
     await converse({...base,previous,received:new Date(Date.parse(received)+seconds*1000).toISOString()});
   }
 });
+
+it("combines counts without returning revision data to the model or retaining private results", async () => {
+  const requestCounts = async () => ({incoming:2,outgoing:1,familyRevision:"family",familyMemoryRevision:"shared"});
+  const weekVersion = {revision:"snapshot",legacy:null,profiles:false};
+  const shoppingOverview = async () => ({open:4,weekVersion});
+  const completedCount = async () => 3;
+  const base = { actor:"actor",profile,reads,received,text:"Überblick?",allowHousehold:true as const,
+    allowFamily:true,requestCounts,shoppingOverview,completedCount };
+  vi.mocked(runLoop).mockImplementationOnce(async (_,input) => {
+    expect(await input.reads.requestCounts.read({},signal)).toEqual({incoming:2,outgoing:1});
+    expect(await input.reads.shoppingOverview.read({},signal)).toEqual({openItems:4});
+    expect(await input.reads.completedCount.read({day:"2027-01-03"},signal)).toEqual({day:"2027-01-03",completed:3});
+    return {kind:"answer",text:"Private summary"};
+  });
+  const result = await converse(base);
+  expect(result).toMatchObject({familyRevision:"family",familyMemoryRevision:"shared",weekVersion});
+  expect(result?.refs?.exchange?.answer).toBe("");
+  vi.mocked(runLoop).mockImplementationOnce(async (_,input) => {
+    for (const name of ["requestCounts","shoppingOverview","completedCount","matchingDays"])
+      expect(input.reads[name]).toBeUndefined();
+    return {kind:"answer",text:"OK"};
+  });
+  await converse({...base,isolated:true,calendar:async()=>[],matchingDays:async()=>[]});
+});
+
+it.each(["family", "week"] as const)("discards the entire answer on a conflicting %s snapshot", async kind => {
+  let calls = 0;
+  vi.mocked(runLoop).mockImplementationOnce(async (_,input) => {
+    await input.reads[kind === "week" ? "shoppingOverview" : "familyContext"].read({},signal);
+    await input.reads[kind === "week" ? "shoppingOverview" : "requestCounts"].read({},signal);
+    return {kind:"answer",text:"Stale evidence"};
+  });
+  const result = await converse({actor:"actor",profile,reads,received,text:"Überblick?",allowHousehold:true,allowFamily:true,
+    familyContext:async()=>({summary:"Old",hasMemory:true,familyRevision:"same",familyMemoryRevision:"old"}),
+    requestCounts:async()=>({incoming:2,outgoing:1,familyRevision:"same"}),
+    shoppingOverview:async()=>({open:4,weekVersion:{revision:calls++ ? "new" : null,legacy:null,profiles:false}})});
+  expect(result?.text).toContain("geändert");
+  expect(JSON.stringify(result)).not.toContain("Stale evidence");
+});
+
+it("carries a calendar lookup date only for a unique match", async () => {
+  for (const days of [["2027-01-03"],["2027-01-03","2027-01-04"]]) {
+    vi.mocked(runLoop).mockImplementationOnce(async (_,input) => {
+      await input.reads.matchingDays.read({term:"Theater",from:"2027-01-01",through:"2027-01-05"},signal);
+      return {kind:"answer",text:"Calendar details"};
+    });
+    const result = await converse({actor:"actor",profile,reads,received,text:"Theater?",allowHousehold:true,
+      calendar:async()=>[],matchingDays:async()=>days});
+    expect(result?.refs?.exchange?.calendarDay).toBe(days.length === 1 ? days[0] : undefined);
+    expect(result?.refs?.exchange?.answer).toBe("");
+  }
+});

@@ -62,6 +62,10 @@ type Input = {
   allowFamilySource?:boolean;
   allowFamilyDocuments?: boolean;
   allowFamilyFollowUp?: boolean; allowFamily?: boolean; researchOnly?: boolean; originalRequest?: string; pendingTasks?: number; listedTasks?: number;
+  requestCounts?: () => Promise<{incoming:number;outgoing:number;familyRevision:string;familyMemoryRevision?:string}>;
+  shoppingOverview?: () => Promise<{open:number;weekVersion:{revision:string|null;legacy:string|null;profiles:boolean}}>;
+  completedCount?: (day:string) => Promise<number>;
+  matchingDays?: (term:string,from:string,through:string) => Promise<string[]>;
   calendar?: (from: string, through: string) => Promise<string[]>;
   daySlots?: (day: string) => Promise<DaySlots>;
   latestDocument?: (includeSummary: boolean) => Promise<{ document: { title: string; uploadedAt: string; summary?: string | null } | null }>;
@@ -119,6 +123,14 @@ export async function converse(input: Input) {
   let familyContextRead = false;
   let familyContextRevision: string | undefined;
   let familyContextMemRevision: string | undefined;
+  let inconsistent = false;
+  function bindFamily(result: Pick<FamilyContextSnapshot,"familyRevision" | "familyMemoryRevision">) {
+    if (familyContextRead && (familyContextRevision !== result.familyRevision ||
+        familyContextMemRevision !== result.familyMemoryRevision)) inconsistent = true;
+    familyContextRead = true;
+    familyContextRevision = result.familyRevision;
+    familyContextMemRevision = result.familyMemoryRevision;
+  }
   const calendar = input.calendar;
   if (calendar) reads.busyDays = {
     description: "Belegte Tage im Familienkalender. Höchstens 56 Tage inklusive Start und Ende. Keine Termindetails.",
@@ -185,12 +197,61 @@ export async function converse(input: Input) {
     input: z.strictObject({}),
     async read() {
       const result = await familyCtx();
-      familyContextRead = true;
-      if (result.familyRevision) familyContextRevision = result.familyRevision;
-      if (result.familyMemoryRevision) familyContextMemRevision = result.familyMemoryRevision;
+      bindFamily(result);
       return { memory: result.hasMemory ? result.summary : "" };
     },
   };
+  const aggregate = !input.researchOnly && !input.isolated && input.allowHousehold === true;
+  let weekVersion: Awaited<ReturnType<NonNullable<Input["shoppingOverview"]>>>["weekVersion"] | undefined;
+  let aggregateRead = false;
+  const { requestCounts, shoppingOverview, completedCount, matchingDays } = input;
+  if (aggregate && requestCounts && input.allowFamily) reads.requestCounts = {
+    description:"Counts unanswered incoming and outgoing family requests. Combine with calendar or deadlines for a joint overview.",
+    input:z.strictObject({}),
+    async read() {
+      const result = await requestCounts();
+      aggregateRead = true;
+      bindFamily(result);
+      return {incoming:result.incoming,outgoing:result.outgoing};
+    },
+  };
+  if (aggregate && shoppingOverview) reads.shoppingOverview = {
+    description:"Number of open shopping items. Use with deadlines when comparing shopping to other obligations.",
+    input:z.strictObject({}),
+    async read() {
+      const result = await shoppingOverview();
+      aggregateRead = true;
+      if (weekVersion && (weekVersion.revision !== result.weekVersion.revision ||
+          weekVersion.legacy !== result.weekVersion.legacy || weekVersion.profiles !== result.weekVersion.profiles))
+        inconsistent = true;
+      weekVersion = result.weekVersion;
+      return { openItems:result.open };
+    },
+  };
+  if (aggregate && completedCount) reads.completedCount = {
+    description:"Count confirmed tasks completed on a Berlin date, by completion time rather than due date.",
+    input:singleDay,
+    async read(args) {
+      const {day} = singleDay.parse(args);
+      const completed = await completedCount(day);
+      aggregateRead = true;
+      return {day,completed};
+    },
+  };
+  if (aggregate && calendar && matchingDays) {
+    const topic = dates.extend({term:z.string().trim().min(4).max(100)});
+    reads.matchingDays = {
+      description:"Calendar dates matching a literal title fragment copied from current. Maximum 56 days inclusive. Without a specified date check a nearby period and state its bounds. Combine with searchDocuments if requested. Clarify which day if multiple days match.",
+      input:topic,
+      async read(args) {
+        const {term,from,through} = topic.parse(args);
+        const days = await matchingDays(term,from,through);
+        calendarRead = true;
+        for (const day of days) queriedDays.add(day);
+        return {from,through,days};
+      },
+    };
+  }
   const sources = new Set<string>();
   const evidence: string[] = [];
   let searchFallback = "";
@@ -253,6 +314,7 @@ briefingTopic bedeutet, es ging gerade um automatische Briefings. Bei Rückfrage
 Für Fragen zu offenen Erinnerungen nutze reminderStatus, sofern verfügbar. Aufgaben und regelmäßige Briefings sind eigene Bereiche.
 Unabhängig von der Sprache bei ausdrücklichem Wunsch nach einer einmaligen Erinnerung mit klarem Anlass und Zeitpunkt innerhalb von 23 Stunden direkt relativeReminder für eine Dauer oder reminder für eine feste Uhrzeit wählen. Eine Aufgabe mit Fälligkeit ist keine Erinnerung.
 Rückfragen bei Unklarheit. Keine Zeitgarantie. Keine medizinischen oder sicherheitskritischen Alarme.
+Bei kombinierten Fragen zuerst alle passenden Lesehilfen verwenden, dann gemeinsam mit finish antworten. requestCounts für ausstehende Familienanfragen, shoppingOverview und deadlines zum Priorisieren, completedCount für erledigte Aufgaben, matchingDays für genannte Termintitel. Bei unvollständiger Suche Grenzen nennen. Für diese Fragen keine einzelne Aktion wählen.
 Nutze tasks für Aufgabenlisten, neue Aufgaben, Änderungen, Erledigungen UND auch dann, wenn jemand ganz nebenbei ein konkretes To-do oder eine offene Pflicht erwähnt (z. B. „Wir müssen bis Donnerstag noch einen Kuchen backen“, „Ich muss morgen beim Kinderarzt anrufen“, „Nicht vergessen, den Antrag abzugeben“), damit Ordilo sofort einen 1-Tap-Vorschlag anbietet. Eine Erzählung darüber, wer was mitbringt oder welche Rolle jemand bei einer Veranstaltung übernimmt, ist allein noch keine offene Pflicht. Wenn jemand ausdrücklich nur erzählen oder etwas loswerden will, antworte mit finish ohne Vorschlag oder Frage. Das gilt auch bei erwähnten Aufgaben und Terminen. Bei einer Bitte um einen ersten Schritt aus bereits genannten Dingen antworte direkt mit finish. Bei reinen Erzählungen ohne konkretes To-do (z. B. Ausflüge, Reisepläne, Fakten oder Berichtigungen persönlicher Angaben) mit finish warm auf den neuen Stand reagieren, ohne Speicherung zu versprechen. Bei Fragen zu privaten Plänen aus dem Gespräch antworte mit finish, benenne fehlende Angaben ausdrücklich und erfinde keine Details. Fehlende Angaben sind keine Absage und kein Beweis, dass etwas noch nicht erledigt ist. pendingTasks und listedTasks sind nur Anzahlen.
 ${input.allowPastime && !input.isolated ? "Bei einer offenen Bitte um eine Idee für eigene freie Zeit immer pastimeIdea aufrufen. Das Hobby wird erst lokal ergänzt. Nicht für andere Menschen, neue Aktivitäten oder besondere Anforderungen." : ""}
 ${input.previousPlan && allowRecall && !previous ? "Der letzte Austausch handelte von einem konkreten privaten Plan. Sein Inhalt ist absichtlich ausgeblendet. Wenn current mit Pronomen oder ohne neues Thema daran anknüpft, MUSST du recallPrivate mit subject previous und name null aufrufen, auch bei Fragen nach fehlenden Details oder der Vorbereitung auf diesen Plan. Der lokale Dienst kennt den Bezug. Nicht raten." : ""}
@@ -288,6 +350,8 @@ Wenn die letzte Ferienauskunft in den Kalender soll, nutze direkt holidayProposa
     message: JSON.stringify({ current: masked(text), previous, earlier, previousCalendarDay, briefingTopic: allowProactive && input.briefingTopic || undefined, birthdayTopic: allowHousehold && input.birthdayTopic || undefined, previousMealDay: allowHousehold === true ? input.previousMealDay : undefined, previousList: allowHousehold ? input.previousList : undefined, home: preferences.home, pendingTasks: input.pendingTasks, listedTasks: input.listedTasks }),
     reads,
   });
+  // Tool errors are recoverable inside the loop. Never release a mixed snapshot.
+  if (inconsistent) return {private:true,text:"Der Stand hat sich gerade geändert. Frag mich bitte noch einmal."};
   if (input.researchOnly && (!sources.size || decision.kind !== "answer")) {
     return { private: true, text: searchFallback || "Ich konnte dafür keine verlässlichen öffentlichen Informationen finden." };
   }
@@ -372,7 +436,7 @@ Wenn die letzte Ferienauskunft in den Kalender soll, nutze direkt holidayProposa
   if (input.researchOnly && !supportedFigures(answer, evidence)) {
     return { private: true, text: "Die Angaben konnte ich nicht sicher prüfen. Ich lasse den Punkt lieber offen." };
   }
-  const refs = remember(text, calendarRead ? publicPeriod : answer, windowRevision);
+  const refs = remember(text, calendarRead || aggregateRead ? publicPeriod : answer, windowRevision);
   if (!input.isolated && !input.researchOnly && !calendarRead && !sources.size) {
     refs.exchange.received = new Date(received).toISOString();
     if (recent.length) refs.exchange.earlier = recent;
@@ -386,6 +450,7 @@ Wenn die letzte Ferienauskunft in den Kalender soll, nutze direkt holidayProposa
     contextRevision: windowRevision ?? undefined,
     familyRevision: familyContextRead ? familyContextRevision : undefined,
     familyMemoryRevision: familyContextRead ? familyContextMemRevision : undefined,
+    weekVersion, expires:weekVersion ? new Date(Date.now()+120000).toISOString() : undefined,
     conversational: true, calendarRead, fileSearch: usage.documentRead || undefined,
     refs: input.isolated ? undefined : refs };
 }
