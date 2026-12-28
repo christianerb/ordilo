@@ -6,9 +6,9 @@ function scripted(skipSwitch = false): typeof converse {
   let index = 0;
   return async ({ allowFamilyFollowUp }) => {
     switch (index++ % 4) {
-      case 0: return { familyIntent: { field: "names", relative: "daughter", person: null } };
-      case 2: return skipSwitch ? undefined : { familyIntent: { field: "birthday", relative: null, person: "Noel" } };
-      default: return allowFamilyFollowUp ? { familyFollowUp: "school" } : undefined;
+      case 0: return { familyLanguage: "de", familyIntent: { field: "names", relative: "daughter", person: null } };
+      case 2: return skipSwitch ? undefined : { familyLanguage: "de", familyIntent: { field: "birthday", relative: null, person: "Noel" } };
+      default: return allowFamilyFollowUp ? { familyLanguage: "de", familyFollowUp: "school" } : undefined;
     }
   };
 }

@@ -18,8 +18,9 @@ import { calendarReadEnabled, conversationalPilot, learningFeatureEnabled, proac
 import { protectedNames } from "@/lib/agent/research";
 import { PlanningError, runAgentTurn } from "@/lib/agent/run";
 import type { Intent, revisionPatch, TaskAccess } from "@/lib/agent/contracts";
+import { familyCopy } from "@/lib/agent/family-copy";
 import { cardCopy } from "@/lib/agent/card-copy";
-import { localizedTask, proposalText, savedText } from "@/lib/agent/task-copy";
+import { draftQuantity, localizedTask, proposalText, savedText } from "@/lib/agent/task-copy";
 import { loadFamily, loadTaskAssignees, profilesAllowed } from "./family";
 import { resolveFamilyAssignee } from "@/lib/agent/family-names";
 import { resolveFamilyIntent, resolveFollowUp } from "@/lib/agent/family-intent";
@@ -162,7 +163,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     if (p.values.due_date) lines.push("Fällig am " + p.values.due_date.split("-").reverse().join("."));
     if (assigneeName) lines.push("Zuständig: " + clean(assigneeName));
     const translated = taskAccess && await localizedTask(p, taskAccess.language, auth.actor, assigneeName);
-    const text = translated?.text ?? (enabled ? proposalText(p, job.received_at, assigneeName) : lines.join("\n"));
+    const text = translated?.text ?? (enabled ? proposalText(p, job.received_at, assigneeName, msg.text) : lines.join("\n"));
     const refs: Reply["refs"] = conversational && p.action === "tasks.create" && p.values.title && !msg.part
       ? { draftTitle: p.values.title, visible: [], more: false, filter: { match: null, from: null, through: null } }
       : conversational && p.action === "tasks.update" && p.title && p.title.length <= 200
@@ -378,6 +379,8 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         !job.research_parent && context?.draftTitle && sources.length === 1 && history?.data?.source === sources[0]) {
       if (/^(?:(?:ist (?:das|es) )?schon gespeichert(?: oder muss ich (?:das |es )?noch bestätigen)?|muss ich (?:das |es )?noch bestätigen)\?$/iu.test(msg.text.trim()))
         return reply("Der Vorschlag ist noch offen. Tippe auf den Button unter dem Vorschlag, um ihn zu bestätigen.");
+      const quantity = draftQuantity(msg.text, context.draftTitle);
+      if (quantity) return reply(quantity);
       const due = draftDay(msg.text, job.received_at);
       if (due) return revise({ due_date: due });
     }
@@ -426,8 +429,23 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     }
     const focus = profilesAllowed(job.binding, msg.to) && !job.research_parent && !msg.part
       ? context?.familyFocus : undefined;
+    // A thank-you may bridge a local profile lookup. Carry only the opaque
+    // reference, never its result, and never extend its original lifetime.
+    const lastRead = focus?.recent?.[0]?.at;
+    const age = Date.parse(job.received_at) - (lastRead ?? NaN);
+    if (chat && !msg.context && !msg.forwarded && !msg.afterFile && !msg.run &&
+        !msg.fragmentCount && !sources.length && focus && age >= 0 && age < 30 * 60_000 &&
+        focus.memory === profile?.contextRevision && socialTurn(msg.text) === "thanks") {
+      return { private: true, text: socialReply("thanks", profile.preferences),
+        refs: { visible: [], more: false, filter: { match: null, from: null, through: null }, familyFocus: focus } };
+    }
     const quotedPlan = msg.context && !msg.forwarded && !msg.afterFile && !msg.run && !job.research_parent
       ? context?.planFocus : undefined;
+    if (chat && !msg.context && !msg.fragmentCount && !msg.part && !msg.forwarded && !msg.afterFile &&
+        !msg.run && !job.research_parent && profilesAllowed(job.binding, msg.to) &&
+        profile?.routineTime) {
+      return memoryStore(client, config, job, auth).handle(profile.routineTime, msg.to, undefined, msg.text);
+    }
     const continuation = routineContinuation(msg.text, focus);
     if (chat && continuation && focus && !msg.context && !msg.forwarded && !msg.part && !msg.run &&
         !msg.afterFile && !job.research_parent && profilesAllowed(job.binding, msg.to))
@@ -502,6 +520,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           allowProactive: proactiveFeatureEnabled(job.binding) && !job.research_parent && !msg.part && !msg.afterFile && !msg.context,
           allowFamilyDetails:currentProfile.hasDetails,
           allowFamilySource:!!focus?.evidence && focusMatch,
+          profileTopic: focusMatch ? focus?.field : undefined,
           canRepeatField: !!focus?.field && focusMatch,
           allowFamilyFollowUp: !!focus && focusMatch,
           allowFamily: !job.research_parent && (!msg.context || !!focus) && profilesAllowed(job.binding, msg.to),
@@ -582,27 +601,35 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
             ? {previous:context ? history?.data?.source : undefined,focus:context?.planFocus, hints:watchesEnabled(job.binding,msg.to)} : undefined);
         if (answer?.memorySource || answer?.personalDetail)
           return memoryStore(client,config,job,auth).recall(answer.personalDetail,msg.text,msg.to,focus);
+        async function familyReply(result: Promise<Reply | null>) {
+          const reply = await result;
+          if (reply?.refs?.familyFocus && answer && "familyLanguage" in answer && answer.familyLanguage) {
+            reply.refs.familyFocus.language = answer.familyLanguage;
+            reply.text = await familyCopy(reply.text, reply.refs.familyFocus, auth.actor);
+          }
+          return reply;
+        }
         if (answer?.familyFollowUp) {
           if (!focus) return reply("Wen genau meinst du?");
           const field = answer.familyFollowUp;
           const store = memoryStore(client, config, job, auth);
-          return store.handle(resolveFollowUp(field, focus.person, undefined, msg.text), msg.to, { focus, current: msg.text });
+          return familyReply(store.handle(resolveFollowUp(field, focus.person, undefined, msg.text), msg.to, { focus, current: msg.text }));
         }
         if (answer?.familyDocument) return memberSearch(client,config,{ ...job, binding: job.binding },auth,
           msg.to,msg.text,answer.familyDocument);
-        if (answer?.familyReference) return memoryStore(client,config,job,auth).reference(answer.familyReference,msg.text,msg.to,focus);
+        if (answer?.familyReference) return familyReply(memoryStore(client,config,job,auth).reference(answer.familyReference,msg.text,msg.to,focus));
         if (answer?.familySummary) return memoryStore(client,config,job,auth).summary(answer.familySummary,msg.text,msg.to, new Date(job.received_at));
-        if (answer?.familyPath) return memoryStore(client,config,job,auth).path(answer.familyPath,msg.text,msg.to);
+        if (answer?.familyPath) return familyReply(memoryStore(client,config,job,auth).path(answer.familyPath,msg.text,msg.to));
         if (answer?.familyIntent) {
           const command = resolveFamilyIntent(answer.familyIntent, msg.text);
           const { person, field, relative } = answer.familyIntent;
-          if (field === "birthday" && relative && !person)
-            return memoryStore(client,config,job,auth).path({ field, anchor: null, steps: [relative] },msg.text,msg.to);
+          if ((field === "birthday" || field === "age") && relative && !person)
+            return familyReply(memoryStore(client,config,job,auth).path({ field, anchor: null, steps: [relative] },msg.text,msg.to));
           if (!command && person && !relative && field !== "names") {
-            return memoryStore(client,config,job,auth).reference({ person, field },msg.text,msg.to);
+            return familyReply(memoryStore(client,config,job,auth).reference({ person, field },msg.text,msg.to));
           }
           if (!command) return reply("Wen genau meinst du?");
-          return memoryStore(client, config, job, auth).handle(command, msg.to,undefined,msg.text);
+          return familyReply(memoryStore(client, config, job, auth).handle(command, msg.to,undefined,msg.text));
         }
         if (answer?.holidayOffer) {
           return await holidays(client, config, { ...job, binding: job.binding }, auth, msg, answer.holidayOffer) ?? stale;
@@ -746,8 +773,14 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
             : { kind: "family" as const, field: read.field, activity: read.activity, person: focus.person };
           return store.handle(command, msg.to, { focus, current: msg.text });
         }
-        if (focus?.field && await store.hasSubject(read.query.person, msg.to))
-          return store.reference(read.query, msg.text, msg.to, focus);
+        if (focus?.field && await store.hasSubject(read.query.person, msg.to)) {
+          const reply = await store.reference(read.query, msg.text, msg.to, focus);
+          if (reply.refs?.familyFocus) {
+            reply.refs.familyFocus.language = read.language ?? focus.language;
+            reply.text = await familyCopy(reply.text, reply.refs.familyFocus);
+          }
+          return reply;
+        }
       }
     }
     const memory = enabled && memoryCommand(msg.text);

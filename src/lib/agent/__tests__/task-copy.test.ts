@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { day, received, tomorrow } from "@/lib/ai/evals/agent-dialog";
-import { proposalText, savedText } from "../task-copy";
+import { draftQuantity, proposalText, savedText } from "../task-copy";
 
 const target = { title: "TÜV buchen", due: tomorrow };
 
@@ -35,4 +35,21 @@ it("reads back the time without promising a reminder", () => {
   expect(text).toContain("Paket um 15 Uhr holen");
   expect(text).toContain("Passt das so für deine Liste?");
   expect(text).not.toContain("erinnere");
+});
+
+it("shows the actual weekday on relative previews when a weekday was requested", () => {
+  const task = { action: "tasks.create" as const, title: null, due: null,
+    values: { title: "Schuhe putzen", due_date: tomorrow } };
+  expect(proposalText(task, received, undefined, "Lieber Donnerstag.")).toContain("morgen (Donnerstag, 17. Dezember)");
+  const mismatched = proposalText(task, received, undefined, "Freitag wäre besser.");
+  expect(mismatched).toContain("Donnerstag");
+  expect(mismatched).not.toContain("Freitag");
+});
+
+it("ties a quantity question to the actual draft and leaves unrelated questions and changes alone", () => {
+  const title = "Turnbeutel besorgen";
+  expect(draftQuantity("Wie viele Beutel waren das?", title)).toContain("Turnbeutel besorgen");
+  expect(draftQuantity("Wie viele Flaschen sind es nochmal?", "6 Flaschen kaufen")).toContain("6 Flaschen");
+  expect(draftQuantity("Wie viele Brezeln sind es?", title)).toBeUndefined();
+  expect(draftQuantity("Wie viele Beutel sind es und leg noch zwei an?", title)).toBeUndefined();
 });

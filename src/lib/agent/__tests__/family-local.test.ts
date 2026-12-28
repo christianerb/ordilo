@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { localFamilyRead, routineContinuation } from "../family-local";
+import { localFamilyRead, namedRoutineTime, routineContinuation } from "../family-local";
 import { summarizeFamily } from "../family-summary";
 import { focusFor, validContinuation } from "../family-focus";
 import { resolveReference } from "../family-reference";
@@ -156,3 +156,34 @@ it.each(["Und mein Sohn Niko?", "¿Y mi hijo Niko?", "And my son Niko?", "E mio 
     expect(resolveReference(read.query,text,state,notes,"changed",focus)).toBeUndefined();
     expect(resolveReference({...read.query,person:"Luca"},text,state,notes,null,focus)).toBeUndefined();
   });
+
+it("narrows a routine by activity without treating another person or a detail request as a time", () => {
+  const focus = focusFor(memoryCommand("Wann hat Romy Tennis?")!, notes, state, null)!.familyFocus!;
+  const request = routineContinuation("Wann beginnt das Tennistraining?", focus);
+  expect(request).toMatchObject({ person: "romy", field: "routine", activity: "tennis" });
+  expect(routineContinuation("Wie lange dauert der Kurs?", focus)).toBeUndefined();
+  expect(routineContinuation("Wann ist Nikos Tenniskurs?", focus)).toBeUndefined();
+  expect(validContinuation(focus, "Wann beginnt das Tennistraining?", state, "changed", notes)).toBe(false);
+});
+
+it("requires a unique matching record for a conversational schedule question", () => {
+  const when = "Ich bringe Romy zum Tennis. Wann geht der Kurs los?";
+  const read = namedRoutineTime(when, notes, state.graph);
+  expect(read).toMatchObject({ person: "romy", activity: "tennis" });
+  expect(editMemory({version: 1, notes}, read!, new Date(), state.graph).text).toContain("17 Uhr");
+  expect(namedRoutineTime("Romy wird nach dem Tennis abgeholt. Wann beginnt das Training?", notes, state.graph)).toBeUndefined();
+  expect(namedRoutineTime("Romy wird nach dem Tennis abgeholt. Wann beginnt der Kurs?", notes, state.graph)).toEqual(read);
+  expect(namedRoutineTime(when, ["Romy hat mittwochs Tennis"], state.graph)).toBeUndefined();
+  expect(namedRoutineTime(when, [...notes, "Romy hat dienstags um 13 Uhr Tennis"], state.graph)).toBeUndefined();
+  expect(namedRoutineTime(when, notes, { ...state.graph, members: [...state.graph.members, { ...state.graph.members[0], id: "3" }] })).toBeUndefined();
+  for (const q of ["Wann hat Niko Tennis?", "Wann hat Romy heute Tennis?", "Wann haben Romy und Niko Tennis?",
+      "Niko hat Judo. Wann ist das abgesagt?", "Wie lange dauert Nikos Judo?", "Wo ist Romys Tennis?", "Wann soll ich Romy vom Tennis abholen?",
+      "Wann ist Romys Tennis vorbei?", "Wann hat Romy nach dem Tennis Zeit zum Essen?"])
+    expect(namedRoutineTime(q, notes, state.graph), q).toBeUndefined();
+});
+
+it("reads a new activity about the current person without copying the previous activity or time", () => {
+  expect(localFamilyRead("Hat er auch Handball?")).toEqual({ kind: "continue", field: "routine", activity: "handball" });
+  expect(localFamilyRead("Hat er auch Handball und Judo?")).toBeUndefined();
+  expect(localFamilyRead("Hat sie auch freitags Zeit?")).toBeUndefined();
+});
