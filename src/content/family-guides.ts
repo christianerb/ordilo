@@ -294,21 +294,56 @@ Wenn die Dose am Freitag immer noch im Ranzen bleibt, geht den Weg zusammen. Vie
     title: "Checkliste zum Schulanfang – vor und nach der Einschulung",
     topic: "Kita und Schule",
     description:
-      "Vom ersten Elternbrief bis zum ersten Freitag. Schulweg, Abholung, Material und Rückgaben mit einer Liste für die ganze Familie planen.",
-    updated: "2026-12-26",
+      "Checkliste für den Schulstart mit Materialliste, Rücklaufzettel und Abholerlaubnis. So klärst du, wer dein Kind nach dem Unterricht betreut.",
+    updated: "2026-12-28",
     answer:
-      "Nehmt die Liste eurer Schule als Grundlage. Trennt Dinge, die vor der Einschulung erledigt sein müssen, von Fragen für den ersten Elternabend. Probt vor allem den Weg und den Übergang in die Betreuung.",
+      "Legt vor der Einschulung den Schulbrief, die Materialliste und die Unterlagen der Betreuung nebeneinander. Prüft für jeden Tag der ersten Woche, wer euer Kind nach Unterrichtsschluss übernimmt und wer es wo abholt. Schreibt bei jeder offenen Frage dazu, wer bis wann nachhakt.",
     sections: [
       {
         id: "vorher",
         title: "Was erledigen wir vor dem ersten Schultag?",
-        body: `- Schulbrief lesen und Rückgabedaten markieren.
-- Materialliste neben vorhandene Stifte und Hefte legen. Bei unklaren Formaten erst nachfragen.
-- Schulweg zur tatsächlichen Uhrzeit gemeinsam gehen. Einen sicheren Treffpunkt für den Rückweg vereinbaren.
-- Abholberechtigung und Zeiten der Nachmittagsbetreuung klären.
-- Prüfen, wie die Schule kurzfristige Änderungen mitteilt.
+        body: `1. **Fristen prüfen.** Was muss unterschrieben zurück, an wen und auf welchem Weg? Eine abgegebene Anmeldung für die Betreuung allein sagt euch noch nicht, wann euer Kind dort starten kann.
+2. **Material sortieren.** Legt die Liste der Schule neben die Sachen, die ihr schon habt. Markiert jeden Eintrag mit „vorhanden“, „noch besorgen“ oder „erst nachfragen“. Steht dort nur „Schreibheft“, fragt nach der Lineatur, also dem Muster der Schreiblinien. Ein Foto vom leeren Musterheft kann beim Einkauf helfen.
+3. **Schulweg üben.** Geht den Hinweg zur üblichen Uhrzeit. Probiert auch den Weg vom Klassenraum oder Schultor zum vereinbarten Treffpunkt. Lasst euer Kind zeigen, wo es eine vertraute erwachsene Person um Hilfe bitten kann.
+4. **Abholung klären.** Vergleicht die Einladung zur Feier mit dem Plan für die ersten Unterrichtstage. Fragt Schule und Betreuung, wie ihr eine weitere Abholperson angebt und wie ihr kurzfristige Änderungen meldet.
 
-Schreibt pro offenem Punkt ein Kürzel dazu. Wer den Rückmeldebogen übernimmt, kontrolliert auch, dass er ankommt.`,
+**Was kann warten?** Schreibt Fragen ohne Frist für den ersten Elternabend auf. Wer nach Unterrichtsschluss bei eurem Kind ist, klärt ihr vor dem ersten betroffenen Tag.`,
+      },
+      {
+        id: "betreuung",
+        title: "Wer übernimmt zwischen Unterricht und Betreuung?",
+        body: `**Beispiel für den ersten Dienstag.** Im Schulbrief steht „Unterricht bis 11:30 Uhr“. Auf dem zweiten Blatt steht „Mittagessen um 12:15 Uhr“. Dazwischen liegen **45 Minuten**. Ob die Kinder in dieser Zeit schon betreut werden, geht aus dem Essensplan nicht hervor.
+
+**So könnt ihr nachfragen**
+
+„Am Dienstag endet der Unterricht um 11:30 Uhr. Auf dem Essensplan steht 12:15 Uhr. Wer übernimmt die Kinder um 11:30 Uhr und wo treffen sie sich? Gilt das schon in der ersten Woche? Falls wir selbst abholen müssen, wo sollen wir warten?“
+
+**Wenn die Betreuung ab 11:30 Uhr bestätigt ist**, tragt die Übergabe und die spätere Abholung getrennt ein. Zum Beispiel „11:30 Uhr · Betreuung übernimmt am Klassenraum“ und „15 Uhr · Tante holt am Seiteneingang ab“.
+
+**Wenn die Antwort fehlt**, ruft vor dem ersten Dienstag über den angegebenen Kontakt an. Klärt parallel, wer um 11:30 Uhr abholen könnte. Kann niemand kommen, sagt das der Schule frühzeitig und vereinbart mit ihr eine Lösung. Markiert die Übergabe auf eurem Zettel als offen, bis ihr wisst, wer das Kind tatsächlich übernimmt.
+
+Die Verfahren unterscheiden sich. [Berlin](https://www.berlin.de/sen/bildung/schule/bildungswege/grundschule/anmeldung/) beschreibt für den Hort Antrag, Bescheid und Vertrag. [Nordrhein-Westfalen](https://www.schulministerium.nrw/ganztags-und-betreuungsangebote) unterscheidet unter anderem offene Ganztagsschule und Übermittagsbetreuung. Für euren Dienstag zählen die konkreten Absprachen mit Schule und Betreuung.`,
+      },
+      {
+        id: "ruecklaufzettel",
+        title: "Wie hilft ein Rücklaufzettel beim Schulstart?",
+        body: `Nehmt ein Blatt für eure eigenen Notizen. Es ersetzt kein Formular der Schule. Wer einen Punkt übernimmt, kümmert sich auch um die Antwort. Notiert gleich, was ihr tut, falls die Antwort ausbleibt.
+
+**Eine Zeile zum Kopieren**
+
+**Was fehlt?** ____ · **Wer kümmert sich?** ____ · **Bis wann?** ____ · **Was ist bestätigt?** ____ · **Falls offen** ____
+
+**Drei Beispiele aus der Woche vor Schulbeginn**
+
+- **Materialliste.** Sam fragt bis Mittwoch nach der Lineatur. Sobald der Hefttyp feststeht, besorgt Sam das Heft und legt es in den Ranzen.
+- **Betreuungsbeginn.** Jo fragt am Mittwoch nach der Übergabe um 11:30 Uhr. Steht am Donnerstag noch „angefragt“ auf dem Zettel, ruft Jo am Freitagvormittag an und notiert die Antwort.
+- **Abholerlaubnis.** Sam gibt den geforderten Abschnitt bis Donnerstag zurück. Die Tante hat für Dienstag um 15 Uhr zugesagt. Sam klärt mit der Betreuung, ob die Tante dort schon als Abholperson eingetragen ist und was sie mitbringen muss.
+
+**Wenn du allein planst und im Frühdienst bist**, sichere zuerst die Abholung ab. So kannst du eine vertraute Person fragen.
+
+„Kannst du am Dienstag um 11:30 Uhr am Schultor sein und bis 13 Uhr übernehmen, falls die Betreuung später beginnt? Bitte sag mir bis Donnerstagabend Bescheid. Ich kläre mit der Schule, ob du abholen darfst, und melde mich Freitag noch einmal.“
+
+Kläre auch, wer ab 13 Uhr übernimmt. Wenn du bis 13 Uhr arbeitest, rechne deinen Weg bis zum Treffpunkt dazu.`,
       },
       {
         id: "tag",
@@ -316,15 +351,31 @@ Schreibt pro offenem Punkt ein Kürzel dazu. Wer den Rückmeldebogen übernimmt,
         body: `Legt Einladung, die ausdrücklich erbetenen Schulsachen und bei Bedarf ein Getränk bereit. Besprecht mit dem Kind, wer es nach der Feier erwartet. Für ein Foto reicht ein verabredeter Zeitpunkt. Klärt die Regeln der Schule, bevor andere Kinder mit aufs Bild kommen.
 
 **Zettel an der Tür**
+
 Treffpunkt ____ · Abfahrt ____ · Abholung durch ____ · Ersatz ____`,
       },
       {
         id: "woche",
         title: "Was ist nach dem ersten Freitag noch offen?",
-        body: `Geht den Stundenplan einmal mit der Betreuung durch. Wo weicht die Abholung vom ersten Tag ab? Welche Sachen bleiben in der Schule? Wer prüft den Postordner? Legt für die nächsten [Elternbriefe](/ratgeber/kita-schulbriefe-organisieren) einen festen Platz fest und tragt nur bestätigte Zeiten in den Wochenplan ein.`,
+        body: `Legt den Plan der ersten Woche neben den regulären Stundenplan. Übertragt nur die bestätigten Zeiten in den [Wochenplan](/ratgeber/wochenplan-familie#helfer). Prüft besonders Tage mit früherem Unterrichtsschluss. Welche Sachen bleiben in der Schule? Wer schaut in die Postmappe und kümmert sich um den nächsten [Elternbrief](/ratgeber/kita-schulbriefe-organisieren#vier-fragen)?
+
+**Wenn ihr Ordilo schon über WhatsApp nutzt**, zeigt „Zielvorlagen“ die verfügbaren Checklisten. Habt ihr bereits ein Ziel für die Einschulung, findet ihr seine Nummer mit „Meine Ziele“. Für Ziel 1 zeigt „Ziel 1 Vorlage Einschulung“ eine Vorschau. Ersetzt die 1 durch eure Zielnummer. Für die Vorschau braucht ihr weder den Schulbrief noch den Namen des Kindes.`,
       },
     ],
-    sources: [school],
+    sources: [
+      {
+        title:
+          "Berliner Senatsverwaltung für Bildung, Jugend und Familie · Anmeldung zum Schulanfang",
+        url: "https://www.berlin.de/sen/bildung/schule/bildungswege/grundschule/anmeldung/",
+        note: "Regionaler Ablauf für die ergänzende Förderung und Betreuung in Berlin. Für andere Orte gelten die Hinweise vor Ort.",
+      },
+      {
+        title: "Schulministerium NRW · Ganztags- und Betreuungsangebote",
+        url: "https://www.schulministerium.nrw/ganztags-und-betreuungsangebote",
+        note: "Überblick über Betreuungsformen in Nordrhein-Westfalen. Der Dienstag mit seinen Uhrzeiten und alle Textvorlagen sind erfundene Beispiele von Ordilo.",
+      },
+      school,
+    ],
     related: [
       "kita-schulbriefe-organisieren",
       "wochenplan-familie",
