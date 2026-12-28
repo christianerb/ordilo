@@ -36,7 +36,7 @@ import { draftFollowUp, resolveDraftClock, retimeTitle, singleClockTime } from "
 import { calendarWrites } from "./permissions";
 import { draftDay, quickRequest } from "@/lib/agent/quick";
 import { ordinaryReminder, planTurn } from "@/lib/agent/plan";
-import { readContext, readWeekContext, resumeAfterLookup } from "./context";
+import { readContext, readWeekContext } from "./context";
 import { briefingCalendar, busyDays, dayCalendarSlots, weeklyCalendarEntries } from "@/lib/agent/availability";
 import { holidays } from "./holidays";
 import { pointTime } from "@/lib/agent/initiative";
@@ -215,6 +215,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     if (once) return answer;
     try {
       const { remember, recentTurns } = await import("@/lib/agent/conversation");
+      const { resumeAfterLookup } = await import("./context");
       const [history, { contextRevision }] = await Promise.all([
         client.rpc("wa_agent_context", lease), memoryStore(client, config, job, auth).profile(),
       ]);
