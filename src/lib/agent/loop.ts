@@ -1,6 +1,6 @@
 import { languageTag } from "./locale";
 import { episodeQuery, type EpisodeQuery } from "./episodes";
-import { calendarEvent, type TaskAccess } from "./contracts";
+import { calendarEvent, calendarTask, type TaskAccess } from "./contracts";
 import { conversationalTurn, canPropose, type ConversationInput } from "./turn";
 import { rideInput, groceriesInput, mealInput, requestInput, absenceInput, type HouseholdTool } from "./household-tools";
 import {privateQuery,type PrivateQuery} from "./plan-search";
@@ -34,11 +34,7 @@ const relativeReminder = reminder.omit({ at: true }).extend({
   minutes: z.number().int().positive().max(23 * 60),
 });
 export const calendarProposal = calendarEvent.extend({
-  task: z.strictObject({
-    title: z.string().trim().min(1).max(200).regex(/^[^\p{Cc}\p{Cf}]+$/u),
-    due: z.iso.date().nullable(),
-    request: z.string().trim().min(4).max(500).describe("Verbatim excerpt of the user's explicit task request, including the task itself."),
-  }).nullish().describe("Only for a separate, explicitly requested to-do alongside a new appointment. Keep its own deadline. Otherwise null."),
+  task: calendarTask.nullish().describe("Only for a separate, explicitly requested to-do alongside a new appointment. Keep its own deadline. Otherwise null."),
 });
 const calendarRevision = calendarProposal.pick({ title: true, day: true, start: true, end: true, location: true })
   .extend({ title: calendarProposal.shape.title.nullable(), day: z.iso.date().nullable() })

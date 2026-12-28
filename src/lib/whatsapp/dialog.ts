@@ -20,7 +20,7 @@ import { researchReply } from "@/lib/agent/research-plan";
 import { protectedNames } from "@/lib/agent/research";
 import { conversationWindow } from "@/lib/agent/conversation";
 import { PlanningError, runAgentTurn } from "@/lib/agent/run";
-import type { Intent, revisionPatch, TaskAccess } from "@/lib/agent/contracts";
+import { calendarEvent, type Intent, type revisionPatch, type TaskAccess } from "@/lib/agent/contracts";
 import { familyCopy } from "@/lib/agent/family-copy";
 import { cardCopy } from "@/lib/agent/card-copy";
 import { draftQuantity, localizedTask, proposalText, savedText } from "@/lib/agent/task-copy";
@@ -37,7 +37,10 @@ import { memoryStore } from "./memory";
 import { directReply, missingTaskTime, timedTaskRequest } from "@/lib/agent/replies";
 import { briefingRequest, dailyBriefing, weeklyBriefing, weeklyBriefingRequest } from "@/lib/agent/briefing";
 import { draftFollowUp, resolveDraftClock, retimeTitle, singleClockTime } from "@/lib/agent/task-clock";
-import { calendarWrites } from "./permissions";
+import { calendarConfirmation } from "@/lib/agent/calendar-range";
+import { birthdayAside, splitCalendarTask } from "@/lib/agent/calendar-request";
+import type { CalendarProposal } from "@/lib/agent/loop";
+import { calendarPrefix, calendarWrites } from "./permissions";
 import { draftDay, quickRequest } from "@/lib/agent/quick";
 import { ordinaryReminder, planTurn } from "@/lib/agent/plan";
 import { readContext, readWeekContext } from "./context";
@@ -97,10 +100,26 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       ...lease, source_key: match[2], reply_to: digest(config, "sent", msg.context), decision: match[1],
     });
     if (error) throw new Error("Decision failed");
+    // Carry only the sibling card of this exact signed task. Never search
+    // backwards or retry a committed decision when context is unavailable.
+    let refs: Reply["refs"];
+    if ((data?.state === "completed" || data?.state === "rejected") && calendarWrites(job.binding, msg.to, auth.scopes)) {
+      try {
+        const prior = await client.rpc("wa_agent_context", lease);
+        const context = prior.data && !prior.error ? readContext(config, job.binding, auth, prior.data) : undefined;
+        if (prior.data && context?.calendarTask === match[2] && (context.calendarDraft || context.calendarSource)) {
+          refs = { calendarSource: context.calendarSource ?? prior.data.source,
+            visible: [], more: false, filter: { match: null, from: null, through: null } };
+        }
+      } catch {
+        // The task receipt is still valid without a calendar reference.
+      }
+    }
+    const receipt = (text: string): Reply => ({ ...reply(text), refs });
     if (match[3]) {
       // A receipt can reuse verified copy but never initiate a model request.
       const ui = await cardCopy("task", match[3]);
-      if (ui.locale !== "de") return reply(data?.state === "completed" ? ui.labels.saved :
+      if (ui.locale !== "de") return receipt(data?.state === "completed" ? ui.labels.saved :
         data?.state === "rejected" ? ui.labels.cancelled : ui.labels.expired);
     }
     if (enabled && data?.state === "completed" && match[1] === "confirm") {
@@ -109,14 +128,14 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       if (id.success && auth.scopes.includes("tasks.read")) {
         const result = await reads.get({ id: id.data }).catch(() => null);
         const task = taskSummarySchema.safeParse(result?.task);
-        if (task.success && task.data.id === id.data) return reply(savedText(task.data, job.received_at,
+        if (task.success && task.data.id === id.data) return receipt(savedText(task.data, job.received_at,
           await memoryStore(client, config, job, auth).preferences()));
       }
-      return reply("Alles klar, die Änderung ist gespeichert.");
+      return receipt("Alles klar, die Änderung ist gespeichert.");
     }
-    if (enabled && data?.state === "rejected") return reply("Alles klar, dann lassen wir das so.");
-    if (data?.state === "completed") return reply("Gespeichert. Du siehst die Änderung in Ordilo.");
-    if (data?.state === "rejected") return reply("Abgebrochen.");
+    if (enabled && data?.state === "rejected") return receipt("Alles klar, dann lassen wir das so.");
+    if (data?.state === "completed") return receipt("Gespeichert. Du siehst die Änderung in Ordilo.");
+    if (data?.state === "rejected") return receipt("Abgebrochen.");
     return stale;
   }
   // A sealed child inherits the language and ceiling, never a grant.
@@ -198,7 +217,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     await client.rpc("wa_clarify", { ...lease, sealed: seal(config, "question:" + job.event_key, msg.part ? JSON.stringify(msg.part) : msg.text) });
     return reply(text);
   }
-  async function offerCalendar(event: import("@/lib/agent/loop").CalendarProposal) {
+  async function offerCalendar(event: CalendarProposal, taskSource?: string) {
     let responsibleMemberId: string | null = null;
     let responsibleName: string | null = null;
     if (event.assignee?.trim()) {
@@ -216,26 +235,50 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       ...event,
       responsibleMemberId,
       responsibleName,
-    });
+    }, taskSource);
   }
   if (msg.part?.action === "calendar.create") {
     if (!msg.partAccess?.propose || !calendarWrites(job.binding, msg.to, auth.scopes) ||
         job.research_parent || msg.forwarded || msg.context || msg.run || msg.afterFile ||
         !await hasAiDataSharingConsent(auth.actor, client)) return stale;
-    return offerCalendar(msg.part.event);
+    return offerCalendar(msg.part.event, msg.part.taskSource);
   }
   const taskPart = msg.part;
   function splitRequests(requests: Intent[]) {
     return splitMessages(requests.map(part => ({ ...msg, part, partAccess: taskAccess })));
   }
+  const partKey = (index: number) => digest(config, "part", job.event_key + ":" + index);
   async function splitMessages(messages: Inbound[]) {
     const parts = messages.map((child, index) => {
-      const key = digest(config, "part", job.event_key + ":" + index);
+      const key = partKey(index);
       return { key, payload: seal(config, "inbox:" + key, child) };
     });
     const split = await client.rpc("wa_split", { ...lease, parts });
     if (split.error || !split.data) throw new Error("Split failed");
     return null;
+  }
+  const canProposeCalendar = calendarWrites(job.binding, msg.to, auth.scopes) &&
+    !job.research_parent && !msg.part && !msg.afterFile;
+  function offerAppointment(proposal: CalendarProposal, language = "de") {
+    const { task, ...event } = proposal;
+    if (!task) return offerCalendar(event);
+    if (!canProposeCalendar || msg.forwarded || msg.run || msg.context ||
+        event.action !== "create" || event.newDay !== null) return stale;
+    // A missing end defaults to one hour. Validate the entire pair before
+    // splitting so an impossible appointment cannot leave just the task.
+    if (event.start && (event.end ? event.end <= event.start : event.start >= "23:00"))
+      return reply("Von wann bis wann geht „" + event.title + "“? Start und Ende müssen am selben Tag liegen.");
+    // Use one reservation and two independent signed previews. Leave the
+    // appointment last so a short time correction targets the calendar.
+    const child = { command: "text" as const, to: msg.to, text: "",
+      partAccess: { propose: true, language } };
+    return splitMessages([
+      { ...child, part: { action: "create", title: task.title, due: task.due,
+        clearDue: false, match: null, from: null, through: null, purpose: "task" } },
+      { ...child, part: { action: "calendar.create", taskSource: partKey(0), event: {
+        ...event, action: "create", newDay: null,
+      } } },
+    ]);
   }
   const control = researchCommand(msg.text);
   if (control && (!conversational || !enabled || msg.part || msg.context ||
@@ -245,6 +288,16 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
   let uncertainProfile: "birthday" | "school" | undefined;
 
   async function pilot(replanned=false):Promise<Reply|null> {
+    if (canProposeCalendar && calendarPrefix.test(msg.text)) {
+      const both = splitCalendarTask(msg.text, job.received_at);
+      if (both) {
+        const { parseCalendarCommand } = await import("./calendar-actions");
+        const event = calendarEvent.safeParse(parseCalendarCommand(both.eventText, job.received_at));
+        if (!event.success || event.data.action !== "create" || !both.task)
+          return reply("Bitte schick mir den Termin und die Aufgabe einzeln, jeweils mit dem passenden Tag.");
+        return offerAppointment({ ...event.data, task: both.task });
+      }
+    }
     if (uncertainProfile) {
       // Reparse only the person. No public tools or writes on a private profile fallback.
       const { runLoop } = await import("@/lib/agent/loop");
@@ -496,8 +549,6 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       missing:ride.missing, stance:ride.input.stance, leg:ride.input.leg,
     } : undefined;
     const shoppingCard = lastWeek?.view === "shopping" && lastWeek.asOf === berlinDay(new Date(job.received_at));
-    const canProposeCalendar = calendarWrites(job.binding, msg.to, auth.scopes) &&
-      !job.research_parent && !msg.part && !msg.afterFile;
     const editingCalendar = (context?.calendarDraft || (!msg.context && context?.calendarSource)) &&
       canProposeCalendar && !msg.forwarded && !msg.run;
     if (chat && (!msg.context || context?.exchange || focus || quotedPlan || shoppingCard || editingCalendar)) {
@@ -524,14 +575,19 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           const { pendingCalendar } = await import("./calendar-actions");
           if (context?.calendarDraft) {
             pending = await pendingCalendar(client, config, job, msg, history?.data?.source);
-          } else if (context?.calendarSource && context.exchange?.webLookup &&
-              conversationWindow(context.exchange, currentProfile.contextRevision, job.received_at).previous) {
-            // Resume the exact card through the quoted-reply check. A web
-            // lookup never replaces, confirms or extends the original draft.
+          } else if (context?.calendarSource && (!context.exchange ||
+              conversationWindow(context.exchange, currentProfile.contextRevision, job.received_at).previous)) {
+            // The original card still has to pass the quoted-reply check,
+            // including expiry, binding, grants and consumption.
             const sent = await client.from("wa_jobs").select("sent_digest")
               .eq("event_key", context.calendarSource).eq("binding", job.binding).eq("phase", "sent").maybeSingle();
             if (sent.data?.sent_digest) pending = await pendingCalendar(
               client, config, job, msg, context.calendarSource, sent.data.sent_digest);
+            if (pending) {
+              const { calendarCorrection, reviseCalendar } = await import("./calendar-actions");
+              const patch = calendarCorrection(msg.text, job.received_at)?.(pending.command);
+              if (patch && Object.keys(patch).length) return reviseCalendar(client, config, job, auth.family, pending, patch);
+            }
           }
         }
         if (editingCalendar && msg.context && !pending) return stale;
@@ -688,21 +744,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         }
         if (answer?.calendarOffer) {
           if (!calendarWrites(job.binding, msg.to, auth.scopes)) return stale;
-          const { task, ...event } = answer.calendarOffer;
-          if (!task) return offerCalendar(event);
-          if (!canProposeCalendar || msg.forwarded || msg.run || msg.context ||
-              event.action !== "create" || event.newDay !== null) return stale;
-          // Use one reservation and two independent signed previews. Leave the
-          // appointment last so a short time correction targets the calendar.
-          const child = { command: "text" as const, to: msg.to, text: "",
-            partAccess: { propose: true, language: answer.cardLanguage ?? "de" } };
-          return splitMessages([
-            { ...child, part: { action: "create", title: task.title, due: task.due,
-              clearDue: false, match: null, from: null, through: null, purpose: "task" } },
-            { ...child, part: { action: "calendar.create", event: {
-              ...event, action: "create", newDay: null,
-            } } },
-          ]);
+          return offerAppointment(answer.calendarOffer, answer.cardLanguage);
         }
         if (answer?.household) {
           if (!canUseList || (msg.context && (!shoppingCard || answer.household.kind !== "groceries"))) return stale;
@@ -742,12 +784,15 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           if (!safe) return reply("Woran und wann soll ich dich erinnern? Ich kann nur einfache Alltagserinnerungen übernehmen.");
           return offerReminder(client, config, job, msg.to, answer.reminderOffer);
         }
-        if (context?.calendarDraft && pending?.command.action === "create" && !msg.context && answer?.refs?.exchange?.webLookup) {
+        if (pending?.command.action === "create" && !msg.context && answer?.refs?.exchange) {
           const { title, location } = pending.command;
           const venue = (location || title).toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
           const query = msg.text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
-          if (venue.length >= 4 && query.includes(venue))
-            return { ...answer, refs: { ...answer.refs, calendarSource: pending.ref.source_key } };
+          const related = answer.refs.exchange.webLookup
+            ? venue.length >= 4 && query.includes(venue)
+            : calendarConfirmation.test(msg.text.trim()) || birthdayAside(title, msg.text);
+          if (related) return { ...answer, refs: { ...answer.refs,
+            calendarSource: pending.ref.source_key, calendarTask: pending.command.taskSource } };
         }
         if (answer?.taskAccess) taskAccess = answer.taskAccess;
         else if (answer) return answer;

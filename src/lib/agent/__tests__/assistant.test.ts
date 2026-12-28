@@ -696,3 +696,29 @@ it("adds a user-supplied range when the venue lookup revises an all-day preview"
     calendarDraft, profile, reads, previous, received });
   expect(result?.calendarRevision).toEqual({ ...patch, start: "14:30", end: "16:30" });
 });
+
+it("keeps the dates from separate clauses even when the planner swaps them", async () => {
+  const request = "leg bitte eine Aufgabe: Getränke holen bis zum 18.12. an";
+  const text = "Trag das Fest am 20.12. ein und " + request;
+  const proposal = { action: "create" as const, title: "Fest", day: "2026-12-18",
+    newDay: null, start: null, end: null, repeat: null };
+  for (const task of [null, { title: "Getränke holen", due: "2026-12-20", request }]) {
+    vi.mocked(runLoop).mockResolvedValueOnce({ kind: "calendarProposal", proposal: { ...proposal, task } });
+    const answer = await converse({ actor: "actor", text, profile, reads, received, allowCalendarProposal: true });
+    expect(answer?.calendarOffer).toMatchObject({
+      day: "2026-12-20", task: { title: "Getränke holen", due: "2026-12-18", request },
+    });
+  }
+});
+
+it("does not revive a cancelled task or attach public hours to a new proposal", async () => {
+  const previous = { question: "Wo ist der Sportpark?", answer: "Geöffnet 08:00–22:00 Uhr.",
+    earlier: [{ text: "Termin Sport 18.12 und Aufgabe Saft kaufen 17.12", at: received }],
+    webLookup: true as const, received, revision: null };
+  const proposal = { action: "create" as const, title: "Sport", day: "2026-12-18",
+    newDay: null, start: "08:00", end: "22:00", repeat: null, task: null };
+  vi.mocked(runLoop).mockResolvedValueOnce({ kind: "calendarProposal", proposal });
+  const result = await converse({ actor: "actor", text: "Nur den Termin, die Aufgabe entfällt.", profile, reads,
+    received, previous, allowCalendarProposal: true });
+  expect(result?.calendarOffer).toEqual({ ...proposal, start: null, end: null });
+});

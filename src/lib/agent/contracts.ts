@@ -24,6 +24,11 @@ export const pendingPreference = z.strictObject({
 export type TaskAccess = { language: string; propose: boolean };
 
 export const calendarLocation = z.string().trim().min(1).max(200).regex(/^[^\p{Cc}\p{Cf}]+$/u);
+export const calendarTask = z.strictObject({
+  title: z.string().trim().min(1).max(200).regex(/^[^\p{Cc}\p{Cf}]+$/u),
+  due: z.iso.date().nullable(),
+  request: z.string().trim().min(4).max(500).describe("Verbatim excerpt of the user's explicit task request, including the task itself."),
+});
 export const calendarEvent = z.strictObject({
   action: z.enum(["create", "move", "delete"]),
   title: z.string().trim().min(1).max(160).regex(/^[^\p{Cc}\p{Cf}]+$/u),
@@ -125,6 +130,7 @@ export const references = z.strictObject({
   }).optional(),
   undo: z.strictObject({ title: z.string().min(1).max(200).optional(), due_date: z.iso.date().nullable().optional() }).optional(),
   calendarDraft: z.literal(true).optional(),
+  calendarTask: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   calendarSource: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   draftTitle: z.string().min(1).max(200).optional(),
   suggestedPastime:z.literal(true).optional(),
