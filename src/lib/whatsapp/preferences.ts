@@ -242,6 +242,7 @@ export async function proposeSchedule(
   msg: Inbound,
   cmd: Exclude<ProactiveCommand, { kind: "status" }>,
   language?: string,
+  transcribed = false,
 ): Promise<Reply> {
   if (
     !allowed(job, auth, msg) ||
@@ -249,7 +250,7 @@ export async function proposeSchedule(
     !proactiveFeatureEnabled(job.binding) ||
     msg.context ||
     msg.command !== "text" ||
-    !msg.messageId
+    (!msg.messageId && !transcribed)
   )
     return stale;
   const consent = await client.rpc("wa_memory_read", {

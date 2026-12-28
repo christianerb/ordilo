@@ -11,11 +11,15 @@ import {
 } from "@/lib/agent/memory";
 
 import { decodePersonalBlob, memoryKey } from "../memory";
-import { digest, seal } from "../config";
+import { digest, open, seal } from "../config";
 import { storeContext, readContext } from "../context";
 import { decidePreference, timeline, proposeSchedule } from "../preferences";
 import { scheduleDefaults } from "../proactive";
-import type { Inbound } from "../messages";
+import { transcribeNote } from "../voice";
+import { drainWhatsApp } from "../worker";
+import type { Inbound, Reply } from "../messages";
+
+vi.mock("../voice", () => ({ transcribeNote: vi.fn() }));
 
 const config = {
   version: "v27.0",
@@ -391,6 +395,82 @@ it("retries the job when the committed setting cannot be read", async () => {
 
 it("uses the database defaults for a new schedule", () => {
   expect(defaults).toMatchObject(scheduleDefaults);
+});
+
+it("offers a spoken setting only for a transcript marked by the server", async () => {
+  const { db, state } = scheduleStore(defaults);
+  const spoken: Inbound = { command: "text", text: "Morgenbriefing an", to: msg.to };
+  const cmd = { kind: "morning", enabled: true } as const;
+  const propose = (note: Inbound, transcribed?: boolean, access = auth) =>
+    proposeSchedule(db, config, job, access, note, cmd, undefined, transcribed);
+  expect((await propose(spoken, true)).buttons?.[0].title).toBe("Einschalten");
+  for (const extra of [{ forwarded: true }, { context: "quote" }, { afterFile: randomUUID() }])
+    expect((await propose({ ...spoken, ...extra }, true)).buttons).toBeUndefined();
+  expect((await propose(spoken)).buttons).toBeUndefined();
+  expect((await propose(spoken, true, { ...auth, scopes: ["tasks.read"] })).buttons).toBeUndefined();
+  expect((await timeline(db, config, job, auth, { ...spoken, text: raw }, query)).buttons).toBeUndefined();
+  expect(state.writes).toBe(0);
+});
+
+it("changes a dictated setting only after the tap and still turns it off by voice", async () => {
+  const { db, state } = scheduleStore(defaults);
+  for (const [name, value] of Object.entries({
+    APP_SECRET: "a".repeat(64),
+    VERIFY_TOKEN: "a".repeat(64),
+    ACCESS_TOKEN: "a".repeat(64),
+    DATA_KEY: config.key,
+    NUMBER: config.number,
+    PHONE_NUMBER_ID: config.phoneId,
+    GRAPH_VERSION: config.version,
+  }))
+    vi.stubEnv("WHATSAPP_" + name, value);
+  vi.stubEnv("ORDILO_AGENT_LEARNING_BINDING", "0");
+  vi.spyOn(console, "info").mockImplementation(() => {});
+  const replies: Reply[] = [];
+  let queue: unknown[] = [];
+  rpc.mockImplementation((name, args) => {
+    if (name === "wa_claim_job") return { data: queue.shift() ?? null };
+    if (name === "wa_authority") return { data: auth };
+    if (name === "wa_memory_read") return { data: row };
+    if (name === "wa_agent_context") return { data: record };
+    if (name === "wa_agent_outbox") record = { source: job.event_key, sealed: args.sealed };
+    else expect(name).toBe("wa_finish");
+    expect(args.outcome).not.toBe("retry");
+    replies.push(open(config, "outbox:" + job.event_key, args.content) as Reply);
+    return { data: true };
+  });
+  const schedules = db.from;
+  const live = {
+    rpc,
+    from: () => ({
+      ...schedules("wa_proactive_schedules"),
+      // Refreshing the recipient on every inbound message is not a setting.
+      update: (patch: Partial<Schedule>) => {
+        const update = schedules("wa_proactive_schedules").update(patch as never);
+        return { eq: () => (Object.keys(patch).length > 3 ? update.eq("binding", job.binding) : { data: null }) };
+      },
+    }),
+  } as unknown as typeof client;
+  const receive = async (note: Omit<Inbound, "to">) => {
+    queue = [{ ...job, subject: digest(config, "sender", msg.to), phase: "inbox", payload: seal(config, "inbox:" + job.event_key, { ...note, to: msg.to }) }];
+    await drainWhatsApp(live);
+    return replies.at(-1)!;
+  };
+  const voice = { id: "123", mime_type: "audio/ogg" as const, sha256: "a".repeat(64) };
+  const speak = (text: string, extra: Partial<Inbound> = {}) => {
+    vi.mocked(transcribeNote).mockResolvedValueOnce({ text });
+    return receive({ command: "other", text: "", voice, messageId: "a", ...extra });
+  };
+
+  const review = await speak("Morgenbriefing an");
+  expect(review.text).toContain("07:30");
+  expect(state).toMatchObject({ writes: 0, row: { morning_enabled: false } });
+  const saved = await receive({ command: "button", text: "", context: "sent", button: review.buttons![0].id, messageId: "b" });
+  expect(saved.text).toContain("07:30");
+  expect(state).toMatchObject({ writes: 1, row: { morning_enabled: true, morning_time: "07:30" } });
+
+  expect((await speak("Morgenbriefing aus.")).text).toContain("ist aus");
+  expect(state).toMatchObject({ writes: 2, row: { morning_enabled: false } });
 });
 
 describe("numbers in a private entry", () => {
