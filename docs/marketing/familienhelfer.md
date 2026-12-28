@@ -71,12 +71,19 @@ Für diese Vorlage erzeugt `python3 scripts/render-shift-workbook.py` aus dem Pr
 
 Öffnet eine Kopie in einem PDF-Programm mit Formularunterstützung. Tragt am Mittwoch in Woche A „Jo 16:10“ und in Woche B „Sam 16:20“ ein. Hakt nur in Woche A den Mittwoch ab. Prüft nach Speichern und erneutem Öffnen die beiden Zeilen, die Druckvorschau und die vier Links. Verteilt nur die leere Datei.
 
+### Schulstart und Abholung
+
+Der [Rücklaufzettel zum Schulstart](../../public/ratgeber/vorlagen/schulstart.pdf) gehört zur `schulanfang-checkliste`. Seite 1 ist für einen Schultag mit neuen Zeiten gedacht. Seite 2 zeigt den ersten Dienstag aus dem Ratgeber. Das Blatt ersetzt keine Abholerlaubnis. Es speichert die Eingaben nur in der lokal gesicherten Kopie und verschickt nichts.
+
+`python3 -B scripts/render-school-workbook.py` erzeugt die leere Vorlage mit Beispielseite und die WebP-Vorschau aus dem Projektverzeichnis. Schulstart und Schichtplan nutzen die Druckfunktionen in `scripts/workbook_pdf.py` und die oben genannten Werkzeuge.
+
+Tragt für einen Test nur 11:30 Uhr als Schulschluss und 12:15 Uhr als Mittagessen ein. Nach dem Speichern und Öffnen müssen Übernahme und Abholung leer bleiben. Ergänzt dann in einer Kopie die Zeiten, Personen und Treffpunkte von Seite 2 und hakt die Abholerlaubnis ab. Prüft die 19 Textfelder, das Kästchen und beide Links in der Druckvorschau und im PDF. Gebt nur die leere Vorlage weiter.
+
 ## Themen für die nächsten Pakete
 
 | Frage der Familie | Ergänzung | Vorhandener Einstieg |
 | --- | --- | --- |
 | Was fällt aus, wenn die Betreuung schließt? | Telefonkette, Entscheidung bis zum Vorabend und Nachricht an die Vertretung | Mental Load als Alleinerziehende |
-| Wer bereitet den Schulstart vor? | Rücklaufzettel für Material, Betreuungszeiten und Abholerlaubnis | Checkliste zum Schulanfang |
 | Wie halten wir Absprachen mit Großeltern aktuell? | Ein Blatt für den ersten Betreuungsnachmittag mit Platz für Ausnahmen und Änderungsdatum | Notfallordner |
 | Was muss zurück, wenn ein Elternbrief eintrifft? | Drei Musterbriefe zum Üben mit separatem Lösungsblatt und Kalenderbeispiel | Kita- und Schulbriefe |
 

@@ -5,6 +5,7 @@ import GuidePage from "@/app/ratgeber/[slug]/page";
 import { familyGuides } from "../family-guides";
 import { guides, getGuide } from "../guides";
 import { helpers } from "../helpers";
+import { printables } from "../printables";
 
 it("connects each new topic to existing guides and resolves body links", () => {
   for (const article of familyGuides) {
@@ -120,4 +121,39 @@ it("finds the school handover in the magazine and from the parents' letter", asy
   expect(sources).toHaveLength(2);
   for (const link of sources)
     expect(posting.citation).toContain(link.getAttribute("href"));
+});
+
+it("offers the same school worksheet on the index, in the guide and in its metadata", async () => {
+  const path = "/ratgeber/vorlagen/schulstart.pdf";
+  const index = render(<GuidesPage />);
+  const downloads = index.container.querySelector("#vorlagen")!;
+  expect(downloads).toHaveTextContent(printables.length + " Vorlagen");
+  expect(downloads.querySelectorAll("a[download]")).toHaveLength(
+    printables.length,
+  );
+  expect(
+    downloads.querySelector(`a[download][href="${path}"]`),
+  ).toHaveTextContent("Unser Schulstart");
+  index.unmount();
+
+  const { container } = render(
+    await GuidePage({
+      params: Promise.resolve({ slug: "schulanfang-checkliste" }),
+    }),
+  );
+  expect(
+    container.querySelector(`article a[download][href="${path}"]`),
+  ).toHaveTextContent("2 Seiten");
+  const data = JSON.parse(
+    container.querySelector('script[type="application/ld+json"]')!.textContent!,
+  );
+  expect(data["@graph"]).toContainEqual(
+    expect.objectContaining({
+      "@type": "BlogPosting",
+      hasPart: expect.objectContaining({
+        url: "https://ordilo.de" + path,
+        encodingFormat: "application/pdf",
+      }),
+    }),
+  );
 });
