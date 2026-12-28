@@ -407,11 +407,20 @@ it.each([200, 429])("measures acceptance independently of receipt status %i with
   } finally { log.mockRestore(); }
 });
 
-it.each([["retry", { error: {} }], ["dead", { data: null }]])("ends a request confirmation with %s after the consent check", async (outcome, consent) => {
+it.each([
+  ["request confirmation", "retry", { error: {} }], ["request confirmation", "dead", { data: null }],
+  ["activity history", "retry", { error: {} }], ["activity history", "dead", { data: null }],
+])("ends a %s with %s after the consent check", async (kind, outcome, consent) => {
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP", "1");
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", id);
+  vi.stubEnv("ORDILO_AGENT_LOOP", "1");
+  vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", number);
   const send = vi.fn();
   vi.stubGlobal("fetch", send);
   const content = seal(whatsappConfig()!, "outbox:e", { to: number, private: true, text: "Gespeichert.",
-    partnerNotice: { ticket: "d".repeat(64), name: "Ben" } });
+    ...(kind === "activity history"
+      ? { activityRead: true, personalLookup: true, expires: new Date(Date.now() + 60000).toISOString() }
+      : { partnerNotice: { ticket: "d".repeat(64), name: "Ben" } }) });
   const jobs = [{ id: 1, subject: digest(whatsappConfig()!, "sender", number), binding: id, event_key: "e", lease: id,
     phase: "outbox", payload: content, received_at: new Date().toISOString(), attempts: 1 }];
   rpc.mockImplementation(name => name === "wa_claim_job" ? { data: jobs.shift() }

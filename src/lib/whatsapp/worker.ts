@@ -648,7 +648,8 @@ async function processJob(client: Backend, config: Config, job: Job) {
       if (!job.binding || !output.personalLookup || !output.private || !output.expires ||
           !conversationalPilot(job.binding, output.to)) return drop("authorization");
       const check = await client.rpc("wa_memory_read", { job: job.id, claim: job.lease });
-      if (check.error || !check.data) return drop("consent");
+      if (check.error) throw Error("Consent unavailable");
+      if (!check.data) return drop("consent");
     }
     if (output.calendarRead && (!job.binding || !calendarReadEnabled(job.binding))) return drop("calendar_disabled");
     if (output.calendarWrite) {
