@@ -167,6 +167,8 @@ jobs:
       - run: npm ci
       - name: Check signed webhooks and SQL contracts in disposable Supabase
         run: npm run eval:agent
+      - name: Check two synthetic WhatsApp chats and their shared household
+        run: npm run qa:whatsapp
       - name: Save synthetic benchmark results
         if: always() && hashFiles('test-results/ordilo/family.json') != ''
         uses: actions/upload-artifact@v4
