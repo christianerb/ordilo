@@ -140,6 +140,28 @@ function enableConversationPilot() {
   vi.stubEnv("ORDILO_AGENT_LOOP", "1");
 }
 
+it("groups repeated prompts on resuming research without changing evidence positions or revision checks", async () => {
+  enableConversationPilot();
+  vi.stubEnv("ORDILO_AGENT_WEB", "1");
+  const { keywordPrompt } = await import("@/lib/agent/research-plan");
+  const assistant = await import("@/lib/agent/assistant");
+  const run = vi.spyOn(assistant, "converse").mockResolvedValueOnce({ private: true, text: keywordPrompt });
+  const revision = randomUUID(), context = randomUUID();
+  rpc.mockResolvedValueOnce({ data: { revision, context_revision: context, sealed: null } });
+  try {
+    const reply = await dialog(client, config, { ...job, research_parent: 2 }, auth, {
+      command: "text", to: config.number,
+      text: "Recherchiere im Hintergrund: Turm am Markt; Turm am Hafen; Turm am Park",
+      run: { revision, results: [keywordPrompt, "110 Meter"] },
+    });
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ text: "Turm am Park", researchOnly: true }));
+    expect(reply).toMatchObject({
+      private: true, memoryRevision: revision, contextRevision: context,
+      text: "2. 110 Meter\n\nZu den Punkten 1 und 3 – " + keywordPrompt,
+    });
+  } finally { run.mockRestore(); }
+});
+
 it("keeps local greetings available in rollback mode", async () => {
   vi.stubEnv("ORDILO_SEMANTIC_TURNS","0");
   enableConversationPilot();

@@ -86,7 +86,7 @@ it("asks for keywords instead of inventing consent or prices after a blocked sea
   try {
     vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
       const result = await input.reads.searchWeb.read({ keywords: ["Wunderland", "Eintrittspreise"] }, signal);
-      expect(result).toEqual({ needsPublicKeywords: true });
+      expect(result).toEqual({ needsPublicKeywords: true, retryWithOriginalWords: true });
       return { kind: "answer", text: "Stimme den Suchbedingungen zu. Es kostet 10 €." };
     });
     const answer = await converse({ actor: "actor", profile, reads, received, privateNames: async () => ["Jens"],
