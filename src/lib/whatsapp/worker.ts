@@ -81,9 +81,15 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
   if (msg.fragmentCount) {
     // A sealed split child already has a plan. Send it through the dialog's
     // normal consent and scope checks without reinterpreting the parent.
-    if (msg.part && msg.command === "text" && !job.research_parent) {
+    // A saved proposal is only shown again there, before the text is read.
+    if ((msg.part || job.proposal_id) && msg.command === "text" && !job.research_parent) {
       const { dialog } = await import("./dialog");
       return dialog(client, config, { ...job, binding: job.binding }, auth, msg);
+    }
+    if (calendarWrites(job.binding, msg.to, auth.scopes)) {
+      const { resumeCalendar } = await import("./calendar-actions");
+      const saved = await resumeCalendar(client, config, job, auth.family);
+      if (saved) return saved;
     }
     return { private: true, personalLookup: true, text: "Bitte schick mir deine letzte Nachricht noch einmal." };
   }
