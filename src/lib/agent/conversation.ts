@@ -1,5 +1,5 @@
 import "server-only";
-import { exchange, type Exchange } from "./contracts";
+import { exchange, replyLimit, type Exchange } from "./contracts";
 import { redactPII, redactSecretsForStorage } from "@/lib/ai/pii-redact";
 import { knownHamburg } from "./school-holidays";
 import type { Focus } from "./family-focus";
@@ -30,10 +30,10 @@ function excerpt(text: string, limit: number) {
   return clean.slice(0, first) + "…" + clean.slice(last);
 }
 
-// Store one answer and a bounded window of masked user messages.
+// Mask each side before it can enter the encrypted conversation window.
 export function remember(question: string, answer: string, revision: string | null) {
   return { visible: [], more: false, filter: { match: null, from: null, through: null },
-    exchange: exchange.parse({ question: excerpt(question, 1500), answer: excerpt(answer, 3000), revision }) };
+    exchange: exchange.parse({ question: excerpt(question, 1500), answer: excerpt(answer, replyLimit), revision }) };
 }
 
 export function previousExchange(previous: Exchange | undefined, revision: string | null) {
@@ -41,8 +41,9 @@ export function previousExchange(previous: Exchange | undefined, revision: strin
   return { question: previous.question, answer: previous.replyToEarlier === undefined ? previous.answer : "" };
 }
 
-// Keep earlier user turns only. Never promote old assistant answers into evidence.
-export function recentTurns(previous: Exchange | undefined, revision: string | null, received: string) {
+type Dialogue = NonNullable<Exchange["earlier"]>;
+
+function eligibleTurns(previous: Exchange | undefined, revision: string | null, received: string): Dialogue {
   if (!previous?.received || previous.revision !== revision) return [];
   const now = Date.parse(received);
   const fresh = [...(previous.earlier ?? []), { text: previous.question, at: previous.received }]
@@ -60,20 +61,39 @@ export function recentTurns(previous: Exchange | undefined, revision: string | n
   return fresh.slice(start);
 }
 
+// Local lookups and tool planning never inherit older assistant messages.
+function userTurns(turns: Dialogue) {
+  return turns.map(({ text, at }) => ({ text, at }));
+}
+
+export function recentTurns(previous: Exchange | undefined, revision: string | null, received: string) {
+  return userTurns(eligibleTurns(previous, revision, received));
+}
+
 export function conversationWindow(history: Exchange | undefined, revision: string | null, received: string) {
-  const recent = recentTurns(history, revision, received);
+  const turns = eligibleTurns(history, revision, received);
+  const recent = userTurns(turns);
   const latest = !history?.received || recent.at(-1)?.at === history.received;
   const previous = latest ? previousExchange(history, revision) : undefined;
   const earlier = previous ? recent.slice(0, -1) : recent;
   const language = latest && (previous || recent.length) ? history?.language : undefined;
-  // Match by identity within this window. Two messages can have the same timestamp
-  // and trimming may have changed the index or removed the source entirely.
-  const source = history?.replyToEarlier === undefined ? undefined : history.earlier?.[history.replyToEarlier];
-  const index = history?.replyToEarlier === undefined ? recent.length - 1 : earlier.findIndex(t => t === source);
-  const reply = previous && history?.received && history.answer && !history.holiday && !history.calendarDay && index >= 0
-    ? { index, answer: history.answer }
-    : undefined;
-  return { recent, previous, earlier: earlier.length ? earlier : undefined, ...(language && { language }), ...(reply && { reply }) };
+  const window = { recent, previous, earlier: earlier.length ? earlier : undefined, ...(language && { language }) };
+  if (!previous || !history?.received || history.holiday || history.calendarDay) return { ...window, dialogue: undefined };
+
+  // Match a legacy answer by identity before projecting the turns. Timestamps
+  // can coincide and trimming may have removed the original question.
+  const source = history.replyToEarlier === undefined ? turns.at(-1) : history.earlier?.[history.replyToEarlier];
+  const dialogue = turns.map(turn => turn === source && history.answer ? { ...turn, answer: history.answer } : turn);
+  return { ...window, dialogue };
+}
+
+// Keep whole replies, newest first within a separate character budget.
+// Each expires with its original user turn, even after multiple clarifications.
+export function retainReplies(turns: Dialogue) {
+  let remaining = replyLimit;
+  let start = turns.length;
+  while (start && (remaining -= turns[start - 1].answer?.length ?? 0) >= 0) start--;
+  return [...userTurns(turns.slice(0, start)), ...turns.slice(start)];
 }
 
 // Keep only previously masked user text across an intervening local profile read.
