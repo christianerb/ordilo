@@ -1,5 +1,5 @@
 import { buttonDecision, deliveryKey, statusText, drainPartnerNotices, removeButton, requestButtons } from "./partner";
-import { visibleRequests } from "@/lib/agent/family-requests";
+import { askedOn, visibleRequests } from "@/lib/agent/family-requests";
 import { searchTerms } from "@/lib/family-memory/semantic";
 import { maxFamilyCipher } from "@/lib/family-memory/limits";
 import {hasLocalHit,scopedLocalEvidence,scopedPlans,searchPlans,type PrivateQuery} from "@/lib/agent/plan-search";
@@ -313,7 +313,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       const incoming = rows.slice().reverse().find(r => !r.answer && r.to.actor === auth.actor);
       const own = rows.slice().reverse().find(r => r.from.actor === auth.actor);
       const sender = family.graph.members.find(m => m.id === incoming?.from.member)?.name.slice(0, 70);
-      const prompt = incoming ? (sender ?? "Deine Familie") + " fragt dich. Kannst du „" + incoming.text + "“ übernehmen?"
+      const prompt = incoming ? (sender ?? "Deine Familie") + " hat dich am " + askedOn(incoming.created) + ", gefragt. Kannst du „" + incoming.text + "“ übernehmen?"
         : own ? "Möchtest du „" + own.text + "“ entfernen?" : "";
       const sent = rows.filter(r => (r.answer ? r.to : r.from).actor === auth.actor);
       const statuses = new Map<string, string>();
