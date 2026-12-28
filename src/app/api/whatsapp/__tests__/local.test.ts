@@ -93,7 +93,7 @@ vi.mock("@/lib/analytics/api-usage", () => ({
         request.text?.format?.name === "conversation_turn");
     }
     if (request.text?.format?.name === "message_sequence") {
-      const result = {take:1,meaning:"pause",reply:"Vale, espero."};
+      const result = {take:1,meaning:"pause",reply:"Vale, espero.",once:false};
       return Response.json({object:"response",status:"completed",output:[{type:"message",
         content:[{type:"output_text",text:JSON.stringify(result)}]}]});
     }
