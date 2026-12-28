@@ -122,3 +122,6 @@ export function createBerlinDayCache(): (time: Date | string) => string {
     return day;
   };
 }
+
+// Indexed by Date.getUTCDay().
+export const weekdays = ["sonntag", "montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag"];

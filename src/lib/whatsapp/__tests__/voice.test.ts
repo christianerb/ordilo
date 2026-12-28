@@ -66,6 +66,7 @@ it.each(["declined", "quota", "revoked", "lost", "timeout", "provider", "validat
     expect(transcribe).toHaveBeenCalledTimes(["declined", "quota", "revoked", "lost", "validation"].includes(mode) ? 0 : 1);
     if (mode === "ok" || mode === "lookup") {
       expect(result).toEqual({ text });
+      expect(transcribe.mock.calls[0][1].body.has("language")).toBe(false);
       expect(info.mock.calls).toEqual([["whatsapp.voice_processed", {
         downloadMs: expect.any(Number), transcriptionMs: expect.any(Number), ms: expect.any(Number),
       }]]);
@@ -77,3 +78,22 @@ it.each(["declined", "quota", "revoked", "lost", "timeout", "provider", "validat
     }
     expect(JSON.stringify(warn.mock.calls)).not.toContain("Picknickkorb");
   });
+
+it.each([
+  [" Milch", -4, true],
+  [" 2", -5, true],
+  [" Milch", -1, false],
+  ["!", -9, false],
+  [" ", -9, false],
+] as const)("checks the token %s at log probability %d before routing", async (token, logprob, retry) => {
+  vi.stubEnv("OPENAI_API_KEY", crypto.randomUUID());
+  consent.mockResolvedValue("granted");
+  reserve.mockResolvedValue({ allowed: true });
+  download.mockResolvedValue(silence);
+  const text = "Setz 2 Liter Milch auf die Liste!";
+  transcribe.mockResolvedValue(Response.json({ text, logprobs: [{ token, logprob }] }));
+  const media = voiceNote.parse({ id: "123", mime_type: "audio/ogg; codecs=opus", sha256: "a".repeat(64) });
+  const result = await transcribeNote({} as never, {} as never, { actor: "actor", family: "family" }, media, async () => true);
+  expect(transcribe.mock.calls[0][1].body.get("include[]")).toBe("logprobs");
+  expect(result).toEqual(retry ? { error: expect.stringContaining("unsicher") } : { text });
+});

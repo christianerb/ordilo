@@ -1,3 +1,4 @@
+import { TRANSCRIPTION_MODEL } from "@/lib/ai/models";
 import { attributeUsageUser, meteredOpenAIFetch, withUsageScope } from "@/lib/analytics/api-usage";
 import { requireUser } from "@/lib/auth/require-user";
 import { reserveVoiceTranscription } from "@/lib/ai/voice-rate-limit";
@@ -102,8 +103,8 @@ async function handleTranscription(request: Request): Promise<Response> {
 
   const body = new FormData();
   body.append("file", audio, audio.name || "ordilo-frage.m4a");
-  body.append("model", "gpt-4o-mini-transcribe");
-  body.append("language", "de");
+  body.append("model", TRANSCRIPTION_MODEL);
+  // Keep the original spoken language, including mixed-language notes.
 
   let response: Response;
   try {

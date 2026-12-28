@@ -1,0 +1,156 @@
+// @vitest-environment node
+import { afterEach, expect, it, vi } from "vitest";
+import { cardCopy, fillCopy } from "../card-copy";
+import { GENERAL_MODEL, CHAT_MODEL } from "@/lib/ai/models";
+const create = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/ai/chat-client", () => ({ chatClient: () => ({ responses: { create } }) }));
+const actor = "test-account-never-forward";
+const result = (data: unknown) => ({ status: "completed", output_text: JSON.stringify(data) });
+afterEach(() => {
+  create.mockReset();
+  vi.unstubAllEnvs();
+});
+function translation(patch: Record<string, string | undefined>, approved = true) {
+  create
+    .mockImplementationOnce(async ({ input }) => result({ ...JSON.parse(input).original, ...patch }))
+    .mockResolvedValueOnce(result({ approved }));
+}
+it("verifies the static copy once for concurrent requests, then inserts values locally", async () => {
+  translation({
+    weekly: "{day} ¿Te envío el resumen a las {time} ({zone})?",
+    enable: "Activar",
+    disable: "Desactivar",
+  });
+  expect((await cardCopy("schedule", "es-MX")).locale).toBe("de");
+  expect(create).not.toHaveBeenCalled();
+  const [a, b] = await Promise.all([
+    cardCopy("schedule", "es-MX", actor),
+    cardCopy("schedule", "es-mx", "second"),
+  ]);
+  expect(a).toEqual(b);
+  expect(a.locale).toBe("es-MX");
+  expect(a.labels.enable).toBe("Activar");
+  const text = fillCopy(a.labels.weekly, { day: "miércoles", time: "17:42", zone: "Europe/Berlin" });
+  expect(text).toBe("miércoles ¿Te envío el resumen a las 17:42 (Europe/Berlin)?");
+  expect(create).toHaveBeenCalledTimes(2);
+  expect(create.mock.calls.map(([r]) => r.model)).toEqual([GENERAL_MODEL, CHAT_MODEL]);
+  for (const [request] of create.mock.calls) {
+    expect(request.store).toBe(false);
+    expect(request.tools).toBeUndefined();
+    for (const secret of [actor, "17:42", "Europe/Berlin", "miércoles"])
+      expect(JSON.stringify(request)).not.toContain(secret);
+  }
+  expect(await cardCopy("schedule", "es-MX")).toEqual(a);
+  expect(create).toHaveBeenCalledTimes(2);
+});
+it.each([
+  { weekly: "{time} {day}" },
+  { weekly: "{time} {day} {zone} {day}" },
+  { weekly: "{time} {day} {zone} {SECRET}" },
+  { disable: "Einschalten" },
+  { enable: "a".repeat(21) },
+  { enable: "test\u202eOK" },
+  { enable: "OK\nNo" },
+  { enable: "example.org" },
+  { extra: "Invented" },
+])("rejects malformed buttons, markup and changed placeholders %#", async (patch) => {
+  translation(patch);
+  expect((await cardCopy("schedule", "fi", actor)).locale).toBe("de");
+  expect(create).toHaveBeenCalledOnce();
+});
+it("abandons unverified or inverted copy and never caches the failure", async () => {
+  translation({ save: "削除", remove: "保存" }, false);
+  expect((await cardCopy("timeline", "ja", actor)).labels.save).toBe("Speichern");
+  translation({ save: "保存", remove: "削除" });
+  expect((await cardCopy("timeline", "ja", actor)).labels.save).toBe("保存");
+  expect(create).toHaveBeenCalledTimes(4);
+});
+it("cannot expand inserted values or substitute missing fields", () => {
+  expect(fillCopy("{name}", { name: "{time} $&", time: "never" })).toBe("{time} $&");
+  expect(() => fillCopy("{name}", {})).toThrow();
+});
+it("does no work for native language, invalid tags or the rollback switch", async () => {
+  for (const tag of [undefined, "de", "de-AT", "es+injection", "en-aa-aa"]) {
+    expect((await cardCopy("schedule", tag, actor)).locale).toBe("de");
+  }
+  vi.stubEnv("ORDILO_TRANSLATE_CARDS", "0");
+  expect((await cardCopy("schedule", "es-MX", actor)).locale).toBe("de");
+  expect(create).not.toHaveBeenCalled();
+});
+it("localizes an edit without exposing products, quantities or household information", async () => {
+  const { describeEdit } = await import("@/lib/week/edit-preview");
+  const { emptyPlan } = await import("@/lib/week/model");
+  translation({
+    askAdd: "Ajouter à la liste commune ?",
+    add: "Ajouter",
+    cancel: "Annuler",
+    bunch: "bouquet",
+  });
+  const context = {
+    start: "2027-04-04",
+    today: "2027-04-04",
+    members: [],
+    events: [],
+    actor,
+    id: "fake-operation",
+  };
+  const result = await describeEdit(
+    emptyPlan(),
+    context,
+    { type: "add", items: [{ name: "Coriandre fraîche", amount: 2.5, unit: "Bund" }] },
+    false,
+    "fr-FR",
+  );
+  expect(result).toEqual({
+    text: "Ajouter à la liste commune ?\n2,5 bouquet Coriandre fraîche",
+    confirm: "Ajouter",
+    cancel: "Annuler",
+  });
+  expect(create).toHaveBeenCalledTimes(2);
+  for (const field of ["2027-04-04", "Coriandre", "2.5", "2,5", actor, context.id])
+    expect(JSON.stringify(create.mock.calls)).not.toContain(field);
+});
+it("keeps the recipient a required, non-expandable field", async () => {
+  translation({ request: "¿Le pregunto a {name}?", send: "Preguntar", cancel: "Descartar" });
+  const { labels } = await cardCopy("partner", "es", "test");
+  expect(fillCopy(labels.request, { name: "Noa" })).toBe("¿Le pregunto a Noa?");
+  expect(JSON.stringify(create.mock.calls)).not.toContain("Noa");
+  translation({ request: "¿Se lo pregunto?" });
+  expect((await cardCopy("partner", "es-AR", "test")).locale).toBe("de");
+});
+
+it("renders task edits from the server preview with literal private fields", async () => {
+  const { localizedTask } = await import("../task-copy");
+  translation({
+    edit: "Modificar",
+    changeTask: "¿Modifico esta tarea?",
+    title: "Nuevo título «{value}»",
+    before: "Vencía el {date}",
+    owner: "Para {name}",
+    removeDate: "Quitar la fecha",
+  });
+  const result = await localizedTask({
+    action: "tasks.update", title: "Visita familiar", due: "2027-04-06",
+    values: { title: "Prueba {name}", due_date: null, assigned_to: "private-id" },
+  }, "es", actor, "Testperson");
+  expect(result).toMatchObject({label:"Modificar", locale:"es"});
+  expect(result?.text.split("\n")).toEqual(["¿Modifico esta tarea?", "„Visita familiar“",
+    "Vencía el 6 de abril de 2027", "Nuevo título «Prueba {name}»", "Quitar la fecha", "Para Testperson"]);
+  expect(create).toHaveBeenCalledTimes(2);
+  for (const [request] of create.mock.calls)
+    expect(JSON.stringify(request)).not.toMatch(/Visita familiar|private-id|Testperson|Prueba|2027/);
+});
+
+it("localizes follow-ups on empty and incomplete task lists without sending the question", async () => {
+  const { runAgentTurn } = await import("../run");
+  translation({ emptySelection: "No open tasks.", partialSelection: "Which tasks?" });
+  for (const more of [false, true]) {
+    const result = await runAgentTurn({ actor, taskAccess: { language: "en-NZ", propose: false },
+      text: "How many of those private errands?", received: "2027-01-03T15:00:00Z", scopes: ["tasks.read"],
+      context: { visible: [], more, countedTasks: more ? 3 : 0, filter: { match: null, from: null, through: null } } },
+      { list: vi.fn(), get: vi.fn(), plan: async () => [{ action: "list", subset: true, match: null, title: null,
+        from: null, through: null, clearDue: false, due: null }] });
+    expect(result).toMatchObject({ text: more ? "Which tasks?" : "No open tasks." });
+  }
+  expect(JSON.stringify(create.mock.calls)).not.toContain("private errands");
+});

@@ -29,6 +29,7 @@ import { recordDailyAppOpen } from "@/src/lib/analytics";
 import { AppLockProvider } from "@/src/lib/app-lock";
 import { noteAppLaunched } from "@/src/lib/app-review";
 import { BillingProvider } from "@/src/lib/billing";
+import { refreshPhone } from "@/src/lib/iphone-calendar";
 import { SessionProvider, useSession } from "@/src/lib/session";
 import { FamilyProvider, useFamily } from "@/src/lib/family-context";
 import { isOnboardingComplete, needsWelcomeIntro } from "@/src/lib/family";
@@ -147,9 +148,11 @@ function RootLayoutNav() {
   const familyId = family && isOnboardingComplete(family) ? family.id : null;
   useEffect(() => {
     if (!userId || !familyId) return;
+    void refreshPhone(userId, familyId).catch(() => undefined);
     // The first record comes from the route effect below (it also runs on
     // launch), so starting here would send a second, parallel request.
     const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") void refreshPhone(userId, familyId).catch(() => undefined);
       if (state === "active") void recordDailyAppOpen(familyId, new Date(), userId);
     });
     return () => subscription.remove();

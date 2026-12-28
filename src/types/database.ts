@@ -145,6 +145,36 @@ export type Database = {
   public: {
     Tables: {
       // Read-only projection. Mutations require the lease-checked RPCs.
+      wa_reminders: {
+        Row: { binding: string; send_at: string; confirmed_by: number | null; is_watch: boolean };
+        Insert: never;
+        Update: never;
+        Relationships: [{
+          foreignKeyName: "wa_reminders_confirmed_by_fkey";
+          columns: ["confirmed_by"];
+          isOneToOne: true;
+          referencedRelation: "wa_jobs";
+          referencedColumns: ["id"];
+        }];
+      };
+      wa_introduced: {Row:{binding:string};Insert:never;Update:never;Relationships:[]};
+      wa_personal_sources: {
+        Row: { binding: string; source: string; revision: string; sealed: string | null;
+          challenge: string | null; expires_at: string | null };
+        Insert: never;
+        Update: { sealed: string };
+        Relationships: [];
+      };
+      wa_partner_outbox: {
+        Row: {
+          ticket: string; origin: string; destination: string | null; recipient_digest: string | null;
+          state: "waiting" | "sending" | "accepted" | "delivered" | "failed" | "unknown";
+          template: boolean; sent_digest: string | null; created_at: string; due: string; report: boolean;
+        };
+        Update: Partial<Database["public"]["Tables"]["wa_partner_outbox"]["Row"]>;
+        Insert: never;
+        Relationships: [];
+      };
       wa_jobs: {
         Row: {
           id: number; binding: string | null; phase: string; event_key: string;
@@ -404,6 +434,87 @@ export type Database = {
           created_by?: string;
           created_at?: string;
           onboarding_completed_at?: string | null;
+        };
+        Relationships: [];
+      };
+      family_memory: {
+        Row: {
+          family_id: string;
+          revision: string;
+          context_revision: string;
+          sealed: string | null;
+          updated_at: string;
+        };
+        Insert: {
+          family_id: string;
+          revision?: string;
+          context_revision?: string;
+          sealed?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          family_id?: string;
+          revision?: string;
+          context_revision?: string;
+          sealed?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      wa_proactive_schedules: {
+        Row: {
+          binding: string;
+          sealed_recipient: string | null;
+          morning_enabled: boolean;
+          morning_time: string;
+          weekly_enabled: boolean;
+          weekly_day: number;
+          weekly_time: string;
+          nudges_enabled: boolean;
+          quiet_start: string;
+          quiet_end: string;
+          timezone: string;
+          last_inbound_at: string | null;
+          last_morning_day: string | null;
+          last_weekly_day: string | null;
+          last_nudge_day: string | null;
+          updated_at: string;
+        };
+        Insert: {
+          binding: string;
+          sealed_recipient?: string | null;
+          morning_enabled?: boolean;
+          morning_time?: string;
+          weekly_enabled?: boolean;
+          weekly_day?: number;
+          weekly_time?: string;
+          nudges_enabled?: boolean;
+          quiet_start?: string;
+          quiet_end?: string;
+          timezone?: string;
+          last_inbound_at?: string | null;
+          last_morning_day?: string | null;
+          last_weekly_day?: string | null;
+          last_nudge_day?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          binding?: string;
+          sealed_recipient?: string | null;
+          morning_enabled?: boolean;
+          morning_time?: string;
+          weekly_enabled?: boolean;
+          weekly_day?: number;
+          weekly_time?: string;
+          nudges_enabled?: boolean;
+          quiet_start?: string;
+          quiet_end?: string;
+          timezone?: string;
+          last_inbound_at?: string | null;
+          last_morning_day?: string | null;
+          last_weekly_day?: string | null;
+          last_nudge_day?: string | null;
+          updated_at?: string;
         };
         Relationships: [];
       };
@@ -1821,8 +1932,21 @@ export type Database = {
         Relationships: [];
       };
     };
-    Views: Record<string, never>;
+    Views: {
+      wa_proactive_current: {
+        Row: Database["public"]["Tables"]["wa_proactive_schedules"]["Row"] & {
+          actor_id: string; family_id: string; subject_digest: string; grants: string[];
+          family_sealed: string | null; personal_sealed: string | null;
+          morning_due: boolean; weekly_due: boolean; nudge_due: boolean; local_day: string;
+        };
+        Relationships: [];
+      };
+    };
     Functions: {
+      wa_fragments: {
+        Args: { p_job: number; p_claim: string; p_original: string; p_keys?: string[]; p_joined?: string };
+        Returns: { event: string; payload: string }[] | boolean | null;
+      };
       wa_split: { Args: { job: number; claim: string; parts: { key: string; payload: string }[] }; Returns: boolean };
       wa_undo_update: { Args: { job: number; claim: string; source_key: string; reply_to: string; prior: Record<string, unknown> }; Returns: Record<string, unknown> | null };
       wa_prepare: { Args: { job: number; claim: string; command: Record<string, unknown> }; Returns: Record<string, unknown> | null };
@@ -1831,21 +1955,86 @@ export type Database = {
       wa_expired_uploads: { Args: Record<string, never>; Returns: string[] };
       wa_removed_uploads: { Args: { paths: string[] }; Returns: undefined };
       wa_holiday: { Args: { job: number; claim: string; operation: string; offer?: Record<string, unknown>; source_key?: string; reply_to?: string }; Returns: Record<string, unknown> | null };
+      wa_apple_snapshot: {
+        Args: { p_actor: string; p_binding: string; p_operation: "start" | "refresh" | "stop" | "check"; p_device?: string; p_sealed?: string };
+        Returns: boolean;
+      };
+      wa_monitor: {
+        Args: { p_actor: string; p_binding: string; p_op: "read" | "start" | "stop" | "poll" | "checkpoint" | "valid";
+          p_sealed?: string; p_version?: string; p_job?: number; p_claim?: string };
+        Returns: { sealed?: string; revision?: string; expires?: string } | null;
+      };
+      wa_read_activity: {
+        Args: { job: number; claim: string; erase: boolean };
+        Returns: { items: { kind: string; stamp: string }[] } | null;
+      };
+      wa_source_edit: {
+        Args: { p_actor: string; p_binding: string; p_operation: "begin" | "finish" | "list" | "disconnect";
+          p_source?: string; p_challenge?: string; p_sealed?: string };
+        Returns: { linked: string[] } | null;
+      };
       wa_file_context: { Args: { job: number; claim: string; reply_to?: string }; Returns: { source: string; offer: string | null; document: string | null } | null };
       wa_series: { Args: { job: number; claim: string; content: string; items: { due: string; key: string; body: string }[] }; Returns: boolean };
       wa_remind: { Args: { job: number; claim: string; operation: string; content: string; due_at?: string; next_event?: string; body?: string; original?: string; reply_to?: string }; Returns: boolean };
+      wa_watch: { Args: { job: number; claim: string; operation: string; content: string; due_at?: string; next_event?: string; body?: string; original?: string; reply_to?: string }; Returns: boolean };
       wa_reminder_active: { Args: { job: number; claim: string }; Returns: boolean };
       wa_reminder_deadline: { Args: { job: number; claim: string }; Returns: string | null };
       wa_release_reminders: { Args: Record<string, never>; Returns: undefined };
       wa_wait_for_file: { Args: { job: number; claim: string; doc: string; next_key: string; sealed: string; acknowledgement: string }; Returns: boolean };
       wa_release_files: { Args: Record<string, never>; Returns: undefined };
       wa_file_status_allowed: { Args: { job: number; claim: string; doc: string }; Returns: boolean };
+      manage_week_pass: {
+        Args: { p_family: string; p_actor: string; p_action: "issue"|"revoke"|"status";
+          p_hash?: string; p_day?: string; p_job?: number; p_claim?: string };
+        Returns: {active:boolean;expires?:string|null}|null;
+      };
+      week_pass_state: {
+        Args: {p_hash:string;p_operation?:string;p_sealed?:string;p_expected?:string;p_legacy?:string};
+        Returns: { family:string;through:string;expires:string;revision?:string|null;sealed?:string|null;
+          duplicate?:boolean;legacy?:string|null;legacy_revision?:string|null;conflict?:boolean }|null;
+      };
+      family_week: {
+        Args: { p_family: string; p_actor: string; p_operation?: string; p_expected?: string;
+          p_sealed?: string; p_job?: number; p_claim?: string; p_legacy?: string };
+        Returns: { revision?: string | null; sealed?: string | null; duplicate?: boolean;
+          legacy?: string | null; legacy_revision?: string | null; conflict?: boolean } | null;
+      };
+      wa_corrected_body: { Args: { doc: string }; Returns: string | null };
+      wa_archive_year: {
+        Args: { job: number; claim: string; target_year: number; sent_only: boolean; allowed: string[] | null };
+        Returns: string[];
+      };
+      wa_upload_year: { Args: { job: number; claim: string; target_year: number; sent_only: boolean }; Returns: string[] };
+      wa_upload_matches: {
+        Args: { job: number; claim: string; needle: string; query_vector: string | null; allowed: string[] | null; seen: string[] };
+        Returns: { document_id: string | null; excerpt: string | null; score: number | null; page_no: number | null;
+          pending: boolean; source_title: string | null; uploaded_at: string | null }[];
+      };
+      wa_document_matches: {
+        Args: { job: number; claim: string; personal: boolean; needle: string; query_vector: string | null; allowed: string[] | null };
+        Returns: { document_id: string | null; excerpt: string | null; score: number | null; page_no: number | null; pending: boolean }[];
+      };
+      wa_quoted_upload: { Args: { job: number; claim: string; inbound_key: string; receipt_key: string }; Returns: string | null };
+      wa_open_upload: { Args: { job: number; claim: string; doc: string }; Returns: boolean };
       wa_file_access: { Args: { job: number; claim: string; doc: string }; Returns: boolean };
       wa_file_edit: { Args: { job: number; claim: string; kind: string; source_key: string | null; reply_to: string | null; sealed: string | null; doc: string | null; path: string | null; mime: string | null }; Returns: boolean };
-      wa_memory_read: { Args: { job: number; claim: string }; Returns: { revision: string | null; sealed: string | null } | null };
-      wa_memory_save: { Args: { job: number; claim: string; expected: string | null; sealed_value: string | null; content: string }; Returns: boolean };
+      wa_stage_learning: { Args: { job:number; claim:string; expected_revision:string | null; cipher:string;voice:boolean; prior?:string; initial_memory?:string | null; expected_family?:string | null; initial_family_memory?:string | null }; Returns:boolean };
+      wa_confirm_learning: { Args: {job:number; claim:string; original:string; reply_to:string}; Returns:boolean };
+      wa_claim_learning: { Args: Record<string,never>; Returns: Record<string,unknown> | null };
+      wa_check_learning: { Args: {job:number; claim:string; expected_revision:string; expected_family?:string | null}; Returns:boolean };
+      wa_defer_learning: { Args: { job: number; claim: string }; Returns: boolean };
+      wa_complete_learning: { Args: {job:number; claim:string; cipher:string|null; family_cipher?:string|null}; Returns:boolean };
+      wa_memory_read: { Args: { job: number; claim: string }; Returns: { learning_pending?: boolean; revision: string | null; context_revision?: string | null; sealed: string | null; family_revision?: string | null; family_context_revision?: string | null; family_sealed?: string | null } | null };
+      wa_partner_save: { Args: {
+        job: number; claim: string; expected: string | null; sealed_value: string | null; content: string;
+        expected_family: string | null; family_sealed: string; target: string; ticket_key: string; asking: boolean;
+      }; Returns: boolean };
+      wa_partner_claim: { Args: { ticket_key: string; reporting: boolean; cipher: string; version_at: string; use_template: boolean }; Returns: boolean };
+      wa_partner_receipt: { Args: { ticket_key: string; recipient: string; sent: string; delivered: boolean }; Returns: boolean };
+      wa_memory_save: { Args: { job: number; claim: string; expected: string | null; sealed_value: string | null; content: string; expected_family?: string | null; family_sealed?: string | null; update_family?: boolean }; Returns: boolean };
       wa_revise: { Args: { job: number; claim: string; source_key: string; patch: Record<string, unknown>; reply_to?: string }; Returns: Record<string, unknown> | null };
       wa_agent_context: { Args: { job: number; claim: string; reply_to?: string }; Returns: { source: string; sealed: string } | null };
+      wa_welcome_outbox: { Args: { job: number; claim: string; content: string; sealed: string; actor: string; family: string }; Returns: boolean };
       wa_agent_outbox: { Args: { job: number; claim: string; content: string; sealed: string; actor: string; family: string }; Returns: boolean };
       wa_reserve: { Args: { job: number; claim: string; budget: number; reply_to?: string }; Returns: Record<string, unknown> | null };
       wa_clarify: { Args: { job: number; claim: string; sealed: string }; Returns: boolean };
@@ -1859,6 +2048,10 @@ export type Database = {
       wa_research: { Args: { job: number; claim: string; operation: string; next_key?: string; sealed?: string; acknowledgement?: string }; Returns: string };
       wa_voice_latency: { Args: Record<never, never>; Returns: unknown };
       wa_health_metrics: { Args: Record<string, never>; Returns: Record<string, number | null> };
+      wa_proactive_page: { Args: { p_after?: string }; Returns: Record<string, unknown>[] };
+      wa_proactive_claim: { Args: { p_binding: string; p_kind: string; p_day: string; p_version: string }; Returns: boolean };
+      wa_proactive_push_allowed: { Args: { p_actor: string; p_family: string; p_event: string }; Returns: boolean };
+      wa_proactive_eligible: { Args: { p_limit?: number }; Returns: Record<string, unknown>[] };
       wa_voice_metrics: { Args: { job: number; claim: string; download_ms: number; transcription_ms: number }; Returns: undefined };
       wa_claim_job: { Args: Record<string, never>; Returns: Record<string, unknown> | null };
       wa_claim_reminder: { Args: Record<string, never>; Returns: Record<string, unknown> | null };

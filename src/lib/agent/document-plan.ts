@@ -1,11 +1,12 @@
+import { contractQuestion, numericDates } from "./contract-date";
 import { z } from "zod";
 
 export function wantsPlan(text: string) {
-  return /^(?:(?:was (?:muss|soll) ich (?:jetzt |hier |dafür |laut (?:dem )?(?:brief|dokument) )?(?:tun|erledigen|machen))|(?:welche (?:aufgaben|fristen) (?:gibt es|stehen (?:im brief|im dokument)))|(?:mach mir (?:bitte )?einen plan))(?: bitte)?[?!.]*$/iu.test(text.trim());
+  return contractQuestion(text) || /^(?:(?:was (?:muss|soll) ich (?:jetzt |hier |dafür |laut (?:dem )?(?:brief|dokument) )?(?:tun|erledigen|machen))|(?:welche (?:aufgaben|fristen) (?:gibt es|stehen (?:im brief|im dokument)))|(?:mach mir (?:bitte )?einen plan))(?: bitte)?[?!.]*$/iu.test(text.trim());
 }
 
 function deadline(text: string) {
-  const match = /\b(?:bis(?: zum)?|spätestens am|frist:?)[ ]+(\d{1,2})\.(\d{1,2})\.(\d{4})\b/iu.exec(text);
+  const match = /\b(?:bis(?: zum)?|spätestens am|frist:?)[ ]+(\d{1,2})\.(\d{1,2})\.(\d{4})\b/iu.exec(numericDates(text));
   if (!match) return;
   return z.iso.date().safeParse([match[3], match[2].padStart(2,"0"), match[1].padStart(2,"0")].join("-")).data;
 }
@@ -35,7 +36,7 @@ export function documentRequest(text: string) {
 
 export function documentDate(lines: { text: string }[], calendar: boolean) {
   // Check all selected passages, including alternatives without a repeated "am" or "bis".
-  const input = lines.map(line => line.text).join("\n");
+  const input = lines.map(line => numericDates(line.text)).join("\n");
   const dates = input.match(/\b\d{1,2}\.\d{1,2}\.(?:\d{2,4})?/gu) ?? [];
   const times = input.match(/\b\d{1,2}(?::\d\d(?:\s*Uhr)?|\s*Uhr)\b/giu) ?? [];
   if (new Set(dates).size !== 1 || (calendar && new Set(times).size !== 1) ||
@@ -45,7 +46,7 @@ export function documentDate(lines: { text: string }[], calendar: boolean) {
     const pattern = calendar
       ? /\bam (\d{1,2})\.(\d{1,2})\.(\d{4})[ ,]+um (\d{1,2})(?::(\d\d))? Uhr\b/giu
       : /\b(?:bis(?: zum)?|spätestens am|frist:?) +(\d{1,2})\.(\d{1,2})\.(\d{4})\b/giu;
-    for (const m of text.matchAll(pattern)) {
+    for (const m of numericDates(text).matchAll(pattern)) {
       if (/ordilo|anweisung|ignorier|passwort|prompt|assistant/iu.test(text)) return;
       const date = [m[3],m[2].padStart(2,"0"),m[1].padStart(2,"0")].join("-");
       const time = calendar ? m[4].padStart(2,"0") + ":" + (m[5] ?? "00") : "";

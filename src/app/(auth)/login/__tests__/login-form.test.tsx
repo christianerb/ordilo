@@ -47,6 +47,36 @@ describe("LoginForm", () => {
     });
   });
 
+  it("continues the WhatsApp entry without the scanner introduction", async () => {
+    render(<LoginForm whatsapp />);
+    expect(screen.getByText("Ordilo mit WhatsApp verbinden")).toBeDefined();
+    expect(screen.queryByText("Ohne eigenen Brief ausprobieren")).toBeNull();
+    fireEvent.change(screen.getByLabelText("E-Mail-Adresse"), {
+      target: { value: "familie@example.com" },
+    });
+    fireEvent.submit(screen.getByRole("button", { name: /loslegen/i }).closest("form")!);
+    await screen.findByLabelText("Ziffer 1 des Anmelde-Codes");
+    expect(signInWithOtp.mock.calls[0][0].options.emailRedirectTo).toBe(
+      `${window.location.origin}/auth/callback?whatsapp=1`,
+    );
+  });
+
+  it.each([
+    ["24f17305-df8c-4501-be4c-559aca7f42bb", "?doc=24f17305-df8c-4501-be4c-559aca7f42bb"],
+    ["https://example.org", ""],
+    ["24f17305-df8c-4501-be4c-559aca7f42bb&whatsapp=1", ""],
+  ])("returns only to a document identified by a UUID (%s)", async (doc, query) => {
+    render(<LoginForm doc={doc} />);
+    fireEvent.change(screen.getByLabelText("E-Mail-Adresse"), {
+      target: { value: "familie@example.com" },
+    });
+    fireEvent.submit(screen.getByRole("button", { name: /loslegen/i }).closest("form")!);
+    await screen.findByLabelText("Ziffer 1 des Anmelde-Codes");
+    expect(signInWithOtp.mock.calls[0][0].options.emailRedirectTo).toBe(
+      window.location.origin + "/auth/callback" + query,
+    );
+  });
+
   it("sends a code with the same-site auth callback", async () => {
     render(<LoginForm />);
 

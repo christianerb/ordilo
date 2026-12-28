@@ -1,15 +1,19 @@
 import { AdminMetricCard } from "@/components/ordilo/admin-metric-card";
-import { pilotWarnings } from "@/lib/admin/whatsapp-rollout";
+import { metaNumberStatus, pilotWarnings } from "@/lib/admin/whatsapp-rollout";
 import { voiceTimings, whatsappHealth, whatsappTimings } from "@/lib/admin/whatsapp";
 
 export async function AdminWhatsAppTab() {
-  const [stats, times, warnings, voice] = await Promise.all([whatsappHealth(), whatsappTimings(), pilotWarnings(), voiceTimings()]);
+  const [stats, times, warnings, voice, meta] = await Promise.all([whatsappHealth(), whatsappTimings(), pilotWarnings(), voiceTimings(), metaNumberStatus()]);
   const seconds = (ms: number | null) => ms === null ? "–" : (ms / 1000).toLocaleString("de-DE", { maximumFractionDigits: 2 }) + " s";
-  if (!stats) return <p role="status">Die WhatsApp-Zahlen sind gerade nicht verfügbar.</p>;
+  const status = <>
+    {meta && <p role="status">{meta}</p>}
+    {warnings?.map(warning => <p role="status" key={warning}>{warning}</p>)}
+  </>;
+  if (!stats) return <>{status}<p role="status">Die WhatsApp-Zahlen sind gerade nicht verfügbar.</p></>;
   return (
     <section className="space-y-4" aria-label="WhatsApp">
       <h2 className="text-xl font-semibold">WhatsApp · letzte 24 Stunden</h2>
-      {warnings?.map(warning => <p role="status" key={warning}>{warning}</p>)}
+      {status}
       <p className="text-sm text-muted-foreground">Aufträge nach Eingangszeit. Eine Nachricht kann mehrere Aufträge auslösen.</p>
       {(stats.overdue > 0 || stats.dead > 0) && (
         <p role="status" className="rounded-ordilo-sm border border-border bg-card p-4">

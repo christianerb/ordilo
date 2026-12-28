@@ -1,3 +1,4 @@
+import { TRANSCRIPTION_MODEL } from "@/lib/ai/models";
 import "server-only";
 import { z } from "zod";
 import { memoryCommand } from "@/lib/agent/memory";
@@ -8,7 +9,13 @@ import type { createClient } from "@/lib/supabase/admin";
 import type { Config } from "./config";
 import { downloadMedia, type VoiceNote } from "./media";
 
-const transcript = z.object({ text: z.string().trim().min(1).max(1500) });
+const transcript = z.object({
+  text: z.string().trim().min(1).max(1500),
+  logprobs: z.array(z.object({ token: z.string(), logprob: z.number() })).nullish(),
+});
+// A conservative retry signal, not a calibrated measure of word accuracy.
+// Ignore uncertain punctuation. Older responses may omit token scores.
+const retryBelow = Math.log(0.05);
 const unavailable = { error: "Ich konnte dich gerade nicht verstehen. Schick mir eine kürzere Aufnahme oder schreib mir kurz." };
 
 export type VoiceTiming = { downloadMs: number; transcriptionMs: number };
@@ -42,7 +49,9 @@ export async function transcribeNote(client: ReturnType<typeof createClient>, co
     stage = "transcription";
     const body = new FormData();
     body.append("file", new Blob([new Uint8Array(bytes)], { type: "audio/ogg" }), "voice.ogg");
-    body.append("model", "gpt-transcribe");
+    body.append("model", TRANSCRIPTION_MODEL);
+    // Let the provider detect the language, including code-switching.
+    body.append("include[]", "logprobs");
     const transcribing = Date.now();
     const response = await withUsageScope({ operation: "whatsapp_voice", userId: auth.actor }, () =>
       meteredOpenAIFetch("https://api.openai.com/v1/audio/transcriptions", {
@@ -53,13 +62,19 @@ export async function transcribeNote(client: ReturnType<typeof createClient>, co
       console.warn("whatsapp.voice_failed", { stage, status: response.status, ms: Date.now() - started });
       return { error: "Die Spracherkennung ist gerade nicht erreichbar. Schreib mir kurz oder versuch es später noch mal." };
     }
-    const { text } = transcript.parse(await response.json());
+    const { text, logprobs } = transcript.parse(await response.json());
     const transcriptionMs = Date.now() - transcribing;
     console.info("whatsapp.voice_processed", { downloadMs, transcriptionMs, ms: Date.now() - started });
     onTiming?.({ downloadMs, transcriptionMs });
+    if (logprobs?.some(({ token, logprob }) => /[\p{L}\p{N}]/u.test(token) && logprob < retryBelow)) {
+      return { error: "Bei einem Wort war ich unsicher. Ich habe nichts geändert. Sag es bitte noch einmal kurz oder schreib mir hier." };
+    }
     // Speech recognition must never silently change preferences or account state.
     const memory = memoryCommand(text);
-    if ((memory && memory.kind !== "lookup" && memory.kind !== "family" && memory.kind !== "resume" && memory.kind !== "topics") || /^(?:stopp?|ordilo\s+[\w-]{32})[.!?]?$/i.test(text)) {
+    if (memory?.kind === "privateNotes") {
+      return { error: "Ich habe nichts mit der Familie geteilt. Für eine private Notiz schreib mir „Privat: …“ als Text." };
+    }
+    if ((memory && memory.kind !== "shopping" && memory.kind !== "profiles" && memory.kind !== "lookup" && memory.kind !== "family" && memory.kind !== "resume" && memory.kind !== "topics") || /^(?:stopp?|ordilo\s+[\w-]{32})[.!?]?$/i.test(text)) {
       return { error: "Schreib mir das bitte als Text, damit ich nichts falsch verstehe." };
     }
     return { text };

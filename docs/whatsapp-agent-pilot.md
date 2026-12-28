@@ -1,11 +1,13 @@
 # Ordilo-Agent auf WhatsApp
 
-Der Pilot bleibt standardmäßig aus. Zuerst Migrationen 0106 bis 0108 nach 0105 anwenden und die neue Serverversion bereitstellen. Erst danach für die ausgewählte Testverbindung beide Servervariablen setzen.
+> Für den aktuellen Betrieb gilt die [Startanleitung](whatsapp-launch.md). Die folgenden historischen Pilotschritte beschreiben frühere Freigaben und Tests. Fehlende Agentenfilter öffnen den Zugriff.
+
+Für einen begrenzten Test alle Migrationen in Reihenfolge anwenden und die folgenden beiden Servervariablen **vor der ersten Bereitstellung** setzen. Fehlt noch eine Verbindungs-ID, zunächst mit `ORDILO_AGENT_WHATSAPP=0` bereitstellen. Erst nach der Verknüpfung die ID eintragen und den Agenten zusammen mit dem Filter neu bereitstellen.
 
 - `ORDILO_AGENT_WHATSAPP=1`
 - `ORDILO_AGENT_WHATSAPP_BINDINGS` enthält die freigegebenen Verbindungs-UUIDs, durch Kommas getrennt. Keine Telefonnummern oder Platzhalter verwenden.
 
-Zum Abschalten den ersten Schalter entfernen und die Serverversion neu bereitstellen. Bestehende signierte Vorschläge behalten ihre normale Laufzeit. MCP und App verwenden weiterhin ihre bisherigen Dialoge.
+Zum Abschalten den ersten Schalter auf `0` setzen und die Serverversion neu bereitstellen. Bestehende signierte Vorschläge behalten ihre normale Laufzeit. MCP und App verwenden weiterhin ihre bisherigen Dialoge.
 
 ## Abnahme
 
@@ -59,14 +61,16 @@ Die Gesprächsschleife läuft bis zu vier Modellschritte mit einem Abbruchsignal
 
 Die Websuche bekommt nur geprüfte Stichwörter aus der aktuellen Nachricht und einem kleinen öffentlichen Wortschatz. Der Filter für private Angaben kann freie Texte nie vollständig erkennen. Nach Webinhalten sind weitere private Lesezugriffe und Übergaben für Änderungen im selben Durchlauf blockiert. Die direkte Ferienquelle bleibt für Kalendervorschläge maßgeblich.
 
+Wählt das Modell ein umformuliertes Stichwort, kann es die Auswahl einmal mit Wörtern aus der aktuellen Frage korrigieren. Dafür kann ein weiterer Modellschritt innerhalb des bestehenden Limits anfallen. Die Websuche erhält erst die vollständig geprüfte Auswahl. Gesperrte Namen und private Angaben bleiben geschützt. Fehlen bei mehreren Teilfragen öffentliche Stichwörter, fragt Ordilo nur einmal nach. Bereits beantwortete Punkte behalten ihre Nummern.
+
 ### Abnahme in einer isolierten Umgebung
 
 1. „Wir müssen langsam die Herbstferien planen.“ Bei bekannter Stadt und Kalenderfreigabe Zeitraum, Quelle und belegte Tage prüfen. „Trag die bitte ein“ muss erneut nachschlagen und vor dem Schreiben eine Bestätigung verlangen.
-2. PDF bestätigen und vor Abschluss der Analyse auf die Ablagebestätigung antworten. Ohne erneute Frage muss nach der Analyse die belegte Antwort folgen. Kein Versand bei entzogenem Dateizugriff.
+2. PDF senden und vor Abschluss der Analyse auf die Ablagebestätigung antworten. Ohne erneute Frage muss nach der Analyse die belegte Antwort folgen. Kein Versand bei entzogenem Dateizugriff.
 3. „Erinnere mich in einer Stunde an Koffer packen.“ Datum und Uhrzeit prüfen und per Button bestätigen. Die Vorschau gilt höchstens 15 Minuten. Der Auftrag gilt für die nächsten 23 Stunden. Ab Migration 0113 startet der Versand in den letzten 30 Sekunden vor dem Ziel. Alle zehn Sekunden prüft der Scheduler die Warteschlange. Nach der Zielzeit wird kein neuer Versand gestartet. Die Zustellung auf dem Gerät hängt von Meta und dem Netz ab. Für zeitkritische Alarme ungeeignet.
 4. „Schau mal nach Familienhotels auf Mallorca.“ Aktuelle Quellen überprüfen. Bei fehlender Webfreigabe darf Ordilo keine Livepreise erfinden.
 
-Dateien werden minütlich geprüft. Erinnerungen müssen mehr als 30 Sekunden vorher bestätigt werden. Der Scheduler ruft für wartende Erinnerungen den geschützten Endpunkt `/api/whatsapp/reminders` auf. Das ursprüngliche 24-Stunden-Fenster verlängert sich dadurch nicht. Zum Abschalten `ORDILO_AGENT_LOOP` entfernen und neu bereitstellen. Bereits bestätigte normale Aufgaben- und Kalenderaktionen bleiben erhalten.
+Dateien werden minütlich geprüft. Erinnerungen müssen mehr als 30 Sekunden vorher bestätigt werden. Der Scheduler ruft für wartende Erinnerungen den geschützten Endpunkt `/api/whatsapp/reminders` auf. Das ursprüngliche 24-Stunden-Fenster verlängert sich dadurch nicht. Zum Abschalten `ORDILO_AGENT_LOOP=0` setzen und neu bereitstellen. Bereits bestätigte normale Aufgaben- und Kalenderaktionen bleiben erhalten.
 
 Die Tests `supabase/tests/whatsapp_documents.sql` und `supabase/tests/whatsapp_reminders.sql` brauchen eine isolierte, vollständig migrierte Datenbank. Der signierte lokale Test nutzt `ORDILO_WA_LOCAL=1` und simuliert externe Dienste. Der separate Test mit `ORDILO_BROWSER_LOCAL=1` benötigt lokal installiertes Chrome und verwendet Loopback und lokal simulierte HTML- und JavaScript-Antworten.
 
@@ -76,7 +80,7 @@ Mit Vercel-Projektidentität prüft `ORDILO_SANDBOX_TEST=1 npx vitest run src/li
 
 Im Gesprächspiloten mit Leserecht für Aufgaben, gültiger Verbindung und KI-Einwilligung werden direkt aufgenommene WhatsApp-Sprachnachrichten als Fragen oder Aufträge behandelt. Die Aufnahme muss als Sprachnachricht gekennzeichnet sein und Ogg Opus enthalten. Höchstens 4 MB, zwei Minuten und 1.500 Zeichen nach der Transkription. Das gemeinsame Familienlimit liegt bei 50 Sprachversuchen am Tag. Meta-Metadaten, Hash, Größe, Stream und Berechtigung werden geprüft. Die Aufnahme geht zur Transkription an OpenAI und wird in Ordilo nicht als Datei abgelegt. Für das Transkript gelten die normalen Regeln des Textdialogs einschließlich verschlüsseltem Kontext. Für Notizen, Einstellungen oder Trennung bitte Text verwenden. Änderungen an Aufgaben, Erinnerungen und Termine brauchen weiterhin den passenden Button.
 
-„Suche in meinen Dateien nach Elternabend“ findet die neueste passende, freigegebene Textstelle aus bis zu 50 eigenen WhatsApp-Ablagen der letzten 24 Stunden. Der Treffer lässt sich direkt beantworten. Es gilt dieselbe Filterung wie bei Dokumentfragen. Ein kurzer Ausschnitt kann Treffer übersehen. Geschützte Dokumente und manuell korrigierte Inhalte bleiben gesperrt. Die dauerhafte Suche im Familienbuch setzt die Archivbestätigung in Ordilo voraus.
+Ab Migration 0136 durchsucht „Suche in meinen Dateien nach Elternabend“ die eigenen weiterhin freigegebenen WhatsApp-Ablagen dieser Verbindung ohne Altersgrenze. Ein Treffer lässt sich direkt beantworten. Nach der wörtlichen Suche hilft bei Bedarf die semantische Suche. Die App und „Suche im Archiv nach Schulveranstaltung“ nutzen das Familienarchiv. Ohne KI-Einwilligung oder aktuelle Lesefreigabe gibt es keinen Zugriff. Zugangsdaten sind gesperrt. Eigene Dateien mit Korrekturen bleiben von der persönlichen Suche ausgenommen. Alte Uploads lassen sich einer Verbindung rückwirkend nur zuordnen, solange der Versandbeleg noch vorliegt. Bereits archivierte Dokumente bleiben über die Familiensuche auffindbar.
 
 Unter `/admin?tab=whatsapp` sehen verifizierte Admins Zähler für das zurückliegende Tagesfenster. `whatsapp.job_processed` erfasst die Dauer eines Bearbeitungsschritts einschließlich Wiederholungen, keine Zustellbestätigung. Bei `whatsapp.voice_failed` nur die Verarbeitungsphase, die Dauer und bei einer Fehlerantwort der Spracherkennung den numerischen HTTP-Status erfassen. Keine Audioinhalte, Transkripte oder Suchbegriffe protokollieren.
 

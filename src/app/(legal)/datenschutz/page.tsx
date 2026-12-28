@@ -220,6 +220,74 @@ export default function DatenschutzPage() {
         </p>
       </Section>
 
+      <Section title="5a. Wenn du WhatsApp verbindest">
+        <p>
+          WhatsApp ist freiwillig. Schon wenn du die erste Nachricht schickst, verarbeitet
+          WhatsApp (Meta) deine Nummer, die Nachricht und Angaben zum Versand.
+          Ordilo nutzt die WhatsApp Cloud API, um deine Nummer zuzuordnen,
+          Nachrichten zu empfangen und dir zu antworten. Für WhatsApp selbst
+          gelten die <a className="text-primary underline" href="https://www.whatsapp.com/legal/privacy-policy-eea">Datenschutzhinweise von WhatsApp</a>.
+        </p>
+        <p>
+          Mias Woche kannst du ohne Konto im Chat durchspielen. Die Antworten sind
+          vorgegeben. Deine Auswahl wird dabei nicht ins Familiengedächtnis
+          übernommen. Schick persönliche Angaben erst nach der Verbindung.
+        </p>
+        <p>
+          Mit der Lesefreigabe kann Ordilo euch Aufgaben im Chat zeigen. Mit
+          deiner KI-Einwilligung kann Ordilo auch Familienprofile, Kalender
+          und bestätigte Dokumente für Antworten nutzen. Dabei können Inhalte
+          aus eurer Familie in WhatsApp erscheinen. Fragen, passende Auszüge
+          und Sprachnachrichten können an OpenAI gehen. Wenn du mit diesen Freigaben ein
+          unterstütztes Foto oder PDF schickst, speichert Ordilo es automatisch
+          für eure Familie. Datalab kann den Text erkennen. Ordilo nutzt ihn für
+          die Suche, bis ihr die Datei in Ordilo löscht. Wenn du „Privat:“ oder
+          „Nicht speichern“ als Bildunterschrift schreibst, lädt Ordilo die Datei
+          nicht herunter. WhatsApp erhält deine Nachricht trotzdem. Damit du
+          später die Originalnachricht zitieren kannst, speichert Ordilo einen
+          geschützten Prüfwert zur Datei. Die Zuordnung zum Chat endet bei Widerruf.
+        </p>
+        <p>
+          Ordilo kann sich Angaben aus Text und Sprache automatisch für eure
+          Familie merken. Persönliche Textnotizen mit „Privat:“ bleiben auf
+          diese Verbindung beschränkt. Schick keine Passwörter oder vertraulichen
+          Zugangsdaten. Wenn du Briefings oder Hinweise einschaltest, kann
+          Ordilo dir auch von sich aus schreiben.
+        </p>
+        <p>
+          Für private Aufträge und Notizen nutzt Ordilo einen verschlüsselten
+          Speicher je Verbindung. Der Aktionsverlauf enthält für bis zu 90 Tage
+          die Art und den Zeitpunkt ausgewählter Rückmeldungen. Du kannst ihn
+          mit „Aktionsverlauf löschen“ leeren. Bei einer Webwache speichert
+          Ordilo die Adresse einer öffentlichen Seite, den Suchbegriff, Prüfzeiten
+          und einen Vergleichswert verschlüsselt für bis zu 90 Tage. „Webwache
+          aus“ beendet die Beobachtung.
+        </p>
+        <p>
+          Wenn du ein persönliches Google- oder Microsoft-Konto gesondert verbindest,
+          speichert Ordilo die Zugangsberechtigung verschlüsselt. Bei einer Abfrage
+          liest Ordilo Betreff und Empfangszeit ungelesener E-Mails oder Titel und
+          Zeiten von Kalendereinträgen. Wenn du auf dem iPhone einen Kalender auswählst,
+          überträgt die App beim Öffnen Titel und Zeiten für den aktuellen Tag und
+          die kommende Woche. Ordilo speichert diese Kopie verschlüsselt und entfernt
+          sie nach fünf Tagen ohne Aktualisierung beim nächsten Bereinigungslauf.
+          Die Antworten bleiben im persönlichen Chat. Du kannst die Quellen in
+          den Einstellungen trennen.
+        </p>
+        <p>
+          Bei einer angeforderten Sprachantwort kann Ordilo den Antworttext zur
+          Spracherzeugung an OpenAI und die Audiodatei an WhatsApp senden.
+          Wetter und Fahrzeit verwenden, sofern aktiviert, öffentliche
+          Stadtkoordinaten für Open-Meteo und den Routenplaner.
+        </p>
+        <p>
+          Mit „Stopp“ im Chat oder „Trennen“ in den Einstellungen beendest du
+          die Verbindung. Bereits gesendete Nachrichten bleiben in WhatsApp.
+          Geteilte Familieninfos, gespeicherte Dokumente, Aufgaben und Termine
+          bleiben in Ordilo, bis ihr sie dort löscht.
+        </p>
+      </Section>
+
       <Section title="6. Deine Einwilligung zur KI-Verarbeitung">
         <p>
           Bevor Ordilo Inhalte zum ersten Mal an OpenAI oder Datalab
@@ -323,7 +391,7 @@ export default function DatenschutzPage() {
       </Section>
 
       <p className="text-xs text-muted-foreground">
-        Stand: Oktober 2026
+        Stand: Dezember 2026
       </p>
     </article>
   );

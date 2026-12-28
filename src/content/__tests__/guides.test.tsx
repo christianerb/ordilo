@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { guides } from "../guides";
+import { getGuide, guides, magazineFeatures } from "../guides";
 import sitemap from "@/app/sitemap";
 import GuidePage, { generateMetadata } from "@/app/ratgeber/[slug]/page";
 import { APP_STORE_URL, serializeJsonLd, SITE_URL } from "@/lib/marketing";
@@ -82,4 +82,32 @@ describe("public guide publication", () => {
     expect(serialized).not.toContain("<");
     expect(JSON.parse(serialized)).toEqual(input);
   });
+});
+
+it("keeps the illustrated magazine features sourced", () => {
+  expect(magazineFeatures).toHaveLength(7);
+  for (const article of magazineFeatures) {
+    expect(article.sources.length).toBeGreaterThan(0);
+  }
+});
+
+it("resolves links to guide sections and tools from every article", () => {
+  for (const article of guides) {
+    for (const { body } of article.sections) {
+      for (const [link, slug, anchor] of body.matchAll(
+        /\]\(\/ratgeber\/([\w-]+)(?:#([\w-]+))?\)/g,
+      )) {
+        const context = article.slug + " → " + link;
+        const target = getGuide(slug);
+        expect(target, context).toBeDefined();
+        if (anchor === "helfer") {
+          expect(target?.helper, context).toBeDefined();
+        } else if (anchor) {
+          expect(target?.sections.some(({ id }) => id === anchor), context).toBe(
+            true,
+          );
+        }
+      }
+    }
+  }
 });

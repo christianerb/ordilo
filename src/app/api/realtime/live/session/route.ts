@@ -1,3 +1,4 @@
+import { conversationLanguage, openConversation } from "@/lib/ai/dialogue";
 import { createHash } from "node:crypto";
 import * as Sentry from "@sentry/nextjs";
 import { after } from "next/server";
@@ -168,7 +169,7 @@ async function handleLiveSession(request: Request): Promise<Response> {
             // tool execution stay in the Ordilo chat backend.
             instructions:
               "Du bist Ordilo, ein ruhiger, warmer Sprachassistent für Familien. " +
-              "Sprich auf Deutsch, klar und in entspanntem Tempo. " +
+              conversationLanguage + "\n" + openConversation + "\nSprich klar und in entspanntem Tempo. " +
               "Wenn jemand frustriert klingt, bestätige das kurz und konzentriere dich auf den nächsten hilfreichen Schritt.\n\n" +
               "Betone den entscheidenden Teil der Antwort und lass danach kurz Luft. Bei einer Korrektur wechsel sofort zur neuen Frage. " +
               "Bei einem kleinen Erfolg darfst du dich kurz mitfreuen. Humor nur, wenn die Person selbst spielerisch ist. Keine Witze bei Sorgen, Gesundheit, Geld oder Fristen.\n" +

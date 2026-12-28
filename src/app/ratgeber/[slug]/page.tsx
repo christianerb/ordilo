@@ -1,3 +1,9 @@
+import { Download, ArrowDown } from "lucide-react";
+import { helpers } from "@/content/helpers";
+import { printables } from "@/content/printables";
+import { GuideHelper } from "@/components/ordilo/marketing/guide-helper";
+import Image from "next/image";
+import { covers } from "@/content/magazine";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -52,6 +58,7 @@ export default async function GuidePage({ params }: Props) {
   const guide = getGuide((await params).slug);
   if (!guide) notFound();
   const url = `${SITE_URL}/ratgeber/${guide.slug}`;
+  const printable = printables.find((item) => item.guide === guide.slug);
   const data = {
     "@context": "https://schema.org",
     "@graph": [
@@ -71,6 +78,16 @@ export default async function GuidePage({ params }: Props) {
         mentions: { "@id": softwareApplication["@id"] },
         isPartOf: { "@id": `${SITE_URL}/ratgeber#collection` },
         articleSection: guide.topic,
+        ...(printable && {
+          hasPart: {
+            "@type": "DigitalDocument",
+            name: printable.name,
+            description: printable.description,
+            encodingFormat: "application/pdf",
+            url: SITE_URL + printable.href,
+            inLanguage: "de-DE",
+          },
+        }),
         abstract: guide.answer,
         mainEntityOfPage: url,
         image: guideImageUrl(guide.slug),
@@ -101,7 +118,7 @@ export default async function GuidePage({ params }: Props) {
       />
       <nav
         aria-label="Brotkrumennavigation"
-        className="mb-8 text-sm text-muted-foreground"
+        className="my-6 text-sm text-muted-foreground"
       >
         <Link className="focus-ring underline underline-offset-4" href="/">
           Ordilo
@@ -114,11 +131,25 @@ export default async function GuidePage({ params }: Props) {
           Ratgeber
         </Link>
       </nav>
-      <article className="mx-auto max-w-3xl [overflow-wrap:anywhere]">
+      <article className="journal-article mx-auto max-w-3xl [overflow-wrap:anywhere]">
+        {covers[guide.slug] && (
+          <Image
+            src={`/ordilo-${covers[guide.slug]}.webp`}
+            width={188}
+            height={188}
+            alt=""
+            className="mb-4 w-28 mix-blend-multiply sm:float-right sm:ml-7 sm:w-44"
+          />
+        )}
         <p className="text-sm font-medium text-primary">{guide.topic}</p>
-        <h1 className="mt-3 text-4xl font-semibold leading-tight tracking-tight sm:text-5xl">
+        <h1 className="family-display mt-3 text-4xl sm:text-5xl">
           {guide.title}
         </h1>
+        {guide.helper && (
+          <a className="journal-button mt-5 print:hidden" href="#helfer">
+            {helpers[guide.helper]} <ArrowDown size={18} aria-hidden="true" />
+          </a>
+        )}
         <p className="mt-5 text-sm leading-relaxed text-muted-foreground">
           Von{" "}
           <Link className="underline underline-offset-4" href="/impressum">
@@ -136,9 +167,40 @@ export default async function GuidePage({ params }: Props) {
             }).format(new Date(guide.updated))}
           </time>
         </p>
-        <p className="mt-8 rounded-ordilo-md bg-muted p-5 text-lg leading-relaxed">
+        <p className="clear-both mt-8 border-l-2 border-[#427c68] pl-5 text-lg leading-relaxed">
           {guide.answer}
         </p>
+        {printable && (
+          <aside
+            aria-label="PDF zum Ausdrucken"
+            className="journal-download print:hidden"
+          >
+            <div>
+              <Image
+                alt=""
+                src={printable.href.replace(".pdf", ".webp")}
+                width={600}
+                height={848}
+                unoptimized
+              />
+            </div>
+            <div>
+              <h2 className="family-display text-3xl">{printable.name}</h2>
+              <p className="mt-2 leading-relaxed">{printable.description}</p>
+              <a
+                href={printable.href}
+                download
+                className="focus-ring mt-4 inline-flex items-center gap-2 font-semibold underline underline-offset-4"
+              >
+                <Download size={18} aria-hidden="true" /> PDF herunterladen ·{" "}
+                {printable.pages === 1
+                  ? "1 Seite"
+                  : `${printable.pages} Seiten`}
+              </a>
+            </div>
+          </aside>
+        )}
+        {guide.helper && <GuideHelper key={guide.slug} kind={guide.helper} />}
         <nav
           aria-label="In diesem Ratgeber"
           className="my-9 rounded-ordilo-md bg-muted p-6"
@@ -172,7 +234,7 @@ export default async function GuidePage({ params }: Props) {
                 components={{
                   table: ({ children }) => (
                     <div className="overflow-x-auto rounded-ordilo-sm border border-border">
-                      <table className="w-full min-w-[32rem] text-left text-sm [&_td]:border-t [&_td]:border-border [&_td]:p-3 [&_th]:bg-muted [&_th]:p-3">
+                      <table className="w-full text-left text-sm has-[thead_th:nth-child(4)]:min-w-[32rem] max-sm:[&_:is(th,td)]:p-2 [&_td]:border-t [&_td]:border-border [&_td]:p-3 [&_th]:bg-muted [&_th]:p-3">
                         {children}
                       </table>
                     </div>
@@ -206,6 +268,7 @@ export default async function GuidePage({ params }: Props) {
               </li>
             ))}
           </ul>
+
           <p className="mt-5 text-sm text-muted-foreground">
             Fragen oder eine Korrektur?{" "}
             <a

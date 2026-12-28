@@ -1,4 +1,5 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { NativeWeek } from "@/src/components/native-week";
 import { useSession } from "@/src/lib/session";
 import { relatedLetters, type LetterLink } from "@/src/lib/letter-plan";
 import { packingQuestion } from "@/src/lib/heute";
@@ -7,6 +8,7 @@ import { loadTaskHandoffs, acceptTaskHandoff, taskHandoffLabel, type TaskAccepta
 import {
   AlertCircle,
   ArrowRight,
+  ShoppingBasket,
   CalendarDays,
   Check,
   Clock3,
@@ -172,10 +174,11 @@ const taskTitleColorTransitionDone: AnimatedStyle<TextStyle> = {
  * groups by day. Both show the same entries — Aufgaben und Termine —
  * so neither view can hide a whole class of thing from the other.
  */
-type PlanViewId = "list" | "calendar";
+type PlanViewId = "list" | "calendar" | "week";
 
 /** Deep links keep working: ?tab=tasks is the old name for the list. */
 function parsePlanTab(value: string | undefined): PlanViewId | null {
+  if (value === "week" || value === "woche") return "week";
   if (value === "calendar") return "calendar";
   if (value === "list" || value === "tasks") return "list";
   return null;
@@ -1126,11 +1129,29 @@ export default function PlanScreen() {
       },
       selected: view === "calendar",
     },
+    {
+      icon: ShoppingBasket,
+      label: "Woche",
+      onPress: () => {
+        if (view === "week") return;
+        select();
+        setView("week");
+      },
+      selected: view === "week",
+    },
   ] as const;
 
   return (
     <Screen>
-      {view === "calendar" ? (
+      {view === "week" ? (
+        <ScrollView keyboardShouldPersistTaps="handled">
+          <PlanHeader onCreate={openCreateMenu} subtitle="Essen, Termine und Einkauf für euch alle" />
+          <SegmentedControl items={tabItems} style={styles.viewTabs} />
+          {family && session ? (
+            <NativeWeek key={family.id + session.user.id} family={family.id} actor={session.user.id} />
+          ) : <Text>Wähle zuerst deine Familie.</Text>}
+        </ScrollView>
+      ) : view === "calendar" ? (
         <CalendarView
           accepted={accepted}
           activeMonth={activeMonth}

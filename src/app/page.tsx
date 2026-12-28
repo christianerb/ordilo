@@ -3,8 +3,8 @@ import { LandingPage } from "./landing-page";
 import { publicMetadata } from "@/lib/marketing";
 
 export const metadata: Metadata = publicMetadata(
-  "Dokumenten-App für Familien: scannen & fragen | Ordilo",
-  "Briefe scannen, Dokumente gemeinsam ablegen und Antworten mit Fundstelle finden. Für iPhone und Web: Scannen und Fragen kostenlos, Live-Gespräch optional.",
+  "Ordilo – Eure Familienhilfe in WhatsApp",
+  "Weniger Mental Load im Familienalltag. Ordilo merkt sich in WhatsApp eure Pläne, erinnert an Aufgaben und sucht im Internet nach Ideen fürs Wochenende.",
   "/",
 );
 

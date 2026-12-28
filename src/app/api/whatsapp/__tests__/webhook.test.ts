@@ -21,6 +21,8 @@ beforeEach(() => {
     APP_SECRET: secret, VERIFY_TOKEN: secret, ACCESS_TOKEN: secret, DATA_KEY: secret,
     NUMBER: number, PHONE_NUMBER_ID: "123", GRAPH_VERSION: "v23.0",
   })) vi.stubEnv("WHATSAPP_" + key, value);
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP", "0");
+  vi.stubEnv("ORDILO_AGENT_LEARNING_BINDING", "0");
   rpc.mockResolvedValue({ data: true });
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
@@ -61,6 +63,33 @@ it("pairs using only the code digest and rejects a different browser origin", as
   await webhook(text);
   expect(rpc.mock.calls[1][1].code_digest).toBe(rpc.mock.calls[0][1].code_digest);
   expect(JSON.stringify(rpc.mock.calls)).not.toContain(text.slice(7));
+});
+
+it.each([true, false])("dispatches planned children but never replays their joined parent, child=%s", async child => {
+  const config = whatsappConfig()!;
+  const mod = await import("@/lib/whatsapp/dialog");
+  const plan = vi.spyOn(mod, "dialog").mockResolvedValue(null);
+  const auth = { actor: id, family: id, scopes: ["tasks.read", "tasks.propose"] };
+  const part = { action: "create", title: "Llamar", match: null, due: null, clearDue: false, from: null, through: null };
+  const joined = { command: "text", text: "Llamar\ny escribir", to: number, fragmentCount: 2, ...(child && { part }) };
+  const event = digest(config, "part", "joined:0");
+  const queue = [{ id: 1, subject: digest(config, "sender", number), binding: id, lease: id,
+    event_key: event, received_at: new Date().toISOString(), phase: "inbox", attempts: child ? 1 : 2,
+    payload: seal(config, "inbox:" + event, joined) }];
+  rpc.mockImplementation(name => {
+    if (name === "wa_claim_job") return { data: queue.shift() };
+    if (name === "wa_authority") return { data: auth };
+    return { data: true };
+  });
+  try {
+    await drainWhatsApp({ rpc } as never);
+    expect(plan).toHaveBeenCalledTimes(child ? 1 : 0);
+    if (child) expect(plan.mock.calls[0][4]).toMatchObject({ fragmentCount: 2, part });
+    else expect(rpc.mock.calls.some(([k, a]) => k === "wa_finish" && a.outcome === "outbox")).toBe(true);
+    expect(rpc.mock.calls.map(([k]) => k)).not.toContain("wa_reserve");
+  } finally {
+    plan.mockRestore();
+  }
 });
 
 it.each([true, false])("checks authority again immediately before sending, valid=%s", async allowed => {
@@ -248,4 +277,132 @@ it("wakes the sender immediately after checkpointing a delayed confirmation", as
   expect(rpc.mock.calls.map(([name]) => name).slice(-4)).toEqual([
     "wa_finish", "wa_release_reminders", "wa_claim_reminder", "wa_claim_job",
   ]);
+});
+
+it.each([
+  ["unchanged shared content with a separate context revision", "shared", true],
+  ["changed content despite unchanged context", "changed", false],
+  ["missing shared revision", "missing", false],
+  ["first turn initialized by this exact learning job", "initial", true],
+  ["different initial ciphertext", "other", false],
+  ["manual reset after initialization", "reset", false],
+] as const)("checks the correct memory snapshot for %s", async (_, scenario, allowed) => {
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP", "1");
+  const config = whatsappConfig()!;
+  const send = vi.fn().mockResolvedValue(Response.json({ messages: [{ id: "sent" }] }));
+  vi.stubGlobal("fetch", send);
+  const old = crypto.randomUUID();
+  const first = ["initial", "other", "reset"].includes(scenario);
+  const row = {
+    revision: id, context_revision: scenario === "reset" ? old : null,
+    sealed: scenario === "other" ? "unrelated" : "initial",
+    family_revision: scenario === "missing" ? undefined : id,
+    family_context_revision: old,
+  };
+  const expected = first
+    ? { initialMemoryDigest: digest(config, "initial-memory", "initial") }
+    : { memoryRevision: id, familyMemoryRevision: scenario === "changed" ? old : id };
+  rpc.mockResolvedValueOnce({ data: {
+    id: 1, subject: digest(config, "sender", number), binding: id, event_key: "e", lease: id,
+    received_at: new Date().toISOString(), phase: "outbox",
+    payload: seal(config, "outbox:e", { to: number, text: secret, private: true, conversational: true, ...expected }),
+  } }).mockResolvedValueOnce({ data: { actor: id, family: id, scopes: ["tasks.read"] } })
+    .mockResolvedValueOnce({ data: row }).mockResolvedValueOnce({ data: true }).mockResolvedValueOnce({ data: null });
+  const log = vi.spyOn(console, "info").mockImplementation(() => {});
+  try {
+    await drainWhatsApp({ rpc } as never);
+    expect(send).toHaveBeenCalledTimes(allowed ? 1 : 0);
+    expect(rpc.mock.calls[3][1].outcome).toBe(allowed ? "sent" : "dead");
+    if (!allowed) expect(log).toHaveBeenCalledWith("whatsapp.reply_dropped", {
+      reason: first ? "personal_revision" : "family_revision", phase: "outbox",
+    });
+    expect(JSON.stringify(log.mock.calls)).not.toContain(secret);
+    expect(JSON.stringify(log.mock.calls)).not.toContain(number);
+  } finally { log.mockRestore(); }
+});
+
+it("checks for waiting questions immediately after completing learning", async () => {
+  const learning = await import("@/lib/whatsapp/learning");
+  const learn = vi.spyOn(learning, "runLearning").mockResolvedValueOnce(true).mockResolvedValue(undefined);
+  try {
+    rpc.mockResolvedValue({ data: null });
+    await drainWhatsApp({ rpc } as never);
+    expect(rpc.mock.calls.map(([name]) => name)).toEqual(["wa_claim_job", "wa_claim_job"]);
+  } finally { learn.mockRestore(); }
+});
+
+it.each([null,id])("isolates Mia's week from real family data, binding=%s",async binding=>{
+  const {greeting}=await import("@/lib/whatsapp/week");
+  const config=whatsappConfig()!;
+  const send=vi.fn().mockResolvedValue(Response.json({messages:[{id:"sent"}]}));
+  vi.stubGlobal("fetch",send);
+  const common={id:1,subject:digest(config,"sender",number),binding,event_key:"e",lease:id,received_at:new Date().toISOString()};
+  const queue=[{...common,phase:"inbox",payload:seal(config,"inbox:e",{command:"text",text:greeting,to:number})}];
+  rpc.mockImplementation((name,args)=>{
+    if(name==="wa_claim_job")return {data:queue.shift()};
+    if(name==="wa_authority")return {data:binding?{actor:id,family:id,scopes:["tasks.read"]}:null};
+    if(args.outcome==="outbox")queue.push({...common,phase:"outbox",payload:args.content});
+    return {data:true};
+  });
+  await drainWhatsApp({rpc} as never);
+  expect(send).toHaveBeenCalledOnce();
+  expect(JSON.parse(send.mock.calls[0][1].body).interactive.body.text).toContain("Mia und ihre Familie");
+  expect(rpc.mock.calls.map(([name])=>name)).not.toContain("wa_memory_read");
+});
+
+it("only advances a matching partner ticket through signed delivery callbacks", async () => {
+  const config = whatsappConfig()!;
+  const ticket = "d".repeat(64);
+  async function send(status: string, phoneId = config.phoneId, valid = true) {
+    const body = JSON.stringify({ object: "whatsapp_business_account", entry: [{ changes: [{
+      field: "messages", value: { messaging_product: "whatsapp", metadata: { phone_number_id: phoneId },
+        statuses: [{ status, recipient_id: number, id: "wamid.example", biz_opaque_callback_data: ticket }] },
+    }] }] });
+    const signature = createHmac("sha256", secret).update(valid ? body : body + " ").digest("hex");
+    return POST(new Request(origin, { method: "POST", body, headers: { "x-hub-signature-256": "sha256=" + signature } }));
+  }
+  expect((await send("delivered", "123", false)).status).toBe(403);
+  await send("delivered", "wrong");
+  await send("sent");
+  expect(rpc).not.toHaveBeenCalled();
+  await send("delivered");
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("wa_partner_receipt", {
+    ticket_key: ticket, recipient: digest(config, "sender", number), sent: digest(config, "sent", "wamid.example"), delivered: true,
+  });
+  await send("failed");
+  expect(rpc.mock.calls.at(-1)?.[1].delivered).toBe(false);
+  expect(after).not.toHaveBeenCalled();
+});
+
+it.each([200, 429])("measures acceptance independently of receipt status %i without identifiers", async status => {
+  const config = whatsappConfig()!;
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP", "1");
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", id);
+  vi.stubEnv("ORDILO_AGENT_LOOP", "1");
+  vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", number);
+  const event = digest(config, "inbound", "incoming-id");
+  const common = { id: 1, subject: digest(config, "sender", number), binding: id, event_key: event,
+    lease: id, received_at: new Date(Date.now() - 150000).toISOString(), queued_at: new Date(Date.now() - 1500).toISOString(), attempts: 1 };
+  const jobs = [{ ...common, phase: "inbox", payload: seal(config, "inbox:" + event, {
+    command: "text", text: "Hilfe", to: number, messageId: "incoming-id",
+  }) }];
+  rpc.mockImplementation((name, args) => {
+    if (name === "wa_claim_job") return { data: jobs.shift() };
+    if (name === "wa_authority") return { data: { actor: id, family: id, scopes: ["tasks.read"] } };
+    if (args.outcome === "outbox") jobs.push({ ...common, phase: "outbox", payload: args.content });
+    return { data: name === "wa_finish" ? true : null };
+  });
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json({}, { status }))
+    .mockResolvedValueOnce(Response.json({ messages: [{ id: "sent-id" }] })));
+  const log = vi.spyOn(console, "info").mockImplementation(() => {});
+  try {
+    await drainWhatsApp({ rpc } as never);
+    expect(log).toHaveBeenCalledWith("whatsapp.ack", { status, queueToAckMs: status === 200 ? expect.any(Number) : undefined });
+    expect(log).toHaveBeenCalledWith("whatsapp.accepted", { queueToReplyMs: expect.any(Number), attempt: 1 });
+    const sample = log.mock.calls.find(([name]) => name === "whatsapp.accepted")?.[1];
+    expect(sample.queueToReplyMs).toBeGreaterThanOrEqual(1500);
+    expect(sample.queueToReplyMs).toBeLessThan(60000);
+    for (const value of [id, number, event, "incoming-id", "sent-id", "Hilfe"])
+      expect(JSON.stringify(log.mock.calls)).not.toContain(value);
+  } finally { log.mockRestore(); }
 });

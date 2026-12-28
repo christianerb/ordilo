@@ -1,0 +1,35 @@
+# Ein Jahr Familiengedächtnis
+
+## Was Familien jetzt ausprobieren können
+
+- Erzähl Ordilo in WhatsApp, was jemand nicht mag. Frag später „Was könnten wir heute kochen?“. Bei Vorschlägen priorisiert Ordilo passende Vorlieben und Abneigungen. Die Empfehlungen kommen von einem Modell. Einen zuverlässigen Allergiecheck leistet das nicht.
+- Frag nach einer fast abgelaufenen Routine. Ab Tag 76 kann Ordilo bei einer eindeutigen Antwort eine Rückfrage ergänzen. Sind „Mitdenken an“ und das Morgenbriefing aktiviert, kann die Frage an Tag 80 auch im Briefing erscheinen. „Bestätige Routine für Tilda: freitags um 14 Uhr zum Fechten“ verlängert nur die noch gültige, exakt passende Angabe. Ohne Bestätigung läuft sie an Tag 90 aus.
+- Beschreibe, wozu du etwas brauchst. Die Suche kombiniert lokale Wortvergleiche und gängige Synonyme. Bei Fragen in größeren Beständen kann das Modell weitere Suchbegriffe aus der Frage ableiten. Es erhält für diesen Schritt keine Liste der Notizen. Für die Antwort können ausgewählte gemeinsame Angaben ins Modell gelangen.
+- „Privat: Geschenk im Schrank“ speichert eine Notiz für die eigene WhatsApp-Verbindung. „Meine privaten Notizen“ liest sie, „Vergiss privat: Geschenk im Schrank“ löscht sie. „Vergiss alle privaten Notizen“ entfernt die private Liste. Das gilt für direkt geschriebene Textbefehle in WhatsApp. Die private Liste hat bis zu 20 Einträge und teilt sich die bisherige verschlüsselte Größenbegrenzung mit persönlichen Einstellungen. Sie erscheint weder in der Familienansicht noch als Modellkontext. Die Nachrichten bleiben im WhatsApp-Chat sichtbar. Bei geteilter Nutzung desselben WhatsApp-Kontos besteht keine Trennung. Ohne Privatmarker können geeignete Angaben in den gemeinsamen Speicher gelangen. Bereits geteilte Angaben werden nicht rückwirkend umsortiert.
+
+## Testaufbau
+
+Eine synthetische Familie mit vier Profilen startet mit leerem Gedächtnis. Die simulierten Monate zählen 365 Tage. Der Test verschiebt die Zeitstempel im verschlüsselten Datensatz und den Verbrauchstag dieser Testfamilie in einer isolierten Datenbank. Die echte Uhr und die produktiven Limits bleiben unverändert. Vor Rückfragen entfernt der Test den kurzen Chatkontext. Die Zustellung an WhatsApp wird simuliert.
+
+Der Katalog enthält 192 Gegenstände mit festen Ablageorten. Dazu kommen Vorlieben, Schule, Hobbys, Routinen, Freundschaften und Korrekturen. Die meisten Ortsangaben nutzen fünf wiederkehrende Satzformen. Pro Monat durchlaufen 15 unabhängige Aussagen direkt die Haushaltsklassifikation. Der Test wendet die geprüften Vorschläge lokal an und schreibt den verschlüsselten Bestand zurück. Eine weitere Ortsangabe pro Monat sowie alle persönlichen Aussagen, Korrekturen und Fragen durchlaufen den signierten Webhook und den Worker. Private Befehle dürfen kein Modell aufrufen. Der Test prüft die tatsächliche Speicherung der Ortsangaben, ausgewählte persönliche Werte, die Antworten, den Endbestand und unerwünschte Aufgaben. Am Ende führen Fehlbewertungen oder verlorene Gegenstände zu einem fehlgeschlagenen Test.
+
+## Messungen
+
+1. Im ersten Durchlauf wurden alle 192 Ablageorte einzeln mit dem Modell erkannt und blieben bis Tag 365 erhalten. 56 von 58 WhatsApp-Nachrichten bestanden die damaligen Regeln. Bei der Suche nach einem Schutz für Kuchen fehlte die Tortenglocke. Die Bestätigung einer neuen Freundin führte zu keinem abrufbaren Eintrag. Zwei weitere Antworten enthielten neben dem korrekten Wert eine sachfremde Vorliebe. Die ursprüngliche Wertung erfasste das nicht. Die Frage kurz vor Ablauf lag an Tag 89. Im überarbeiteten Kalender werden der letzte gültige Tag und die Ablaufgrenze getrennt geprüft.
+2. Im erweiterten Durchlauf wurden 180 bereits gemessene Vorschläge erneut verwendet. Zwölf Ablageorte liefen durch den Worker. Ein vollständiges Prädikat in einer alten Farbangabe verhinderte die Korrektur. Außerdem belastete die Testuhr zunächst alle Monate am selben Verbrauchstag. Das führte zu Ausfällen ab November. Die Prüfung zur Einzellöschung erwartete bei zwei gespeicherten privaten Notizen nach nur einer Löschung eine leere Liste. Die korrigierte Prüfung kontrolliert die verbleibende Notiz und löscht sie separat.
+3. Im dritten Durchlauf bestanden alle 79 Nachrichten die Antwortprüfung. Trotzdem fehlte einer von 192 Ablageorten in der Datenbank. Die Schulranzen hatte Ordilo bestätigt, aber nicht gespeichert. Eindeutige gemeinsame Aussagen wie „Wir bewahren Schulranzen immer in der Speisekammer auf“ werden jetzt direkt als Haushaltsangabe geprüft. Zusätzlich fragt der Test an Tag 365 nach den Schulranzen.
+4. Im vierten Durchlauf bestanden 69 von 80 Nachrichten. Nach einem Transportfehler beim Modellaufruf blieben acht Nachrichten ohne Antwort, darunter die Angabe zur Zeltplane. Zwei spätere Rückfragen scheiterten. Die fünf Fragen an Tag 365 einschließlich der Schulranzen wurden korrekt beantwortet. 191 von 192 Ablageorten waren vorhanden. Die Ursache des Transportfehlers ist offen. Der Test wartet jetzt bei ausstehendem Auftrag bis zu 100 Sekunden auf die Verarbeitung, ohne die Nachricht erneut einzureichen. Fehlt danach die Antwort oder gibt es mehrere, bricht der Lauf ab.
+5. Im abschließenden Lauf bestanden alle 80 WhatsApp-Nachrichten einschließlich der zwölf monatlichen Ablageorte. 157 neue Modellaufrufe verteilten sich auf gpt-5.6-luna (85) und gpt-5.6-terra (72). Für 180 weitere Angaben wurden die Modellvorschläge aus dem ersten Lauf erneut angewendet. An Tag 365 waren alle 192 geprüften Ablageorte in der Datenbank. Die Familie hatte 193 gemeinsame Notizen einschließlich der umgehängten Regenjacken und sieben persönliche Details. Alle fünf Abschlussfragen wurden richtig beantwortet. Es entstanden keine Aufgaben. Der Transportfehler trat in diesem Durchlauf nicht auf.
+
+Die Anzahl der Nachrichten und die Prüfregeln unterscheiden sich zwischen den Läufen. Eine gespeicherte Angabe belegt für sich allein noch keinen erfolgreichen Abruf per Freitext. Die Antwortprüfungen verwenden vorab definierte Textmuster und ausgewählte Speicherwerte. Sie bewerten keine allgemeine Gesprächsqualität.
+
+## Wiederholen
+
+Node 22, Docker, Supabase CLI und jq werden benötigt. OPENAI_API_KEY muss außerhalb des Projekts bereitstehen. Diese Läufe verursachen API-Kosten. Verwende nur synthetische Daten. Der Jahreslauf schreibt die simulierten Antworten lokal nach test-results/ordilo. Für die gezielte Wiederholung werden nur passende, vom Modell erzeugte Ergänzungen aus der ersten Datei übernommen. Alle WhatsApp-Nachrichten durchlaufen erneut den Worker.
+
+```sh
+ORDILO_YEAR=1 ORDILO_STORIES=live ORDILO_STORY_RUN=jahr bash scripts/test-whatsapp.sh
+ORDILO_YEAR=1 ORDILO_STORIES=live ORDILO_YEAR_REPLAY=jahr ORDILO_STORY_RUN=jahr-nachtest bash scripts/test-whatsapp.sh
+```
+
+Der Test prüft eine synthetische Familie, ein WhatsApp-Konto und bekannte Fragen. Er misst weder ein tatsächlich verstrichenes Betriebsjahr noch die Trefferquote in allen Familien. Andere Verbindungen, mehrdeutige Löschungen, nicht verfügbare Modelle und Freigabegrenzen werden separat in automatisierten Tests geprüft.

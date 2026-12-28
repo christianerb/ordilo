@@ -44,15 +44,18 @@ test("unauthenticated visit to / shows the landing page", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByTestId("landing-cta-hero")).toBeVisible();
-  await expect(page.getByTestId("landing-cta-hero")).toHaveAttribute(
-    "href",
-    /apps\.apple\.com\/de\/app\/.*6805133943/,
-  );
+  await expect(page.getByTestId("landing-cta-hero")).toHaveAttribute("href", "/api/whatsapp/start");
+  await page.getByRole("link", { name: "So geht’s" }).click();
+  await expect(page.locator("#verbinden")).toBeInViewport();
+  await expect(
+    page.getByRole("link", { name: "Kostenlos im App Store laden" }),
+  ).toHaveAttribute("href", /apps\.apple\.com\/de\/app\/.*6805133943/);
   // Browser users retain a separate route into the web app.
   await page
-    .getByRole("link", { name: "Im Browser starten", exact: true })
+    .getByRole("link", { name: "Familienkonto verbinden", exact: true })
     .click();
-  await expect(page).toHaveURL(/\/login/);
+  await expect(page).toHaveURL(/\/login\?[^#]*whatsapp=1/);
+  await expect(page.getByRole("heading", { name: "Ordilo mit WhatsApp verbinden" })).toBeVisible();
 });
 
 test("legal pages render their content", async ({ page }) => {
@@ -110,4 +113,20 @@ test("long German guide headings and filenames fit narrow screens", async ({
     }));
     expect(widths.content, slug).toBeLessThanOrEqual(widths.viewport);
   }
+});
+
+test("Mia's week remembers Wednesday on a narrow phone and respects reduced motion", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await page.getByRole("link", { name: "Mias Woche ansehen" }).click();
+  const week = page.locator("#whatsapp");
+  await expect(week).toBeInViewport();
+  for (const name of ["Ja, erinner mich", "Weiter zum Mittwoch", "Sterne", "Weiter zum Freitag"]) {
+    await week.getByRole("button", { name, exact: true }).click();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  }
+  await expect(week).toContainText("Planetarium Hamburg");
+  await expect(page.getByText("Ordilo denkt mit.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Gedanken anhalten" })).toBeHidden();
 });

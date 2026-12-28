@@ -1,5 +1,27 @@
+import {
+  ArrowRight,
+  ArrowUpRight,
+  BookOpen,
+  CalendarDays,
+  CalendarClock,
+  Download,
+  Files,
+  FolderHeart,
+  HeartHandshake,
+  MailOpen,
+  ReceiptEuro,
+  Shapes,
+  Sparkles,
+  Sun,
+  Archive,
+} from "lucide-react";
+import { GuideLibrary } from "@/components/ordilo/marketing/guide-library";
+import { printables } from "@/content/printables";
+import { helpers, type Helper } from "@/content/helpers";
+import Image from "next/image";
+import { covers } from "@/content/magazine";
 import Link from "next/link";
-import { guides } from "@/content/guides";
+import { guides, magazineFeatures } from "@/content/guides";
 import {
   publicMetadata,
   publisher,
@@ -17,7 +39,23 @@ export const metadata = publicMetadata(
   "/ratgeber",
 );
 
+const toolDetails = {
+  mental: [HeartHandshake, "Unsichtbare Arbeit aufteilen"],
+  week: [CalendarDays, "Termine und Wege planen"],
+  cleaning: [Sparkles, "Putzdienste verteilen"],
+  emergency: [FolderHeart, "Eine Vertretung vorbereiten"],
+  fees: [ReceiptEuro, "Monats- und Jahreskosten prüfen"],
+  notice: [CalendarClock, "Kalendertage zurückzählen"],
+  archive: [Archive, "Fristen für über 50 Unterlagen"],
+  letter: [MailOpen, "Drei Musterbriefe lesen"],
+} as const;
+
 export default function GuidesPage() {
+  const tools = Object.keys(helpers) as Helper[];
+  const ordered = [
+    ...magazineFeatures,
+    ...guides.filter((guide) => !covers[guide.slug]),
+  ];
   return (
     <PublicShell>
       <script
@@ -33,7 +71,7 @@ export default function GuidesPage() {
             publisher,
             mainEntity: {
               "@type": "ItemList",
-              itemListElement: guides.map((guide, index) => ({
+              itemListElement: ordered.map((guide, index) => ({
                 "@type": "ListItem",
                 position: index + 1,
                 name: guide.title,
@@ -43,50 +81,143 @@ export default function GuidesPage() {
           }),
         }}
       />
-      <p className="text-sm font-medium text-primary">Ordilo Ratgeber</p>
-      <h1 className="mt-4 max-w-3xl text-4xl font-semibold leading-tight tracking-tight sm:text-6xl">
-        Weniger suchen.
-        <br />
-        Mehr Familienalltag.
-      </h1>
-      <p className="mt-6 max-w-2xl text-lg leading-relaxed text-muted-foreground">
-        Ein Brief, drei Termine, fünf offene Fragen? Hier findet ihr Anleitungen
-        für Familienorganisation, gemeinsame Aufgaben und eine Ablage, die ihr
-        beide versteht. Mit Vorlagen zum Kopieren und Herunterladen.
-      </p>
-      <div className="mt-12 divide-y divide-border border-y border-border">
-        {guides.map((guide, index) => (
-          <article
-            key={guide.slug}
-            className="grid gap-4 py-8 sm:grid-cols-[3rem_1fr]"
+      <div className="journal-hero">
+        <div>
+          <p className="journal-label">
+            <Sun aria-hidden="true" size={19} /> Das Familienmagazin
+          </p>
+          <h1 className="family-display">
+            Wer denkt hier <br />
+            an{" "}
+            <em>
+              alles?
+              <svg viewBox="0 0 220 14" aria-hidden="true">
+                <path d="M3 11Q83 0 217 7Q109 4 25 13" fill="#db7535" />
+              </svg>
+            </em>
+          </h1>
+          <p className="journal-deck">
+            Elternbriefe, Sporttasche, Abendessen. Findet in acht Fragen heraus,
+            wer in eurer Familie woran denkt.
+          </p>
+          <Link
+            className="journal-button focus-ring"
+            href="/ratgeber/mental-load-familie#helfer"
           >
-            <span
-              className="text-lg font-medium text-primary"
-              aria-hidden="true"
-            >
-              {String(index + 1).padStart(2, "0")}
-            </span>
-            <div>
-              <p className="text-sm text-muted-foreground">{guide.topic}</p>
-              <h2 className="mt-2 text-2xl font-semibold tracking-tight">
-                <Link
-                  href={`/ratgeber/${guide.slug}`}
-                  className="focus-ring rounded-sm hover:text-primary"
-                >
-                  {guide.title}
-                </Link>
-              </h2>
-              <p className="mt-3 max-w-2xl leading-relaxed text-muted-foreground">
-                {guide.description}
-              </p>
-            </div>
-          </article>
-        ))}
+            Zum Mental-Load-Check <ArrowRight size={19} aria-hidden="true" />
+          </Link>
+        </div>
+        <Image
+          alt=""
+          priority
+          src="/ordilo-familie.webp"
+          width={720}
+          height={720}
+          sizes="(max-width: 720px) 90vw, 560px"
+        />
       </div>
+      <nav className="journal-nav" aria-label="Im Familienmagazin">
+        <a href="#helfer">
+          <Shapes aria-hidden="true" />
+          Helfer
+        </a>
+        <a href="#vorlagen">
+          <Files aria-hidden="true" />
+          PDF-Vorlagen
+        </a>
+        <a href="#artikel">
+          <BookOpen aria-hidden="true" />
+          Ratgeber
+        </a>
+      </nav>
+      <section
+        id="helfer"
+        aria-labelledby="tools-heading"
+        className="journal-section"
+      >
+        <h2 id="tools-heading" className="family-display">
+          Was steht <em>heute</em> an?
+        </h2>
+        <p className="journal-deck">
+          Acht kostenlose Helfer. Alle ohne Anmeldung.
+        </p>
+        <ul className="journal-tools">
+          {tools.map((helper) => {
+            const guide = guides.find((entry) => entry.helper === helper);
+            const [Icon, detail] = toolDetails[helper];
+            const label =
+              helper === "archive"
+                ? "Was muss bleiben?"
+                : helper === "notice"
+                  ? "Wann kündigen?"
+                  : helpers[helper];
+            return (
+              guide && (
+                <li key={helper}>
+                  <Link
+                    href={`/ratgeber/${guide.slug}#helfer`}
+                    aria-label={
+                      label === helpers[helper]
+                        ? label
+                        : label + " · " + helpers[helper]
+                    }
+                    className="focus-ring"
+                  >
+                    <Icon size={28} strokeWidth={1.6} aria-hidden="true" />
+                    <ArrowUpRight size={20} aria-hidden="true" />
+                    <h3 className="family-display">{label}</h3>
+                    <span>{detail}</span>
+                  </Link>
+                </li>
+              )
+            );
+          })}
+        </ul>
+      </section>
+      <section id="vorlagen" className="journal-section">
+        <h2 className="family-display">
+          Für den <em>Küchentisch</em>
+        </h2>
+        <p className="journal-deck">
+          Drei Vorlagen zum Herunterladen, Ausdrucken und Ausfüllen.
+        </p>
+        <ul className="journal-prints">
+          {printables.map((item) => (
+            <li key={item.href}>
+              <a href={item.href} download className="focus-ring">
+                <div>
+                  <Image
+                    alt=""
+                    src={item.href.replace(".pdf", ".webp")}
+                    width={600}
+                    height={848}
+                    unoptimized
+                  />
+                </div>
+                <span className="journal-label">
+                  <Download size={16} aria-hidden="true" /> PDF herunterladen ·{" "}
+                  {item.pages === 1 ? "1 Seite" : item.pages + " Seiten"}
+                </span>
+                <h3 className="family-display">{item.name}</h3>
+              </a>
+              <p>{item.description}</p>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <GuideLibrary
+        items={ordered.map(({ slug, title, topic, description }) => ({
+          slug,
+          title,
+          topic,
+          description,
+          cover: covers[slug],
+        }))}
+      />
       <p className="mt-6 max-w-2xl text-sm leading-relaxed text-muted-foreground">
         Diese Ratgeber werden von Ordilo, dem Anbieter der App, veröffentlicht.
         Eigene Organisationsvorschläge und Produktangaben sind als solche
-        erkennbar; externe Anleitungen sind verlinkt.
+        erkennbar. Externe Anleitungen sind verlinkt.
       </p>
       <AppInvitation />
     </PublicShell>

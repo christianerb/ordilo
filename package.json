@@ -8,6 +8,15 @@
     "packages/*"
   ],
   "scripts": {
+    "eval:dialogue:demo": "ORDILO_DIALOGUE_EVAL=demo vitest run src/lib/agent/__tests__/dialogue-eval.test.ts",
+    "eval:dialogue:live": "ORDILO_DIALOGUE_EVAL=live vitest run src/lib/agent/__tests__/dialogue-eval.test.ts",
+    "eval:dialogue:score": "ORDILO_DIALOGUE_EVAL=score vitest run src/lib/agent/__tests__/dialogue-eval.test.ts",
+    "eval:dialogue": "ORDILO_DIALOGUE_MATRIX=1 vitest run --reporter=verbose --disableConsoleIntercept src/lib/agent/__tests__/dialogue-lab.test.ts",
+    "eval:agent": "ORDILO_BENCH_REPEAT=3 bash scripts/test-whatsapp.sh",
+    "eval:family:model": "ORDILO_FAMILY_MODEL=1 bash scripts/test-whatsapp.sh",
+    "eval:memory:model": "ORDILO_OBSERVATION_MODEL=1 vitest run src/lib/agent/__tests__/observation-model.test.ts",
+    "eval:routing:model": "ORDILO_BENCH_MODEL=1 ORDILO_BENCH_DIALOG=1 ORDILO_MIXED_MODEL=1 ORDILO_MODEL_BASE=docs/quality/model-routing-v1.json vitest run src/lib/agent/__tests__/model-benchmark.test.ts",
+    "eval:agent:model": "ORDILO_BENCH_MODEL=1 vitest run src/lib/agent/__tests__/model-benchmark.test.ts",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
@@ -22,7 +31,10 @@
     "lint:mobile": "npm run lint --workspace @ordilo/mobile",
     "typecheck:mobile": "npm run typecheck --workspace @ordilo/mobile",
     "test:mobile": "npm run test --workspace @ordilo/mobile",
-    "eval:chat:model": "node --experimental-strip-types scripts/model-chat-eval.ts"
+    "eval:chat:model": "node --experimental-strip-types scripts/model-chat-eval.ts",
+    "qa:whatsapp:setup": "python3 scripts/setup-whatsapp-qa.py",
+    "qa:whatsapp": "node scripts/whatsapp-qa.mjs",
+    "qa:whatsapp:quick": "vitest run --testTimeout=20000 src/lib/whatsapp/ src/app/api/whatsapp/__tests__/webhook.test.ts src/app/api/whatsapp/__tests__/whatsapp-qa.test.ts src/lib/week/household.test.ts src/lib/agent/__tests__/family-benchmark.test.ts src/lib/agent/__tests__/dialogue-lab.test.ts"
   },
   "dependencies": {
     "@ai-sdk/openai": "4.0.7",

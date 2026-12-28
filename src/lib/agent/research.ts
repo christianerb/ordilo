@@ -14,7 +14,7 @@ export function protectedNames(actor: string, members: { name: string; linked_us
   return members.map(m => m.name.trim()).filter(Boolean);
 }
 
-export function publicQuery(message: string, keywords: string[], names: string[]) {
+function checkQuery(message: string, keywords: string[], names: string[]) {
   // Search never gets model-authored prose, prior turns, document text or raw identifiers.
   if (!names.length || /@|https?:|www\.|\d{5}|passwort|kennwort|zugang|geheim|diagnos|therapie|vertrag|versicherung|konto|gehalt|\bpin\b/iu.test(message)) return;
   const cleanMessage = sanitizeWebSearchQuery(message, names);
@@ -22,30 +22,38 @@ export function publicQuery(message: string, keywords: string[], names: string[]
   const allowed = new Set(terms(cleanMessage.query));
   const selected = [...new Set(keywords.flatMap(terms))];
   if (selected.length > 10 || !selected.some(t => allowed.has(t) && t.length >= 3)) return;
-  // Keep the original-word requirement above. A normalized unit alone is never a search.
-  if (/\bwie hoch (?:ist|sind)\b/iu.test(cleanMessage.query)) {
-    allowed.add("höhe");
-    allowed.add("meter");
-  }
-  if (selected.some(t => !/^(?:\p{L}{2,32}|20\d\d)$/u.test(t) || (!allowed.has(t) && !publicWords.has(t)))) return;
-  const query = selected.join(" ");
-  const safe = sanitizeWebSearchQuery(query, names.map(n => n.toLowerCase()));
-  if (safe.ok && !safe.changed) return safe.query;
+  if (selected.some(t => !/^(?:\p{L}{2,32}|20\d\d)$/u.test(t))) return;
+  const safe = sanitizeWebSearchQuery(selected.join(" "), names.map(n => n.toLowerCase()));
+  if (!safe.ok || safe.changed) return;
+  // Only an otherwise safe selection with an ungrounded term may be revised.
+  // Never send a partial query, or suggest which words were filtered.
+  if (selected.some(t => !allowed.has(t) && !publicWords.has(t)))
+    return cleanMessage.changed ? undefined : { retryWithOriginalWords: true };
+  return { query: safe.query };
+}
+
+export function publicQuery(message: string, keywords: string[], names: string[]) {
+  return checkQuery(message, keywords, names)?.query;
 }
 
 export function webTool(message: string, privateNames: () => Promise<string[]>, sources: Set<string>): ReadTool {
-  let used = false;
+  let state: "initial" | "correction" | "done" = "initial";
   return {
-    description: "Öffentlich recherchieren. Höchstens zehn unterschiedliche Wörter. Nenne jedes nur einmal. Kopiere wenige öffentliche Wörter exakt aus der aktuellen Nachricht, auch bei gebeugten Wörtern. Keine Synonyme, Personennamen oder persönlichen Angaben. Einmal pro Nachricht.",
+    description: "Öffentlich recherchieren. Höchstens zehn unterschiedliche Wörter. Nenne jedes nur einmal. Kopiere wenige öffentliche Wörter exakt aus der aktuellen Nachricht, auch bei gebeugten Wörtern. Keine Synonyme, Personennamen oder persönlichen Angaben. Bei retryWithOriginalWords ist noch keine Suche erfolgt. Wähle einmal neu aus dem Wortlaut der aktuellen Frage, einschließlich des gesuchten Merkmals.",
     input: request,
     async read(args, signal) {
-      if (used) return { unavailable: true };
-      used = true;
+      if (state === "done") return { unavailable: true };
+      const initial = state === "initial";
+      state = "done";
       const names = await privateNames();
-      const query = publicQuery(message, request.parse(args).keywords, names);
-      if (!query) return { needsPublicKeywords: true };
+      const checked = checkQuery(message, request.parse(args).keywords, names);
+      if (initial && checked?.retryWithOriginalWords) {
+        state = "correction";
+        return { needsPublicKeywords: true, retryWithOriginalWords: true };
+      }
+      if (!checked?.query) return { needsPublicKeywords: true };
       signal.throwIfAborted();
-      const result = await searchPublicWeb(query, names, signal);
+      const result = await searchPublicWeb(checked.query, names, signal);
       const titles = new Map<string, string>();
       for (const { url, title } of result.sources) {
         if (!isSafePublicSourceUrl(url)) continue;

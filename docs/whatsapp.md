@@ -1,5 +1,7 @@
 # WhatsApp Cloud API pilot
 
+> Für den aktuellen Betrieb gilt die [Startanleitung](whatsapp-launch.md). Die folgenden historischen Pilotschritte beschreiben frühere Freigaben und Tests. Fehlende Agentenfilter öffnen den Zugriff.
+
 Apply 0104 after 0103. Configure the following server variables in the target environment. Missing or invalid configuration disables linking and webhooks.
 
 - WHATSAPP_PHONE_NUMBER_ID and WHATSAPP_NUMBER are the Meta sending number ID and its international phone number (digits only).
@@ -7,7 +9,7 @@ Apply 0104 after 0103. Configure the following server variables in the target en
 - WHATSAPP_APP_SECRET, WHATSAPP_VERIFY_TOKEN and WHATSAPP_ACCESS_TOKEN are distinct server credentials. Use the Meta app secret for webhook signatures, a separate random verification value and a messaging token with access to the configured number.
 - WHATSAPP_DATA_KEY is a separate random 32-byte key encoded as 64 hex characters. Keep it stable. Rotation requires draining pending jobs and re-linking numbers.
 
-Register the HTTPS callback /api/whatsapp/webhook and subscribe to messages. Never log the webhook query, request body, recipient, credentials or message contents. Confirm a direct message from an allowed test recipient. Delivery status events do not trigger commands. Replies are sent only within the inbound 24-hour window. No templates, groups or proactive messages. Incoming files require the separate document pilot below.
+Register the HTTPS callback /api/whatsapp/webhook and subscribe to messages. Never log the webhook query, request body, recipient, credentials or message contents. Confirm a direct message from an allowed test recipient. Delivery status events do not trigger commands. Replies are sent only within the inbound 24-hour window. Recurring updates can use approved templates outside that window. Groups are unsupported. Incoming files require the separate document pilot below.
 
 In Verbindungen choose WhatsApp verbinden. Send the prepared message, return to Ordilo, refresh and check the last four digits before granting access. Send Offene Aufgaben to list the first eight open tasks. Stopp disconnects the number. A new link invalidates the previous unused link for this account and family.
 
@@ -32,19 +34,43 @@ Before rollout run the following with a Meta test device and synthetic data.
 
 ## Dokumente über WhatsApp
 
-Der Dokumentenpilot bleibt standardmäßig aus. Erst Migration 0109 nach 0108 anwenden. Ab 0110 gilt ausschließlich die zusätzliche Einzelfreigabe für Dokumente und Ferien über das Server-Secret `ORDILO_WHATSAPP_PILOT_RECIPIENT`. Beide Schalter des [Agentenpiloten](whatsapp-agent-pilot.md) müssen aktiv sein. Die Freigabe gilt pro Verbindung, die Bestätigung pro Datei. Für das bestehende Familienarchiv gibt es darüber keinen Zugriff.
+Für den Dokumententest den Agenten auf die Testverbindung begrenzen. Erst Migration 0109 nach 0108 anwenden. Ab 0110 gilt ausschließlich die zusätzliche Einzelfreigabe für Dokumente und Ferien über das Server-Secret `ORDILO_WHATSAPP_PILOT_RECIPIENT`. Beide Schalter des [Agentenpiloten](whatsapp-agent-pilot.md) müssen aktiv sein. Ab Migration 0135 gilt die automatische Ablage für Verbindungen mit Lesefreigabe und KI-Einwilligung. Vor der Umstellung bestehende Nutzer über die automatische Familienablage informieren.
 
-1. Im Einzelchat eine unkritische PDF-, JPG- oder PNG-Datei bis 4 MB senden. Ordilo bietet die Ablage an. Die Bildunterschrift löst keine Aktion aus.
-2. Abbrechen und prüfen, dass nichts abgelegt wurde. Erneut senden und „Ja, ablegen“ wählen. Erst jetzt lädt der Server die Datei und prüft Signatur, Größe und SHA-256. Der Upload geht in den Familienposteingang. Das Speichern und der OCR-Auftrag erfolgen in einer Datenbanktransaktion. Die Datei selbst liegt im privaten Storage. Der reguläre Hintergrunddienst übernimmt die Verarbeitung.
-3. Direkt auf die Eingangsbestätigung antworten, etwa mit „Wann beginnt der Elternabend?“. Solange die Analyse läuft, kann die Frage später wiederholt werden. Fragen wie „Was steht da drin?“ können sich auf die unmittelbar vorherige Antwort beziehen. Zum Wechseln die passende Bestätigung zitieren. Der Zugriff endet 24 Stunden nach dem Upload oder bei Widerruf.
+1. Im Einzelchat eine unkritische PDF-, JPG- oder PNG-Datei bis 4 MB senden. Ordilo bestätigt den Eingang ohne Rückfrage. Einzelne Fragen in der Bildunterschrift wie „Wann ist der Elternabend?“ beantwortet Ordilo nach dem Einlesen. Fragen in weitergeleiteten Bildunterschriften werden ignoriert. Ein ausdrücklicher Speicherstopp gilt auch bei Weiterleitungen. Eigene Bildunterschriften mit „Privat:“ oder „Nicht speichern“ verhindern den Download. Die Bildunterschrift kann keine Aufgaben oder Termine auslösen. Direkt danach kann auch eine kurze Anschlussfrage wie „Und bis wann?“ ohne Zitat folgen.
+2. Dieselbe Webhook-ID erneut zustellen. Es bleibt bei einem Download. Der Server prüft Signatur, Größe und SHA-256. Der Upload geht in den Familienposteingang. Das Speichern und der OCR-Auftrag erfolgen in einer Datenbanktransaktion. Die Datei selbst liegt im privaten Storage. Der reguläre Hintergrunddienst übernimmt die Verarbeitung.
+3. Direkt auf die Eingangsbestätigung antworten, etwa mit „Wann beginnt der Elternabend?“. Wenn die Analyse noch läuft, wird die Frage verschlüsselt vorgemerkt und nach der Verarbeitung beantwortet. Fragen wie „Was steht da drin?“ können sich auf die unmittelbar vorherige Antwort beziehen. Zum Wechseln die passende Bestätigung zitieren. Auch Monate später lässt sich die ursprüngliche Datei oder die zugehörige Eingangsbestätigung im Chat zitieren. Alternativ reicht „Suche in meinen Dateien nach Elternabend“. Ordilo hält dafür pro verknüpfter Datei einen geschützten Prüfwert der Eingangsbestätigung vor. Alte Aktionsbuttons bleiben abgelaufen. Ein Widerruf sperrt den Zugriff.
 4. Eine Antwort mit einem Beleg aus dem Dokument vergleichen. Das Modell wählt eine einzelne Textstelle aus maskierten Auszügen. Die ersten 100 Seiten und bis zu 100 Textstellen werden berücksichtigt. Zugangsdokumente und Dateien mit Familienkorrekturen sind ausgeschlossen. Keine vertraulichen Zugangsdaten senden.
 
-Die Archivbestätigung samt Übernahme erkannter Aufgaben und Termine bleibt ein eigener Schritt in der App. Ohne diesen Schritt ist die Datei im Posteingang und bereits nach der Analyse im Chat befragbar. Ein Widerruf trennt den Chat, löscht aber keine angelegten Familiendokumente. Nach unklaren Speicherfehlern vor dem Aufräumen immer den Eintrag in documents prüfen.
+Nach der Analyse wird das Dokument automatisch archiviert und für die semantische Suche indiziert. Erkannte Aufgaben, Fakten und Termine werden dabei nicht automatisch bestätigt. Zugangsdokumente bleiben von dieser Automatik ausgeschlossen. Ein Widerruf trennt den Chat, löscht aber keine angelegten Familiendokumente. Nach unklaren Speicherfehlern vor dem Aufräumen immer den Eintrag in documents prüfen.
 
 Lokale Abnahme mit `supabase/tests/whatsapp_documents.sql` und dem signierten Test aus dem Abschnitt oben. Dieser simuliert Meta, Storage, OCR-Ergebnis und Modell. Für den Live-Test zusätzlich den realen Download, den Hintergrunddienst und die Antwortzustellung prüfen.
+
+Weitere [Beispiele und Abnahmeschritte zum Familiengedächtnis](whatsapp-familiengedaechtnis.md).
 
 ## Automatische Abnahme
 
 `bash scripts/test-whatsapp.sh` startet eine eigene lokale Supabase-Instanz mit temporärer Projektkennung auf den Ports 57420–57422. Benötigt werden Docker, Supabase CLI 2.75.0, jq und die installierten npm-Pakete. Die CI führt alle sieben WhatsApp-SQL-Verträge sowie den signierten Test mit simulierten externen Diensten aus. Die lokale Kopie der Scheduler-Migration verweist auf Loopback. Die Testdatenbank wird nach dem Lauf entfernt.
 
 Bei ausbleibenden Antworten zuerst nach `whatsapp.queue_failed` suchen. Bei `claim` die Datenbankverbindung und Migrationen prüfen, bei `process` oder `checkpoint` die betroffene Phase und Versuchszahl. Für `whatsapp.delivery_failed` den Status und numerischen Meta-Fehler prüfen. Keine Nachrichteninhalte oder Nummern protokollieren. Bei unklarem Versandstatus keine manuelle Wiederholung auslösen. Eine nach dem Versand unterbrochene Verbindung kann zu einer doppelten Antwort führen.
+
+## Gesprochene Antworten
+
+Bei aktiviertem ORDILO_WHATSAPP_SPEECH=1 und KI-Einwilligung sind direkte Textfragen wie „Lies mir meine offenen Aufgaben vor“, „Lies mir meinen Tag vor“ und „Lies mir meine Woche vor“ möglich. Die Ausgabe kündigt die KI-Stimme an. Der maskierte Kurztext geht an den Sprachdienst und die MP3-Datei an WhatsApp. Die Funktion verwendet das tägliche Sprachkontingent der Familie. Persönliche Postfächer, Dokumente, Links und Antworten mit Aktionsbuttons bleiben Text. Bei einem Fehler vor dem Versand bleibt die Textantwort erhalten.
+
+### Reaktionszeit im Chat messen
+
+Für eine Auswertung nur die numerischen Felder der Ereignisse eines festen Zeitraums als JSONL bereitstellen. Keine Nachrichten, Absender, Zielnummern, Tokens oder kompletten Logs exportieren. `node scripts/whatsapp-latency.mjs < messwerte.jsonl` berechnet Median und p95 per Rang sowie die Anzahl der Messungen unter 1.500 ms.
+
+```jsonl
+{"event":"whatsapp.ack","status":200,"queueToAckMs":490}
+{"event":"whatsapp.accepted","queueToReplyMs":2820,"attempt":1}
+{"event":"whatsapp.ack_failed"}
+```
+
+Start ist die erste Aufnahme in die Datenbankwarteschlange. Die Tippanzeige endet mit der erfolgreichen HTTP-Antwort von Meta, die Antwortzeit mit der Annahme der Nachricht durch Meta. Beides sind Näherungen für das Erlebnis auf dem Gerät. Netzzeit vor der Aufnahme, Zustellung und Lesen auf dem Handy bleiben unbekannt. Die Stichproben getrennt betrachten, da nur berechtigte erste Versuche eine Tippanzeige auslösen. Fehlende Zeiten, fehlgeschlagene Anzeigen und erneute Sendeversuche separat prüfen. Langsame oder ausgefallene Antworten zusätzlich über `scripts/whatsapp-health.sql` und `wa_health_metrics()` untersuchen. Ohne erfolgreiche Messungen bleibt das Perzentil leer.
+
+## Sprache im WhatsApp-Gespräch
+
+Die App-Oberfläche und die verbindliche Textvorlage bleiben auf Deutsch. Für den ausdrücklich mehrsprachigen WhatsApp-Chat gilt eine eng begrenzte Ausnahme. Dort gehören Rückfragen und die zugehörigen Antwortknöpfe zum Gespräch. Sie dürfen gemeinsam in der Sprache der aktuellen Unterhaltung erscheinen. Wer auf Spanisch gefragt wird, ob Ordilo eine Nachricht schicken soll, soll auch die beiden Antworten auf Spanisch verstehen können.
+
+Für die Übersetzung erhält das Modell ausschließlich feste deutsche Vorlagen mit Platzhaltern und das Sprachkürzel. Ein zweiter Aufruf prüft die Bedeutung samt Verneinungen und Knöpfen. Erst danach setzt der Server etwa Uhrzeiten ein. Bei einer fehlenden oder deutschen Sprachangabe, einer ungültigen Antwort, einer Zeitüberschreitung oder mit `ORDILO_TRANSLATE_CARDS=0` verwendet Ordilo den ganzen deutschen Satz an Vorlagen. Beim Antippen zählt ausschließlich die signierte Aktion. Der Text auf dem Knopf kann keine Berechtigung erteilen.

@@ -6,6 +6,10 @@
  * library modules.
  */
 
+/** Multilingual voice notes in the app and in WhatsApp use the same provider contract. */
+export const SPEECH_MODEL = "gpt-4o-mini-tts";
+export const TRANSCRIPTION_MODEL = "gpt-4o-mini-transcribe";
+
 /** Cost-efficient model for mechanical and retrieval-adjacent AI work. */
 export const GENERAL_MODEL = "gpt-5.6-luna";
 

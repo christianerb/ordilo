@@ -1,5 +1,7 @@
 "use client";
 
+import { settingsPath } from "@/lib/whatsapp/week";
+import { useMountEffect } from "@/lib/hooks/use-mount-effect";
 import { useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -229,6 +231,11 @@ export function OnboardingFlow({ initialState }: { initialState: OnboardingState
   // Step 3: complete + springboard into the scanner
   // ---------------------------------------------------------------------------
 
+  const [whatsapp, setWhatsApp] = useState(false);
+  useMountEffect(() => {
+    setWhatsApp(new URLSearchParams(window.location.search).get("whatsapp") === "1");
+  });
+
   const finishOnboarding = useCallback(
     async (destination: string, startsFirstScan = false) => {
       setServerError(null);
@@ -272,10 +279,9 @@ export function OnboardingFlow({ initialState }: { initialState: OnboardingState
               <>
               <OnboardingProgress currentStep={1} />
               <MascotBubble>
-                Hallo! Ich bin Ordilo. Ich lese eure Briefe und zeige euch,
-                was wichtig ist. Du entscheidest, was übernommen wird.
+                {whatsapp ? "Wie heißt eure Familie? Danach kannst du WhatsApp verbinden." : "Hallo! Ich bin Ordilo. Ich lese eure Briefe und zeige euch, was wichtig ist. Du entscheidest, was übernommen wird."}
               </MascotBubble>
-              <FirstValueExample />
+              {!whatsapp && <FirstValueExample />}
 
               <div className="rounded-ordilo-md border border-border bg-card p-4 shadow-card">
                 <form onSubmit={handleFamilySubmit} className="space-y-4" noValidate>
@@ -456,8 +462,7 @@ export function OnboardingFlow({ initialState }: { initialState: OnboardingState
                   {familyName ? `${familyName} ist startklar!` : "Alles startklar!"}
                 </h1>
                 <p className="mt-2 max-w-xs text-sm leading-relaxed text-muted-foreground">
-                  Ein Brief, ein Foto oder ein PDF reicht. Ich zeige dir,
-                  was wichtig ist. Du entscheidest, was übernommen wird.
+                  {whatsapp ? "Jetzt kannst du deine Nummer verbinden. Du entscheidest, was Ordilo nutzen darf." : "Ein Brief, ein Foto oder ein PDF reicht. Ich zeige dir, was wichtig ist. Du entscheidest, was übernommen wird."}
                 </p>
               </div>
 
@@ -467,7 +472,7 @@ export function OnboardingFlow({ initialState }: { initialState: OnboardingState
                 <Button
                   type="button"
                   size="lg"
-                  onClick={() => finishOnboarding("/home?scan=1", true)}
+                  onClick={() => finishOnboarding(whatsapp ? settingsPath : "/home?scan=1", !whatsapp)}
                   disabled={isSubmitting}
                   className="h-12 w-full rounded-ordilo-md text-base"
                   data-testid="onboarding-scan-button"
@@ -479,8 +484,7 @@ export function OnboardingFlow({ initialState }: { initialState: OnboardingState
                     </>
                   ) : (
                     <>
-                      <Camera className="h-4 w-4" />
-                      Erstes Dokument scannen
+                      {whatsapp ? "WhatsApp verbinden" : <><Camera className="h-4 w-4" /> Erstes Dokument scannen</>}
                     </>
                   )}
                 </Button>
@@ -495,7 +499,7 @@ export function OnboardingFlow({ initialState }: { initialState: OnboardingState
                 >
                   Erstmal umschauen
                 </Button>
-                <FirstValueExample />
+                {!whatsapp && <FirstValueExample />}
               </div>
               </>
             )}

@@ -1,4 +1,4 @@
-import { berlinDay, nextBerlinMidnight, startOfBerlinDay } from "@/lib/berlin-date";
+import { berlinDay, nextBerlinMidnight, startOfBerlinDay, weekdays } from "@/lib/berlin-date";
 import type { Intent } from "./contracts";
 
 type QuickRequest =
@@ -7,7 +7,9 @@ type QuickRequest =
   | { kind: "reminder"; at: string; subject: string };
 
 function taskDay(time: number, day: string) {
-  return berlinDay(new Date(day.toLowerCase() === "morgen" ? nextBerlinMidnight(time) : time));
+  const lower = day.toLowerCase();
+  if (lower === "übermorgen") return berlinDay(new Date(nextBerlinMidnight(nextBerlinMidnight(time))));
+  return berlinDay(new Date(lower === "morgen" ? nextBerlinMidnight(time) : time));
 }
 
 const durations = new Map([
@@ -21,6 +23,8 @@ function spokenRequest(raw: string) {
   return raw.trim().replace(/[,!.?…]\s*(?:vielen dank|danke(?:\s*schön| dir)?)[.!?]*$/iu, "")
     .replace(/[.!?]+$/, "").replace(/^(?:(?:hey|hallo|hi|moin)[ ,]+)?ordilo[ ,]+/i, "").replace(/^bitte /i, "")
     .replace(/^(?:lege?|erstelle?) (?:mir )?(?:bitte )?eine (?:neue )?aufgabe für (heute|morgen)(?: an)?[:,] /i, "Aufgabe für $1, ")
+    .replace(/^(erinnere? mich (?:bitte )?in )einer halben stunde(?= )/iu, "$130 minuten")
+    .replace(/^(erinnere? mich (?:bitte )?in )einer viertelstunde(?= )/iu, "$115 minuten")
     .replace(/^(erinnere? mich (?:bitte )?in )(\p{L}+)(?= (?:minuten?|stunden?) )/iu,
       (original, prefix: string, word: string) => {
         const amount = durations.get(word.toLowerCase());
@@ -34,7 +38,7 @@ export function quickRequest(raw: string, received: string): QuickRequest | unde
   if (!Number.isFinite(time) || text.length > 200) return;
   const request = /^kannst du mir (?:bitte )?(.+) (?:zeigen|nennen)$/i.exec(text);
   const subjectText = request?.[1] ?? text.replace(/^(?:zeige?|nenne?) mir (?:bitte )?/i, "");
-  const list = /^(?:(?:die|unsere) )?offenen? aufgaben(?: (?:für )?(heute|morgen))?$/i.exec(subjectText);
+  const list = /^(?:(?:die|unsere) )?offenen? aufgaben(?: (?:für )?(heute|morgen|übermorgen))?$/iu.exec(subjectText);
   if (list) {
     const day = list[1] ? taskDay(time, list[1]) : null;
     return { kind: "direct", intent: { action: "list", match: null, title: null, due: null,
@@ -84,4 +88,18 @@ export function reminderTime(time: number, amount?: string, unit?: string, day?:
     at = start + Number(hour) * 3600000 + Number(minute ?? 0) * 60000;
   }
   if (Number.isFinite(at)) return new Date(at).toISOString();
+}
+
+// An explicit correction to a live draft. Never turn a bare day into a proposal.
+export function draftDay(text: string, received: string) {
+  const match = /^(?:(?:nee?|nein|doch|korrektur)[, ]+)?(mach daraus (?:bitte )?|lieber |doch |verschieb(?:e)? (?:das |es )?(?:bitte )?auf )?(heute|morgen|übermorgen|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)( passt besser| ist besser)?[.!]*$/iu.exec(text.trim());
+  if (!match || (!match[1] && !match[3])) return;
+  const time = Date.parse(received);
+  if (!Number.isFinite(time)) return;
+  const name = match[2].toLowerCase();
+  const weekday = weekdays.indexOf(name);
+  if (weekday < 0) return taskDay(time, name);
+  const day = new Date(berlinDay(new Date(time)));
+  day.setUTCDate(day.getUTCDate() + ((weekday - day.getUTCDay() + 7) % 7 || 7));
+  return day.toISOString().slice(0,10);
 }

@@ -13,7 +13,7 @@ begin
     values(b,f,a,'whatsapp','Pilot',h,g,g,now());
   assert not has_table_privilege('authenticated','public.wa_memory','select');
   assert not has_function_privilege('anon','public.wa_memory_read(bigint,uuid)','execute');
-  assert not has_function_privilege('authenticated','public.wa_memory_save(bigint,uuid,uuid,text,text)','execute');
+  assert not has_function_privilege('authenticated','public.wa_memory_save(bigint,uuid,uuid,text,text,uuid,text,boolean)','execute');
   insert into public.wa_jobs(event_key,subject,binding,received_at,available_at,lease,grants)
     values('first',h,b,now(),now()+interval '60 seconds',l,g) returning id into n;
   assert public.wa_memory_read(n,l) is null;

@@ -7,8 +7,8 @@ export type Context = z.infer<typeof references>;
 // Only positional hints cross the model boundary, never task IDs or titles.
 export function hint(refs?: Context) {
   if (!refs) return;
-  return { count: refs.visible.length, more: refs.more, from: refs.filter.from, through: refs.filter.through,
-    question: refs.question, pending: refs.pending?.action };
+  return { count: refs.countedTasks ?? refs.visible.length, more: refs.more, from: refs.filter.from, through: refs.filter.through,
+    ownership: refs.filter.ownership, dueFilter: refs.filter.dueFilter, question: refs.question, pending: refs.pending?.action };
 }
 
 const ordinal = ["erst", "zweit", "dritt", "viert", "fünft", "sechst", "siebt", "acht"];
@@ -25,6 +25,18 @@ function matchesSelection(task: Context["visible"][number], intent: Intent) {
 }
 
 export function followUp(intent: Intent, refs: Context | undefined, text: string, quoted: boolean) {
+  if (intent.subset) {
+    if (!refs || (!refs.visible.length && refs.countedTasks == null) || intent.action !== "list" || intent.position != null || refs.pending || refs.question === "select") return null;
+    const prev = refs.filter;
+    if (prev.ownership && prev.ownership !== "all" && intent.ownership && intent.ownership !== prev.ownership) return null;
+    const from = [prev.from, intent.from].filter((v): v is string => !!v).sort().at(-1) ?? null;
+    const through = [prev.through, intent.through].filter((v): v is string => !!v).sort()[0] ?? null;
+    if (prev.dueFilter && prev.dueFilter !== "all" && intent.dueFilter && intent.dueFilter !== prev.dueFilter) return null;
+    const dueFilter = intent.dueFilter ?? prev.dueFilter;
+    if ((from && through && from > through) || (dueFilter === "undated" && (from || through))) return null;
+    return { intent: { ...intent, from, through, dueFilter, match: intent.match ?? prev.match,
+      ownership: intent.ownership ?? prev.ownership } };
+  }
   const explicit = position(text);
   const index = explicit ?? intent.position;
   if (explicit === 0 || (explicit && intent.position && explicit !== intent.position)) return null;
@@ -52,8 +64,12 @@ export function followUp(intent: Intent, refs: Context | undefined, text: string
   if (intent.inherit) {
     if (!refs || intent.action !== "list") return null;
     const newRange = intent.from || intent.through;
-    return { intent: { ...intent, match: intent.match ?? refs.filter.match,
-      from: newRange ? intent.from : refs.filter.from, through: newRange ? intent.through : refs.filter.through } };
+    if (intent.dueFilter === "dated" && refs.filter.dueFilter === "undated") return null;
+    if (intent.dueFilter === "undated" && (refs.filter.from || refs.filter.through || refs.filter.dueFilter === "dated")) return null;
+    return { intent: { ...intent, match: intent.match ?? refs.filter.match, ownership: intent.ownership ?? refs.filter.ownership,
+      dueFilter: intent.dueFilter ?? (newRange ? null : refs.filter.dueFilter),
+      from: newRange ? intent.from : refs.filter.from,
+      through: newRange ? intent.through : refs.filter.through } };
   }
   return { intent };
 }

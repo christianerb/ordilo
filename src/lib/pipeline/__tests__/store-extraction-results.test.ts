@@ -73,6 +73,13 @@ const analysis: DocumentAnalysis = {
 };
 
 describe("storeExtractionResults", () => {
+  it("keeps new suggestions private when only the source was auto-archived", async () => {
+    const { client, inserts } = mockClient();
+    await storeExtractionResults(client, DOC_ID, FAMILY_ID, analysis, true, false);
+    for (const row of [...inserts.tasks, ...inserts.document_facts, ...inserts.extracted_entities])
+      expect(row.confirmed).toBe(false);
+  });
+
   it("keeps the confirmed flag on every replacement when re-analyzing a confirmed document", async () => {
     // Re-analysis skips the review step — the replacement rows ARE the
     // live family book, so tasks and facts must arrive confirmed. A false

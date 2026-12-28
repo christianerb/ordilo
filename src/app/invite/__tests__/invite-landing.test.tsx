@@ -299,7 +299,7 @@ describe("InviteLanding — code verification joins directly", () => {
 
   /** Walk the signed-out path up to a filled-in code, ready to submit. */
   async function reachFilledCodeForm() {
-    render(
+    const view = render(
       <InviteLanding token={TOKEN} familyName="Familie Müller" state="valid" />,
     );
     fireEvent.change(screen.getByTestId("invite-email-input"), {
@@ -311,7 +311,25 @@ describe("InviteLanding — code verification joins directly", () => {
       screen.getByRole("textbox", { name: "Ziffer 1 des Anmelde-Codes" }),
       { target: { value: "123456" } },
     );
+    return view;
   }
+
+  it("stops the resend countdown when the invitation closes", async () => {
+    const start = vi.spyOn(globalThis, "setInterval");
+    const stop = vi.spyOn(globalThis, "clearInterval");
+    try {
+      const view = await reachFilledCodeForm();
+      const index = start.mock.calls.findIndex(([, ms]) => ms === 1000);
+      expect(index).toBeGreaterThanOrEqual(0);
+      const timer = start.mock.results[index].value;
+      expect(stop).not.toHaveBeenCalledWith(timer);
+      view.unmount();
+      expect(stop).toHaveBeenCalledWith(timer);
+    } finally {
+      start.mockRestore();
+      stop.mockRestore();
+    }
+  });
 
   // Regression: verifying the code used to reload into ANOTHER
   // "Familie beitreten?" confirmation — the third identical click on the

@@ -299,6 +299,8 @@ describe("POST /api/realtime/transcribe", () => {
       "https://api.openai.com/v1/audio/transcriptions",
       expect.objectContaining({ method: "POST" }),
     );
+    const form = fetchMock.mock.calls[0][1].body as FormData;
+    expect(form.has("language")).toBe(false);
     expect(mocks.reserveVoiceTranscription).toHaveBeenCalledWith(
       mocks.adminClient,
       "family-1",

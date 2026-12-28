@@ -124,31 +124,30 @@ jobs:
   database-contracts:
     name: Database contracts
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        # Docker Official Image, served by the public ECR mirror to avoid Hub pull limits.
-        image: public.ecr.aws/docker/library/postgres:16
-        env:
-          # Disposable runner-only fixtures contain no application data or secrets.
-          POSTGRES_HOST_AUTH_METHOD: trust
-        ports:
-          - 127.0.0.1:5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - name: Verify atomic corrections, RLS and revocation
         run: |
-          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/document_corrections.sql
-          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/family_access.sql
-          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/invite_acceptance.sql
-          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/api_usage.sql
-          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/family_entitlements.sql
-          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/family_entitlements_concurrency.sql
-          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/tests/task_recurrence.sql
+          set -euo pipefail
+          # Both registries can rate-limit anonymous pulls. Only retry the download.
+          image=public.ecr.aws/docker/library/postgres:16-alpine
+          if ! docker pull "$image"; then
+            image=postgres:16-alpine
+            docker pull "$image"
+          fi
+          db=$(docker run --network none -d --rm -e POSTGRES_HOST_AUTH_METHOD=trust \
+            -v "$PWD/supabase:/fixtures:ro" "$image")
+          trap 'docker stop "$db" >/dev/null' EXIT
+          for i in {1..50}; do
+            if docker exec "$db" pg_isready -U postgres -h 127.0.0.1; then break; fi
+            sleep 1
+          done
+          docker exec "$db" pg_isready -U postgres -h 127.0.0.1
+          for suite in document_corrections family_access invite_acceptance api_usage \
+              family_entitlements family_entitlements_concurrency task_recurrence; do
+            echo "Testing $suite"
+            docker exec "$db" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -f "/fixtures/tests/$suite.sql"
+          done
 
   whatsapp-contracts:
     name: WhatsApp integration
@@ -167,4 +166,15 @@ jobs:
           version: 2.75.0
       - run: npm ci
       - name: Check signed webhooks and SQL contracts in disposable Supabase
-        run: bash scripts/test-whatsapp.sh
+        run: npm run eval:agent
+      - name: Check two synthetic WhatsApp chats and their shared household
+        run: npm run qa:whatsapp
+      - name: Save synthetic benchmark results
+        if: always() && hashFiles('test-results/ordilo/family.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ordilo-family-benchmark
+          path: |
+            test-results/ordilo/family.json
+            test-results/ordilo/family.md
+          retention-days: 30

@@ -249,6 +249,9 @@ describe("SucheClient — Empty State", () => {
     });
 
     expect(spoken).toBe("Der Vertrag läuft bis 2027.");
+    // The first complete answer mounts the lazy ChatMarkdown renderer.
+    // Wait for that import separately from the rendered-text assertion.
+    await act(async () => { await vi.dynamicImportSettled(); });
     await waitFor(() => {
       expect(
         screen.getByText("Der Vertrag läuft bis 2027."),
@@ -465,7 +468,7 @@ describe("SucheClient — Chat Interaction (Streaming)", () => {
         }),
       );
     });
-    expect(screen.getByText("Übernommen")).toBeDefined();
+    expect(await screen.findByText("Übernommen")).toBeDefined();
   });
 
   it("shows the complete note text in a streamed note proposal", async () => {

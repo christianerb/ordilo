@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { quickRequest } from "../quick";
+import { draftDay, quickRequest } from "../quick";
 
 const received = "2026-12-17T17:00:00Z";
 
@@ -46,4 +46,22 @@ it.each([
   "Erinnere mich heute um 15 Uhr daran, Hanna abzuholen.",
 ])("does not bypass planning for %s", text => {
   expect(quickRequest(text,received)?.kind).not.toBe("direct");
+});
+it("understands natural German half-hour/quarter-hour reminders and übermorgen task lists", () => {
+  expect(quickRequest("Erinnere mich in einer halben Stunde an die Waschmaschine", received))
+    .toEqual({ kind: "reminder", at: "2026-12-17T17:30:00.000Z", subject: "die Waschmaschine" });
+  expect(quickRequest("Erinner mich in einer Viertelstunde an den Ofen!", received))
+    .toEqual({ kind: "reminder", at: "2026-12-17T17:15:00.000Z", subject: "den Ofen" });
+  expect(quickRequest("Offene Aufgaben für übermorgen", received))
+    .toMatchObject({ kind: "direct", intent: { action: "list", from: "2026-12-19", through: "2026-12-19" } });
+  expect(quickRequest("Zeig mir meine offenen Aufgaben", received)).toBeUndefined();
+});
+
+it("recognizes explicit draft date changes across Berlin daylight saving boundaries", () => {
+  expect(draftDay("Nein, Dienstag passt besser.",received)).toBe("2026-12-22");
+  expect(draftDay("Mach daraus bitte morgen.",received)).toBe("2026-12-18");
+  expect(draftDay("Nee, lieber übermorgen.", "2026-03-28T22:45:00Z")).toBe("2026-03-30");
+  expect(draftDay("Lieber Sonntag", "2026-10-24T22:30:00Z")).toBe("2026-11-01");
+  for (const q of ["Freitag","Morgen?","Lieber morgen um 10 Uhr","Lieber Montag oder Dienstag?","Nein"])
+    expect(draftDay(q,received)).toBeUndefined();
 });

@@ -1,7 +1,10 @@
 import { plannedIntent } from "@/lib/agent/contracts";
+import { languageTag } from "@/lib/agent/locale";
 import { z } from "zod";
 import { digest, seal, type Config } from "./config";
 
+import { documentCaption } from "@/lib/agent/document-followup";
+import { sourceId } from "@/lib/personal-sources/catalog";
 import { attachment, voiceNote } from "./media";
 
 const spoken = voiceNote.extend({ voice: z.literal(true) });
@@ -11,7 +14,7 @@ const message = z.object({
   timestamp: z.string().regex(/^\d{10}$/), type: z.string(),
   text: z.object({ body: z.string() }).optional(),
   interactive: z.object({ type: z.string(), button_reply: z.object({ id: z.string().max(256) }).optional() }).optional(),
-  context: z.object({ id: z.string().max(512).optional() }).optional(),
+  context: z.object({ id: z.string().max(512).optional(), forwarded:z.boolean().optional(), frequently_forwarded:z.boolean().optional() }).optional(),
   group_id: z.unknown().optional(),
 });
 const envelope = z.object({
@@ -24,8 +27,11 @@ const change = z.object({
 });
 
 export const inbound = z.object({
+  fragmentCount: z.number().int().min(2).max(5).optional(),
   to: z.string(), text: z.string(), command: z.enum(["pair", "stop", "text", "button", "other"]),
   messageId: message.shape.id.optional(),
+  forwarded: z.boolean().optional(),
+  caption: z.union([z.strictObject({ skip: z.literal(true) }), z.strictObject({ question: z.string().max(500) })]).optional(),
   media: attachment.optional(), voice: voiceNote.optional(),
   unsupported: z.enum(["audio", "file"]).optional(),
   run: z.object({
@@ -33,25 +39,49 @@ export const inbound = z.object({
     results: z.array(z.string().max(960)).min(1).max(2),
   }).optional(),
   afterFile: z.uuid().optional(),
+  // Internal to a sealed child. The external webhook never accepts this field.
+  partAccess: z.strictObject({ language: languageTag, propose: z.boolean() }).optional(),
   part: plannedIntent.optional(), button: z.string().optional(), context: z.string().optional(),
 });
 export type Inbound = z.infer<typeof inbound>;
 export const replySchema = z.object({
   text: z.string(), private: z.boolean(),
   buttons: z.array(z.object({ id: z.string(), title: z.string() })).optional(),
+  template: z.strictObject({
+    name: z.string().min(1).max(128),
+    language: z.string().min(2).max(16),
+    params: z.array(z.string().max(400)).max(4),
+  }).optional(),
+  archiveMember: z.uuid().optional(),
   archiveDoc: z.uuid().optional(),
+  placeLookup: z.boolean().optional(),
   fileSearch: z.boolean().optional(),
   fileRef: z.uuid().optional(),
   statusFile: z.uuid().optional(),
   deferred: z.boolean().optional(),
   permissionStatus: z.boolean().optional(),
+  partnerNotice: z.strictObject({ ticket: z.string().length(64), name: z.string().max(70) }).optional(),
+  spokenId: z.string().regex(/^\d{1,32}$/).optional(),
+  weekPass:z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  weekVersion: z.strictObject({revision:z.uuid().nullable(),legacy:z.uuid().nullable(),profiles:z.boolean()}).optional(),
+  monitorRevision: z.uuid().optional(),
+  activityRead: z.boolean().optional(),
+  personalLookup: z.boolean().optional(),
+  sourceRead: z.strictObject({ source: sourceId.or(z.literal("apple-calendar")), revision: z.uuid() }).optional(),
+  proposedSlot:z.strictObject({day:z.iso.date(),at:z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/)}).optional(),
+  watch: z.boolean().optional(),
+  learnedPlan: z.boolean().optional(),
   briefing: z.iso.date().optional(),
   reminder: z.boolean().optional(),
   conversational: z.boolean().optional(), calendarRead: z.boolean().optional(), calendarWrite: z.boolean().optional(),
+  familyRevision: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   memoryRevision: z.uuid().optional(),
+  initialMemoryDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  contextRevision: z.uuid().optional(),
+  familyMemoryRevision: z.uuid().optional(),
   expires: z.string().optional(),
 });
-export type Reply = z.infer<typeof replySchema> & { refs?: import("@/lib/agent/context").Context };
+export type Reply = z.infer<typeof replySchema> & { refs?: import("@/lib/agent/context").Context & {week?:import("@/lib/week/talk").Focus} };
 
 export function parseMessages(config: Config, body: unknown) {
   const data = envelope.safeParse(body);
@@ -72,13 +102,21 @@ export function parseMessages(config: Config, body: unknown) {
         : button ? "button" : text && text.length <= 1500 ? "text" : "other";
       const event_id = digest(config, "inbound", msg.id);
       const file = msg.type === "image" || msg.type === "document";
-      const media = file ? attachment.safeParse(msg.type === "document" ? msg.document : msg.image).data : undefined;
+      const source = msg.type === "document" ? msg.document : msg.image;
+      const media = file ? attachment.safeParse(source).data : undefined;
+      const parsedCaption = media
+        ? documentCaption(z.object({ caption: z.unknown() }).safeParse(source).data?.caption) : undefined;
+      // Honor an explicit opt-out even on forwarded media. A forwarded
+      // question may never trigger processing on the sender's behalf.
+      const forwarded = msg.context?.forwarded || msg.context?.frequently_forwarded || undefined;
+      const caption = forwarded && !parsedCaption?.skip ? undefined : parsedCaption;
       const voice = msg.type === "audio" ? spoken.safeParse(msg.audio).data : undefined;
       const input: Inbound = {
-        media, voice, messageId: voice || media || command === "text" ? msg.id : undefined,
+        media, caption, voice, messageId: voice || media || command === "text" ? msg.id : undefined,
         unsupported: file && !media ? "file" : msg.type === "audio" && !voice ? "audio" : undefined,
         to: msg.from, command, text: command === "text" ? text : "", button,
         context: msg.context?.id,
+        forwarded,
       };
       return [{
         event_id, sender: digest(config, "sender", msg.from), command,
@@ -86,6 +124,29 @@ export function parseMessages(config: Config, body: unknown) {
         masked: "•••• " + msg.from.slice(-4), code_digest: code ? digest(config, "link", code) : null,
         sealed: seal(config, "inbox:" + event_id, input),
       }];
+    });
+  }));
+}
+
+// Only called by the signature-verified webhook. Neither provider message
+// identifiers nor phone numbers enter the database in clear text.
+const receipt = z.object({
+  id: z.string().min(1).max(512), recipient_id: z.string().min(7).max(15),
+  status: z.enum(["delivered", "read", "failed"]), biz_opaque_callback_data: z.string().length(64),
+});
+const receiptChange = change.omit({ messages: true }).extend({ statuses: z.array(z.unknown()) });
+export function parseReceipts(config: Config, body: unknown) {
+  const data = envelope.safeParse(body);
+  if (!data.success) return [];
+  return data.data.entry.flatMap(entry => entry.changes.flatMap(item => {
+    const value = receiptChange.safeParse(item.value);
+    if (item.field !== "messages" || !value.success || value.data.group_id ||
+        value.data.metadata.phone_number_id !== config.phoneId) return [];
+    return value.data.statuses.flatMap(raw => {
+      const row = receipt.safeParse(raw);
+      if (!row.success) return [];
+      return [{ ticket_key: row.data.biz_opaque_callback_data, delivered: row.data.status !== "failed",
+        recipient: digest(config, "sender", row.data.recipient_id), sent: digest(config, "sent", row.data.id) }];
     });
   }));
 }

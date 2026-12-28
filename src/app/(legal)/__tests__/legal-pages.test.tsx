@@ -86,3 +86,13 @@ describe("public legal pages", () => {
     expect(html).toContain("diktust");
   });
 });
+
+it("explains WhatsApp access, sharing and disconnection", () => {
+  const html = renderToStaticMarkup(<DatenschutzPage />);
+  expect(html).toContain("WhatsApp (Meta)");
+  expect(html).toContain("Familienprofile, Kalender");
+  expect(html).toContain("Nicht speichern");
+  expect(html).toContain("Aktionsverlauf löschen");
+  expect(html).toContain("Google- oder Microsoft-Konto");
+  expect(html).toContain("Bereits gesendete Nachrichten bleiben in WhatsApp");
+});

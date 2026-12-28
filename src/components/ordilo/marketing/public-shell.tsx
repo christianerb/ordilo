@@ -71,19 +71,21 @@ export function AppInvitation() {
       className="mt-12 rounded-ordilo-md bg-[var(--petrol-darker)] p-6 text-[var(--warm-white)] sm:p-9"
       aria-label="Ordilo ausprobieren"
     >
-      <h2 className="text-2xl font-semibold tracking-tight">
-        Probiert es mit einem Brief aus.
+      <h2 className="family-display text-3xl !text-white sm:text-4xl">
+        Wie würde Ordilo euch helfen?
       </h2>
-      <p className="mt-3 max-w-2xl leading-relaxed text-white/80">
-        Brief scannen, Angaben prüfen und eine Frage stellen. Ordilo zeigt euch
-        die Antwort mit Fundstelle. Scannen und Fragen sind kostenlos; das
-        Live-Gespräch ist optional mit Plus erhältlich.
+      <p className="mt-3 max-w-xl leading-relaxed text-white/85">
+        Begleitet Mia vom Elternbrief am Montag bis zum verregneten Wochenende.
+        Zum Kennenlernen braucht ihr kein Konto.
       </p>
       <div className="mt-5 flex flex-wrap items-center gap-5">
         <a
-          href={APP_STORE_URL}
-          className="focus-ring rounded-ordilo-sm bg-[var(--warm-white)] px-5 py-3 font-semibold text-[var(--petrol-darker)]"
+          href="/api/whatsapp/start"
+          className="focus-ring rounded-full bg-[#fffdf8] px-5 py-3 font-semibold text-[#153e35]"
         >
+          Auf WhatsApp ausprobieren
+        </a>
+        <a href={APP_STORE_URL} className="focus-ring py-3 underline underline-offset-4">
           Ordilo im App Store laden
         </a>
         <SignupLink

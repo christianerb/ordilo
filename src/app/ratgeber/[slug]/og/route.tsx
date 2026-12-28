@@ -18,6 +18,6 @@ export async function GET(
   return renderOgImage({
     eyebrow: `Ordilo Ratgeber · ${guide.topic}`,
     title: guide.title,
-    subtitle: "Mit Checkliste und Quellen",
+    subtitle: "Mit Beispielen und Quellen",
   });
 }

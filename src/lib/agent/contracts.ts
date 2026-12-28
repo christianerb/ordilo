@@ -1,5 +1,27 @@
+import { languageTag } from "./locale";
+import {episodeChange} from "./episodes";
 import { z } from "zod";
 import { externalTaskWriteSchema, taskSummarySchema } from "@ordilo/action-contract";
+
+const wallClock = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/u);
+const weekday = z.number().int().min(0).max(6);
+export const scheduleSnapshot = z.strictObject({
+  morning_enabled:z.boolean(),morning_time:wallClock,weekly_enabled:z.boolean(),
+  weekly_day:weekday,weekly_time:wallClock,nudges_enabled:z.boolean(),timezone:z.string().min(1).max(64),
+});
+export const pendingPreference = z.strictObject({
+  language:languageTag.optional(),
+  expires:z.iso.datetime(),
+  action:z.discriminatedUnion("kind",[
+    episodeChange,
+    z.strictObject({kind:z.literal("morning"),enabled:z.boolean(),time:wallClock,expected:scheduleSnapshot.nullable()}),
+    z.strictObject({kind:z.literal("weekly"),enabled:z.boolean(),time:wallClock,day:weekday,expected:scheduleSnapshot.nullable()}),
+    z.strictObject({kind:z.literal("nudges"),enabled:z.boolean(),expected:scheduleSnapshot.nullable()}),
+  ])
+});
+
+// Server-derived ceiling for a second planner, never part of its output.
+export type TaskAccess = { language: string; propose: boolean };
 
 export const taskIntent = z.strictObject({
   action: z.enum(["list", "create", "update", "complete", "clarify"]),
@@ -7,29 +29,97 @@ export const taskIntent = z.strictObject({
   due: z.string().nullable(), clearDue: z.boolean(),
   from: z.string().nullable(), through: z.string().nullable(),
 });
+const dueFilter = z.enum(["undated","dated","all"]).nullable().optional();
+const ownership = z.enum(["mine", "unassigned", "all"]).nullable().optional();
 export const plannedIntent = taskIntent.extend({
+  ownership, dueFilter,
   position: z.number().int().min(0).max(8).nullable().optional(),
   inherit: z.boolean().optional(),
-  tone: z.enum(["compact", "agenda"]).optional(),
+  subset: z.boolean().optional(),
+  tone: z.enum(["compact", "agenda", "count"]).optional(),
   purpose: z.enum(["task", "revision", "thanks", "hello", "priority", "why", "clock", "unsupported"]).optional(),
+  assignee: z.string().nullable().optional(),
 });
 export type Intent = z.infer<typeof plannedIntent>;
 
+export const replyLimit = 3000;
+const userTurn = z.strictObject({ text: z.string().max(1500), at: z.iso.datetime({ offset: true }) });
+const dialogueTurn = userTurn.extend({ answer: z.string().max(replyLimit).optional() });
+
 export const exchange = z.strictObject({
-  question: z.string().max(600), answer: z.string().max(900),
+  language: z.string().regex(/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}$/u).optional(),
+  calendarDay: z.iso.date().optional(),
+  earlierOnly: z.literal(true).optional(),
+  // Read encrypted snapshots from before answers were paired with their turns.
+  replyToEarlier: z.number().int().min(0).max(5).optional(),
+  received: z.iso.datetime({ offset: true }).optional(),
+  earlier: z.array(dialogueTurn).max(6).refine(turns =>
+    turns.reduce((size, turn) => size + (turn.answer?.length ?? 0), 0) <= replyLimit).optional(),
+  question: z.string().max(1500), answer: z.string().max(replyLimit),
   revision: z.uuid().nullable(),
   holiday: z.strictObject({ name: z.string().max(30), year: z.number().int() }).optional(),
 });
 export type Exchange = z.infer<typeof exchange>;
 
 export const references = z.strictObject({
+  selectedTaskIds: z.array(z.uuid()).max(8).optional(),
+  interrupted: exchange.pick({question:true,revision:true,language:true}).extend({
+    earlier: z.array(userTurn).max(6).optional(),
+    earlierOnly:z.literal(true), answer:z.literal(""), received:z.iso.datetime({offset:true}),
+  }).optional(),
+  countedTasks: z.number().int().min(0).max(300).optional(),
+  briefingTopic: z.literal(true).optional(),
+  birthdayTopic: z.literal(true).optional(),
+  preference:pendingPreference.optional(),
+  spokenRequest: z.strictObject({
+    graph: z.string().length(64), memory: z.uuid().nullable(),
+    member: z.uuid(), actor: z.uuid(), name: z.string().max(70), text: z.string().max(160), expires: z.iso.datetime(),
+  }).optional(),
+  absence: z.strictObject({
+    member: z.uuid(), child: z.string().min(1).max(70), day: z.iso.date(),
+    contact: z.uuid(), facility: z.string().max(86), email: z.email(), expires: z.iso.datetime(),
+    stage: z.enum(["attendance", "send"]), body: z.string().max(400).optional(),
+    parent: z.string().max(86), sender: z.uuid(), replyTo: z.email(),
+  }).optional(),
+  capture: z.array(z.string().min(1).max(1500)).min(1).max(24).optional(),
+  fileQuery: z.strictObject({
+    term: z.string().min(3).max(160), seen: z.array(z.uuid()).max(20),
+  }).optional(),
+  social:z.strictObject({turn:z.enum(["hello","thanks","overwhelmed"]),depth:z.number().int().min(1).max(5),firstStepDay:z.iso.date().optional()}).optional(),
+  welcome:z.strictObject({graph:z.string().regex(/^[a-f0-9]{64}$/),memory:z.uuid().nullable(),
+    members:z.array(z.uuid()).min(1).max(2)}).optional(),
+  familyFocus: z.strictObject({
+    language: languageTag.optional(),
+    display:z.string().min(1).max(100).optional(),
+    evidence:z.strictObject({
+      member:z.uuid(),kind:z.enum(["school","role","routine","preference","event","friend","hobby"]),
+    }).optional(),
+    recent: z.array(z.strictObject({
+      key: z.string().regex(/^[a-f0-9]{64}$/),
+      depth: z.number().int().min(0).max(4),
+      at: z.number().int().nonnegative(),
+    })).max(12).optional(),
+    gap: z.boolean().optional(),
+    day: z.string().min(1).max(32).optional(),
+    activity: z.string().min(1).max(64).optional(),
+    institution: z.enum(["schule","kita"]).optional(),
+    field: z.enum(["birthday","age","school","routine","relationship"]).optional(),
+    person: z.string().min(1).max(100),
+    graph: z.string().regex(/^[a-f0-9]{64}$/),
+    memory: z.uuid().nullable(),
+  }).optional(),
   undo: z.strictObject({ title: z.string().min(1).max(200).optional(), due_date: z.iso.date().nullable().optional() }).optional(),
+  calendarDraft: z.literal(true).optional(),
   draftTitle: z.string().min(1).max(200).optional(),
+  suggestedPastime:z.literal(true).optional(),
+  planFocus: z.strictObject({
+    event:z.string().regex(/^[a-f0-9]{64}$/),graph:z.string().regex(/^[a-f0-9]{64}$/),memory:z.uuid().nullable(),
+  }).optional(),
   exchange: exchange.optional(),
   question: z.enum(["priority", "select"]).optional(),
   pending: plannedIntent.optional(),
   visible: z.array(taskSummarySchema).max(8), more: z.boolean(),
-  filter: taskIntent.pick({ from: true, through: true, match: true }),
+  filter: taskIntent.pick({ from: true, through: true, match: true }).extend({ ownership, dueFilter, priorMatches: z.array(z.string()).max(8).optional() }),
 });
 
 export const revisionPatch = z.strictObject({

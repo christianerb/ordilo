@@ -1,0 +1,260 @@
+import { expect, it, vi } from "vitest";
+import { calendarAction, parseGermanCalendarDate, proposeCalendarAction } from "../calendar-actions";
+import { open, type Config } from "../config";
+
+const config: Config = {
+  access: "access-token",
+  secret: "app-secret",
+  phoneId: "phone-id",
+  number: "491700000000",
+  verify: "verify-token",
+  version: "v23.0",
+  key: "07".repeat(32),
+};
+const job = {
+  id: 42,
+  lease: "00000000-0000-4000-8000-000000000001",
+  event_key: "a".repeat(64),
+  received_at: "2026-12-16T12:00:00Z",
+};
+const family = "00000000-0000-4000-8000-000000000002";
+
+function makeClient(events: unknown[] = [], rpcResult: Record<string, unknown> = { prepare: "prepared", apply: "created" }) {
+  let savedCipher = "";
+  const rpc = vi.fn(async (_fn: string, args: { operation: string; cipher?: string }) => {
+    if (args.operation === "prepare") {
+      savedCipher = args.cipher ?? "";
+      return { data: rpcResult.prepare, error: null };
+    }
+    if (args.operation === "read") return { data: savedCipher || null, error: null };
+    if (args.operation === "apply") return { data: rpcResult.apply, error: null };
+    return { data: rpcResult[args.operation] ?? null, error: null };
+  });
+  const from = vi.fn(() => ({
+    select: () => ({
+      eq: () => ({
+        lte: () => ({
+          or: () => ({
+            limit: () => ({
+              abortSignal: async () => ({ data: events, error: null }),
+            }),
+          }),
+        }),
+      }),
+    }),
+  }));
+  return { client: { rpc, from } as unknown as Parameters<typeof calendarAction>[0], rpc, getSavedCipher: () => savedCipher };
+}
+
+it("parses relative, full, short, rollover and leap-day German calendar dates", () => {
+  const now = "2026-12-16T12:00:00Z";
+  expect(parseGermanCalendarDate("heute", now)).toBe("2026-12-16");
+  expect(parseGermanCalendarDate("morgen", now)).toBe("2026-12-17");
+  expect(parseGermanCalendarDate("übermorgen", now)).toBe("2026-12-18");
+  expect(parseGermanCalendarDate("5.5.2027", now)).toBe("2027-05-05");
+  expect(parseGermanCalendarDate("22.12.", now)).toBe("2026-12-22");
+  expect(parseGermanCalendarDate("5.5.", now)).toBe("2027-05-05");
+  expect(parseGermanCalendarDate("29.02.", now)).toBe("2028-02-29");
+  expect(parseGermanCalendarDate("29.02.", "2028-03-01T12:00:00Z")).toBe("2032-02-29");
+  expect(parseGermanCalendarDate("31.02.", now)).toBe("");
+});
+
+it("supports übermorgen and short dates in direct Termin commands and confirms via signed button", async () => {
+  const { client, getSavedCipher } = makeClient([]);
+  const proposal = await calendarAction(client, config, job, {
+    command: "text",
+    to: "491701234567",
+    text: "Termin Zahnarzt übermorgen um 15 Uhr",
+  }, family);
+  expect(proposal?.text).toContain("Soll ich „Zahnarzt“ am 18.12.2026 von 15:00 bis 16:00 Uhr eintragen?");
+  expect(proposal?.buttons?.map(b => b.title)).toEqual(["Eintragen", "Abbrechen"]);
+  expect(open(config, "calendar:" + job.event_key, getSavedCipher())).toMatchObject({
+    action: "create",
+    title: "Zahnarzt",
+    day: "2026-12-18",
+    start: "15:00",
+    end: "16:00",
+  });
+
+  const confirmed = await calendarAction(client, config, job, {
+    command: "button",
+    to: "491701234567",
+    text: "Eintragen",
+    button: proposal!.buttons![0].id,
+    context: "wamid.sent-1",
+  }, family);
+  expect(confirmed?.text).toBe("Steht im Familienkalender.");
+});
+
+it("proposes natural-language calendar actions with overlap checks and rejects invalid end times", async () => {
+  const overlapRow = {
+    id: "00000000-0000-4000-8000-000000000099",
+    starts_on: "2026-12-18",
+    ends_on: "2026-12-18",
+    recurrence: "none",
+    recurrence_until: null,
+    recurrence_exceptions: [],
+    all_day: false,
+    starts_time: "15:00:00",
+    ends_time: "16:00:00",
+  };
+  const { client } = makeClient([overlapRow]);
+  const reply = await proposeCalendarAction(client, config, job, family, {
+    action: "create",
+    title: "Schwimmkurs",
+    day: "2026-12-18",
+    start: "15:30",
+    end: "16:30",
+    repeat: "weekly",
+  });
+  expect(reply.text).toContain("Ich prüfe nur den ersten Termin der Serie.");
+  expect(reply.text).toContain("schon ein Termin im Familienkalender");
+  expect(reply.text).toContain("„Schwimmkurs“ am 18.12.2026 von 15:30 bis 16:30 Uhr, wöchentlich eintragen?");
+  expect(reply.buttons?.map(b => b.title)).toEqual(["Eintragen", "Abbrechen"]);
+
+  const invalid = await proposeCalendarAction(client, config, job, family, {
+    action: "create",
+    title: "Spät",
+    day: "2026-12-18",
+    start: "23:30",
+    end: null,
+  });
+  expect(invalid.buttons).toBeUndefined();
+  expect(invalid.text).toContain("Wie soll der Termin aussehen?");
+});
+
+it("keeps Mila's birthday through short corrections and only applies the latest signed preview", async () => {
+  const { client, rpc } = makeClient();
+  let active: { source: string; cipher: string; sent: string } | undefined;
+  let current = job;
+  const operations: string[] = [];
+  rpc.mockImplementation(async (name, args: { operation: string; cipher?: string; source_key?: string; reply_to?: string }) => {
+    expect(name).toBe("wa_calendar");
+    operations.push(args.operation);
+    if (args.operation === "followup") return { data: active ? JSON.stringify(active) : null, error: null };
+    if (args.operation !== "prepare" && (!active || active.source !== args.source_key)) return { data: null, error: null };
+    if (args.operation === "prepare" || args.operation === "revise") {
+      active = { source: current.event_key, cipher: args.cipher!, sent: "sent-" + current.id };
+      return { data: "prepared", error: null };
+    }
+    if (args.operation === "read") return { data: active?.cipher, error: null };
+    if (args.operation !== "apply") throw Error("Unexpected operation");
+    expect(open(config, "calendar:" + active!.source, active!.cipher)).toMatchObject({
+      action: "create", title: "Bouldern zu Milas Geburtstag", day: "2027-04-12", start: "11:30", end: "14:30",
+    });
+    active = undefined;
+    return { data: "created", error: null };
+  });
+  const send = (text: string, button?: string, context?: string) => {
+    current = { ...job, id: current.id + 1, event_key: (current.id + 1).toString(16).padStart(64, "0") };
+    return calendarAction(client, config, current, { command: button ? "button" : "text", to: config.number, text, button, context }, family);
+  };
+  // The dialog resolved "Ich glaube 11:30 bouldern" to this calendar offer.
+  const initial = await proposeCalendarAction(client, config, job, family, {
+    action: "create", title: "Bouldern zu Milas Geburtstag", day: "2027-04-12", start: "11:30",
+  });
+  expect(initial.text).toContain("11:30 bis 12:30");
+  const revised = await send("Bis 14:30 oder so");
+  expect(revised?.text).toContain("„Bouldern zu Milas Geburtstag“ am 12.04.2027 von 11:30 bis 14:30 Uhr");
+  const repeated = await send("Genau. Milas Geburtstag");
+  expect(repeated?.text).toContain("11:30 bis 14:30");
+  expect(repeated?.buttons?.map(b => b.title)).toEqual(["Eintragen", "Abbrechen"]);
+  expect(operations).toEqual(["prepare", "followup", "revise", "followup", "revise"]);
+  expect((await send("", initial.buttons![0].id, "sent-42"))?.text).toContain("nicht mehr gültig");
+  expect((await send("", repeated!.buttons![0].id, "sent-44"))?.text).toContain("Familienkalender");
+  expect((await send("", repeated!.buttons![0].id, "sent-44"))?.text).toContain("nicht mehr gültig");
+  expect(operations.filter(op => op === "apply")).toHaveLength(1);
+});
+
+it.each([
+  ["bis halb drei", "12.04.2027 von 11:30 bis 14:30"],
+  ["bis ca. 14:30", "12.04.2027 von 11:30 bis 14:30"],
+  ["doch erst um zwölf", "12.04.2027 von 12:00 bis 12:30"],
+  ["Doch lieber ab 12", "12.04.2027 von 12:00 bis 12:30"],
+  ["von 12 bis 14:30 Uhr", "12.04.2027 von 12:00 bis 14:30"],
+  ["Einen Tag später", "13.04.2027 von 11:30 bis 12:30"],
+])("revises only the requested fields for %s and checks conflicts again", async (text, expected) => {
+  const events = [{ id: family, starts_on: "2027-04-12", ends_on: "2027-04-12", recurrence: "none",
+    recurrence_until: null, recurrence_exceptions: [], all_day: false, starts_time: "13:00:00", ends_time: "14:00:00" }];
+  const results: Record<string, string> = { prepare: "prepared", revise: "prepared" };
+  const { client, getSavedCipher, rpc } = makeClient(events, results);
+  const initial = await proposeCalendarAction(client, config, job, family, {
+    action: "create", title: "Bouldern", day: "2027-04-12", start: "11:30", repeat: "weekly",
+    responsibleMemberId: family, responsibleName: "Max",
+  });
+  expect(initial.text).not.toContain("schon ein Termin");
+  results.followup = JSON.stringify({ source: job.event_key, cipher: getSavedCipher() });
+  const next = { ...job, id: 43, event_key: "b".repeat(64) };
+  const reply = await calendarAction(client, config, next, { command: "text", to: config.number, text, context: "sent" }, family);
+  expect(reply?.text).toContain(expected + " Uhr, wöchentlich (zuständig: Max)");
+  expect(reply?.text.includes("schon ein Termin")).toBe(expected.endsWith("14:30"));
+  expect(reply?.refs?.calendarDraft).toBe(true);
+  const args = rpc.mock.calls.at(-1)![1];
+  expect(args).toMatchObject({ operation: "revise", source_key: job.event_key, reply_to: expect.any(String) });
+  expect(open(config, "calendar:" + next.event_key, args.cipher!)).toMatchObject({
+    repeat: "weekly", responsibleMemberId: family, title: "Bouldern",
+  });
+});
+
+it("leaves other topics alone and cannot reuse a missing or consumed preview", async () => {
+  const results: Record<string, string> = { prepare: "prepared" };
+  const { client, rpc, getSavedCipher } = makeClient([], results);
+  const msg = { command: "text" as const, to: config.number, text: "Bis 14:30" };
+  for (const change of [{ forwarded: true }, { text: "Bis 14:30 muss ich einkaufen" }, { text: "Gibt es Aufgaben ohne Zuständigkeit?" }])
+    expect(await calendarAction(client, config, job, { ...msg, ...change }, family)).toBeUndefined();
+  expect(rpc).not.toHaveBeenCalled();
+  expect(await calendarAction(client, config, job, msg, family)).toBeUndefined();
+  await proposeCalendarAction(client, config, job, family, { action: "create", title: "Bouldern", day: "2027-04-12", start: "11:30" });
+  results.followup = JSON.stringify({ source: job.event_key, cipher: getSavedCipher() });
+  const next = { ...job, id: 43, event_key: "b".repeat(64) };
+  for (const text of ["Bis 11:15", "Bis 24:80", "Bis halb 99"]) {
+    const invalid = await calendarAction(client, config, next, { ...msg, text }, family);
+    expect(invalid?.text).toContain("Welche Uhrzeiten");
+    expect(invalid?.buttons).toBeUndefined();
+  }
+  expect(rpc.mock.calls.some(([, args]) => args.operation === "revise")).toBe(false);
+  const stale = await calendarAction(client, config, next, msg, family);
+  expect(stale?.text).toContain("nicht mehr gültig");
+  expect(stale?.buttons).toBeUndefined();
+});
+
+it("retains the original event snapshot on a move and never retimes a deletion", async () => {
+  const prior = { id: family, title: "Klettern", day: "2027-04-12", start: "09:00", end: "10:00" };
+  const results: Record<string, string> = { prepare: "prepared", revise: "prepared", lookup: JSON.stringify([prior]) };
+  const { client, getSavedCipher, rpc } = makeClient([], results);
+  const next = { ...job, id: 43, event_key: "b".repeat(64) };
+  const msg = { command: "text" as const, to: config.number, text: "Bis 14:30" };
+  await proposeCalendarAction(client, config, job, family, {
+    action: "move", title: prior.title, day: prior.day, newDay: "2027-04-13", start: "11:30",
+  });
+  results.followup = JSON.stringify({ source: job.event_key, cipher: getSavedCipher() });
+  const reply = await calendarAction(client, config, next, msg, family);
+  expect(reply?.text).toContain("vom 12.04.2027 (09:00–10:00 Uhr) auf den 13.04.2027 von 11:30 bis 14:30 Uhr verschieben");
+  expect(open(config, "calendar:" + next.event_key, rpc.mock.calls.at(-1)![1].cipher!)).toMatchObject({
+    action: "move", id: prior.id, oldDay: prior.day, oldStart: prior.start, oldEnd: prior.end, end: "14:30",
+  });
+  await proposeCalendarAction(client, config, job, family, { action: "delete", title: prior.title, day: prior.day });
+  results.followup = JSON.stringify({ source: job.event_key, cipher: getSavedCipher() });
+  expect(await calendarAction(client, config, next, msg, family)).toBeUndefined();
+  expect(rpc.mock.calls.filter(([, args]) => args.operation === "revise")).toHaveLength(1);
+});
+
+it("recovers a committed revision on retry without applying a relative correction twice", async () => {
+  const results: Record<string, string> = { prepare: "prepared", revise: "prepared" };
+  const { client, getSavedCipher, rpc } = makeClient([], results);
+  await proposeCalendarAction(client, config, job, family, {
+    action: "create", title: "Bouldern", day: "2027-04-12", start: "11:30",
+  });
+  results.followup = JSON.stringify({ source: job.event_key, cipher: getSavedCipher() });
+  const next = { ...job, id: 43, event_key: "b".repeat(64), attempts: 1 };
+  const msg = { command: "text" as const, to: config.number, text: "Einen Tag später" };
+  const first = await calendarAction(client, config, next, msg, family);
+  expect(first?.text).toContain("13.04.2027");
+  results.resume = rpc.mock.calls.at(-1)![1].cipher!;
+  delete results.followup;
+  const retry = { ...next, attempts: 2, lease: crypto.randomUUID() };
+  expect(await calendarAction(client, config, retry, msg, family)).toEqual(first);
+  expect(rpc.mock.calls.map(([, args]) => args.operation)).toEqual(["prepare", "followup", "revise", "resume"]);
+  results.resume = "expired";
+  expect((await calendarAction(client, config, retry, msg, family))?.buttons).toBeUndefined();
+});
