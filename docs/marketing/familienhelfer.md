@@ -73,6 +73,10 @@ Für diese Vorlage erzeugt `python3 scripts/render-shift-workbook.py` aus dem Pr
 
 ### Wenn die Kita kurzfristig schließt
 
+Im [Instagram-Entwurf zum Kita-Ausfall](familienhelfer-social/14-kita-ausfall/README.txt) stehen fünf Karussellkarten mit [Caption](familienhelfer-social/14-kita-ausfall/caption.txt) und [Bildbeschreibungen](familienhelfer-social/14-kita-ausfall/alt-text.txt). Die Story führt von der [bestätigten Öffnung](familienhelfer-social/14-kita-ausfall/story-01.png) zur [Ankunft bei der Arbeit](familienhelfer-social/14-kita-ausfall/story-02.png). Die [Textfassung](familienhelfer-social/14-kita-ausfall/story-caption.txt) und [Alt-Texte](familienhelfer-social/14-kita-ausfall/story-alt-text.txt) gehören dazu.
+
+Mit Playwright Chromium erzeugt `node scripts/render-kita-social.mjs` die sieben Motive und ihre Bildbeschreibungen aus den Magazinvorlagen und der PDF-Vorschau. Das Skript aktualisiert nur den Ordner `14-kita-ausfall`. Beide Captions und die Linkziele werden direkt im Ordner gepflegt. Die Dateien sind Entwürfe.
+
 Der [Morgenplan](../../public/ratgeber/vorlagen/kita-ausfall.pdf) gehört zu `mental-load-alleinerziehend#kita-ausfall`. Seite 1 ist ein ausfüllbares Blatt für einen Morgen. Seite 2 zeigt die Rechnung für einen Dienst um 8 Uhr und drei Formulierungen. Die Zeiten sind Beispiele. Das Blatt rechnet nicht selbst und verschickt keine Angaben.
 
 `python3 -B scripts/render-kita-workbook.py` erzeugt die leere PDF-Datei und ihre Vorschau. Der Schichtplan und der Morgenplan verwenden dieselben Werkzeuge und die gemeinsamen Druckfunktionen in `scripts/family_workbook.py`.

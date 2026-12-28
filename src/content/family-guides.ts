@@ -121,7 +121,7 @@ export const familyGuides: Guide[] = [
       "Die Kita ist kurzfristig geschlossen? So planst du als Alleinerziehende den Betreuungsausfall vor Dienstbeginn. Mit Rückrufplan und drei Nachrichten zum Kopieren.",
     updated: "2026-12-28",
     answer:
-      "Fällt die Kita kurzfristig aus, prüfe zuerst, welche Gruppe wie lange betroffen ist. Informiere deine Arbeitsstelle früh und vereinbare eine Rückmeldung. Frag eine vertraute Person für einen genauen Zeitraum. Schreib auf, wer bis wann antwortet und was du ohne Zusage tust.",
+      "Wenn du den Alltag allein organisierst, notiere bei jeder offenen Absprache, wer bis wann antwortet und was du ohne Zusage tust. Stell dir für den nächsten Schritt einen Wecker. Fällt die Kita aus, prüfe zuerst, ob deine Gruppe betroffen ist und ob die Öffnungszeit feststeht. Informiere direkt deine Arbeitsstelle und vereinbare einen Rückruf.",
     sections: [
       {
         id: "kita-ausfall",
@@ -203,7 +203,10 @@ Schau am Freitag auf genau einen Punkt zurück. Musstest du diese Woche weniger 
       },
     ],
     sources: [
-      care,
+      {
+        ...care,
+        note: "Der Sozialbericht beschreibt die unsichtbare Planungsarbeit in Paarbeziehungen. Der Morgenplan für Alleinerziehende und die Beispielnachrichten stammen von Ordilo.",
+      },
       {
         title: "§ 24 SGB VIII · Auskunft und Beratung zur Kinderbetreuung",
         url: "https://www.gesetze-im-internet.de/sgb_8/__24.html",
