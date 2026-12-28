@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { unparsedDocumentTime } from "@/lib/agent/document-dates";
 import { documentFollowup } from "@/lib/agent/document-followup";
 import { archiveEnabled } from "./selected-archive";
 import "server-only";
@@ -243,6 +244,8 @@ export async function fileDialog(client: Client, config: Config, job: Job, auth:
         const date = documentDate(lines, request.calendar);
         const inactive = !date && inactiveDocument(lines, request.calendar);
         if (inactive) return reply(inactive);
+        if (!date && request.calendar && unparsedDocumentTime(lines))
+          return reply("Ich sehe eine Zeitangabe, kann sie aber nicht sicher lesen. Schreib mir bitte die Uhrzeit in Ziffern, zum Beispiel 14:30 Uhr.");
         if (!date) return reply(request.calendar
           ? "Welches Datum gilt für den Termin? Wenn du die Uhrzeit noch nicht weißt, reicht der Tag."
           : "Ich finde keine eindeutige Frist. Für welchen Tag soll ich die Aufgabe vorbereiten?");

@@ -50,11 +50,25 @@ function clock(match: RegExpMatchArray) {
   return z.iso.time({ precision: -1 }).safeParse(String(hour).padStart(2, "0") + ":" + (match[2] ?? "00")).data;
 }
 
+// No time and a time we cannot parse are different states. Check what
+// remains after removing validated numeric tokens, including separate lines.
+const clockHint = /(?:^|[^\p{L}])(?:uhr|o[’']clock|noon|midnight|midday|mittag|mitternacht|midi|minuit|mediodía|medianoche|mezzogiorno|mezzanotte|meio-dia|meia-noite|halb|viertel (?:nach|vor)|half past|quarter (?:to|past)|heures?)(?!\p{L})/iu;
+const introducedTime = /(?:^|\s)(?:um|gegen|von|ab|at|from|around|vers|à|a las|dalle|alle|às)\s+(?:\d{1,2}|eins?|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|huit|ocho|otto|oito)\b/iu;
+export function unparsedDocumentTime(lines: { text: string }[]) {
+  return lines.some(({ text }) => {
+    const rest = numericDates(text).replace(datePattern, " ")
+      .replace(/\b\d+\s+(?:von|of|sur|de|di)\s+\d+\b/giu, " ")
+      .replace(timeToken, " ");
+    return clockHint.test(rest) || introducedTime.test(rest) || /\d\s*[:h]\s*\d/iu.test(rest);
+  });
+}
+
 export type DocumentDate = { day: string; time: string; end?: string };
 
 // A range is a single interval only when the separator connects its two
 // endpoints. Neither an unrelated time nor an alternative is an end time.
 export function resolveDocumentDate(lines: { text: string; page?: number | null }[], calendar: boolean): DocumentDate | undefined {
+  if (calendar && unparsedDocumentTime(lines)) return;
   const candidates = new Map<string, DocumentDate>();
   let totalTimes = 0;
   let attachedTimes = 0;
@@ -83,8 +97,6 @@ export function resolveDocumentDate(lines: { text: string; page?: number | null 
       if (calendar ? !event.test(prefix) || nonEvent.test(prefix) || due.test(prefix) : !due.test(prefix)) return;
       const result: DocumentDate = { day, time: "" };
       if (calendar) {
-        const after = input.slice(match.index + match[0].length);
-        if (!times.length && /(?:\b(?:um|von|at|from|ab|a las|dalle)\s*\d|\d\s*[:h]\s*\d)/iu.test(after)) return;
         if (times.length) {
           const [first, second] = times;
           if (times.length > 2 || !timePrefix.test(input.slice(match.index + match[0].length, first.index))
