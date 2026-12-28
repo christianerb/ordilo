@@ -61,7 +61,7 @@ it("reasons about an arbitrary subject without tools or retaining a one-off turn
   expect(create.mock.calls[1][0].input).not.toContain("Old");
   expect(tools).not.toHaveBeenCalled();
 });
-it.each(["withdrawal","reported", "question", "tentative", "other", "statement"])(
+it.each(["withdrawal","reported", "question", "tentative", "other"])(
   "blocks a conflicting model handoff for %s",
   async (stance) => {
     const decision: Decision = {
@@ -173,6 +173,24 @@ it("delegates a task directly without exposing unrelated tools, and narrows a st
   expect(delegate).not.toHaveBeenCalled();
   expect(create).toHaveBeenCalledTimes(3);
   expect(() => parseTurn({...task,retention:"once"})).toThrow();
+});
+
+it("turns a first-hand statement into a proposal but never into a direct effect", async () => {
+  const milk: Decision = { kind: "groceries", input: { action: "add", items: [{ name: "Milch", unit: "Stück", amount: 1 }] } };
+  const fact = { ...inline, language: "de", reply: null, stance: "statement" };
+  create.mockResolvedValueOnce(ok({ ...fact, mode: "propose" }))
+    .mockResolvedValueOnce(ok({ ...fact, mode: "tasks" }))
+    .mockResolvedValueOnce(ok({ ...fact, mode: "propose", certainty: "ambiguous" }))
+    .mockResolvedValueOnce(ok({ ...fact, mode: "propose" }));
+  expect(await resolveTurn({ ...input, current: "Milch ist alle" }, signal, async () => milk)).toEqual({ ...milk, language: "de" });
+  expect(await resolveTurn({ ...input, current: "Ich muss morgen beim Amt anrufen" }, signal, vi.fn()))
+    .toEqual({ kind: "tasks", access: { language: "de", propose: true } });
+  await expect(resolveTurn(input, signal, async () => milk)).rejects.toThrow("Inconsistent action");
+  const direct: unknown = { kind: "saveNow" };
+  await expect(resolveTurn(input, signal, async () => direct as Decision)).rejects.toThrow("Inconsistent action");
+  const { instructions } = create.mock.calls[0][0];
+  expect(instructions).toContain("a product that ran out");
+  expect(instructions).not.toContain("merely mentioning an obligation");
 });
 
 it("recovers an exhausted or lost reasoning attempt once with less effort", async () => {

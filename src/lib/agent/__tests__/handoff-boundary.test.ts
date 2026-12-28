@@ -81,7 +81,7 @@ const willingness = {
   request: true,
   commitment: true,
   correction: true,
-  statement: false,
+  statement: true,
   tentative: false,
   reported: false,
   withdrawal: false,
@@ -144,8 +144,8 @@ it("applies the same action boundary to every language, stance and degree of cer
     }
   }
   expect(scripts).toHaveLength(32);
-  expect(admitted).toBe(32 * 3 * actions.length);
-  expect(denied).toBe(32 * 51 * actions.length);
+  expect(admitted).toBe(32 * 4 * actions.length);
+  expect(denied).toBe(32 * 50 * actions.length);
 }, 30_000);
 
 it("does not grant read access to future actions on familiar tools", () => {
