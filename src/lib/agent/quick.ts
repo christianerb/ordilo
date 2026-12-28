@@ -99,6 +99,10 @@ export function draftDay(text: string, received: string) {
   const name = match[2].toLowerCase();
   const weekday = weekdays.indexOf(name);
   if (weekday < 0) return taskDay(time, name);
+  return nextWeekday(weekday, time);
+}
+
+export function nextWeekday(weekday: number, time: number) {
   const day = new Date(berlinDay(new Date(time)));
   day.setUTCDate(day.getUTCDate() + ((weekday - day.getUTCDay() + 7) % 7 || 7));
   return day.toISOString().slice(0,10);

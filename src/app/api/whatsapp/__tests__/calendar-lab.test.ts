@@ -1006,6 +1006,44 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")(
           await check([entry(title, day, venue)], [cake]);
         },
       );
+      await test("52 Aufgabe mit Frist am Freitag", local, async ({ send, tap, check }) => {
+        const [todo, card] = await send("Termin Sport morgen und Aufgabe Kuchen backen bis Freitag");
+        const weekday = new Date(now).getUTCDay();
+        const inDays = (days: number) =>
+          new Date(Date.parse(now) + days * 86_400_000).toISOString().slice(0, 10);
+        await check();
+        await tap(todo);
+        await tap(card);
+        await check(
+          [entry("Sport", inDays(1))],
+          [{ title: "Kuchen backen", due_date: inDays(weekday < 5 ? 5 - weekday : 12 - weekday) }],
+        );
+      });
+      await test("53 Ganze Stunden nach einer Adresssuche", scripted, async ({ send, tap, check }) => {
+        await send("Adresse vom Hüpfpark Hamburg?", openingHours);
+        const [card] = await send(
+          "Trag den Kindergeburtstag am 10.01 von 9 bis 11 Uhr dort ein",
+          propose({ task: null, start: "09:00", end: "11:00", location: address }),
+        );
+        expect(card.text).toContain("09:00 bis 11:00");
+        await tap(card);
+        await check([entry(title, day, address, "09:00", "11:00")]);
+      });
+      await test(
+        "54 Unklare Frist wird nicht als Aufgabe ohne Datum gespeichert",
+        local,
+        async ({ send, tap, check }) => {
+          for (const suffix of ["bis nächste Woche", "in zwei Wochen", "bis zum 5. Mai"]) {
+            const cards = await send(basic + " und Aufgabe Kuchen backen " + suffix);
+            expect(cards).toHaveLength(1);
+            expect(cards[0].buttons).toHaveLength(0);
+            await check();
+          }
+          const [todo] = await send(basic + " und Aufgabe Kuchen backen");
+          await tap(todo);
+          await check([], [{ title: "Kuchen backen", due_date: null }]);
+        },
+      );
     } finally {
       vi.unstubAllGlobals();
       vi.unstubAllEnvs();
