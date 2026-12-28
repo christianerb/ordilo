@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { key as fold } from "./calendar-rules";
 import { languageTag } from "./locale";
+import { wholeWords } from "./whole-words";
 import { redactPII, redactSecretsForStorage } from "@/lib/ai/pii-redact";
 
 const category = z.enum(["experience", "decision", "open", "preference", "fact"]);
@@ -74,17 +76,7 @@ const fold = (s: string) => s.normalize("NFC").toLowerCase().trim().replace(/\s+
 // Short search phrases only select whole words. Keep the text out of the model.
 function mentions(text: string, anchor: string) {
   const needle = fold(anchor);
-  if (!needle || !/[\p{L}\p{N}]/u.test(needle)) return false;
-  const haystack = fold(text);
-  if (haystack === needle) return true;
-  const cuts = new Set(
-    Array.from(new Intl.Segmenter(undefined, { granularity: "word" }).segment(haystack), (s) => s.index),
-  );
-  cuts.add(haystack.length);
-  for (let i = haystack.indexOf(needle); i >= 0; i = haystack.indexOf(needle, i + 1)) {
-    if (cuts.has(i) && cuts.has(i + needle.length)) return true;
-  }
-  return false;
+  return /[\p{L}\p{N}]/u.test(needle) && wholeWords(fold(text))(needle);
 }
 
 export function prepareEpisode(
