@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { afterEach, beforeEach, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { randomBytes, randomUUID } from "node:crypto";
 import { activeEpisodes, prepareEpisode, applyEpisode, type EpisodeQuery } from "@/lib/agent/episodes";
 import {
@@ -300,3 +300,70 @@ it.each(["first", "change", "stale", "revoked"] as const)(
     expect(reply?.text).toContain(mode === "stale" ? "geändert" : "Wochenbriefing");
   },
 );
+
+describe("numbers in a private entry", () => {
+  const check = (text: string) => {
+    const { change } = prepareEpisode({ ...query, text }, "Merk: " + text, [], null, job.event_key, now);
+    // Saving and applying must agree, including for a preview stored before.
+    const next = { ...prepareEpisode(query, raw, [], null, job.event_key, now).change!.next!, text };
+    const applied = applyEpisode({ kind: "episode", language: "de", expected: null, previous: null, next }, [], null, now);
+    expect(!!applied).toBe(!!change);
+    return !!change;
+  };
+  it.each([
+    "Am 12.03.2027 um 15:30 Uhr ziehen wir um.",
+    "Am 12.03.2027 15.30 Uhr ist die Übergabe.",
+    "Am 12.03.2027 15:30 fahren 120 Leute mit.",
+    "Der Umzug ist am 12.03.2027 15.30.",
+    "Wir sind vom 12.03.2027 bis 14.03.2027 weg.",
+    "Wir sind vom 12.03.2027-14.03.2027 weg.",
+    "Urlaub 05.03. - 07.03.2027 und 02.-09.10.2027",
+    "Urlaub 05.03-07.03.2027, danach um 08 - 12.30 Uhr Training",
+    "Am 1.2.27 von 9:00-17:30 Uhr war ich im Museum.",
+    "Offen von 15.30 - 17.30 Uhr am 3. 4. 2027",
+    "Am 12. März 2027 15:30 Uhr geht es los.",
+    "2027-03-12 15:30 Treffen, 2027-03-12T18:00 Abfahrt",
+    "On 12/31/2027 at 11:30 we leave.",
+    "Von 2019 bis 2023 haben wir in Bremen gewohnt, seit 2024 in Köln.",
+    "Das Schuljahr 2026/2027 war schön.",
+    "Am 12.03.2027 1200 Euro und am 14.03.2027 1.250,50 Euro bezahlt",
+    "Das Haus kostet 1.250.000 Euro, die Küche 12.345,67 €.",
+    "Die Miete liegt am 01.02.2027 bei 1000-1500 Euro.",
+    "Ich mag 3 Kaffee, 2 Tees und 40 Minuten Ruhe.",
+  ])("keeps %s", (text) => expect(check(text)).toBe(true));
+  it.each([
+    "Anna hat die 0170 1234567.",
+    "Anna hat die 0170 12 34 56 78.",
+    "Anna hat die 0170/123 45 67.",
+    "Anna hat die 0170-123-4567.",
+    "Anna hat die 030.123.45.67.",
+    "Anna hat die +49 170 123 45 67.",
+    "Anna hat die +49 (0)170 1234 567.",
+    "Anna hat die (040) 123 45 67.",
+    "Anna hat die 555 1234.",
+    "Anna hat die 0170\u200b123\u200b4567.",
+    "Anna hat die 0170, dann 123, dann 4567.",
+    "Am 12.03.2027 0170 12 34 56 anrufen",
+    "Am 12.03.2027 um 15:30 Uhr 0170/123 45 67 anrufen",
+    "0170 123 4567, 12.03.2027",
+    "Anna hat die 01.76.12.34.56.78.",
+    "Anna hat die 0176.12.11.1998.",
+    "Anna hat die 0176 12.11.1998.",
+    "Anna hat die 0 176 12.11.1998.",
+    "Anna hat die +49 12.11.1998.",
+    "Anna hat die 01 76 12.11.19 98.",
+    "Anna hat die 01.12.1970 345.",
+    "Anna hat die 01.12.1970-34-56.",
+    "Anna hat die 0151 23:45 67.",
+    "Anna hat die 01:51:23:45:67.",
+    "Anna hat die 0170 2019 2020.",
+    "Anna hat die 0170 1234 Euro.",
+    "Anna hat die 45.67.8901.",
+    "Mein Konto ist DE89 3704 0044 0532 0130 00.",
+    "Mein Konto ist de89 3704 0044 0532 0130 00.",
+    "Die Karte ist 4111 1111 1111 1111.",
+    "Der Code ist A1B2C3D4E5F6G7H8I9.",
+    "Der Code ist 48213.",
+    "Die PIN 12.03.2027 ist neu.",
+  ])("refuses %s", (text) => expect(check(text)).toBe(false));
+});

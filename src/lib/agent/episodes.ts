@@ -64,15 +64,65 @@ export function activeEpisodes(history: Episode[] | undefined, now: Date) {
   );
 }
 
+// Stands in for a recognized date, time or amount, so the digits next to it stay visible.
+const KNOWN = "\ue000";
+const JOIN = String.raw`[\s\p{Cf}\p{Pd}()/.]*`;
+const HOUR = String.raw`(?:[01]?\d|2[0-3])`;
+const AMOUNT = String.raw`(?:[1-9]\d{0,2}(?:\.\d{3})+|[1-9]\d{0,3})(?:,\d{2})?`;
+const dayFirst = /(?<!\d|\d\.)(\d{1,2})([./-])\s?(\d{1,2})(?:\2\s?((?:19|20)\d{2}|\d{2})|\.(?:\s?((?:19|20)\d{2}))?)(?!\d|\.\d)/gu;
+const yearFirst = /(?<!\d|\d\.)((?:19|20)\d{2})-(\d{2})-(\d{2})(?!\d|\.\d)/gu;
+const yearSpan = /(?<!\d|\d\.)((?:19|20)\d{2})\s?[/\p{Pd}]\s?((?:19|20)\d{2})(?!\d|\.\d)/gu;
+const clock = new RegExp(
+  String.raw`(?<!\d|\d[.:])${HOUR}(?::[0-5]\d(?::[0-5]\d)?(?!\d|[.:]\d)|\.[0-5]\d(?=(?:\s?\p{Pd}\s?${HOUR}(?:\.[0-5]\d)?)?\s?Uhr\b))`,
+  "giu",
+);
+const amount = new RegExp(String.raw`(?<!\d|\d[.,])${AMOUNT}(?:\s?\p{Pd}\s?${AMOUNT})?(?=\s?(?:€|Euro\b))`, "giu");
+const numbers = new RegExp(
+  [
+    String.raw`\d{5}`,
+    // A number written in groups, or a code without spaces.
+    String.raw`(?:\d${JOIN}){7}`,
+    String.raw`(?:\d[^\d\s]*){9}`,
+    // Words between the groups do not hide a number that starts like a phone number.
+    String.raw`(?:\+\d\d|(?<![\d.,:])0\d\d)(?:\D*\d){6}`,
+    // Groups that only look like a date because of where they were split.
+    String.raw`(?:\+\d|\(0\)|(?<![\d.,:])0[\s\p{Pd}]*\d[\s\p{Pd}]*\d)(?:${JOIN}\d)*${JOIN}${KNOWN}`,
+    String.raw`${KNOWN}${JOIN}(?!${HOUR}\.[0-5]\d(?!\.?\d))\d(?:${JOIN}\d){2,}(?!${JOIN}\d|\s*[\p{L}€%,${KNOWN}])`,
+  ].join("|"),
+  "u",
+);
+
+function isDay(year: string, month: string, day: string) {
+  const date = new Date(Date.UTC(+year, +month - 1, +day));
+  return date.getUTCMonth() === +month - 1 && date.getUTCDate() === +day;
+}
+
+function withoutDates(text: string) {
+  return text
+    .replace(yearFirst, (match: string, year: string, month: string, day: string) =>
+      isDay(year, month, day) ? KNOWN : match,
+    )
+    .replace(
+      dayFirst,
+      (match: string, day: string, sign: string, month: string, joined?: string, spaced?: string) => {
+        const year = joined ?? spaced ?? "2000";
+        return isDay(year, month, day) || (sign === "/" && isDay(year, day, month)) ? KNOWN : match;
+      },
+    )
+    .replace(yearSpan, (match: string, from: string, through: string) => (from <= through ? KNOWN : match))
+    .replace(clock, KNOWN)
+    .replace(amount, KNOWN);
+}
+
 function safe(text: string) {
   return (
     line.safeParse(text).success &&
     redactPII(redactSecretsForStorage(text)) === text &&
-    !/(?:https?:|www\.|[\w.-]+@|\d{5}|(?:\d\D*){9})/iu.test(text)
+    !/(?:https?:|www\.|[\w.-]+@)/iu.test(text) &&
+    !numbers.test(withoutDates(text))
   );
 }
 
-const fold = (s: string) => s.normalize("NFC").toLowerCase().trim().replace(/\s+/gu, " ");
 // Short search phrases only select whole words. Keep the text out of the model.
 function mentions(text: string, anchor: string) {
   const needle = fold(anchor);
