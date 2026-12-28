@@ -21,7 +21,7 @@ async function send(
   language = "de", retention = "conversation",
 ) {
   create.mockResolvedValueOnce({ status: "completed", output_text: JSON.stringify({
-    mode, reply, language, retention, certainty: "clear", stance: "statement",
+    action: { mode, reply }, language, retention, certainty: "clear", stance: "statement",
   }) });
   const result = await converse({
     actor, previous, text, received: at(seconds), reads: { list: vi.fn(), get: vi.fn() },
@@ -138,4 +138,19 @@ it("drops whole older answers before exceeding the reply budget and preserves us
   const values = lastInput().filter(m => m.role === "assistant").map(m => m.content);
   expect(values).toEqual(["B","C","D"].map(mark => mark.repeat(1500)));
   expect(transcript()[0]).toMatchObject({role:"user", text:"Version A"});
+});
+
+it.each([
+  ["Für die Probe ist der Saal reserviert.", "Die Probe fällt aus.", "Ist die Probe noch aktuell?"],
+  ["I will bring the drinks.", "Thanks, but Liv is taking over.", "Who is bringing the drinks?"],
+  ["Nous partons samedi.", "Finalement, ce sera dimanche.", "Quel jour partons-nous ?"],
+])("retains a change even when its reply is classified as a courtesy · %s", async (plan, correction, question) => {
+  const first = await send(undefined, 0, plan, "talk", "OK");
+  const second = await send(first, 1, correction, "acknowledge", "OK");
+  await send(second, 2, question, "talk", "…");
+  expect(transcript().filter(m => m.role === "user")).toMatchObject([
+    { text: plan }, { text: correction }, { current: question },
+  ]);
+  expect(conversationWindow(second, randomUUID(), at(3)).recent).toHaveLength(0);
+  expect(conversationWindow(second, revision, at(1801)).recent).toHaveLength(0);
 });

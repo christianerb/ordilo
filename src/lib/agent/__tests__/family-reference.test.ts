@@ -66,3 +66,12 @@ it("narrows possessive and English routine reads without carrying a different ac
   const cmd = resolveReference({person:"Juno",field:"routine"},"What time is Junos swimming on Fridays?",state,[],null);
   expect(cmd).toMatchObject({kind:"family",person:"juno",activity:"schwimmen",day:"freitags"});
 });
+
+it("lets the current message override the old school and routine filters", () => {
+  const prior = focusFor({ kind:"family", field:"school", person:"Robin", institution:"kita" }, [], state, null);
+  const next = resolveReference(repeat, "What about Juno’s school?", state, [], null, prior?.familyFocus);
+  expect(next).toMatchObject({ person:"juno", institution:"schule" });
+  const first = focusFor({ kind:"family", field:"routine", person:"Robin", day:"montags", activity:"tennis" }, [], state, null);
+  const second = resolveReference(repeat, "And Juno's swimming?", state, [], null, first?.familyFocus);
+  expect(second).toMatchObject({ person:"juno", activity:"schwimmen", day:undefined });
+});

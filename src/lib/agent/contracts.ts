@@ -89,6 +89,7 @@ export const references = z.strictObject({
   welcome:z.strictObject({graph:z.string().regex(/^[a-f0-9]{64}$/),memory:z.uuid().nullable(),
     members:z.array(z.uuid()).min(1).max(2)}).optional(),
   familyFocus: z.strictObject({
+    language: languageTag.optional(),
     display:z.string().min(1).max(100).optional(),
     evidence:z.strictObject({
       member:z.uuid(),kind:z.enum(["school","role","routine","preference","event","friend","hobby"]),
@@ -102,7 +103,7 @@ export const references = z.strictObject({
     day: z.string().min(1).max(32).optional(),
     activity: z.string().min(1).max(64).optional(),
     institution: z.enum(["schule","kita"]).optional(),
-    field: z.enum(["birthday","school","routine","relationship"]).optional(),
+    field: z.enum(["birthday","age","school","routine","relationship"]).optional(),
     person: z.string().min(1).max(100),
     graph: z.string().regex(/^[a-f0-9]{64}$/),
     memory: z.uuid().nullable(),

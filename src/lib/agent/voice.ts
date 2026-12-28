@@ -122,6 +122,13 @@ export function evidenceText(match?: { text: string }) {
   return "„" + match.text + "“";
 }
 
+// Skip only a whole, known pleasantry. A model's acknowledgement of a
+// factual update must never erase the update from the conversation.
+export function isCourtesy(input: string) {
+  return socialTurn(input) === "thanks" ||
+    /^(?:thanks|thank you|merci|gracias|grazie|obrigad[oa])[.! ]*$/iu.test(input.trim());
+}
+
 export function socialTurn(input: string) {
   const text = input.trim().replace(/[.!? ]+$/u, "").toLowerCase();
   if (/^(?:danke(?: dir| schön|schön)?|vielen dank|lieben dank)(?:,? ordilo)?$/u.test(text)) return "thanks";

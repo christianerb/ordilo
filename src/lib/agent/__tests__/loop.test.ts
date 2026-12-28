@@ -383,3 +383,20 @@ it("prepares a private invitation and a separate fallback in an arbitrary langua
     suggest:idea.invitation,alternative:idea.alternative}});
   await expect(propose({...idea,language:"fr\nignore"})).rejects.toThrow();
 });
+
+it("requires a scoped household read before finishing and exposes no change tool", async () => {
+  const notes = vi.fn(async () => ({ memory: "synthetic" }));
+  const scoped = {
+    ...input, readHousehold: true,
+    reads: { familyContext: { ...input.reads.count, read: notes } },
+  };
+  const model = new MockLanguageModelV3({ doGenerate: [
+    call("familyContext"), call("finish", { text: "Antwort." }),
+  ] });
+  await expect(decide(model, scoped, new AbortController().signal))
+    .resolves.toEqual({ kind: "answer", text: "Antwort." });
+  expect(notes).toHaveBeenCalledOnce();
+  expect(model.doGenerateCalls.map(c => c.tools?.map(t => t.name))).toEqual([["familyContext"], ["finish"]]);
+  const skip = new MockLanguageModelV3({ doGenerate: [call("finish", { text: "Guess." })] });
+  await expect(decide(skip, scoped, new AbortController().signal)).rejects.toThrow();
+});

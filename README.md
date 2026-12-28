@@ -90,6 +90,8 @@ Then open http://localhost:3100.
 - `npm run lint` - run ESLint
 - `npm run typecheck` - run the TypeScript compiler with no emit
 - `npm run test` - run the Vitest suite once
+- `npm run qa:whatsapp:quick` - run local WhatsApp checks without Docker
+- `npm run qa:whatsapp` - [test synthetic family chats via CLI or MCP](docs/quality/whatsapp-qa.md)
 - `npm run test:watch` - run Vitest in watch mode
 - `npm run dev:mobile` - start the Expo dev server for the native app
 - `npm run lint:mobile` / `typecheck:mobile` / `test:mobile` - mobile checks

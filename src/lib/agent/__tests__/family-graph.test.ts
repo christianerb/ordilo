@@ -51,3 +51,16 @@ it("keeps all equally young members", () => {
   const members = graph.members.map(m => ({...m,birthdate:"2001-01-03"}));
   expect(ask("Wer ist das jüngste Familienmitglied?",{...graph,members})).toContain("sind Alex und Kim und Sam");
 });
+
+it("computes age locally on the Berlin date and withholds unknown and ambiguous birthdays", () => {
+  const query = memoryCommand("Wie alt ist Kim aktuell?")!;
+  const read = (time: string, family = graph) =>
+    editMemory({ version: 1, notes: [] }, query, new Date(time), family).text;
+  expect(read("2026-12-31T22:59:59Z")).toBe("Kim ist 10 Jahre alt.");
+  expect(read("2026-12-31T23:00:00Z")).toBe("Kim ist 11 Jahre alt.");
+  expect(read("2015-12-01T10:00:00Z")).not.toMatch(/\d/);
+  const namesake = { ...graph.members[1], id: "another" };
+  expect(read("2026-12-01T10:00:00Z", { ...graph, members: [...graph.members, namesake] })).not.toMatch(/\d/);
+  expect(memoryCommand("Wie alt ist sie?")).toBeUndefined();
+  expect(memoryCommand("Wie alt ist Kim im März?")).toBeUndefined();
+});

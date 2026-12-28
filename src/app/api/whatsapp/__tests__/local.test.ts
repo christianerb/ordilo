@@ -106,8 +106,10 @@ vi.mock("@/lib/analytics/api-usage", () => ({
         ? {language:"de",mode:"talk",stance:"statement",certainty:"clear",retention:"eligible",reply:"Danke für die Info!"}
         : {language:"de",mode:taskPlan ? "tasks" : conversationalStep??"propose",stance:"request",certainty:"clear",
         retention:"conversation",reply:conversationalStep==="offer"?"Soll ich dir eine Sache von der Liste für heute raussuchen?":null};
+      const {mode,reply,...common}=answer;
+      const action=reply==null?{mode}:{mode,reply};
       return Response.json({object:"response",status:"completed",output:[{type:"message",
-        content:[{type:"output_text",text:JSON.stringify(answer)}]}]});
+        content:[{type:"output_text",text:JSON.stringify({...common,action})}]}]});
     }
     if (request.text?.format?.name === "plan_observation" && /Pilze|Schwimmkarten/.test(request.input)) {
       const answer={intent:"ignore",speaker:false,subject:"",topic:"",anchor:null,evidence:"",previous:null};
