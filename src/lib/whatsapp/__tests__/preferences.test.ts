@@ -497,6 +497,8 @@ describe("numbers in a private entry", () => {
     "2027-03-12 15:30 Treffen, 2027-03-12T18:00 Abfahrt",
     "On 12/31/2027 at 11:30 we leave.",
     "Von 2019 bis 2023 haben wir in Bremen gewohnt, seit 2024 in Köln.",
+    "Die Seminare laufen 2024, 2025, 2026 gut.",
+    "Wir zahlen 3.500, 4.200, 5.100 Euro.",
     "Das Schuljahr 2026/2027 war schön.",
     "Am 12.03.2027 1200 Euro und am 14.03.2027 1.250,50 Euro bezahlt",
     "Das Haus kostet 1.250.000 Euro, die Küche 12.345,67 €.",
