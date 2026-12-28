@@ -57,6 +57,11 @@ export function statusText(row: Pick<Delivery, "state" | "template"> | null, nam
 export async function deliveryStatus(client: Client, ticket: string, origin: string, name: string) {
   const { data } = await client.from("wa_partner_outbox").select("state,template")
     .eq("ticket", ticket).eq("origin", origin).maybeSingle();
+  // While the outcome is unclear a report is still queued. The confirmation
+  // stays provisional so the report, not this line, states the result.
+  if (data?.state === "sending" || data?.state === "unknown")
+    return "Ich bin noch nicht sicher, ob die Nachricht bei " + name +
+      " angekommen ist. Ich sage dir Bescheid, sobald ich mehr weiß.";
   return statusText(data, name);
 }
 

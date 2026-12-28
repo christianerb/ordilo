@@ -6,7 +6,7 @@ import { storeContext } from "../context";
 import { daycarePreview, decideDaycare } from "../daycare";
 import { familyMemoryCipherConfig, familyMemoryKey, memoryStore } from "../memory";
 import { decideRequest, previewRequest } from "../spoken-request";
-import { drainPartnerNotices, deliveryKey, statusText, buttonDecision } from "../partner";
+import { drainPartnerNotices, deliveryKey, deliveryStatus, statusText, buttonDecision } from "../partner";
 import { sealRecipient } from "../proactive";
 import { deliverWhatsAppMessage } from "../worker";
 import type { Memory } from "@/lib/agent/memory";
@@ -170,6 +170,17 @@ it("waits at 20:30 Berlin and rechecks the current request at 08:00", async () =
   expect(statusText({ state: "waiting", template: false }, "Ben"))
     .toBe("Ich schicke die Nachricht noch. In der Ruhezeit warte ich bis danach.");
   expect(statusText(null, "Ben")).toBe("Ich weiß nicht, ob Ben die Nachricht bekommen hat. Bitte frag direkt nach.");
+});
+
+it("keeps the confirmation provisional while the outcome is unclear", async () => {
+  const read = (state: string | null) => deliveryStatus({
+    from: () => ({ select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: () => ({ data: state ? { state } : null }) }) }) }) }),
+  } as unknown as Parameters<typeof deliveryStatus>[0], "t".repeat(64), "origin", "Ben");
+  const provisional = "Ich bin noch nicht sicher, ob die Nachricht bei Ben angekommen ist. Ich sage dir Bescheid, sobald ich mehr weiß.";
+  expect(await read("sending")).toBe(provisional);
+  expect(await read("unknown")).toBe(provisional);
+  expect(await read("accepted")).toContain("noch nicht bestätigt");
+  expect(await read(null)).toContain("Ich weiß nicht");
 });
 
 const spokenWords = { ...request, text: "ob er morgen Mia abholt" };
