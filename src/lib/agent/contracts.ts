@@ -23,6 +23,20 @@ export const pendingPreference = z.strictObject({
 // Server-derived ceiling for a second planner, never part of its output.
 export type TaskAccess = { language: string; propose: boolean };
 
+export const calendarLocation = z.string().trim().min(1).max(200).regex(/^[^\p{Cc}\p{Cf}]+$/u);
+export const calendarEvent = z.strictObject({
+  action: z.enum(["create", "move", "delete"]),
+  title: z.string().trim().min(1).max(160).regex(/^[^\p{Cc}\p{Cf}]+$/u),
+  day: z.iso.date(),
+  start: wallClock.nullable(),
+  end: wallClock.nullable(),
+  newDay: z.iso.date().nullable(),
+  repeat: z.enum(["none", "weekly", "biweekly", "monthly", "yearly"]).nullable(),
+  location: calendarLocation.nullish()
+    .describe("For create only. The stated venue or the address found for it. Never required."),
+  assignee: z.string().trim().min(1).max(80).nullable().optional(),
+});
+
 export const taskIntent = z.strictObject({
   action: z.enum(["list", "create", "update", "complete", "clarify"]),
   match: z.string().nullable(), title: z.string().nullable(),
@@ -49,6 +63,7 @@ const dialogueTurn = userTurn.extend({ answer: z.string().max(replyLimit).option
 export const exchange = z.strictObject({
   language: z.string().regex(/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}$/u).optional(),
   calendarDay: z.iso.date().optional(),
+  webLookup: z.literal(true).optional(),
   earlierOnly: z.literal(true).optional(),
   // Read encrypted snapshots from before answers were paired with their turns.
   replyToEarlier: z.number().int().min(0).max(5).optional(),
@@ -110,6 +125,7 @@ export const references = z.strictObject({
   }).optional(),
   undo: z.strictObject({ title: z.string().min(1).max(200).optional(), due_date: z.iso.date().nullable().optional() }).optional(),
   calendarDraft: z.literal(true).optional(),
+  calendarSource: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   draftTitle: z.string().min(1).max(200).optional(),
   suggestedPastime:z.literal(true).optional(),
   planFocus: z.strictObject({

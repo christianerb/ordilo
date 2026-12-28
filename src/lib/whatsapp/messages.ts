@@ -1,4 +1,4 @@
-import { plannedIntent } from "@/lib/agent/contracts";
+import { calendarEvent, plannedIntent } from "@/lib/agent/contracts";
 import { languageTag } from "@/lib/agent/locale";
 import { z } from "zod";
 import { digest, seal, type Config } from "./config";
@@ -41,7 +41,11 @@ export const inbound = z.object({
   afterFile: z.uuid().optional(),
   // Internal to a sealed child. The external webhook never accepts this field.
   partAccess: z.strictObject({ language: languageTag, propose: z.boolean() }).optional(),
-  part: plannedIntent.optional(), button: z.string().optional(), context: z.string().optional(),
+  part: z.union([plannedIntent, z.strictObject({
+    action: z.literal("calendar.create"),
+    event: calendarEvent.extend({ action: z.literal("create"), newDay: z.null() }),
+  })]).optional(),
+  button: z.string().optional(), context: z.string().optional(),
 });
 export type Inbound = z.infer<typeof inbound>;
 export const replySchema = z.object({

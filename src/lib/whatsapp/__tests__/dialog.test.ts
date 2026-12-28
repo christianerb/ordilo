@@ -1096,3 +1096,98 @@ it.each(["pause","continue"])("discards a superseded handoff before any write ·
     if(mode==="continue")expect(run.mock.calls.at(-1)?.[1].conversation).toMatchObject({current:msg.text,fragments:2});
   }finally{run.mockRestore()}
 });
+
+it.each([
+  ["14:30", "16:30", "10.01.2027 von 14:30 bis 16:30 Uhr"],
+  [null, null, "10.01.2027 ganztägig"],
+])("splits a combined request into independent previews with start %s", async (start, end, when) => {
+  enableConversationPilot();
+  const loop = await import("@/lib/agent/loop");
+  const { inbound } = await import("../messages");
+  const { open } = await import("../config");
+  const location = "Hüpfpark, Wolkenweg 5";
+  const request = "mach eine Aufgabe für zwei Kuchen am 09.01";
+  const task = { title: "Zwei Kuchen backen", due: "2027-01-09", request };
+  const proposal = { action: "create" as const, title: "Kindergeburtstag", day: "2027-01-10", location,
+    start, end, newDay: null, repeat: null, task };
+  const run = vi.spyOn(loop, "runLoop").mockResolvedValueOnce({ kind: "calendarProposal", proposal, language: "de" });
+  try {
+    expect(await text("Trag die Feier am 10.01 " + (start ? "von 14:30 bis 16:30 " : "") + "im Hüpfpark ein und " + request)).toBeNull();
+    const parts: { key: string; payload: string }[] = rpc.mock.calls.find(([name]) => name === "wa_split")![1].parts;
+    expect(parts).toHaveLength(2);
+    expect(JSON.stringify(parts)).not.toMatch(/Kuchen|Hüpfpark/);
+    const process = (index: number, access = auth) => {
+      const { key, payload } = parts[index];
+      const message = inbound.parse(open(config, "inbox:" + key, payload));
+      return dialog(client, config, { ...job, id: job.id + 1 + index, event_key: key }, access, message);
+    };
+    expect((await process(1, { ...auth, scopes: ["tasks.read"] }))?.buttons).toBeUndefined();
+    expect(calls()).not.toContain("wa_calendar");
+    const first = await process(0);
+    expect(first?.text).toContain(task.title);
+    expect(first?.buttons?.[0].id).toContain("confirm:" + parts[0].key);
+    expect(rpc.mock.calls.find(([name]) => name === "wa_prepare")?.[1].command)
+      .toEqual({ action: "tasks.create", values: { title: task.title, due_date: task.due } });
+    rpc.mockResolvedValueOnce({ data: "prepared" });
+    const second = await process(1);
+    expect(second?.text).toContain(when);
+    expect(second?.text).toContain(location);
+    expect(second?.buttons?.[0].id).toContain("cal:apply:" + parts[1].key);
+    expect(open(config, "calendar:" + parts[1].key, rpc.mock.calls.at(-1)![1].cipher))
+      .toMatchObject({ location, start, end, day: proposal.day });
+    expect(run).toHaveBeenCalledOnce();
+    expect(calls()).not.toContain("wa_decide");
+  } finally { run.mockRestore(); }
+});
+
+it("revises the same day-only preview after its venue lookup and a new explicit request", async () => {
+  enableConversationPilot();
+  const loop = await import("@/lib/agent/loop");
+  const web = await import("@/lib/ai/web-search");
+  const location = "Wolkenweg 5, Hamburg";
+  const sent = digest(config, "sent", "card");
+  const search = vi.spyOn(web, "searchPublicWeb").mockResolvedValue({
+    query: "hüpfpark hamburg", summary: location,
+    sources: [{ document_id: "web", title: "Hüpfpark", excerpt: location, score: 1, url: "https://example.org/" }],
+  });
+  const run = vi.spyOn(loop, "runLoop")
+    .mockResolvedValueOnce({ kind: "calendarProposal", proposal: { action: "create", title: "Feier", day: "2027-01-10",
+      start: null, end: null, location: "Hüpf.Park Hamburg", repeat: null, newDay: null } })
+    .mockImplementationOnce(async (_, input) => {
+      await input.reads.searchWeb.read({ keywords: ["Hüpfpark", "Hamburg"] }, new AbortController().signal);
+      return { kind: "answer", text: location + ". Die Feier ist von 14:30 bis 16:30 Uhr." };
+    })
+    .mockResolvedValueOnce({kind: "calendarRevision", patch: {title: null, day: null, location, start: "14:30", end: "16:30"}});
+  const base = rpc.getMockImplementation()!;
+  let history: { source: string; sealed: string } | undefined;
+  let cipher: string;
+  rpc.mockImplementation((name, args) => {
+    if (name === "wa_agent_context") return {data: history};
+    if (name !== "wa_calendar") return base(name, args);
+    if (args.operation === "followup") return {data: JSON.stringify({source: job.event_key, cipher})};
+    if (args.operation === "prepare") cipher = args.cipher;
+    return { data: "prepared" };
+  });
+  const db = {rpc, from: (table: string) => ({
+    select: () => ({ eq: () => table === "family_members" ? {data:[{name:"Mara", linked_user_id:auth.actor}]} :
+      {eq: () => ({eq: () => ({maybeSingle: () => ({data: {sent_digest: sent}})})})} }),
+  })} as unknown as typeof client;
+  const ask = async (id: number, text: string) => {
+    const source = id === 1 ? job.event_key : digest(config, "inbound", String(id));
+    const reply = await dialog(db, config, { ...job, id, event_key: source }, auth, { command:"text", text, to:config.number });
+    history = reply?.refs && { source, sealed: storeContext(config, job.binding, source, auth, reply.refs) };
+    return reply;
+  };
+  try {
+    expect((await ask(1, "Trag die Feier am 10.01 im Hüpfpark Hamburg ein"))?.text).toContain("ganztägig");
+    const lookup = await ask(2, "Check die Adresse vom Hüpfpark Hamburg. Zeit ist 14:30 Uhr - 16:30 Uhr");
+    expect(lookup?.refs?.calendarSource).toBe(job.event_key);
+    expect(lookup?.buttons).toBeUndefined();
+    const revised = await ask(3, "Ja, trag das ein");
+    expect(run.mock.calls[2][1].conversation?.calendarLookup).toBe(true);
+    expect(JSON.parse(run.mock.calls[2][1].message).calendarDraft).toMatchObject({ day: "2027-01-10", start: null });
+    expect(revised?.text).toContain("10.01.2027 von 14:30 bis 16:30 Uhr");
+    expect(revised?.text).toContain(location);
+    expect(rpc.mock.calls.at(-1)?.[1]).toMatchObject({operation:"revise",source_key:job.event_key,reply_to:sent});
+  } finally { run.mockRestore(); search.mockRestore(); }
+});
