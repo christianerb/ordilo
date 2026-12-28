@@ -215,3 +215,29 @@ it.each([true, false])("intersects an added title filter with the prior search (
     { list: async () => ({ tasks, nextOffset: null }), get: vi.fn(), plan: async () => [query] });
   expect(result).toMatchObject({ kind: "answer", refs: { visible: [tasks[0]], filter: { priorMatches: ["Garage"] } } });
 });
+
+it("keeps all title constraints across a week change but releases old IDs and allows replacement", async () => {
+  const prior = { ...day[0], title: "Garage streichen", due_date: "2028-04-25" };
+  const fresh = [
+    { ...day[1], title: "Garage streichen", due_date: "2028-05-02" },
+    { ...day[0], id: "00000000-0000-4000-8000-000000000033", title: "Zaun streichen", due_date: "2028-05-03" },
+  ];
+  const query: Intent = { ...move, action: "list", position: null, due: null, match: "Garage",
+    from: "2028-04-24", through: "2028-04-30" };
+  const list = vi.fn().mockResolvedValueOnce({ tasks: [prior], nextOffset: null })
+    .mockResolvedValueOnce({ tasks: [prior], nextOffset: null }).mockResolvedValue({ tasks: fresh, nextOffset: null });
+  const first = await runAgentTurn({ received, scopes, text: "Was steht diese Woche an der Garage an?" },
+    { list, get: vi.fn(), plan: async () => [query] });
+  if (first.kind !== "answer") throw Error("Expected list");
+  const count = await runAgentTurn({ received, scopes, text: "Wie viel davon betrifft Streichen?", context: first.refs },
+    { list, get: vi.fn(), plan: async () => [{ ...query, tone: "count", inherit: true, subset: true, match: "streichen" }] });
+  expect(count).toMatchObject({ refs: { selectedTaskIds: [prior.id], countedTasks: 1 } });
+  if (count.kind !== "answer") throw Error("Expected count");
+  for (const [index, match] of [null, "Zaun"].entries()) {
+    const next = await runAgentTurn({ received, scopes, context: count.refs,
+      text: index ? "Nächste Woche stattdessen der Zaun?" : "Und nächste Woche?" },
+      { list, get: vi.fn(), plan: async () => [{ ...query, match, inherit: true, subset: false,
+        from: "2028-05-01", through: "2028-05-07" }] });
+    expect(next).toMatchObject({ kind: "answer", refs: { visible: [fresh[index]] } });
+  }
+});

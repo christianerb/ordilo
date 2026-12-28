@@ -108,7 +108,8 @@ async function processTurn(input: TurnInput, services: AgentServices): Promise<A
   const selection = intent.subset && previousIds?.length
     ? new Set(previousIds) : undefined;
   // Keep the title predicates server-side, including when a prior count had no visible IDs.
-  const priorMatches = intent.subset && refs
+  const keepTitles = intent.subset || (intent.inherit && intent.match == null);
+  const priorMatches = keepTitles && refs
     ? [...new Set([...(refs.filter.priorMatches ?? []), refs.filter.match])]
       .filter((term): term is string => !!term && term !== next.intent.match)
     : [];
