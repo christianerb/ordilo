@@ -1,6 +1,6 @@
 import { languageTag } from "./locale";
 import { episodeQuery, type EpisodeQuery } from "./episodes";
-import type { TaskAccess } from "./contracts";
+import { calendarEvent, type TaskAccess } from "./contracts";
 import { conversationalTurn, canPropose, type ConversationInput } from "./turn";
 import { rideInput, groceriesInput, mealInput, requestInput, absenceInput, type HouseholdTool } from "./household-tools";
 import {privateQuery,type PrivateQuery} from "./plan-search";
@@ -33,17 +33,14 @@ const reminder = z.strictObject({
 const relativeReminder = reminder.omit({ at: true }).extend({
   minutes: z.number().int().positive().max(23 * 60),
 });
-export const calendarProposal = z.strictObject({
-  action: z.enum(["create", "move", "delete"]),
-  title: z.string().trim().min(1).max(160).regex(/^[^\p{Cc}\p{Cf}]+$/u),
-  day: z.iso.date(),
-  start: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/).nullable(),
-  end: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/).nullable(),
-  newDay: z.iso.date().nullable(),
-  repeat: z.enum(["none", "weekly", "biweekly", "monthly", "yearly"]).nullable(),
-  assignee: z.string().trim().min(1).max(80).nullable().optional(),
+export const calendarProposal = calendarEvent.extend({
+  task: z.strictObject({
+    title: z.string().trim().min(1).max(200).regex(/^[^\p{Cc}\p{Cf}]+$/u),
+    due: z.iso.date().nullable(),
+    request: z.string().trim().min(4).max(500).describe("Verbatim excerpt of the user's explicit task request, including the task itself."),
+  }).nullish().describe("Only for a separate, explicitly requested to-do alongside a new appointment. Keep its own deadline. Otherwise null."),
 });
-const calendarRevision = calendarProposal.pick({ title: true, day: true, start: true, end: true })
+const calendarRevision = calendarProposal.pick({ title: true, day: true, start: true, end: true, location: true })
   .extend({ title: calendarProposal.shape.title.nullable(), day: z.iso.date().nullable() })
   .refine(patch => Object.values(patch).some(value => value !== null));
 
@@ -226,11 +223,11 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
         inputSchema: handoff,
       }) } : {}),
       ...(input.allowCalendarRevision && input.allowCalendarProposal && !input.researchOnly ? { calendarRevision: tool({
-        description: "First step only. Revise the pending calendar preview only for an explicit correction in current. Set all unchanged fields to null. Never confirm, change the target or create another event. For move only change destination day or times.",
+        description: "First step only. Revise the pending calendar preview only for an explicit edit in current, including a request to use newly looked-up venue details and the time supplied by the user. Set all unchanged fields to null. Never confirm, change the target or create another event. For move only change destination day or times.",
         inputSchema: calendarRevision,
       }) } : {}),
       ...(input.allowCalendarProposal && !input.researchOnly ? { calendarProposal: tool({
-        description: "First step only, any language. Propose adding, moving, or deleting a family calendar appointment for 1-tap confirmation. Use both on explicit requests and when the user naturally shares a concrete upcoming appointment with clear title, date, and start time (e.g. 'Donnerstag 14 Uhr Zahnarzt mit Mia', 'Freitag 16:30 Elternabend'). Never invent missing dates or times; use finish to ask concisely instead. Only set newDay on move, only set repeat on create. If a family member is named as responsible, put their name in assignee; otherwise null.",
+        description: "First step only, any language. Propose adding, moving, or deleting a family calendar appointment for 1-tap confirmation. Use both on explicit requests and when the user naturally shares a concrete upcoming appointment with clear title, date, and start time (e.g. 'Donnerstag 14 Uhr Zahnarzt mit Mia', 'Freitag 16:30 Elternabend'). Resolve short replies from the whole active request, including earlier user messages before a lookup. Include a separate requested task in task. A title and date suffice for create. When no reliable start is known, use null for both start and end for an all-day event. Never invent dates or times or require a location. Only set newDay on move, only set repeat on create. If a family member is named as responsible, put their name in assignee; otherwise null.",
         inputSchema: calendarProposal,
       }) } : {}),
       ...(input.allowProactive && !input.researchOnly ? { proactiveSetting: tool({
