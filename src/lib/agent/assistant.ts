@@ -2,7 +2,7 @@ import "server-only";
 import { latestUpload, latestDescription } from "./latest-upload";
 import { z } from "zod";
 import { webSearchEnabled } from "./capabilities";
-import { masked, conversationWindow, remember, type publicProfile } from "./conversation";
+import { masked, conversationWindow, remember, retainReplies, type publicProfile } from "./conversation";
 import { runLoop, type ReadTool } from "./loop";
 import { singleClockTime } from "./task-clock";
 import { taskTools, type TaskReads } from "./tasks";
@@ -84,7 +84,7 @@ export async function converse(input: Input) {
   const { actor, received, text, profile: { preferences, revision, contextRevision } } = input;
   const windowRevision = contextRevision !== undefined ? contextRevision : revision;
   const history = input.researchOnly || input.isolated ? undefined : input.previous;
-  const { recent, previous, earlier, language, reply } = conversationWindow(history, windowRevision, received);
+  const { recent, previous, earlier, language, dialogue } = conversationWindow(history, windowRevision, received);
   const allowRecall=!!input.allowRecall && !!revision && !input.researchOnly && !input.isolated;
   const tasks = taskTools(input.reads, true);
   let deadlinesRead = false;
@@ -315,8 +315,8 @@ export async function converse(input: Input) {
     conversation: input.researchOnly || input.isolated ? undefined : {
       style: conversationalVoice(received, preferences, input.voiceNote),
       current: masked(text), previous, voice: input.voiceNote, fragments: input.fragmentCount,
-      // Only the tool-free conversation can revisit a text after a reaction.
-      earlier: earlier?.map((turn, i) => reply?.index === i ? { ...turn, answer: reply.answer } : turn),
+      // The immediately preceding exchange is already in previous.
+      earlier: earlier && (dialogue?.slice(0, -1) ?? earlier),
       language,
       rideQuestion, hasPrivateContext: !!(rideQuestion || hasSubject || previousCalendarDay || input.previousPlan || input.previousList ||
         input.previousMealDay || input.birthdayTopic || input.briefingTopic || input.listedTasks),
@@ -510,9 +510,9 @@ Wenn die letzte Ferienauskunft in den Kalender soll, nutze direkt holidayProposa
   // old permission, date or action current again.
   if (decision.acknowledge && history?.received && previous && !history.holiday && !history.calendarDay)
     refs.exchange = { ...history, language: decision.language ?? history.language };
-  if (decision.reaction && reply && !protectedRead && !sources.size) {
-    refs.exchange.answer = reply.answer;
-    refs.exchange.replyToEarlier = reply.index;
+  if ((decision.keepDialogue || decision.reaction) && dialogue && !protectedRead && !sources.size) {
+    refs.exchange.earlier = retainReplies(dialogue);
+    if (decision.reaction && dialogue.some(turn => turn.answer)) refs.exchange.answer = "";
   }
   return { private: true, text: answer, memoryRevision: (input.profile.personalRevision === undefined ? revision : input.profile.personalRevision) ?? undefined,
     contextRevision: windowRevision ?? undefined,

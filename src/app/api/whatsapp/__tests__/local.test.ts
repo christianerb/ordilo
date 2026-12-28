@@ -34,6 +34,7 @@ let pathRead: boolean | "school" = false;
 let plannedRead = false;
 let eligibleFact = false;
 let conversationalStep: "offer" | "accept" | undefined;
+let scriptedReply: { mode: "talk" | "clarify"; reply: string; language: string; input?: unknown } | undefined;
 let weekCall: [string, object] | undefined;
 let taskPlan: { title: string; due: string } | undefined;
 let followUp = false;
@@ -97,7 +98,11 @@ vi.mock("@/lib/analytics/api-usage", () => ({
         content:[{type:"output_text",text:JSON.stringify(result)}]}]});
     }
     if (request.text?.format?.name === "conversation_turn") {
-      const answer = eligibleFact
+      if (scriptedReply) scriptedReply.input = request.input;
+      const answer = scriptedReply
+        ? {language:scriptedReply.language, mode:scriptedReply.mode, reply:scriptedReply.reply,
+          stance:"request", certainty:"clear", retention:"conversation"}
+        : eligibleFact
         ? {language:"de",mode:"talk",stance:"statement",certainty:"clear",retention:"eligible",reply:"Danke für die Info!"}
         : {language:"de",mode:taskPlan ? "tasks" : conversationalStep??"propose",stance:"request",certainty:"clear",
         retention:"conversation",reply:conversationalStep==="offer"?"Soll ich dir eine Sache von der Liste für heute raussuchen?":null};
@@ -249,8 +254,9 @@ it.runIf(realFamily && process.env.ORDILO_WA_LOCAL==="1" && process.env.ORDILO_D
   ()=>runSigned(true,[],false,true,true),360000);
 
 localTest("keeps personal choices separate on a fresh binding", () => runSigned("preferences"), 45000);
+localTest("carries both speakers through signed WhatsApp follow-ups", () => runSigned("thread"), 30000);
 
-async function runSigned(benchmark: boolean | "preferences", rounds: Sample[][] = [], onboarding=false, recall=false, dialogue=false) {
+async function runSigned(benchmark: boolean | "preferences" | "thread", rounds: Sample[][] = [], onboarding=false, recall=false, dialogue=false) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
   expect(url).toMatch(/^http:\/\/(localhost|127\.0\.0\.1):\d+$/);
   const number = "49123456789";
@@ -444,6 +450,27 @@ async function runSigned(benchmark: boolean | "preferences", rounds: Sample[][] 
         expect(replies.at(-1)?.interactive).toBeUndefined();
         return replies.at(-1)?.text?.body ?? "";
       };
+      if (benchmark === "thread") {
+        // Inspect the request after each real outbox checkpoint. The scripted
+        // answers deliberately include an unnecessary clarification.
+        const turns = [
+          ["Formuliere eine Frage zur Route für die Wandergruppe.", "talk", "Gehen wir am See entlang?", "de"],
+          ["Kürzer, höchstens vier Wörter.", "clarify", "Welchen Text meinst du?", "de"],
+          ["Den Satz auf Spanisch bitte.", "talk", "¿Bordeamos el lago?", "es"],
+          ["Was müssen wir zur Wanderung noch klären?", "talk", "Wann und wo geht's los?", "de"],
+        ] as const;
+        const expected: { role: string; content: unknown }[] = [];
+        for (const [body, mode, reply, language] of turns) {
+          scriptedReply = {mode, reply, language};
+          expect(await ask(body)).toBe(reply);
+          expect(scriptedReply.input).toMatchObject([
+            ...expected, { role:"user", content:expect.stringContaining(JSON.stringify(body)) },
+          ]);
+          expected.push({ role:"user", content:expect.stringContaining(JSON.stringify(body)) },
+            { role:"assistant", content:reply });
+        }
+        return;
+      }
       benchmarking = true;
       if (recall) {
         await admin.from("family_members").insert({id:randomUUID(),family_id:family,name:"Arin",linked_user_id:actor}).throwOnError();
@@ -1541,6 +1568,7 @@ async function runSigned(benchmark: boolean | "preferences", rounds: Sample[][] 
     plannedRead = false;
     followUp = false;
     realRecall = false;
+    scriptedReply = undefined;
     measuring = false;
     benchmarking = false;
     vi.unstubAllGlobals();

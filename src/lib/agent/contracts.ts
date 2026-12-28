@@ -41,22 +41,28 @@ export const plannedIntent = taskIntent.extend({
 });
 export type Intent = z.infer<typeof plannedIntent>;
 
+export const replyLimit = 3000;
+const userTurn = z.strictObject({ text: z.string().max(1500), at: z.iso.datetime({ offset: true }) });
+const dialogueTurn = userTurn.extend({ answer: z.string().max(replyLimit).optional() });
+
 export const exchange = z.strictObject({
   language: z.string().regex(/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}$/u).optional(),
   calendarDay: z.iso.date().optional(),
   earlierOnly: z.literal(true).optional(),
-  // After a reaction, the single retained answer can belong to an earlier turn.
+  // Read encrypted snapshots from before answers were paired with their turns.
   replyToEarlier: z.number().int().min(0).max(5).optional(),
   received: z.iso.datetime({ offset: true }).optional(),
-  earlier: z.array(z.strictObject({text:z.string().max(1500), at:z.iso.datetime({offset:true})})).max(6).optional(),
-  question: z.string().max(1500), answer: z.string().max(3000),
+  earlier: z.array(dialogueTurn).max(6).refine(turns =>
+    turns.reduce((size, turn) => size + (turn.answer?.length ?? 0), 0) <= replyLimit).optional(),
+  question: z.string().max(1500), answer: z.string().max(replyLimit),
   revision: z.uuid().nullable(),
   holiday: z.strictObject({ name: z.string().max(30), year: z.number().int() }).optional(),
 });
 export type Exchange = z.infer<typeof exchange>;
 
 export const references = z.strictObject({
-  interrupted: exchange.pick({question:true,revision:true,earlier:true,language:true}).extend({
+  interrupted: exchange.pick({question:true,revision:true,language:true}).extend({
+    earlier: z.array(userTurn).max(6).optional(),
     earlierOnly:z.literal(true), answer:z.literal(""), received:z.iso.datetime({offset:true}),
   }).optional(),
   countedTasks: z.number().int().min(0).max(300).optional(),

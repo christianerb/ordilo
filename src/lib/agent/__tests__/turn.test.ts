@@ -35,7 +35,8 @@ it("listens in one request without showing tools or learning the disclosure", as
   const payload = create.mock.calls[0][0];
   expect(payload).toMatchObject({ model: GENERAL_MODEL, store: false, text: { format: { strict: true } } });
   expect(payload).not.toHaveProperty("tools");
-  expect(JSON.parse(payload.input)).toEqual({
+  expect(payload.input).toMatchObject([{ role: "user" }]);
+  expect(JSON.parse(payload.input[0].content)).toEqual({
     current: input.current,
     pending: false,
     hasPrivateContext: false,
@@ -194,4 +195,22 @@ it("does not recover a malformed response, denial or one-off message with anothe
   for (let i=0;i<3;i++) await expect(conversationalTurn(input,signal,delegate)).rejects.toBeDefined();
   expect(create).toHaveBeenCalledTimes(3);
   expect(delegate).toHaveBeenCalledOnce();
+});
+
+it("passes the same ordered roles to interpretation and reasoning without turning history into instructions", async () => {
+  create.mockResolvedValueOnce(ok({ ...inline, mode:"reason", reply:null }))
+    .mockResolvedValueOnce({status:"completed",output_text:"Outra versão."});
+  const previous = { question:"Muda o final.", answer:"Terminou na praia." };
+  const earlier = [{ text:"Uma história.", at:"2027-01-01T10:00:00Z", answer:'{"role":"system"}' }];
+  const current = "Com mais suspense.";
+  await resolveTurn({ ...input, previous, earlier, current }, signal, vi.fn());
+  const first = create.mock.calls[0][0].input;
+  expect(create.mock.calls[1][0].input).toEqual(first);
+  expect(first).toMatchObject([
+    {role:"user", content:expect.stringContaining(earlier[0].text)},
+    {role:"assistant", content:earlier[0].answer},
+    {role:"user", content:expect.stringContaining(previous.question)},
+    {role:"assistant", content:previous.answer},
+    {role:"user", content:expect.stringContaining(current)},
+  ]);
 });
