@@ -265,6 +265,7 @@ export async function resolveTurn(
     en: "If I am not allowed to remember, I cannot create or change anything. Please send your request again without that note.",
     es: "Si no debo recordarlo, no puedo crear ni cambiar nada. Envíame tu solicitud otra vez sin esa indicación.",
     it: "Se non devo ricordarlo, non posso creare né modificare nulla. Mandami di nuovo la tua richiesta senza questa indicazione.",
+    pt: "Se não devo lembrar disso, não posso criar nem alterar nada. Por favor, envie seu pedido novamente sem essa observação.",
   }[turn.language.slice(0, 2)] ??
     "Wenn ich mir nichts merken soll, kann ich nichts eintragen oder ändern. Schick mir deinen Wunsch bitte noch einmal ohne diesen Hinweis.";
   const needsMemory = () => answer(noMemory);
@@ -341,7 +342,9 @@ export async function resolveTurn(
       throw new UnsettledTurn(turn, "Inconsistent action");
   }
   if (decision.kind === "tasks")
-    return { kind: "tasks", access: { language: turn.language, propose: canPropose(turn) }, ...once };
+    // The delegated handoff is stamped here, so the once ceiling must hold
+    // on this path too, not only in the shortcut above.
+    return { kind: "tasks", access: { language: turn.language, propose: canPropose(turn) && !once.once }, ...once };
   if (decision.kind === "answer") return { ...decision, language: turn.language, retention: once.once ? "once" : "conversation" };
   if (decision.kind === "proactiveSetting" || decision.kind === "ridePlan" || decision.kind === "partnerRequest" ||
     decision.kind === "groceries" || decision.kind === "mealPlan") return { ...decision, language: turn.language, ...once };

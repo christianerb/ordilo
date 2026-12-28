@@ -225,7 +225,7 @@ it("explains why a one-off message cannot change anything", async () => {
   for (const mode of ["propose", "lookup"]) {
     create.mockResolvedValueOnce(ok({ ...change, mode }));
     expect(await conversationalTurn(input, signal, delegate)).toMatchObject({
-      kind: "answer", retention: "once", text: expect.stringContaining("nichts merken"),
+      kind: "answer", retention: "once", text: expect.stringContaining("não devo lembrar"),
     });
   }
   // A one-off task request stays read-only instead of being refused outright.
@@ -234,6 +234,14 @@ it("explains why a one-off message cannot change anything", async () => {
     .toEqual({ kind: "tasks", access: { language: "pt-BR", propose: false }, once: true });
   expect(delegate).toHaveBeenCalledOnce();
   expect(create).toHaveBeenCalledTimes(3);
+});
+
+it("keeps a one-off calendar correction read-only when the loop hands off tasks", async () => {
+  const correction = { ...inline, mode: "tasks", stance: "correction", certainty: "clear", reply: null, retention: "once" };
+  create.mockResolvedValueOnce(ok(correction));
+  const delegate = vi.fn(async (): Promise<Decision> => ({ kind: "tasks", access: { language: "pt-BR", propose: true } }));
+  expect(await resolveTurn({ ...input, pendingKind: "calendar" }, signal, delegate))
+    .toEqual({ kind: "tasks", access: { language: "pt-BR", propose: false }, once: true });
 });
 
 it("refuses a one-off change in the interpreted language", async () => {
