@@ -4,8 +4,8 @@ Ordilo hält beide Eltern auf demselben Stand und kennt eure freigegebenen Unter
 
 ## Einrichtung und Grenzen
 
-- Im verbundenen Einzelchat mit KI-Einwilligung können Erwachsene in eigenen Worten nach Einkauf und Mahlzeiten fragen. „Milch ist alle“ ergänzt die gemeinsame Liste. Für Änderungen braucht der Chat zusätzlich die Schreibfreigabe. Frühere Kurzbefehle und die Schaltflächen bleiben verfügbar.
-- „Frag Ben, ob er Freitag Mia abholt“ legt eine Anfrage für genau ein verknüpftes Familienmitglied an. Die Bitte ist keine Zusage. Sie ändert keine Termine. Anfragen bleiben 14 Tage sichtbar. Freigaben, Familienzuordnung und aktueller Stand werden erneut geprüft.
+- Im verbundenen Einzelchat mit KI-Einwilligung können Erwachsene in eigenen Worten nach Einkauf und Mahlzeiten fragen. Bei „Milch ist alle“ zeigt Ordilo eine Vorschau für die gemeinsame Liste. Erst nach dem Antippen steht die Milch darauf. Für Änderungen braucht der Chat zusätzlich die Schreibfreigabe. Frühere Kurzbefehle und die Schaltflächen bleiben verfügbar.
+- „Frag Ben, ob er Freitag Mia abholt“ zeigt eine Vorschau mit Name und Text für genau ein verknüpftes Familienmitglied. Vor dem Antippen wird nichts gespeichert und niemand gefragt. Die Bitte ist keine Zusage. Sie ändert keine Termine. Anfragen bleiben 14 Tage sichtbar. Freigaben, Familienzuordnung und aktueller Stand werden erneut geprüft.
 - Beim Verbinden fragt Ordilo nach Familienhinweisen. Für bestehende Verbindungen genügt „Ich möchte Familienhinweise bekommen“. Jede Person entscheidet selbst. Eine Sprachanfrage zeigt vor der Weitergabe Namen und Text zur Bestätigung.
 - Während der Ruhezeit wartet die Anfrage. Der Dienst prüft bis zu 24 Stunden lang, ob die bisherige Verbindung, die Einwilligungen und die Anfrage noch gültig sind. Nach einer Absage, Zusage oder Löschung geht die offene Bitte nicht mehr raus. Eine neue Berechtigung stellt widerrufene Aufträge nicht wieder her.
 - Im offenen WhatsApp-Zeitfenster kann der Empfänger direkt mit „Ja, mache ich“ oder „Geht nicht“ antworten. Außerhalb des Fensters braucht ihr die genehmigte, parameterlose Vorlage WHATSAPP_TEMPLATE_FAMILY_REQUEST. Sie lädt nur zum Öffnen der Anfragen ein.
@@ -17,13 +17,13 @@ Ordilo hält beide Eltern auf demselben Stand und kennt eure freigegebenen Unter
 
 Ein Produkt kann Thema einer Aufgabe, einer Erinnerung, einer Frage oder eines Einkaufs sein. Der aktuelle Wunsch entscheidet über die Aktion. Nach dem Aufruf der Einkaufsliste erhält das Modell für knappe Ergänzungen nur die Information, dass zuletzt die Einkaufsliste offen war. Diese Angabe gilt für den aktuellen Tag innerhalb des gültigen Gesprächskontexts. Warenkorb, Schaltflächen und Daten zum Rückgängigmachen bleiben bei Ordilo. Für die Zuteilung von Einkäufen gelten für Modell und Schaltflächen dieselben Regeln.
 
-Mit einem für den Test freigegebenen Modellschlüssel startet `npm run eval:routing:model` einen Vergleich mit 106 synthetischen Eingaben. Die Werkzeuge für Haushalt, Familie, Kalender, Aufgaben und Dokumente stehen gemeinsam zur Auswahl. Die Lesedaten sind simuliert. Der Test führt keine externen Aktionen aus. Modellaufrufe können Kosten verursachen.
+Mit einem für den Test freigegebenen Modellschlüssel startet `npm run eval:routing:model` einen Vergleich mit 114 synthetischen Eingaben. Eine Eingabe kann mehrere Modellanfragen auslösen, zum Beispiel für das Verstehen, die Werkzeugwahl und eine Nachfrage. Die Werkzeuge für Haushalt, Familie, Kalender, Aufgaben und Dokumente stehen gemeinsam zur Auswahl. Die Lesedaten sind simuliert. Der Test führt keine externen Aktionen aus. Modellaufrufe können Kosten verursachen.
 
 - Die 40 Einzelanfragen in vier Sprachen werden anhand ihrer Fallkennungen mit der [gespeicherten Messung](model-routing-v1.json) verglichen. Jede früher richtige und jetzt falsche Entscheidung lässt den Vergleich scheitern.
 - Vier Gespräche mit je vier Schritten prüfen, ob der Bezug bei einer Rückfrage erhalten bleibt und nach einem Wechsel zur neuen Person passt.
-- Die 30 Alltagssätze und 20 weitere Fälle prüfen ähnliche Themen mit unterschiedlichen Zielen, Verneinungen und Themenwechsel nach dem Einkauf. Bei einer Nachricht ohne Handlungsauftrag gilt auch eine versehentliche Übergabe an die Aufgabenplanung als Fehler.
+- Die 30 Alltagssätze und 28 weitere Fälle prüfen ähnliche Themen mit unterschiedlichen Zielen, Verneinungen und Themenwechsel nach dem Einkauf. Bei einer Nachricht ohne Handlungsauftrag gilt auch eine versehentliche Übergabe an die Aufgabenplanung als Fehler.
 
-Die Berichte stehen lokal in `test-results/ordilo`. Eine Änderung der Modellauswahl oder der Fallliste kann den Vergleich ungültig machen. Ein fehlender Schlüssel, simulierte Werkzeugantworten und grüne Softwaretests belegen keine Erkennungsquote.
+Die Berichte stehen lokal in `test-results/ordilo`. Eine Änderung der Modellauswahl oder der Fallliste kann den Vergleich ungültig machen. Die Prüfsumme der gespeicherten Messung gilt für die ganze Datei `agent-routing.ts`. Spätere Bewertungsregeln stehen deshalb getrennt in `agent-routing-score.ts`. Dort zählt eine Aufgabe nur, wenn die Übergabe Änderungen vorschlagen darf. Ein fehlender Schlüssel, simulierte Werkzeugantworten und grüne Softwaretests belegen keine Erkennungsquote.
 
 ## Abnahme
 
