@@ -153,6 +153,12 @@ it("associates a separate labelled time only with the adjacent date on the same 
   expect(documentDate([first, { ...time, page: 2 }], true)).toBeUndefined();
 });
 
+it("keeps a range together when OCR splits at a dotted AM/PM marker", () => {
+  const pages = [{ page_number: 1, ocr_markdown: "Party on January 10, 2027 from 2:30 p.m. to 4:30." }];
+  const local = passages(pages, "Event from the document", true);
+  expect(documentDate(local, true)).toEqual({ day: "2027-01-10", time: "14:30", end: "16:30" });
+});
+
 it("avoids treating a conditional payment footer as a payment receipt", () => {
   const bill = lines("Bitte bis 27.01.2027 zahlen.", "Falls Sie bereits bezahlt haben, ignorieren Sie dieses Schreiben.");
   expect(documentDate(bill, false)?.day).toBe("2027-01-27");

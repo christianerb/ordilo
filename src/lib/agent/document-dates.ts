@@ -80,12 +80,16 @@ export function resolveDocumentDate(lines: { text: string; page?: number | null 
     const line = lines[index];
     let input = numericDates(line.text);
     const next = lines[index + 1];
-    // OCR frequently splits a labelled time field from the date. Join only
-    // adjacent fields on the same page, never an arbitrary clock elsewhere.
-    if (calendar && next && line.page === next.page && /\d{4}[.,]?$/u.test(input)
-        && /^(?:uhrzeit|zeit|time|heure|hora|orario)\s*:\s*\d/iu.test(next.text)) {
-      input = input.replace(/[.,]$/u, "") + " " + next.text.replace(/^[^:]+:\s*/u, "");
-      index++;
+    // OCR can separate a labelled field or split a range at the dot in
+    // "p.m.". Only join adjacent parts of the same field on the same page.
+    if (calendar && next && line.page === next.page) {
+      if (/\d{4}[.,]?$/u.test(input) && /^(?:uhrzeit|zeit|time|heure|hora|orario)\s*:\s*\d/iu.test(next.text)) {
+        input = input.replace(/[.,]$/u, "") + " " + next.text.replace(/^[^:]+:\s*/u, "");
+        index++;
+      } else if (/\d\s*[ap]\.?m\.$/iu.test(input) && /^(?:to|until|[-–—])\s*\d/iu.test(next.text)) {
+        input += " " + next.text;
+        index++;
+      }
     }
     const matches = [...input.matchAll(datePattern)];
     const rest = input.replace(datePattern, "");
