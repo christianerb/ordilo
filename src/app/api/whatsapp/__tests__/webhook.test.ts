@@ -481,7 +481,7 @@ it("only advances a matching partner ticket through signed delivery callbacks", 
   expect(after).not.toHaveBeenCalled();
 });
 
-it.each([200, 429])("measures acceptance independently of receipt status %i without identifiers", async status => {
+it.each([200, 429])("measures the receipt with status %i without identifiers", async status => {
   const config = whatsappConfig()!;
   vi.stubEnv("ORDILO_AGENT_WHATSAPP", "1");
   vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", id);
@@ -505,10 +505,12 @@ it.each([200, 429])("measures acceptance independently of receipt status %i with
   try {
     await drainWhatsApp({ rpc } as never);
     expect(log).toHaveBeenCalledWith("whatsapp.ack", { status, queueToAckMs: status === 200 ? expect.any(Number) : undefined });
-    expect(log).toHaveBeenCalledWith("whatsapp.accepted", { queueToReplyMs: expect.any(Number), attempt: 1 });
-    const sample = log.mock.calls.find(([name]) => name === "whatsapp.accepted")?.[1];
-    expect(sample.queueToReplyMs).toBeGreaterThanOrEqual(1500);
-    expect(sample.queueToReplyMs).toBeLessThan(60000);
+    if (status === 200) {
+      const sample = log.mock.calls.find(([name]) => name === "whatsapp.ack")?.[1];
+      expect(sample.queueToAckMs).toBeGreaterThanOrEqual(1500);
+      expect(sample.queueToAckMs).toBeLessThan(60000);
+    }
+    expect(rpc).toHaveBeenCalledWith("wa_finish", expect.objectContaining({ outcome: "sent" }));
     for (const value of [id, number, event, "incoming-id", "sent-id", "Hilfe"])
       expect(JSON.stringify(log.mock.calls)).not.toContain(value);
   } finally { log.mockRestore(); }

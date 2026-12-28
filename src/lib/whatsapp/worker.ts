@@ -733,9 +733,6 @@ async function processJob(client: Backend, config: Config, job: Job) {
     if (output.expires && Date.parse(output.expires) <= Date.now()) return drop("expired");
     const sent = await deliver(config, output.to, output, job.attempts);
     if (!sent) return finish("retry");
-    const queueToReplyMs = queueAge(job.queued_at);
-    if (queueToReplyMs !== undefined && job.binding && !job.research_parent)
-      console.info("whatsapp.accepted", { queueToReplyMs, attempt: job.attempts });
     // A delayed confirmation can land inside the dispatch window. Wake only
     // after its sent checkpoint, never replay the acknowledgement on failure.
     return finish("sent", sent).then(() => output.reminder && !output.buttons && !output.expires &&

@@ -1,11 +1,9 @@
-// Feed a redacted JSONL projection of the two server events on stdin.
+// Feed a redacted JSONL projection of the two receipt events on stdin.
 // Never echo input, paths, message contents, identifiers or unknown fields.
 import { createInterface } from "node:readline";
-const ack = [],
-  reply = [];
+const ack = [];
 let missing = 0,
-  failed = 0,
-  retries = 0;
+  failed = 0;
 for await (const line of createInterface({
   input: process.stdin,
   crlfDelay: Infinity,
@@ -21,22 +19,17 @@ for await (const line of createInterface({
     failed++;
     continue;
   }
-  const receipt = row?.event === "whatsapp.ack";
-  if (!receipt && row?.event !== "whatsapp.accepted") continue;
-  if (
-    receipt &&
-    (!Number.isInteger(row.status) || row.status < 200 || row.status >= 300)
-  ) {
+  if (row?.event !== "whatsapp.ack") continue;
+  if (!Number.isInteger(row.status) || row.status < 200 || row.status >= 300) {
     failed++;
     continue;
   }
-  const elapsed = receipt ? row.queueToAckMs : row.queueToReplyMs;
+  const elapsed = row.queueToAckMs;
   if (!Number.isSafeInteger(elapsed) || elapsed < 0) {
     missing++;
     continue;
   }
-  if (!receipt && row.attempt > 1) retries++;
-  (receipt ? ack : reply).push(elapsed);
+  ack.push(elapsed);
 }
 function report(samples) {
   samples.sort((a, b) => a - b);
@@ -51,9 +44,7 @@ function report(samples) {
 console.log(
   JSON.stringify({
     ack: report(ack),
-    reply: report(reply),
     failedReceipts: failed,
-    replyRetries: retries,
     invalidSamples: missing,
   }),
 );
