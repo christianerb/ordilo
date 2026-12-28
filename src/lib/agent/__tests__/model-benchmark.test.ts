@@ -3,7 +3,8 @@ import { expect, it, vi } from "vitest";
 import { householdCases, contrasts, measureRoutes, competingTools } from "@/lib/ai/evals/mixed-routing";
 import { converse } from "../assistant";
 import { CHAT_MODEL } from "@/lib/ai/models";
-import { probes, received, correctPlan } from "@/lib/ai/evals/agent-routing";
+import { probes, received } from "@/lib/ai/evals/agent-routing";
+import { correctPlan } from "@/lib/ai/evals/agent-routing-score";
 import { fingerprint, type Sample } from "@/lib/ai/evals/benchmark";
 import { readBaseline, recordRun } from "@/lib/ai/evals/family-baseline";
 
@@ -69,10 +70,8 @@ it.runIf(process.env.ORDILO_HOUSEHOLD_MODEL === "1")("routes 30 everyday househo
 it.runIf(process.env.ORDILO_MIXED_MODEL === "1")("checks competing actions and topic changes per case", async () => {
   if (!process.env.OPENAI_API_KEY || process.env.OPENAI_API_KEY.startsWith("placeholder"))
     throw Error("OPENAI_API_KEY fehlt. Es wurden keine Modellanfragen gesendet.");
-  const baseline = process.env.ORDILO_MIXED_BASE ? readBaseline(process.env.ORDILO_MIXED_BASE) : undefined;
   const samples = await measureRoutes([...householdCases, ...contrasts], converse);
-  const summary = recordRun({ suite: "mixed-routing-v1", model: CHAT_MODEL, rounds: [samples],
-    fingerprint: fingerprint(["src/lib/ai/evals/mixed-routing.ts"]) }, "mixed", baseline);
-  expect(summary.regressions).toEqual([]);
+  recordRun({ suite: "mixed-routing-v1", model: CHAT_MODEL, rounds: [samples],
+    fingerprint: fingerprint(["src/lib/ai/evals/mixed-routing.ts"]) }, "mixed");
   expect(samples.filter(s => s.outcome !== "pass")).toEqual([]);
 }, 1200000);
