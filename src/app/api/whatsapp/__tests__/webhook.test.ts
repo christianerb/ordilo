@@ -147,6 +147,58 @@ it("does not resume a calendar preview after calendar access was withdrawn", asy
   expect(rpc).toHaveBeenCalledWith("wa_finish", expect.objectContaining({ outcome: "outbox" }));
 });
 
+it.each(["joined", "failed", "unclear"])("marks the last joined message as read only after the join, %s", async mode => {
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP", "1");
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", id);
+  vi.stubEnv("ORDILO_AGENT_LOOP", "1");
+  vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", number);
+  const config = whatsappConfig()!;
+  const message = (messageId: string, text: string) => {
+    const event = digest(config, "inbound", messageId);
+    return { event, payload: seal(config, "inbox:" + event, { command: "text", messageId, to: number, text }) };
+  };
+  const head = message("incoming-id", "Kannst du Mia abholen eintragen?");
+  const parts = [message("second-id", "ach"), message("third-id", "warte kurz")];
+  const queue = [{ id: 1, subject: digest(config, "sender", number), binding: id, lease: id, event_key: head.event,
+    received_at: new Date().toISOString(), queued_at: new Date().toISOString(), phase: "inbox", attempts: 1, payload: head.payload }];
+  const order: string[] = [];
+  let output = "";
+  rpc.mockImplementation((name, args) => {
+    if (name === "wa_claim_job") return { data: queue.shift() };
+    if (name === "wa_authority") return { data: { actor: id, family: id, scopes: ["tasks.read", "tasks.propose"] } };
+    if (name === "wa_fragments" && args.p_joined) { order.push("join"); return { data: mode !== "unclear" }; }
+    if (name === "wa_fragments") return { data: parts };
+    if (name === "wa_memory_read") return { data: { revision: null, sealed: null } };
+    if (name === "wa_agent_outbox") output = args.content;
+    if (name === "wa_finish" && args.content) output = args.content;
+    return { data: ["wa_reserve", "wa_finish", "wa_agent_outbox"].includes(name) ? true : null };
+  });
+  const consent = vi.spyOn(await import("@/lib/ai/consent"), "hasAiDataSharingConsent").mockResolvedValue(true);
+  const receipts: Record<string, unknown>[] = [];
+  vi.stubEnv("OPENAI_API_KEY", "test");
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init: { body: string }) => {
+    if (!String(url).startsWith("https://graph.facebook.com/")) return Response.json({ object: "response", status: "completed",
+      output: [{ type: "message", content: [{ type: "output_text",
+        text: JSON.stringify({ take: 2, meaning: "pause", reply: "Klar, ich warte.", once: false }) }] }] });
+    const body = JSON.parse(init.body);
+    receipts.push(body);
+    order.push(body.message_id);
+    if (mode === "failed" && body.message_id === "third-id") throw new Error("offline");
+    return Response.json({ success: true });
+  }));
+  const info = vi.spyOn(console, "info").mockImplementation(() => {});
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    await drainWhatsApp({ rpc } as never);
+    expect(order).toEqual(mode === "unclear" ? ["incoming-id", "join"] : ["incoming-id", "join", "third-id"]);
+    expect(open(config, "outbox:" + head.event, output)).toMatchObject({
+      text: mode === "unclear" ? expect.stringContaining("nicht verstehen") : "Klar, ich warte." });
+    if (mode !== "unclear") expect(receipts[1]).toEqual({ messaging_product: "whatsapp", status: "read", message_id: "third-id" });
+    for (const value of ["incoming-id", "second-id", "third-id", number, "warte"])
+      expect(JSON.stringify([info.mock.calls, warn.mock.calls])).not.toContain(value);
+  } finally { consent.mockRestore(); info.mockRestore(); warn.mockRestore(); }
+});
+
 it.each([true, false])("checks authority again immediately before sending, valid=%s", async allowed => {
   const config = whatsappConfig()!;
   const send = vi.fn().mockResolvedValue(Response.json({ messages: [{ id: "sent" }] }));

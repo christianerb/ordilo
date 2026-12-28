@@ -279,8 +279,12 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
   if (!/^offene aufgaben[?!.]?$/i.test(msg.text)) {
     const { dialog } = await import("./dialog");
     const { sequenceReader } = await import("./fragments");
-    return dialog(client, config, { ...job, binding: job.binding }, auth, msg, undefined, false, spokenWeek,
-      !spokenWeek && !spokenRequest(msg) ? sequenceReader(client, config, job, msg, auth.actor) : undefined);
+    let receipt: Promise<void> | undefined;
+    const response = await dialog(client, config, { ...job, binding: job.binding }, auth, msg, undefined, false, spokenWeek,
+      !spokenWeek && !spokenRequest(msg) ? sequenceReader(client, config, job, msg, auth.actor,
+        id => { receipt = acknowledge(config, id, undefined, false); }) : undefined);
+    await receipt;
+    return response;
   }
   if (!auth.scopes.includes("tasks.read")) return info("Bitte erlaube in Ordilo zuerst das Lesen von Aufgaben.");
   const result = await channelTaskReads(client, {
@@ -321,18 +325,21 @@ function queueAge(queued?: string | null) {
   return Number.isFinite(ms) && ms >= 0 ? ms : undefined;
 }
 
-// Only mark the original inbound message. A receipt must never retry the user action.
-async function acknowledge(config: Config, messageId: string, queued?: string | null) {
+// Mark an inbound message or the last one joined to it, which covers the
+// earlier ones. A receipt must never retry the user action.
+async function acknowledge(config: Config, messageId: string, queued?: string | null, typing = true) {
   try {
     const response = await fetch(`https://graph.facebook.com/${config.version}/${config.phoneId}/messages`, {
       method: "POST", redirect: "error", signal: AbortSignal.timeout(1800),
       headers: { Authorization: "Bearer " + config.access, "Content-Type": "application/json" },
       body: JSON.stringify({ messaging_product: "whatsapp", status: "read",
-        message_id: messageId, typing_indicator: { type: "text" } }),
+        message_id: messageId, ...(typing && { typing_indicator: { type: "text" } }) }),
     });
-    console.info("whatsapp.ack", { status: response.status, queueToAckMs: response.ok ? queueAge(queued) : undefined });
+    // A joined receipt is no latency sample.
+    if (!typing) console.info("whatsapp.ack_joined", { status: response.status });
+    else console.info("whatsapp.ack", { status: response.status, queueToAckMs: response.ok ? queueAge(queued) : undefined });
   } catch {
-    console.warn("whatsapp.ack_failed", { stage: "receipt" });
+    console.warn("whatsapp.ack_failed", { stage: typing ? "receipt" : "joined" });
   }
 }
 
