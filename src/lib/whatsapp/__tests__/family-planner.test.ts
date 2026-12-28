@@ -565,3 +565,14 @@ it("says when no event matches instead of asking which one",async()=>{
     expect(which?.refs?.week?.rideQuestion?.missing).toBe("event");
   }finally{mock.mockRestore();vi.useRealTimers()}
 });
+it("keeps exact shopping commands on the shared week list while a ride question is open",async()=>{
+  const {mock}=await withRide();
+  try{
+    const ask=await familyPlannerReply(db,cfg,job,auth,text("Recojo a Mia"),false,{kind:"ridePlan",input:{...pickup,when:null,day:null}});
+    prior={source:job.event_key,sealed:storeContext(cfg,job.binding,job.event_key,auth,ask!.refs!)};
+    expect((await turn(text("Familieneinkauf: Milch")))?.text).toContain("Milch");
+    expect(decode(family,{sealed,revision}).plan.manual.map(item=>item.name)).toEqual(["Milch"]);
+    expect((await turn(text("Einkaufsliste")))?.text).toContain("Milch");
+    for(const free of ["Zum Einkaufen am Freitag","morgen"])expect(await turn(text(free))).toBeUndefined();
+  }finally{mock.mockRestore();vi.useRealTimers()}
+});

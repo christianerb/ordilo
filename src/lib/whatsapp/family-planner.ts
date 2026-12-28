@@ -5,6 +5,7 @@ import { suggestedEdit } from "@/lib/week/actions";
 import { describeEdit } from "@/lib/week/edit-preview";
 import { toolIntent } from "@/lib/week/tool-intent";
 import { shoppingQuestion } from "@/lib/week/shopping-questions";
+import { shoppingCommand } from "@/lib/agent/shopping";
 import { linkedText } from "./week-presentation";
 import "server-only";
 import { z } from "zod";
@@ -120,7 +121,9 @@ export async function familyPlannerReply(
     const prior = data ? readWeekFocus(config, job.binding, auth, data) : undefined;
     // Only the interpreter can distinguish an answer to a current ride
     // question from a new topic. Do not consume it as calendar navigation.
-    if (!tool && !button && !msg.context && !share && !importing && prior?.rideQuestion &&
+    // An exact list command never answers it and has to reach the week plan.
+    if (!shoppingCommand(clean(msg.text)) &&
+        !tool && !button && !msg.context && !share && !importing && prior?.rideQuestion &&
         prior.asOf === berlinDay(new Date(job.received_at)) && Date.parse(prior.rideQuestion.until) > Date.now() &&
         process.env.ORDILO_SEMANTIC_TURNS !== "0") return;
     if (tool && msg.context && (prior?.view !== "shopping" || prior.asOf !== berlinDay(new Date(job.received_at))))
