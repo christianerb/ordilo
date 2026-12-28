@@ -290,6 +290,36 @@ describe("selected-archive default-on family document search", () => {
     expect(client.from).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["Steuerbescheid 2026", "Steuerbescheid 2026"],
+    ["Bescheid für 2025, Seite 1", "Bescheid für 2025, Seite 1"],
+    ["Ausweis gültig bis 12.05.2031", "Ausweis gültig bis 12.05.2031"],
+    ["Elternbrief Mai 2026", "Elternbrief Mai 2026"],
+    ["Beitrag im Jahr 2027. Gerät 2024.", "Beitrag im Jahr 2027. Gerät [Zahl]."],
+    ["Karte gültig bis Ende 2029", "Karte gültig bis Ende 2029"],
+    ["Code 1998", "Code [Zahl]"],
+    ["Schließfach 2024", "Schließfach [Zahl]"],
+    ["Rechnung 2024-0815", "Rechnung [Zahl]-[Zahl]"],
+    ["Rechnung 2024 0815", "Rechnung [Zahl] [Zahl]"],
+    ["Rechnung Nr. 2024", "Rechnung Nr. [Zahl]"],
+    ["Rechnungsnummer 2024", "Rechnungsnummer [Zahl]"],
+    ["Zugangscode zum Vertrag 2024", "Zugangscode zum Vertrag [Zahl]"],
+    ["Vertrag 2024 ist der Code", "Vertrag [Zahl] ist der Code"],
+    ["Vertrag 7654", "Vertrag [Zahl]"],
+    ["Kind geb. 12.05.2015", "Kind geb. 12.05.[Zahl]"],
+    ["Konto 112.05.2031", "Konto 112.05.[Zahl]"],
+  ])("keeps only labelled years readable in %s", async (title, expected) => {
+    const client = makeClient({ docs: [{ id: randomUUID(), family_id: family, status: "confirmed",
+      document_type: "letter", title, summary: title, secret: null, ocr_text: null, created_at: "2026-03-03" }] });
+    expect((await latestFamilyDocument(client, job, owner, true)).document).toMatchObject({ title: expected, summary: expected });
+  });
+
+  it("keeps a bare PIN masked even if it looks like a year", async () => {
+    const client = makeClient({ docs: [{ id: randomUUID(), family_id: family, status: "confirmed",
+      document_type: "letter", title: "PIN 2024", summary: null, secret: null, ocr_text: null, created_at: "2026-03-03" }] });
+    expect(JSON.stringify(await latestFamilyDocument(client, job, owner))).not.toContain("2024");
+  });
+
   it("keeps relevant sentences beyond the introduction and preserves their source order", async () => {
     const id = randomUUID();
     const lines = [

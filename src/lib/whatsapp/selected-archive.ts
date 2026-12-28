@@ -255,10 +255,31 @@ function relevantPassages(body: string, query: string, terms: string[]) {
   return lines.filter((_, index) => selected.has(index)).map(line => line.text);
 }
 
+const DATE_OR_NUMBER = /(?<![\p{L}\p{Nd}]|\p{Nd}[./-])(?:0?[1-9]|[12]\d|3[01])\.\s?(?:0?[1-9]|1[0-2])\.\s?(?:19|20)\d{2}(?![\p{L}\p{Nd}]|[./-]\p{Nd})|\p{Nd}{4,}/gu;
+const YEAR_LABEL = new RegExp("(?<!\\p{L})(?:" + [
+  "\\p{L}*(?:bescheid|steuererklärung|rechnung|vertr[aä]g|zeugnis|police|bescheinigung)(?:e[sn]?|s|se)?(?: (?:für|aus|von|vom))?",
+  "\\p{L}*jahr(?:e?s)?",
+  "januar|februar|märz|april|mai|juni|juli|august|september|oktober|november|dezember",
+  "(?:gültig|befristet|läuft|laufzeit) (?:ab|bis)(?: ende)?",
+].join("|") + ") $", "iu");
+const IDENTIFIER_LABEL = /(?<!\p{L})(?:pin|puk|tan|nr|id)(?!\p{L})|code|kennwort|passwort|token|nummer|kennung|zugang|geburt|(?<!\p{L})geb(?:oren)?(?!\p{L})/iu;
+// The dot of an abbreviation or an ordinal does not end a sentence.
+const SENTENCE_END = /[!?;]|(?<!\p{Nd}|(?<!\p{L})(?:geb|nr|st))\.\s/iu;
+
 // Upload previews are for topic identification. Suppress numeric identifiers
-// even when OCR omitted their label, including four-digit access values.
+// even when OCR omitted their label, including four-digit access values. Only
+// a date or a year named as such stays readable.
 function previewField(value: string) {
-  return mask(value).replace(/\p{Nd}{4,}/gu, "[Zahl]");
+  return mask(value).replace(DATE_OR_NUMBER, (number: string, offset: number, text: string) => {
+    const before = text.slice(0, offset);
+    const after = text.slice(offset + number.length);
+    const sentence = (before.split(SENTENCE_END).at(-1) ?? "") + after.split(SENTENCE_END)[0];
+    const hidden = number.includes(".") ? number.replace(/\d{4}$/u, "[Zahl]") : "[Zahl]";
+    if (IDENTIFIER_LABEL.test(sentence)) return hidden;
+    if (number.includes(".")) return number;
+    return /^(?:19|20)\d{2}$/u.test(number) && YEAR_LABEL.test(before) &&
+      !/^(?:\p{L}|\s?\p{Nd}|[-/_:]\s?[\p{L}\p{Nd}]|\.(?:\p{L}|\s?\p{Nd}))/u.test(after) ? number : hidden;
+  });
 }
 
 export async function latestFamilyDocument(client: Client, job: Job, owner: Owner, includeSummary = false) {
