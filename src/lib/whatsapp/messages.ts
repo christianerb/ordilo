@@ -1,5 +1,4 @@
-import { plannedIntent } from "@/lib/agent/contracts";
-import { taskAccess } from "@/lib/agent/contracts";
+import { plannedIntent, taskAccess } from "@/lib/agent/contracts";
 import { clockTime } from "@/lib/schemas/clock";
 import { z } from "zod";
 import { digest, seal, type Config } from "./config";
