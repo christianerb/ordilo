@@ -38,14 +38,18 @@ export function deadline(text: string) {
     if (due.test(input.slice(0, match.index))) return iso(match);
 }
 
-const timeToken = /(?<![\d:])(\d{1,2})(?:(?::|h)(\d{2})(?![\d:])\s*(?:uhr|hrs?|h|a\.?m\.?|p\.?m\.?)?|\s*(?:uhr\b|h\b|a\.?m\.?|p\.?m\.?)|(?=\s*(?:bis|to|[-–—])\s*\d{1,2}\s*(?:uhr|h)\b))/giu;
+const timeToken = /(?<![\d:])(\d{1,2})(?:(?::|h)(\d{2})(?![\d:])\s*(?:(?:uhr|hrs?|h|[ap]\.?m\.?)(?!\p{L}))?|\s*(?:uhr|h|[ap]\.?m\.?)(?!\p{L})|(?=\s*(?:bis|to|until|[-–—])\s*\d{1,2}(?::\d{2})?\s*(?:uhr|h|[ap]\.?m\.?)(?!\p{L})))/giu;
 const rangeSeparator = /^\s*(?:bis(?: um)?|to|until|[-–—]|a|al|à|às|alle|tot)\s*$/iu;
 const timePrefix = /^[\s,]*(?:(?:um|von|ab|at|from|de|à|a las|de las|dalle|alle|das|às|van)\s*)?$/iu;
-function clock(match: RegExpMatchArray) {
+// A single AM/PM marker qualifies the whole range. Keep explicit markers
+// on each endpoint and reject reversed ranges instead of inferring a rollover.
+function clock(match: RegExpMatchArray, other?: RegExpMatchArray) {
   let hour = Number(match[1]);
-  if (/[ap]\.?m/iu.test(match[0])) {
+  const marker = /([ap])\.?m/iu;
+  const period = marker.exec(match[0]) ?? (other && marker.exec(other[0]));
+  if (period) {
     if (hour < 1 || hour > 12) return;
-    hour = hour % 12 + (/p/iu.test(match[0]) ? 12 : 0);
+    hour = hour % 12 + (period[1].toLowerCase() === "p" ? 12 : 0);
   }
   return z.iso.time({ precision: -1 }).safeParse(String(hour).padStart(2, "0") + ":" + (match[2] ?? "00")).data;
 }
@@ -101,12 +105,12 @@ export function resolveDocumentDate(lines: { text: string; page?: number | null 
           const [first, second] = times;
           if (times.length > 2 || !timePrefix.test(input.slice(match.index + match[0].length, first.index))
             || first.index < match.index) return;
-          const start = clock(first);
+          const start = clock(first, second);
           if (!start) return;
           result.time = start;
           if (!second && /^\s*(?:bis|to|until|[-–—])\s*\d/iu.test(input.slice(first.index + first[0].length))) return;
           if (second) {
-            const end = clock(second);
+            const end = clock(second, first);
             if (!end || end <= start || !rangeSeparator.test(input.slice(first.index + first[0].length, second.index))) return;
             result.end = end;
           }

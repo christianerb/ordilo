@@ -50,6 +50,9 @@ describe("a date is not a request", () => {
     "Schulchor am 10.01.2027 von 14:30 Uhr bis 16:30 Uhr.",
     "Fête le 10 janvier 2027 de 14h30 à 16h30.",
     "Party on January 10, 2027 from 2:30 pm to 4:30 pm.",
+    "Party on January 10, 2027 from 2:30 to 4:30 pm.",
+    "Party on January 10, 2027 from 2:30 p.m. to 4:30.",
+    "Party on January 10, 2027, 2:30–4:30 PM.",
     "Fiesta el 10 de enero de 2027 de 14:30 a 16:30.",
     "Festa il 10 gennaio 2027 dalle 14:30 alle 16:30.",
     "Festa dia 10 de janeiro de 2027 das 14:30 às 16:30.",
@@ -57,6 +60,22 @@ describe("a date is not a request", () => {
   ])("keeps both ends of a single interval: %s", text => {
     expect(documentDate(lines(text), true)).toEqual({ day: "2027-01-10", time: "14:30", end: "16:30" });
   });
+
+  it.each([
+    ["2 to 4 pm", "14:00", "16:00"],
+    ["12:15 to 1:15 pm", "12:15", "13:15"],
+    ["12:15 to 1:15 a.m.", "00:15", "01:15"],
+    ["10:30 am to 2 pm", "10:30", "14:00"],
+    ["10:30 to 14:30", "10:30", "14:30"],
+  ])("shares only a missing AM/PM marker: %s", (range, time, end) => {
+    expect(documentDate(lines("Party on January 10, 2027 from " + range), true))
+      .toEqual({ day: "2027-01-10", time, end });
+  });
+
+  it.each(["11:30 to 1 pm", "11:30 pm to 1 am", "13:30 to 4:30 pm", "2:30 or 4:30 pm"])(
+    "does not guess a change of half-day or date: %s", range => {
+      expect(documentDate(lines("Party on January 10, 2027 from " + range), true)).toBeUndefined();
+    });
   it.each(["Fest am 10.01.2027. Uhrzeit noch offen.", "Party on January 10, 2027.", "Fiesta el 10 de enero de 2027."])(
     "allows an unambiguous all-day event: %s", text => {
       expect(documentDate(lines(text), true)).toEqual({ day: "2027-01-10", time: "" });
