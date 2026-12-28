@@ -193,6 +193,21 @@ it("turns a first-hand statement into a proposal but never into a direct effect"
   expect(instructions).not.toContain("merely mentioning an obligation");
 });
 
+it("sends a correction of the open calendar draft to the tool that can revise it", async () => {
+  const edit = { ...inline, mode: "tasks", reply: null, stance: "correction" };
+  const revision: Decision = { kind: "calendarRevision", patch: { title: null, day: null, start: "17:00", end: null } };
+  create.mockResolvedValue(ok(edit));
+  const delegate = vi.fn(async () => revision);
+  const open = { ...input, pending: true, current: "Doch erst um 17 Uhr" };
+  expect(await resolveTurn({ ...open, pendingKind: "calendar" }, signal, delegate)).toEqual(revision);
+  expect(create.mock.calls[0][0].input[0].content).toContain('"pendingKind":"calendar"');
+  for (const pendingKind of ["task", "both", undefined] as const)
+    expect(await resolveTurn({ ...open, pendingKind }, signal, delegate)).toMatchObject({ kind: "tasks" });
+  create.mockResolvedValue(ok({ ...edit, stance: "request" }));
+  expect(await resolveTurn({ ...open, pendingKind: "calendar" }, signal, delegate)).toMatchObject({ kind: "tasks" });
+  expect(delegate).toHaveBeenCalledOnce();
+});
+
 it("recovers an exhausted or lost reasoning attempt once with less effort", async () => {
   const reason = ok({ ...inline, mode: "reason", reply: null });
   const exhausted = { status: "incomplete", incomplete_details: { reason: "max_output_tokens" }, output_text: "" };

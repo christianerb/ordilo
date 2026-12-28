@@ -2,7 +2,7 @@ import "server-only";
 import { latestUpload, latestDescription } from "./latest-upload";
 import { z } from "zod";
 import { semanticTurnsEnabled, webSearchEnabled } from "./capabilities";
-import { masked, conversationWindow, remember, retainReplies, type publicProfile } from "./conversation";
+import { masked, conversationWindow, remember, retainReplies, withheldAnswer, type publicProfile } from "./conversation";
 import { runLoop, type ReadTool } from "./loop";
 import { singleClockTime } from "./task-clock";
 import { taskTools, type TaskReads } from "./tasks";
@@ -319,8 +319,11 @@ export async function converse(input: Input) {
       earlier: earlier && (dialogue?.slice(0, -1) ?? earlier),
       language,
       rideQuestion, hasPrivateContext: !!(rideQuestion || hasSubject || previousCalendarDay || input.previousPlan || input.previousList ||
-        input.previousMealDay || input.birthdayTopic || input.briefingTopic || input.listedTasks),
-      pending: !!(calendarDraft || input.pendingTasks), firstStepOffered:input.firstStepOffered,
+        input.previousMealDay || input.birthdayTopic || input.briefingTopic || input.listedTasks ||
+        (previous && history && withheldAnswer(history))),
+      pending: !!(calendarDraft || input.pendingTasks),
+      pendingKind: calendarDraft ? input.pendingTasks ? "both" : "calendar" : input.pendingTasks ? "task" : undefined,
+      firstStepOffered:input.firstStepOffered,
       ...times,
       canSuggestPastime: allowPastime,
       previousPastimeIdea:input.previousPastimeIdea,

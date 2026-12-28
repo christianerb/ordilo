@@ -521,6 +521,50 @@ it.each(["searchDocuments", "familyContext", "busyDays", "deadlines"])(
   },
 );
 
+it("tells the tool-free pass when the last answer was withheld as private", async () => {
+  const base = { actor: "actor", profile, reads, received,
+    searchDocuments: async () => ({ documents: [], totalMatches: 0 }) };
+  vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+    await input.reads.searchDocuments.read({ query: "Stromvertrag" }, signal);
+    return { kind: "answer", text: "Ihr seid bei den Stadtwerken." };
+  });
+  const lookup = await converse({ ...base, text: "Was steht in unserem Stromvertrag?" });
+  expect(JSON.stringify(lookup?.refs)).not.toContain("Stadtwerken");
+  vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+    expect(input.conversation?.hasPrivateContext).toBe(true);
+    expect(JSON.stringify(input.conversation)).not.toContain("Stadtwerken");
+    return { kind: "answer", text: "Das ist normal.", language: "de" };
+  });
+  const next = await converse({ ...base, text: "Und was kostet der?", previous: lookup?.refs?.exchange });
+  vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+    expect(input.conversation?.hasPrivateContext).toBe(false);
+    return { kind: "answer", text: "Schön!", reaction: true };
+  });
+  const reaction = await converse({ ...base, text: "Das freut mich", previous: next?.refs?.exchange });
+  expect(reaction?.refs?.exchange?.answer).toBe("");
+  vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+    expect(input.conversation?.hasPrivateContext).toBe(false);
+    return { kind: "answer", text: "Klar." };
+  });
+  await converse({ ...base, text: "Mach es kürzer", previous: reaction?.refs?.exchange });
+});
+
+it("names the kind of open proposal without its contents", async () => {
+  const calendarDraft = { action: "create", title: "Zahnarzt", day: "2027-04-12", start: "11:30", end: "12:00" };
+  for (const [draft, pendingTasks, pendingKind] of [
+    [undefined, 0, undefined], [undefined, 1, "task"], [calendarDraft, 0, "calendar"], [calendarDraft, 1, "both"],
+  ] as const) {
+    vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+      expect(input.conversation).toMatchObject({ pending: !!pendingKind });
+      expect(input.conversation?.pendingKind).toBe(pendingKind);
+      expect(JSON.stringify(input.conversation)).not.toContain("Zahnarzt");
+      return { kind: "answer", text: "Okay." };
+    });
+    await converse({ actor: "actor", profile, reads, received, text: "Doch später",
+      allowCalendarProposal: true, calendarDraft: draft, pendingTasks });
+  }
+});
+
 it("can revise the ending of a long creative response after a social aside without losing the language", async()=>{
   const text="أعد كتابة المشهد. "+"النص ".repeat(141)+"Keep the original ending.";
   const answer="Plan général. "+"Sur le quai. ".repeat(120)+"Fin sur la lampe rouge.";
