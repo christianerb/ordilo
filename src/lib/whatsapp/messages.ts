@@ -3,9 +3,9 @@ import { languageTag } from "@/lib/agent/locale";
 import { z } from "zod";
 import { digest, seal, type Config } from "./config";
 
-import { documentCaption } from "@/lib/agent/document-followup";
+import { documentCaption, needsStorageDecision } from "@/lib/agent/document-followup";
 import { sourceId } from "@/lib/personal-sources/catalog";
-import { attachment, voiceNote } from "./media";
+import { attachment, displayFilename, voiceNote } from "./media";
 
 const spoken = voiceNote.extend({ voice: z.literal(true) });
 const message = z.object({
@@ -32,6 +32,8 @@ export const inbound = z.object({
   messageId: message.shape.id.optional(),
   forwarded: z.boolean().optional(),
   caption: z.union([z.strictObject({ skip: z.literal(true) }), z.strictObject({ question: z.string().max(500) })]).optional(),
+  confirmUpload: z.literal(true).optional(),
+  filename: z.string().max(200).optional(),
   media: attachment.optional(), voice: voiceNote.optional(),
   unsupported: z.enum(["audio", "file"]).optional(),
   run: z.object({
@@ -39,6 +41,7 @@ export const inbound = z.object({
     results: z.array(z.string().max(960)).min(1).max(2),
   }).optional(),
   afterFile: z.uuid().optional(),
+  failureOnly: z.literal(true).optional(),
   // Internal to a sealed child. The external webhook never accepts this field.
   partAccess: z.strictObject({ language: languageTag, propose: z.boolean() }).optional(),
   part: z.union([plannedIntent, z.strictObject({
@@ -109,15 +112,20 @@ export function parseMessages(config: Config, body: unknown) {
       const file = msg.type === "image" || msg.type === "document";
       const source = msg.type === "document" ? msg.document : msg.image;
       const media = file ? attachment.safeParse(source).data : undefined;
-      const parsedCaption = media
-        ? documentCaption(z.object({ caption: z.unknown() }).safeParse(source).data?.caption) : undefined;
+      const meta = media ? z.object({ caption: z.unknown().optional(), filename: z.unknown().optional() }).safeParse(source).data : undefined;
+      // A caption saying "stop" must neither disconnect the account nor
+      // retain the filename as an offer. Malformed captions fail closed.
+      const stop = typeof meta?.caption === "string" && /^stopp?[.!]?$/iu.test(meta.caption.trim());
+      const parsedCaption = stop ? { skip: true as const } : documentCaption(meta?.caption);
+      const confirmUpload = !parsedCaption && needsStorageDecision(meta?.caption) ? true : undefined;
+      const filename = media && !parsedCaption?.skip ? displayFilename(meta?.filename, media.mime_type) : undefined;
       // Honor an explicit opt-out even on forwarded media. A forwarded
       // question may never trigger processing on the sender's behalf.
       const forwarded = msg.context?.forwarded || msg.context?.frequently_forwarded || undefined;
       const caption = forwarded && !parsedCaption?.skip ? undefined : parsedCaption;
       const voice = msg.type === "audio" ? spoken.safeParse(msg.audio).data : undefined;
       const input: Inbound = {
-        media, caption, voice, messageId: voice || media || command === "text" ? msg.id : undefined,
+        media, caption, confirmUpload, filename, voice, messageId: voice || media || command === "text" ? msg.id : undefined,
         unsupported: file && !media ? "file" : msg.type === "audio" && !voice ? "audio" : undefined,
         to: msg.from, command, text: command === "text" ? text : "", button,
         context: msg.context?.id,
