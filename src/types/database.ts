@@ -2043,7 +2043,7 @@ export type Database = {
         Args: { event_id: string; sender: string; received: string; sealed: string; command: string; code_digest: string | null; masked: string };
         Returns: boolean;
       };
-      wa_calendar: { Args: { job: number; claim: string; operation: string; source_key?: string; reply_to?: string; cipher?: string; command?: Record<string, string> }; Returns: string };
+      wa_calendar: { Args: { job: number; claim: string; operation: string; source_key?: string; reply_to?: string; cipher?: string; command?: Record<string, string | null> }; Returns: string };
       wa_checkpoint_research: { Args: { job: number; claim: string; completed: number; sealed: string }; Returns: boolean };
       wa_research: { Args: { job: number; claim: string; operation: string; next_key?: string; sealed?: string; acknowledgement?: string }; Returns: string };
       wa_voice_latency: { Args: Record<never, never>; Returns: unknown };

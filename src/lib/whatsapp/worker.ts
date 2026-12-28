@@ -256,7 +256,7 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
     if (result) return result;
   }
   if (msg.command === "text" && !msg.part && !msg.afterFile && calendarPrefix.test(msg.text)) {
-    return { private: true, text: "Ich habe keinen Termin geändert. Prüfe „Meine Freigaben“ oder nenne Titel, Datum und Uhrzeit, etwa „Termin Zahnarzt morgen um 15 Uhr“." };
+    return { private: true, text: "Ich habe keinen Termin geändert. Prüfe „Meine Freigaben“ oder nenne Titel und Datum, etwa „Termin Schulfest morgen“. Ohne Uhrzeit schlage ich den ganzen Tag vor." };
   }
   if (msg.unsupported === "file" && extendedPilot(job.binding, msg.to)) {
     return { private: true, text: "Schick mir bitte ein PDF, JPG oder PNG mit höchstens 4 MB." };

@@ -51,6 +51,21 @@ it("prevents a web result from triggering a private read or task handoff", async
   expect(privateRead).not.toHaveBeenCalled();
 });
 
+it("limits keyword correction to one public retry without reopening private tools", async () => {
+  const read = vi.fn(async () => ({ needsPublicKeywords: true, retryWithOriginalWords: true }));
+  const searchWeb = { ...input.reads.count, read };
+  const model = new MockLanguageModelV3({ doGenerate: [
+    call("searchWeb"), call("searchWeb"), call("finish", { text: "Welche Stichwörter?" }),
+  ] });
+  await decide(model, { ...input, reads: { ...input.reads, searchWeb, openSource: input.reads.count } },
+    new AbortController().signal);
+  const names = model.doGenerateCalls.map(c => c.tools?.map(t => t.name));
+  expect(names[1]).toEqual(["searchWeb", "finish"]);
+  expect(names[2]).not.toContain("searchWeb");
+  expect(names[2]).not.toContain("count");
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
 it("supports a comparison followed by two link reads and a final answer", async () => {
   const spec = { ...input.reads.count, read: vi.fn(async () => "public") };
   const model = new MockLanguageModelV3({ doGenerate: [call("searchWeb"), call("openSource"),

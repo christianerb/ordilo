@@ -15,6 +15,16 @@ Eine Frage für eine Gruppe entwerfen lassen. Direkt danach eine kürzere Fassun
 
 Der signierte WhatsApp-Test prüft die tatsächliche Nachrichtenfolge beim Modellaufruf nach dem Speichern und Lesen in einer lokalen Testdatenbank. Die Modellantworten sind vorgegeben, darunter absichtlich eine unnötige Rückfrage. Ob Ordilo die Rückfrage im echten Gespräch vermeidet, muss mit dem Modell überprüft werden.
 
+## Einen Termin und eine Aufgabe nach einer Ortssuche prüfen
+
+In einem Testchat eine Feier am 10.01. und eine Aufgabe für zwei Kuchen am 09.01. anfordern. Als Zusatz den Geburtstag eines Kindes am 09.01. nennen. Nach der Adresse des Veranstaltungsorts fragen und in derselben Nachricht 14:30 bis 16:30 Uhr angeben. Dann „Ja, trag das bitte ein“ schreiben. Auch mit einer kurzen Datumsantwort nach einer Rückfrage prüfen.
+
+- Der öffentliche Suchbegriff enthält nur den Ort und die Suchbegriffe aus der aktuellen Nachricht. Nach der Suche bleiben die maskierten Beiträge im bisherigen Zeitfenster. Die Suchantwort steht nur für die unmittelbare Rückfrage zur Verfügung.
+- Die Aufgabe und der Termin erhalten getrennte Vorschauen mit eigenen Buttons. Bei bekanntem Tag ohne Uhrzeit schlägt Ordilo den Termin sofort ganztägig vor. Eine Zeitangabe als Antwort ersetzt die offene Vorschau. Ort und beide Uhrzeiten gehören zum Termin. Die Aufgabe hat ihren eigenen Fälligkeitstag. Die Zusatzinfo löst keinen weiteren Termin aus.
+- Vor der ersten Bestätigung bleiben Aufgabenliste und Kalender unverändert. Erst den Termin bestätigen und den Kalender prüfen. Anschließend die Aufgabe bestätigen. Ein zweiter Klick darf keine Kopie erzeugen.
+
+Die automatischen Tests geben Modellantworten vor. Der Test mit signierten Nachrichten prüft die gespeicherten Einträge in der lokalen Testfamilie. Die Auswahl der passenden Aktion durch das echte Modell muss separat geprüft werden.
+
 ## Rückfragen nach einer persönlichen Reaktion
 
 Wenn jemand auf eine bestimmte Stelle in einem Entwurf reagiert, kann der freie Dialog den Entwurf beim ursprünglichen Beitrag behalten. Die Reaktion bekommt ihren eigenen Zeitpunkt. Sie verlängert die Frist des Entwurfs nicht. Der ältere Antworttext bleibt bei der Übergabe an die Werkzeugplanung draußen.

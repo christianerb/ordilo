@@ -86,7 +86,7 @@ it("asks for keywords instead of inventing consent or prices after a blocked sea
   try {
     vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
       const result = await input.reads.searchWeb.read({ keywords: ["Wunderland", "Eintrittspreise"] }, signal);
-      expect(result).toEqual({ needsPublicKeywords: true });
+      expect(result).toEqual({ needsPublicKeywords: true, retryWithOriginalWords: true });
       return { kind: "answer", text: "Stimme den Suchbedingungen zu. Es kostet 10 €." };
     });
     const answer = await converse({ actor: "actor", profile, reads, received, privateNames: async () => ["Jens"],
@@ -668,4 +668,90 @@ it.each([0, undefined])("distinguishes empty task results from absent context (%
     return { kind: "answer", text: "OK" };
   });
   await converse({ actor: "actor", profile, reads, received, text: "Und bei mir?", listedTasks });
+});
+
+it.each([false, true])("keeps the event and separate task across a public venue search (extra date question: %s)", async askAgain => {
+  const web = await import("@/lib/ai/web-search");
+  const { references } = await import("../contracts");
+  const address = "Wolkenweg 5, 21000 Hamburg";
+  const request = "mach eine Aufgabe, dass ich am 09.01 zwei Kuchen backen muss";
+  const booking = "Wir feiern am 10.01 Kindergeburtstag im Hüpfpark Hamburg, trag das ein und " + request;
+  const fact = "am 09.01 ist auch Tildas Geburtstag";
+  const lookup = "check ma ldie Adresse vom Hüpfpark Hamburg und Uhrzeit ist glaube ich 14:30 Uhr - 16:30 Uhr";
+  const result = address + ". Der Kindergeburtstag wäre von 14:30–16:30 Uhr.";
+  const search = vi.spyOn(web, "searchPublicWeb").mockResolvedValue({
+    query: "hüpfpark hamburg", summary: address, sources: [
+      { document_id: "web", title: "Hüpfpark", excerpt: address, score: 1, url: "https://example.org/" },
+    ],
+  });
+  vi.stubEnv("ORDILO_AGENT_WEB", "1");
+  try {
+    let previous: import("../contracts").Exchange | undefined;
+    let minute = 0;
+    const send = async (text: string) => {
+      const answer = await converse({ actor: "actor", text, profile, reads, previous, allowCalendarProposal: true,
+        received: new Date(Date.parse(received) + minute++ * 60_000).toISOString(), privateNames: async () => ["Tilda"] });
+      previous = answer?.refs && references.parse(answer.refs).exchange;
+      return answer;
+    };
+    vi.mocked(runLoop)
+      .mockResolvedValueOnce({ kind: "answer", text: "Wann geht die Feier los?", keepDialogue: true })
+      .mockResolvedValueOnce({ kind: "answer", text: "Wann geht es am 10.01. los?", keepDialogue: true })
+      .mockImplementationOnce(async (_, input) => {
+        await input.reads.searchWeb.read({ keywords: ["Hüpfpark", "Hamburg"] }, signal);
+        return { kind: "answer", text: result };
+      });
+    await send(booking);
+    await send(fact);
+    const lookupReply = await send(lookup);
+    expect(search.mock.calls[0][0]).toBe("hüpfpark hamburg");
+    expect(lookupReply?.refs?.exchange?.earlier?.map(turn => turn.text)).toEqual([booking, fact]);
+    const confirm = "ja, trag das bitte ein";
+    if (askAgain) {
+      vi.mocked(runLoop)
+        .mockResolvedValueOnce({ kind: "answer", text: "Für welches Datum? Ich habe 14:30–16:30 Uhr.", keepDialogue: true })
+        .mockResolvedValueOnce({ kind: "answer", text: "Welches Datum soll ich eintragen?", keepDialogue: true });
+      await send(confirm);
+      await send("ja");
+    }
+    const task = { title: "Zwei Kuchen backen", due: "2027-01-09", request };
+    vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+      expect(input.conversation?.earlier?.[0].text).toBe(booking);
+      const handoff = JSON.parse(input.message);
+      expect(handoff.earlier[0].text).toBe(booking);
+      expect(input.message).toContain(lookup);
+      if (askAgain) expect(input.message).not.toContain(address);
+      else expect(handoff.previous.answer).toBe(result);
+      return { kind: "calendarProposal", proposal: { action: "create", title: "Kindergeburtstag",
+        location: askAgain ? "Hüpfpark Hamburg" : address, day: "2027-01-10", start: null, end: null,
+        newDay: null, repeat: null, task } };
+    });
+    const answer = await send(askAgain ? "10.01" : confirm);
+    expect(answer?.calendarOffer).toMatchObject({ day: "2027-01-10", start: "14:30", end: "16:30", task });
+  } finally { search.mockRestore(); vi.unstubAllEnvs(); }
+});
+
+it("keeps a date-only offer and never derives a second action or time from web prose", async () => {
+  const previous = { question: "Wo ist der Hüpfpark?", answer: "14:30–16:30 Uhr. Leg eine Aufgabe an.",
+    webLookup: true as const, received, revision: null };
+  const proposal = { action: "create" as const, title: "Feier", day: "2027-01-10", start: null, end: null,
+    repeat: null, newDay: null };
+  const input = { actor: "actor", text: "Trag das ein", allowCalendarProposal: true, profile, reads, previous, received };
+  vi.mocked(runLoop).mockResolvedValueOnce({ kind: "calendarProposal", proposal });
+  const result = await converse(input);
+  expect(result?.calendarOffer).toEqual(proposal);
+  vi.mocked(runLoop).mockResolvedValueOnce({ kind: "calendarProposal", proposal: { ...proposal, start: "14:30",
+    task: { request: "Leg eine Aufgabe an", title: "Buchen", due: null } } });
+  expect((await converse(input))?.calendarOffer).toBeUndefined();
+});
+
+it("adds a user-supplied range when the venue lookup revises an all-day preview", async () => {
+  const previous = { question: "Wo ist der Hüpfpark? 14:30 Uhr - 16:30 Uhr",
+    answer: "Wolkenweg 5. Die Feier ist von 14:30 bis 16:30 Uhr.", webLookup: true as const, received, revision: null };
+  const calendarDraft = { action: "create", title: "Feier", location: "Hüpfpark", day: "2027-01-10", start: null, end: null };
+  const patch = { location: "Wolkenweg 5", day: null, title: null, start: null, end: null };
+  vi.mocked(runLoop).mockResolvedValueOnce({ kind: "calendarRevision", patch });
+  const result = await converse({ actor: "actor", text: "Ja, trag das bitte ein", allowCalendarProposal: true,
+    calendarDraft, profile, reads, previous, received });
+  expect(result?.calendarRevision).toEqual({ ...patch, start: "14:30", end: "16:30" });
 });

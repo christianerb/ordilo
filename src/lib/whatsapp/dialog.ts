@@ -16,7 +16,9 @@ import { channelTaskReads } from "@/lib/channels/tasks";
 import { digest, equals, open, seal, type Config } from "./config";
 import type { Inbound, Reply } from "./messages";
 import { calendarReadEnabled, conversationalPilot, learningFeatureEnabled, proactiveFeatureEnabled, webSearchEnabled, whatsappPilot } from "@/lib/agent/capabilities";
+import { researchReply } from "@/lib/agent/research-plan";
 import { protectedNames } from "@/lib/agent/research";
+import { conversationWindow } from "@/lib/agent/conversation";
 import { PlanningError, runAgentTurn } from "@/lib/agent/run";
 import type { Intent, revisionPatch, TaskAccess } from "@/lib/agent/contracts";
 import { familyCopy } from "@/lib/agent/family-copy";
@@ -196,10 +198,40 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     await client.rpc("wa_clarify", { ...lease, sealed: seal(config, "question:" + job.event_key, msg.part ? JSON.stringify(msg.part) : msg.text) });
     return reply(text);
   }
-  async function splitRequests(requests: Intent[]) {
-    const parts = requests.map((part, index) => {
+  async function offerCalendar(event: import("@/lib/agent/loop").CalendarProposal) {
+    let responsibleMemberId: string | null = null;
+    let responsibleName: string | null = null;
+    if (event.assignee?.trim()) {
+      const resolved = await resolveAssignee(event.assignee.trim());
+      if (resolved === "ambiguous") {
+        return reply("Wen genau meinst du? Bitte nenne den vollen Namen aus eurer Familie.");
+      }
+      if (resolved) {
+        responsibleMemberId = resolved.id;
+        responsibleName = resolved.name;
+      }
+    }
+    const { proposeCalendarAction } = await import("./calendar-actions");
+    return proposeCalendarAction(client, config, job, auth.family, {
+      ...event,
+      responsibleMemberId,
+      responsibleName,
+    });
+  }
+  if (msg.part?.action === "calendar.create") {
+    if (!msg.partAccess?.propose || !calendarWrites(job.binding, msg.to, auth.scopes) ||
+        job.research_parent || msg.forwarded || msg.context || msg.run || msg.afterFile ||
+        !await hasAiDataSharingConsent(auth.actor, client)) return stale;
+    return offerCalendar(msg.part.event);
+  }
+  const taskPart = msg.part;
+  function splitRequests(requests: Intent[]) {
+    return splitMessages(requests.map(part => ({ ...msg, part, partAccess: taskAccess })));
+  }
+  async function splitMessages(messages: Inbound[]) {
+    const parts = messages.map((child, index) => {
       const key = digest(config, "part", job.event_key + ":" + index);
-      return { key, payload: seal(config, "inbox:" + key, { ...msg, part, partAccess: taskAccess }) };
+      return { key, payload: seal(config, "inbox:" + key, child) };
     });
     const split = await client.rpc("wa_split", { ...lease, parts });
     if (split.error || !split.data) throw new Error("Split failed");
@@ -314,7 +346,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       }
       return reply("Schick mir die Datei oder antworte direkt auf die Ablagebestätigung.");
     }
-    if (conversational && msg.part?.purpose === "clock") {
+    if (conversational && taskPart?.purpose === "clock") {
       return reply("Woran und wann soll ich dich erinnern? Schreib mir bitte beides zusammen, dann kannst du es bestätigen.");
     }
     const source = { ...lease, reply_to: msg.context ? digest(config, "sent", msg.context) : undefined };
@@ -475,7 +507,8 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     const shoppingCard = lastWeek?.view === "shopping" && lastWeek.asOf === berlinDay(new Date(job.received_at));
     const canProposeCalendar = calendarWrites(job.binding, msg.to, auth.scopes) &&
       !job.research_parent && !msg.part && !msg.afterFile;
-    const editingCalendar = context?.calendarDraft && canProposeCalendar && !msg.forwarded && !msg.run;
+    const editingCalendar = (context?.calendarDraft || (!msg.context && context?.calendarSource)) &&
+      canProposeCalendar && !msg.forwarded && !msg.run;
     if (chat && (!msg.context || context?.exchange || focus || quotedPlan || shoppingCard || editingCalendar)) {
       try {
         const { converse } = await import("@/lib/agent/assistant");
@@ -500,9 +533,21 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           .some(turn => turn.at === productTurn.received && turn.text === productTurn.question)
           ? productTurn.question : undefined;
         const aggregateReads = canUseList && !msg.context && auth.scopes.includes("tasks.read");
-        const pending = editingCalendar
-          ? await (await import("./calendar-actions")).pendingCalendar(client, config, job, msg, history?.data?.source)
-          : undefined;
+        let pending;
+        if (editingCalendar) {
+          const { pendingCalendar } = await import("./calendar-actions");
+          if (context?.calendarDraft) {
+            pending = await pendingCalendar(client, config, job, msg, history?.data?.source);
+          } else if (context?.calendarSource && context.exchange?.webLookup &&
+              conversationWindow(context.exchange, currentProfile.contextRevision, job.received_at).previous) {
+            // Resume the exact card through the quoted-reply check. A web
+            // lookup never replaces, confirms or extends the original draft.
+            const sent = await client.from("wa_jobs").select("sent_digest")
+              .eq("event_key", context.calendarSource).eq("binding", job.binding).eq("phase", "sent").maybeSingle();
+            if (sent.data?.sent_digest) pending = await pendingCalendar(
+              client, config, job, msg, context.calendarSource, sent.data.sent_digest);
+          }
+        }
         if (editingCalendar && msg.context && !pending) return stale;
         const answer = await converse({
           requestCounts: aggregateReads && profilesAllowed(job.binding, msg.to)
@@ -586,7 +631,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
             if (results.length < steps.length) {
               return await checkpoint(client, config, job, msg.to, msg.text, results, currentProfile.revision);
             }
-            return { private: true, text: results.map((r, i) => (i + 1) + ". " + r).join("\n\n"),
+            return { private: true, text: researchReply(results),
               conversational: true, memoryRevision: currentProfile.personalRevision ?? undefined, contextRevision: currentProfile.contextRevision ?? undefined };
           }
           return { private: true, text: "Zu deiner Recherche\n" + answer.text, conversational: true,
@@ -658,24 +703,21 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         }
         if (answer?.calendarOffer) {
           if (!calendarWrites(job.binding, msg.to, auth.scopes)) return stale;
-          let responsibleMemberId: string | null = null;
-          let responsibleName: string | null = null;
-          if (answer.calendarOffer.assignee?.trim()) {
-            const resolved = await resolveAssignee(answer.calendarOffer.assignee.trim());
-            if (resolved === "ambiguous") {
-              return reply("Wen genau meinst du? Bitte nenne den vollen Namen aus eurer Familie.");
-            }
-            if (resolved) {
-              responsibleMemberId = resolved.id;
-              responsibleName = resolved.name;
-            }
-          }
-          const { proposeCalendarAction } = await import("./calendar-actions");
-          return proposeCalendarAction(client, config, job, auth.family, {
-            ...answer.calendarOffer,
-            responsibleMemberId,
-            responsibleName,
-          });
+          const { task, ...event } = answer.calendarOffer;
+          if (!task) return offerCalendar(event);
+          if (!canProposeCalendar || msg.forwarded || msg.run || msg.context ||
+              event.action !== "create" || event.newDay !== null) return stale;
+          // Use one reservation and two independent signed previews. Leave the
+          // appointment last so a short time correction targets the calendar.
+          const child = { command: "text" as const, to: msg.to, text: "",
+            partAccess: { propose: true, language: answer.cardLanguage ?? "de" } };
+          return splitMessages([
+            { ...child, part: { action: "create", title: task.title, due: task.due,
+              clearDue: false, match: null, from: null, through: null, purpose: "task" } },
+            { ...child, part: { action: "calendar.create", event: {
+              ...event, action: "create", newDay: null,
+            } } },
+          ]);
         }
         if (answer?.household) {
           if (!canUseList || (msg.context && (!shoppingCard || answer.household.kind !== "groceries"))) return stale;
@@ -734,6 +776,13 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           if (!safe) return reply("Woran und wann soll ich dich erinnern? Ich kann nur einfache Alltagserinnerungen übernehmen.");
           return offerReminder(client, config, job, msg.to, answer.reminderOffer);
         }
+        if (context?.calendarDraft && pending?.command.action === "create" && !msg.context && answer?.refs?.exchange?.webLookup) {
+          const { title, location } = pending.command;
+          const venue = (location || title).toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+          const query = msg.text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+          if (venue.length >= 4 && query.includes(venue))
+            return { ...answer, refs: { ...answer.refs, calendarSource: pending.ref.source_key } };
+        }
         if (answer?.taskAccess) taskAccess = answer.taskAccess;
         else if (answer) return answer;
       } catch {
@@ -742,7 +791,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     }
     const result = await runAgentTurn({
       actor: auth.actor, taskAccess, pendingCount: sources.length, text: msg.text, received: job.received_at,
-      context: context?.familyFocus || context?.planFocus || context?.exchange || context?.draftTitle ? undefined : context, quoted: !!msg.context, part: msg.part, scopes: auth.scopes,
+      context: context?.familyFocus || context?.planFocus || context?.exchange || context?.draftTitle ? undefined : context, quoted: !!msg.context, part: taskPart, scopes: auth.scopes,
     }, {
       plan: async input => standalone ? [quick.intent] : planTurn(auth.actor, input, quick?.kind === "planCreate"),
       resolveAssignee,
@@ -781,7 +830,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     return pilot();
   }
   if (control === "cancel" || control === "status") return researchJob(client, config, job, msg.to, msg.text, control);
-  let intent = msg.part;
+  let intent = taskPart;
   if (intent && enabled) {
     if (!await hasAiDataSharingConsent(auth.actor, client)) return stale;
     return pilot();

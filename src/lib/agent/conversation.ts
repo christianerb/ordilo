@@ -114,7 +114,7 @@ export function conversationWindow(history: Exchange | undefined, revision: stri
   const previousTerm = previousLookup && history?.calendarTerm && hasTerm(recent, history.calendarTerm)
     ? history.calendarTerm : undefined;
   const window = { recent, previous, previousLookup, previousTerm, earlier: earlier.length ? earlier : undefined, ...(language && { language }) };
-  if (!previous || !history?.received || history.holiday || history.calendarDay) return { ...window, dialogue: undefined };
+  if (!previous || !history?.received || history.holiday || history.calendarDay || history.webLookup) return { ...window, dialogue: undefined };
 
   // Match a legacy answer by identity before projecting the turns. Timestamps
   // can coincide and trimming may have removed the original question.
