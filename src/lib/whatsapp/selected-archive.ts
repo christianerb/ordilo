@@ -94,7 +94,8 @@ async function eligibleRows(client: Client, job: Job, owner: Owner, candidateIds
   }
 
   const consent = await client.rpc("wa_memory_read", { job: job.id, claim: job.lease });
-  if (consent.error || !consent.data) return [];
+  if (consent.error) throw Error("Consent unavailable");
+  if (!consent.data) return [];
 
   const projection = latest === "summary"
     ? client.from("documents").select("title,created_at,summary")
@@ -128,6 +129,7 @@ async function eligible(client: Client, job: Job, owner: Owner, candidateIds?: s
   }));
 }
 
+const unavailable = "Ich konnte eure Dokumente gerade nicht prüfen. Versuch es bitte gleich noch einmal.";
 const quote = (text: string) => "„" + text + "“";
 
 export async function archiveAllowed(client: Client, job: Job, owner: Owner, id: string, text: string, member?: string) {
@@ -360,10 +362,12 @@ export async function archiveSearch(client: Client, job: Job, owner: Owner, inpu
   const inPeriod = (id: string) => !period || period.includes(id);
   const lexScores = await lexicalCandidates(client, owner.family, query);
   const lexIds = [...lexScores.keys()].filter(inPeriod);
-  const [lexDocs, recentDocs] = await Promise.all([
+  const found = await Promise.all([
     lexIds.length ? eligible(client, job, owner, lexIds) : Promise.resolve([]),
     eligible(client, job, owner, period?.slice(0, 50)),
-  ]);
+  ]).catch(() => undefined);
+  if (!found) return reply(unavailable);
+  const [lexDocs, recentDocs] = found;
   const merged = new Map<string, EligibleDoc>();
   for (const doc of [...lexDocs, ...recentDocs]) merged.set(doc.id, doc);
 
@@ -380,7 +384,8 @@ export async function archiveSearch(client: Client, job: Job, owner: Owner, inpu
   }
   const similar = await archiveVectors(client, job, owner, query, period);
   if (similar.length) {
-    const docs = await eligible(client, job, owner, similar.flatMap(hit => hit.document_id ?? []));
+    const docs = await eligible(client, job, owner, similar.flatMap(hit => hit.document_id ?? [])).catch(() => undefined);
+    if (!docs) return reply(unavailable);
     for (const hit of similar) {
       const doc = docs.find(item => item.id === hit.document_id);
       if (!doc || !inPeriod(doc.id)) continue;
@@ -425,12 +430,14 @@ export async function memberSearch(client: Client, config: Config, job: Job, own
   if (!archiveEnabled(job.binding) || !calendarReadEnabled(job.binding) ||
       !owner.scopes.includes("tasks.read") || !containsTerms(current, query.terms)) return missing;
   const consent = await client.rpc("wa_memory_read", { job: job.id, claim: job.lease });
-  if (consent.error || !consent.data) return missing;
+  if (consent.error) return { private: true, text: unavailable };
+  if (!consent.data) return missing;
   const family = await loadFamily(client, config, job.binding, to, owner);
   const member = family && resolveSubject(family.graph, query, current);
   if (!family || !member) return { private: true, text: "Für wen soll ich in den Unterlagen nachsehen?" };
   const links = await linkedDocuments(client, owner, member.id, allow.restricted ? allow.ids : undefined);
-  const docs = await eligible(client, job, owner, [...links]);
+  const docs = await eligible(client, job, owner, [...links]).catch(() => undefined);
+  if (!docs) return { private: true, text: unavailable };
   const hit = uniqueDocumentLine(docs.map(d => ({ id: d.id, ocr_text: docBody(d) })), query.terms);
   if (!hit || hit.text.length > 550) return missing;
   const lines = passages([{ page_number: null, ocr_markdown: hit.text }], query.terms.join(" "));
