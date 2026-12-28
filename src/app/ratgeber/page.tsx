@@ -11,6 +11,7 @@ import {
   MailOpen,
   ReceiptEuro,
   Shapes,
+  School,
   Sparkles,
   Sun,
   Archive,
@@ -42,6 +43,7 @@ export const metadata = publicMetadata(
 const toolDetails = {
   mental: [HeartHandshake, "Unsichtbare Arbeit aufteilen"],
   week: [CalendarDays, "Termine und Wege planen"],
+  school: [School, "Betreuung und Abholung prüfen"],
   cleaning: [Sparkles, "Putzdienste verteilen"],
   emergency: [FolderHeart, "Eine Vertretung vorbereiten"],
   fees: [ReceiptEuro, "Monats- und Jahreskosten prüfen"],
@@ -139,7 +141,7 @@ export default function GuidesPage() {
           Was steht <em>heute</em> an?
         </h2>
         <p className="journal-deck">
-          Acht kostenlose Helfer. Alle ohne Anmeldung.
+          {tools.length} kostenlose Helfer. Alle ohne Anmeldung.
         </p>
         <ul className="journal-tools">
           {tools.map((helper) => {

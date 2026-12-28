@@ -291,11 +291,12 @@ Wenn die Dose am Freitag immer noch im Ranzen bleibt, geht den Weg zusammen. Vie
   },
   {
     slug: "schulanfang-checkliste",
+    helper: "school",
     title: "Checkliste zum Schulanfang – vor und nach der Einschulung",
     topic: "Kita und Schule",
     description:
       "Checkliste für den Schulstart mit Materialliste, Rücklaufzettel und Abholerlaubnis. So klärst du, wer dein Kind nach dem Unterricht betreut.",
-    updated: "2026-12-28",
+    updated: "2026-12-29",
     answer:
       "Legt vor der Einschulung den Schulbrief, die Materialliste und die Unterlagen der Betreuung nebeneinander. Prüft für jeden Tag der ersten Woche, wer euer Kind nach Unterrichtsschluss übernimmt und wer es wo abholt. Schreibt bei jeder offenen Frage dazu, wer bis wann nachhakt.",
     sections: [
@@ -313,6 +314,8 @@ Wenn die Dose am Freitag immer noch im Ranzen bleibt, geht den Weg zusammen. Vie
         id: "betreuung",
         title: "Wer übernimmt zwischen Unterricht und Betreuung?",
         body: `**Beispiel für den ersten Dienstag.** Im Schulbrief steht „Unterricht bis 11:30 Uhr“. Auf dem zweiten Blatt steht „Mittagessen um 12:15 Uhr“. Dazwischen liegen **45 Minuten**. Ob die Kinder in dieser Zeit schon betreut werden, geht aus dem Essensplan nicht hervor.
+
+Im [Betreuungscheck](#helfer) könnt ihr jeden Schultag einzeln prüfen. Lasst das Feld fürs Mittagessen leer, wenn ihr die Uhrzeit noch nicht kennt. Für eine direkte Abholung tragt ihr bei Schulschluss und Abholung dieselbe Uhrzeit ein.
 
 **So könnt ihr nachfragen**
 

@@ -79,6 +79,10 @@ Der [Rücklaufzettel zum Schulstart](../../public/ratgeber/vorlagen/schulstart.p
 
 Tragt für einen Test nur 11:30 Uhr als Schulschluss und 12:15 Uhr als Mittagessen ein. Nach dem Speichern und Öffnen müssen Übernahme und Abholung leer bleiben. Ergänzt dann in einer Kopie die Zeiten, Personen und Treffpunkte von Seite 2 und hakt die Abholerlaubnis ab. Prüft die 19 Textfelder, das Kästchen und beide Links in der Druckvorschau und im PDF. Gebt nur die leere Vorlage weiter.
 
+Der [Betreuungscheck](https://ordilo.de/ratgeber/schulanfang-checkliste#helfer) hält Montag bis Freitag getrennt im Arbeitsspeicher der Seite. Im Ausdruck bleibt der Beispiel-Dienstag leer, bis ihn jemand bearbeitet. Eine Essenszeit bestätigt keine Aufsicht. Bei direkter Abholung entfallen die Fragen zur Nachmittagsbetreuung. Die Rückfrage lässt sich von Hand kopieren. Der Link zur Ordilo-Vorlage „Einschulung“ führt zur Anleitung im Artikel und übergibt keine Eingaben.
+
+Prüfen mit `npm run test -- src/content/__tests__/school-check.test.tsx` und `npm run test:e2e -- e2e/school-check.spec.ts`. Beim Probedruck zusätzlich kontrollieren, dass alle fünf Tage mit Platz für handschriftliche Notizen auf ein A4-Blatt passen.
+
 ## Themen für die nächsten Pakete
 
 | Frage der Familie | Ergänzung | Vorhandener Einstieg |
