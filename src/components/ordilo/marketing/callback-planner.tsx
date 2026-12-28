@@ -3,7 +3,11 @@ import Link from "next/link";
 import { Copy, ArrowRight } from "lucide-react";
 import { TimeInput } from "@/components/ordilo/time-input";
 import { Button } from "@/components/ui/button";
-import { planCallback, reminderWarning } from "@/lib/schemas/callback";
+import {
+  planCallback,
+  reminderWarning,
+  requestWarning,
+} from "@/lib/schemas/callback";
 
 const example: Parameters<typeof planCallback>[0] = {
   notice: "update",
@@ -62,7 +66,7 @@ export function CallbackPlanner() {
     <>
       <p className="print:hidden">
         Niemand kann einspringen? Informiere die Arbeit direkt. Passe dann die
-        Beispielzeiten für den Rückruf an.
+        Beispielzeiten für den Rückruf an. Es gilt die Berliner Zeit.
       </p>
       <div className="grid grid-cols-2 gap-3 text-sm font-semibold sm:grid-cols-3 print:hidden">
         <label className="col-span-2 min-w-0">
@@ -168,6 +172,7 @@ export function CallbackPlanner() {
             key={plan.message}
             label="Bitte kopieren"
             text={plan.message}
+            check={() => requestWarning(values, Date.now())}
           />
           <div className="space-y-2 border-t border-border pt-4 print:hidden">
             <h3 className="text-lg font-semibold">Falls der Anruf ausbleibt</h3>

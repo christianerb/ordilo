@@ -87,6 +87,7 @@ Der [Rückrufplan](https://ordilo.de/ratgeber/mental-load-alleinerziehend#helfer
 
 - „Nur eine neue Info“ um 10 Uhr nennt keine Öffnungszeit. Beim Wechsel zu „Öffnung bestätigt“ die Uhrzeit neu eingeben. Bei ganztägiger Schließung entfällt das Zeitfeld.
 - Bei einem vereinbarten Rückruf bis 9 Uhr und zehn Minuten Wartezeit folgt das Nachhaken um 9:10 Uhr. Der Plan gilt für einen Tag. Ein Wechsel über Mitternacht erfordert eine neue Absprache.
+- Um 9:05 Uhr warnt „Bitte kopieren“ vor der abgelaufenen Rückrufzeit um 9 Uhr. Der Erinnerungstext für 9:10 Uhr lässt sich weiterhin kopieren. Ist die angekündigte Kita-Info schon fällig, prüfe vor einer neuen Bitte den aktuellen Stand.
 - Der Planer speichert und verschickt keine Eingaben. Kopieren schreibt nur den gewählten Text in die Zwischenablage. Für die optionale Erinnerung gelten Berliner Zeit und das 23-Stunden-Fenster im verbundenen Ordilo-Chat. Dort muss die Erinnerung bestätigt werden.
 
 ## Themen für die nächsten Pakete

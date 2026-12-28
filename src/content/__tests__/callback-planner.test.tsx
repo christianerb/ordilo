@@ -2,7 +2,11 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { GuideHelper } from "@/components/ordilo/marketing/guide-helper";
 import { quickRequest } from "@/lib/agent/quick";
-import { planCallback, reminderWarning } from "@/lib/schemas/callback";
+import {
+  planCallback,
+  reminderWarning,
+  requestWarning,
+} from "@/lib/schemas/callback";
 
 const morning = {
   day: "heute",
@@ -106,6 +110,50 @@ it("copies only on request and explains an unavailable clipboard or expired time
   fireEvent.click(copy);
   expect(screen.getByText(/vorbei oder zu knapp/)).toBeVisible();
   expect(writeText).toHaveBeenCalledTimes(1);
+  now.mockReturnValue(Date.parse("2026-12-28T06:00:00Z"));
   fireEvent.click(screen.getByText("Bitte kopieren"));
   expect(await screen.findByText(/von Hand/)).toBeVisible();
+});
+
+it("flags a stale update in Berlin summer time without treating it as an opening", () => {
+  const now = Date.parse("2026-07-01T08:00:00Z");
+  const later = { ...morning, by: "10:15" };
+  expect(requestWarning(later, now)).toMatch(/Kita-Info/);
+  expect(requestWarning({ ...later, notice: "unknown" }, now)).toBeUndefined();
+  expect(requestWarning({ ...later, day: "morgen" }, now)).toBeUndefined();
+  expect(requestWarning({ ...later, by: "10:00" }, now)).toMatch(/Rückrufzeit/);
+});
+
+it("checks the request deadline separately from the follow-up when copying", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  const now = vi
+    .spyOn(Date, "now")
+    .mockReturnValue(Date.parse("2026-12-28T07:50:00Z"));
+  render(<GuideHelper kind="callback" />);
+  const request = screen.getByText("Bitte kopieren");
+  fireEvent.click(request);
+  expect(await screen.findByText(/Kopiert\./)).toBeVisible();
+  expect(writeText).toHaveBeenCalledWith(
+    expect.stringContaining("heute bis 09:00 Uhr"),
+  );
+
+  now.mockReturnValue(Date.parse("2026-12-28T08:05:00Z"));
+  fireEvent.click(request);
+  expect(screen.getByText(/Rückrufzeit/)).toBeVisible();
+  expect(writeText).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByText("Erinnerungstext kopieren"));
+  expect(await screen.findByText(/Kopiert\./)).toBeVisible();
+  expect(writeText).toHaveBeenLastCalledWith(
+    "Erinnere mich heute um 09:10 Uhr an den Rückruf.",
+  );
+
+  fireEvent.change(screen.getByLabelText("Tag"), {
+    target: { value: "morgen" },
+  });
+  fireEvent.click(screen.getByText("Bitte kopieren"));
+  expect(await screen.findByText(/Kopiert\./)).toBeVisible();
+  expect(writeText).toHaveBeenLastCalledWith(
+    expect.stringContaining("morgen bis 09:00 Uhr"),
+  );
 });

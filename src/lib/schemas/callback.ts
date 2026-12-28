@@ -54,6 +54,24 @@ export function planCallback(input: z.input<typeof callbackInput>) {
   };
 }
 
+// A request can be stale while the reminder to follow up is still useful.
+export function requestWarning(
+  { day, by, notice, time }: z.input<typeof callbackInput>,
+  now: number,
+) {
+  if (day !== "heute") return;
+  const current = new Intl.DateTimeFormat("de-DE", {
+    timeZone: "Europe/Berlin",
+    hourCycle: "h23",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(now);
+  if (by <= current)
+    return "Die Rückrufzeit ist erreicht. Wähle eine spätere Zeit oder ruf selbst an.";
+  if (notice === "update" && time <= current)
+    return "Die Zeit für die nächste Kita-Info ist erreicht. Prüfe die Meldung der Kita und passe die Auswahl an.";
+}
+
 // Check at the moment of copying, even if the tab has been open for hours.
 export function reminderWarning(day: string, followUp: string, now: number) {
   const [hour, minute] = followUp.split(":");
