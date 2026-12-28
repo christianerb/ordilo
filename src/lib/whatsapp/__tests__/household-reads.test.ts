@@ -24,4 +24,9 @@ it("returns only matching calendar dates including recurrence exceptions and rej
   expect(chain.select).not.toHaveBeenCalled();
   expect(await ask("konzert")).toEqual(["2026-03-03","2026-03-17"]);
   expect(chain.eq).toHaveBeenCalledWith("family_id","family");
+  const repeat = (term: string) => matchingDays(client, "family", "Im März?", term,
+    "2026-03-01", "2026-03-17", "Konzert");
+  await expect(repeat("konzert")).resolves.toEqual(["2026-03-03", "2026-03-17"]);
+  await expect(repeat("Andere")).rejects.toThrow();
+  await expect(repeat("Konz")).rejects.toThrow();
 });
