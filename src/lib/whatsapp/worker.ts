@@ -15,6 +15,7 @@ import { calendarReadEnabled, calendarWriteFeatureEnabled, conversationalPilot, 
 import { isolatedReply } from "./isolated-answer";
 import { transcribeNote, type VoiceTiming } from "./voice";
 import { loadFamily, loadTaskAssignees } from "./family";
+import { hasCalendarTask } from "@/lib/agent/calendar-request";
 import { permissions, calendarWrites, calendarPrefix } from "./permissions";
 import { archiveAllowed, archiveSearch } from "./selected-archive";
 import { researchCommand } from "./background";
@@ -250,12 +251,14 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
     return await fileDialog(client, config, { ...job, binding: job.binding }, auth, msg)
       ?? info("Bitte antworte direkt auf die Ablagebestätigung.");
   }
-  if (calendarWrites(job.binding, msg.to, auth.scopes)) {
+  const writableCalendar = calendarWrites(job.binding, msg.to, auth.scopes);
+  if (writableCalendar) {
     const { calendarAction } = await import("./calendar-actions");
     const result = await calendarAction(client, config, job, msg, auth.family);
     if (result) return result;
   }
-  if (msg.command === "text" && !msg.part && !msg.afterFile && calendarPrefix.test(msg.text)) {
+  if (msg.command === "text" && !msg.part && !msg.afterFile && calendarPrefix.test(msg.text) &&
+      !(writableCalendar && hasCalendarTask(msg.text))) {
     return { private: true, text: "Ich habe keinen Termin geändert. Prüfe „Meine Freigaben“ oder nenne Titel und Datum, etwa „Termin Schulfest morgen“. Ohne Uhrzeit schlage ich den ganzen Tag vor." };
   }
   if (msg.unsupported === "file" && extendedPilot(job.binding, msg.to)) {

@@ -43,6 +43,7 @@ export const inbound = z.object({
   partAccess: z.strictObject({ language: languageTag, propose: z.boolean() }).optional(),
   part: z.union([plannedIntent, z.strictObject({
     action: z.literal("calendar.create"),
+    taskSource: z.string().regex(/^[a-f0-9]{64}$/).optional(),
     event: calendarEvent.extend({ action: z.literal("create"), newDay: z.null() }),
   })]).optional(),
   button: z.string().optional(), context: z.string().optional(),

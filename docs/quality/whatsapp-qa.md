@@ -21,6 +21,14 @@ Ohne Argumente prüft der Lauf den Personenwechsel, Geburtstage, Schule, eine pr
 
 Jeder Aufruf erzeugt eine neue lokale Supabase-Instanz mit den Projektmigrationen. Signierte Nachrichten durchlaufen den echten Webhook, die Warteschlange und den Worker. Ausgehende Meta-Nachrichten werden lokal abgefangen. Es gibt keine echte Nummer, keine Zustellung auf einem Handy und keine Messung der Meta-Laufzeit. Der Test beendet die Instanz beim normalen Schließen ohne Backup. Das bestehende `npm run eval:agent` prüft zusätzlich die SQL-Verträge und die 100 Fragen zum Familienwissen.
 
+## Termine und Aufgaben zusammen prüfen
+
+`npm run eval:agent` führt auch die [Kalendertests](../../src/app/api/whatsapp/__tests__/calendar-lab.test.ts) aus. Sie laufen bei jedem Pull Request in der WhatsApp-Prüfung. Je Fall gibt es eine neue Testfamilie und zwei getrennte Chats. Der Test liest nach jedem Schritt Termine und Aufgaben aus der Datenbank. Die Verläufe und die Ergebnisse stehen in `test-results/ordilo/calendar-lab.json`.
+
+Die Fälle prüfen unter anderem zwei Aufträge mit unterschiedlichen Tagen, eine später genannte Uhrzeit, Adresssuche, Themenwechsel, abgelaufene Vorschläge und wiederholte Klicks. Ohne Uhrzeit bleibt der Termin ganztägig. Termin und Aufgabe haben getrennte Buttons. Eine Textantwort allein speichert nichts.
+
+Die Modellantworten und Suchergebnisse sind vorgegeben. Einige enthalten absichtlich Fehler wie vertauschte Tage oder Öffnungszeiten als Terminzeit. Der Test prüft, wie Ordilo damit umgeht. Für eine Bewertung frei formulierter Antworten braucht es einen getrennten Lauf mit Modellzugang.
+
 ## Ergebnisse und Modell
 
 Die CLI nennt den Pfad zum JSON-Bericht unter `test-results/ordilo/qa-*.json`. Darin stehen die synthetischen Gespräche, Antwortzeiten in Millisekunden, Prüfergebnisse und der gemeinsame Stand. Die Datei bleibt lokal und ist von Git ausgeschlossen. Wenn das System schon beim Start oder im Worker abbricht, kann der Bericht fehlen.

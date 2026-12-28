@@ -40,3 +40,8 @@ case "${ORDILO_STORIES:-}" in
   *) exit 2 ;;
 esac
 ORDILO_WA_LOCAL=1 ./node_modules/.bin/vitest run "src/app/api/whatsapp/__tests__/$suite.test.ts"
+# Use the same disposable database sequentially. The lab intercepts all model,
+# web search and Meta calls, even if a developer has a local API key.
+if [[ "$suite" == local && -z "${ORDILO_FAMILY_MODEL:-}" ]]; then
+  ORDILO_WA_LOCAL=1 ./node_modules/.bin/vitest run src/app/api/whatsapp/__tests__/calendar-lab.test.ts
+fi
