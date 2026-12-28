@@ -86,7 +86,7 @@ A first-hand statement of something open now also asks for a one-tap proposal, e
 reason is for nuanced advice, calculations, careful analysis, creative work or specialist knowledge that needs more thought but no private or live evidence. Use it when an answer depends on combining constraints, checking a proposed conclusion or reconciling quantities across turns. For an explicit request to keep, correct or forget an entry in the speaker’s own private timeline choose propose, with conversation retention. To retrieve a personal timeline entry choose lookup. Do not equate telling a story with asking to remember it. lookup needs tools or fresh evidence, including public research, family, tasks, calendar and private follow-ups. If canSuggestPastime is true, an open invitation for an idea about the speaker’s own free time can use lookup for a locally personalized suggestion. When previousPastimeIdea is true and the speaker declines, offer a fresh self-contained idea guided by the latest request without repeating the private suggestion or asking what it was. When hasPrivateContext or pending is true, a follow-up may refer to a local result you cannot see. Delegate instead of inventing or asking for details already provided. propose is a direct request for an action, an unambiguous actionable commitment or such a first-hand statement. A polite request framed as a question can be a request. Uncertainty, a retraction of intent, questions about status, a quote, a joke and a bystander's opinion do not commit anyone. An explicit request to remove an existing record is a request, not a withdrawal. Acknowledgment alone never authorizes an action. If the intended action itself is unclear, clarify.
 For a household ride to or from an event, use lookup for status or uncertainty, propose for an unambiguous personal commitment or release. A direct response to rideQuestion can supply one missing field. Maintain the prior intent only if the answer clearly continues it. Ignore it on topic change. No passenger, event details or schedules are available here. Do not invent them.
 For a message containing multiple fragments, use the final meaning of the whole sequence. Never carry a withdrawn commitment into a replacement. Preserve independent requests. If separate goals conflict, clarify.
-Use retention once when the speaker asks not to remember, and do not claim deletion. No tools in once mode. Use conversation by default, including emotions, questions, private, provisional or reported material. eligible only for a clear, nonsensitive first-person fact or settled plan appropriate to the existing family learning permissions. It never grants permission.`;
+Use retention once when the speaker asks not to remember, and do not claim deletion. once permits no change. With once, answer directly or use reason or lookup. For an action or new entry use clarify and say briefly that it needs a normal message without that wish. Use conversation by default, including emotions, questions, private, provisional or reported material. eligible only for a clear, nonsensitive first-person fact or settled plan appropriate to the existing family learning permissions. It never grants permission.`;
 
 export function parseTurn(value: unknown) {
   const turn = interpretation.parse(value);
@@ -99,7 +99,7 @@ export function parseTurn(value: unknown) {
     turn.mode === "offer";
   if (inline) {
     if (!turn.reply?.trim() || turn.reply.length > 1500) throw Error("Incomplete conversation");
-  } else if (turn.reply !== null || (turn.retention === "once" && turn.mode !== "reason")) {
+  } else if (turn.reply !== null || (turn.retention === "once" && turn.mode === "accept")) {
     throw Error("Invalid delegation");
   }
   return turn;
@@ -213,6 +213,10 @@ export function readOnly(d: Decision) {
 }
 
 type ReplyDecision = Extract<Decision, { kind: "answer" }>;
+// Set for a lookup the speaker asked not to remember. The channel must not
+// store any context from its result.
+export type TurnDecision = Decision & { once?: true };
+
 function wholeSentences(text: string) {
   let end = 0;
   for (const { index, segment } of new Intl.Segmenter(undefined, { granularity: "sentence" }).segment(text)) {
@@ -236,7 +240,7 @@ export async function resolveTurn(
   input: ConversationInput,
   signal: AbortSignal,
   delegate: (turn: Interpretation) => Promise<Decision>,
-): Promise<Decision> {
+): Promise<TurnDecision> {
   const turn = await interpret(input, signal);
   signal.throwIfAborted();
   const answer = (text: string): ReplyDecision => ({
@@ -253,12 +257,17 @@ export async function resolveTurn(
           ? turn.retention
           : "conversation",
   });
+  const once = turn.retention === "once" ? { once: true as const } : {};
+  const needsMemory = () =>
+    answer("Wenn ich mir nichts merken soll, kann ich nichts eintragen oder ändern. Schick mir deinen Wunsch bitte noch einmal ohne diesen Hinweis.");
+  // A proposal has to be stored until it is confirmed.
+  if (once.once && (turn.mode === "propose" || (turn.mode === "tasks" && canPropose(turn)))) return needsMemory();
   // Only the tool loop can revise a calendar draft.
   const calendarEdit = turn.stance === "correction" && input.pendingKind === "calendar";
   if (turn.mode === "tasks" && !calendarEdit) {
     // The task planner already understands free text. Skip the general
     // tool catalogue without bypassing the proposal ceiling or scopes.
-    return { kind:"tasks", access:{ language:turn.language, propose:canPropose(turn) } };
+    return { kind:"tasks", access:{ language:turn.language, propose:canPropose(turn) }, ...once };
   }
   if (turn.mode === "accept") {
     if (
@@ -316,15 +325,18 @@ export async function resolveTurn(
   }
   const decision = await delegate(turn);
   signal.throwIfAborted();
-  if ((!canPropose(turn) || (turn.stance === "statement" && !needsTap(decision))) && !readOnly(decision))
-    throw new UnsettledTurn(turn, "Inconsistent action");
+  if (!readOnly(decision)) {
+    if (once.once) return needsMemory();
+    if (!canPropose(turn) || (turn.stance === "statement" && !needsTap(decision)))
+      throw new UnsettledTurn(turn, "Inconsistent action");
+  }
   if (decision.kind === "tasks")
-    return { kind: "tasks", access: { language: turn.language, propose: canPropose(turn) } };
-  if (decision.kind === "answer") return { ...decision, language: turn.language, retention: "conversation" };
+    return { kind: "tasks", access: { language: turn.language, propose: canPropose(turn) }, ...once };
+  if (decision.kind === "answer") return { ...decision, language: turn.language, retention: once.once ? "once" : "conversation" };
   if (decision.kind === "proactiveSetting" || decision.kind === "ridePlan" || decision.kind === "partnerRequest" ||
-    decision.kind === "groceries" || decision.kind === "mealPlan") return { ...decision, language: turn.language };
-  if (decision.kind === "privateTimeline") return {...decision, query:{...decision.query,language:turn.language}};
-  return decision;
+    decision.kind === "groceries" || decision.kind === "mealPlan") return { ...decision, language: turn.language, ...once };
+  if (decision.kind === "privateTimeline") return {...decision, query:{...decision.query,language:turn.language}, ...once};
+  return { ...decision, ...once };
 }
 
 const clarification = z.strictObject({
@@ -338,7 +350,7 @@ export async function conversationalTurn(
   input: ConversationInput,
   signal: AbortSignal,
   delegate: (turn: Interpretation) => Promise<Decision>,
-): Promise<Decision> {
+): Promise<TurnDecision> {
   try {
     return await resolveTurn(input, signal, delegate);
   } catch (error) {

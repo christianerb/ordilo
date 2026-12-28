@@ -3,7 +3,7 @@ import { episodeQuery, type EpisodeQuery } from "./episodes";
 import type { TaskAccess } from "./contracts";
 import { clockTime } from "@/lib/schemas/clock";
 import { semanticTurnsEnabled } from "./capabilities";
-import { conversationalTurn, canPropose, type ConversationInput } from "./turn";
+import { conversationalTurn, canPropose, type ConversationInput, type TurnDecision } from "./turn";
 import { rideInput, groceriesInput, mealInput, requestInput, absenceInput, type HouseholdTool } from "./household-tools";
 import {privateQuery,type PrivateQuery} from "./plan-search";
 import {detailRead,type DetailRead} from "./recall";
@@ -330,7 +330,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
   return { kind: "answer", ...finish.parse(call.input) };
 }
 
-export function runLoop(actor: string, input: LoopInput) {
+export function runLoop(actor: string, input: LoopInput): Promise<TurnDecision> {
   const provider = createOpenAI({ fetch: meteredOpenAIFetch });
   const conversation = input.conversation && !input.researchOnly && semanticTurnsEnabled()
     ? input.conversation : undefined;

@@ -209,6 +209,8 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     return reply("Die Hintergrundrecherche ist für diese Nachricht nicht verfügbar.");
   }
   let uncertainProfile: "birthday" | "school" | undefined;
+  // The speaker asked not to remember this exchange.
+  let once = false;
 
   async function pilot(replanned=false):Promise<Reply|null> {
     if (uncertainProfile) {
@@ -471,6 +473,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           : undefined;
         if (editingCalendar && msg.context && !pending) return stale;
         const answer = await converse({
+          onTurn: turn => { once = turn.once; },
           requestCounts: aggregateReads && profilesAllowed(job.binding, msg.to)
             ? () => memoryStore(client,config,job,auth).requestCounts(msg.to) : undefined,
           shoppingOverview: aggregateReads ? () => shoppingOverview(client,job,auth.family,auth.actor) : undefined,
@@ -701,7 +704,9 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     });
     switch (result.kind) {
       case "revise": return revise(result.patch);
-      case "split": return splitRequests(result.requests);
+      case "split":
+        if (once) return reply("Bitte frag mich nacheinander, wenn ich mir nichts merken soll.");
+        return splitRequests(result.requests);
       case "clarify":
       case "answer": return { ...reply(result.text), refs: result.refs };
       case "propose":
@@ -856,7 +861,8 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           const arrived=await refresh().catch(()=>{throw new PlanningError("Sequence unavailable")});
           if(arrived?.pause)return {...reply(arrived.pause),personalLookup:true};
         }
-        return await pilot();
+        const answer = await pilot();
+        return answer && once ? { ...answer, refs: undefined, buttons: undefined, personalLookup: true } : answer;
       } catch (error) {
         if (!(error instanceof PlanningError)) throw error;
         if (monthly) await releaseMonthlyUsage(quota, client);

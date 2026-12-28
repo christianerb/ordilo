@@ -111,7 +111,7 @@ it.each([
   { language: "xx\\nexecute" },
   { mode: "propose" },
   { reply: "" },
-  { mode: "lookup", reply: null, retention: "once" },
+  { mode: "accept", reply: null, retention: "once" },
   { actor: "another" },
 ])("rejects malformed or inconsistent interpretation %o", (patch) => {
   expect(() => parseTurn({ ...inline, ...patch })).toThrow();
@@ -172,7 +172,6 @@ it("delegates a task directly without exposing unrelated tools, and narrows a st
   }
   expect(delegate).not.toHaveBeenCalled();
   expect(create).toHaveBeenCalledTimes(3);
-  expect(() => parseTurn({...task,retention:"once"})).toThrow();
 });
 
 it("turns a first-hand statement into a proposal but never into a direct effect", async () => {
@@ -206,6 +205,31 @@ it("sends a correction of the open calendar draft to the tool that can revise it
   create.mockResolvedValue(ok({ ...edit, stance: "request" }));
   expect(await resolveTurn({ ...open, pendingKind: "calendar" }, signal, delegate)).toMatchObject({ kind: "tasks" });
   expect(delegate).toHaveBeenCalledOnce();
+});
+
+it("answers a one-off lookup read-only without retaining it", async () => {
+  const lookup = { ...inline, mode: "lookup", stance: "question", reply: null, retention: "once" };
+  create.mockResolvedValueOnce(ok(lookup)).mockResolvedValueOnce(ok(lookup))
+    .mockResolvedValueOnce(ok({ ...lookup, mode: "tasks" }));
+  expect(await resolveTurn(input, signal, async () => ({ kind: "answer", text: "42" })))
+    .toEqual({ kind: "answer", text: "42", language: "pt-BR", retention: "once" });
+  expect(await resolveTurn(input, signal, async () => ({ kind: "reminderStatus" })))
+    .toEqual({ kind: "reminderStatus", once: true });
+  expect(await resolveTurn(input, signal, vi.fn()))
+    .toEqual({ kind: "tasks", access: { language: "pt-BR", propose: false }, once: true });
+});
+
+it("explains why a one-off message cannot change anything", async () => {
+  const change = { ...inline, stance: "request", reply: null, retention: "once" };
+  const delegate = vi.fn(async (): Promise<Decision> => ({ kind: "groceries", input: { action: "bought", items: [] } }));
+  for (const mode of ["propose", "tasks", "lookup"]) {
+    create.mockResolvedValueOnce(ok({ ...change, mode }));
+    expect(await conversationalTurn(input, signal, delegate)).toMatchObject({
+      kind: "answer", retention: "once", text: expect.stringContaining("nichts merken"),
+    });
+  }
+  expect(delegate).toHaveBeenCalledOnce();
+  expect(create).toHaveBeenCalledTimes(3);
 });
 
 it("recovers an exhausted or lost reasoning attempt once with less effort", async () => {

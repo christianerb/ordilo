@@ -565,6 +565,16 @@ it("names the kind of open proposal without its contents", async () => {
   }
 });
 
+it("keeps nothing from a one-off lookup", async () => {
+  const onTurn = vi.fn();
+  const base = { actor: "actor", profile, reads, received, text: "Was steht an? Merk dir das nicht.", onTurn };
+  vi.mocked(runLoop).mockResolvedValueOnce({ kind: "answer", text: "Nichts.", retention: "once" });
+  expect(await converse(base)).toMatchObject({ refs: undefined, personalLookup: true });
+  vi.mocked(runLoop).mockResolvedValueOnce({ kind: "tasks", access: { language: "de", propose: false }, once: true });
+  await converse(base);
+  expect(onTurn.mock.calls).toEqual([[{ once: false }], [{ once: true }]]);
+});
+
 it("can revise the ending of a long creative response after a social aside without losing the language", async()=>{
   const text="أعد كتابة المشهد. "+"النص ".repeat(141)+"Keep the original ending.";
   const answer="Plan général. "+"Sur le quai. ".repeat(120)+"Fin sur la lampe rouge.";

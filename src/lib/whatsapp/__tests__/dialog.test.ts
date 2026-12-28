@@ -411,6 +411,24 @@ it.each([false, true])("carries proposal permission %s across the task handoff",
   } finally { run.mockRestore(); }
 });
 
+it.each([undefined, true] as const)("stores no context or child request when the lookup is one-off: %s", async once => {
+  enableConversationPilot();
+  const loop = await import("@/lib/agent/loop");
+  const run = vi.spyOn(loop, "runLoop").mockResolvedValue({
+    kind: "tasks", access: { language: "de", propose: false }, once,
+  });
+  vi.mocked(understand).mockResolvedValueOnce([list]).mockResolvedValueOnce([list, { ...list, from: null, through: null }]);
+  try {
+    const answer = await text("Was steht morgen an? Speicher diese Frage nicht.");
+    expect(answer?.text).toContain(day[1].title);
+    expect(Boolean(answer?.refs)).toBe(!once);
+    expect(Boolean(answer?.personalLookup)).toBe(!!once);
+    const both = await text("Was steht morgen an und was sonst? Speicher diese Frage nicht.");
+    expect(calls().includes("wa_split")).toBe(!once);
+    if (once) expect(both?.text).toContain("nacheinander");
+  } finally { run.mockRestore(); }
+});
+
 it("only runs a conversation for the bound recipient after the normal reservation", async () => {
   enableConversationPilot();
   const loop = await import("@/lib/agent/loop");
