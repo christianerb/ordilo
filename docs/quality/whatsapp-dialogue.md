@@ -9,6 +9,12 @@ Eine gute Unterhaltung bleibt auch dann nützlich, wenn die Person den Ton, die 
 3. **Vorschau.** Ein klarer Auftrag kann einen Vorschlag auslösen. Eine zitierte Anweisung, eine Rückfrage oder ein vager Plan berechtigen zu keiner Änderung. Aufgaben, Fahrten, Einkaufsänderungen aus dem Modell, Anfragen an andere und neue Benachrichtigungseinstellungen jeweils mit dem tatsächlichen Stand vergleichen. Beim Antippen Signatur, Verknüpfung, Rechte und je nach Aktion Gültigkeit und Datenstand prüfen. Am Ende in der Datenbank oder der App nachsehen. Eine Erfolgsmeldung allein ist kein Nachweis.
 4. **Verlauf.** Das kurzlebige Gesprächsfenster enthält höchstens sechs frühere Nutzerbeiträge innerhalb von 30 Minuten und höchstens eine vorherige Antwort. Es verwirft veraltete oder nicht mehr freigegebene Bezüge. Persönliche Einträge sind davon getrennt. Erlebnisse, Entscheidungen, offene Punkte, Vorlieben und Angaben werden nach bestätigter Vorschau für die Person verschlüsselt gespeichert. Ohne eigene Frist gelten 42 Tage, höchstens 90 Tage sind möglich. Eine Korrektur ohne neue Frist verlängert die alte Frist nicht. Abgelaufene Einträge sind bei der Abfrage ausgeschlossen. Das ist keine Garantie für einen bestimmten Zeitpunkt der physischen Löschung.
 
+## Rückfragen nach einer persönlichen Reaktion
+
+Wenn jemand auf eine bestimmte Stelle in einem Entwurf reagiert, kann der freie Dialog den Entwurf beim ursprünglichen Beitrag behalten. Die Reaktion bekommt ihren eigenen Zeitpunkt. Sie verlängert die Frist des Entwurfs nicht. Der ältere Antworttext bleibt bei der Übergabe an die Werkzeugplanung draußen.
+
+Für die Abnahme kurz vor Mitternacht eine Einladung für „morgen“ formulieren lassen und in einer anderen Sprache auf einen Satz reagieren. Nach Mitternacht eine Änderung am Text erbitten. Das gemeinte Datum muss gleich bleiben. Dann in einem zweiten Durchgang zu den Aufgaben für „heute“ wechseln. Die Einladung darf weder eine Aufgabe erzeugen noch als bestätigter Termin erscheinen. Bei der Zeitumstellung auch den UTC-Versatz der jeweiligen Nachricht prüfen.
+
 ## Welche Tests welche Frage beantworten
 
 | Prüfung | Aussage und Grenze |
