@@ -199,6 +199,9 @@ describe("POST /api/realtime/live/session", () => {
     expect(instructions).toContain(
       `Beginnt eine Nachricht vom Backend mit „${LIVE_PROGRESS_TAG}“`,
     );
+    // The app sends these sentences in German only.
+    expect(instructions).toContain("in der aktuellen Gesprächssprache: auf Deutsch wortgleich, sonst sinngemäß übersetzt");
+    expect(instructions).toContain("Lies die Markierung nie vor.");
     expect(instructions).not.toContain("in deinen Worten wiederholt");
     expect(instructions).not.toContain("Bleib nie stumm");
     expect(openAiRequest.transport).toEqual({

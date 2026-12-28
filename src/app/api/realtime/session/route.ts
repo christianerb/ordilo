@@ -167,7 +167,9 @@ async function handleRealtimeSession(): Promise<Response> {
             type: "realtime",
             model: REALTIME_MODEL,
             instructions:
-              "Du hörst einen deutschen Familienplaner-Wunsch. Gib nur eine klare, vollständige deutsche Transkription zurück. Lege niemals selbst Termine oder Aufgaben an und behaupte niemals, dass etwas gespeichert wurde.",
+              "Du hörst einen Wunsch an einen Familienplaner. Gib nur die vollständige, wortgetreue Transkription in der tatsächlich gesprochenen Sprache zurück, auch bei gemischten Sprachen. " +
+              "Übersetze nichts, beantworte nichts und ergänze nichts. Ist die Sprache nicht eindeutig zu hören, geh von Deutsch aus. " +
+              "Lege niemals selbst Termine oder Aufgaben an und behaupte niemals, dass etwas gespeichert wurde.",
             // Text-only output: the session exists to transcribe, so no
             // audio answer is ever generated (or paid for). GA Realtime
             // names this `output_modalities` — the beta-era `modalities`
