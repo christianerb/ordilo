@@ -222,14 +222,25 @@ it("answers a one-off lookup read-only without retaining it", async () => {
 it("explains why a one-off message cannot change anything", async () => {
   const change = { ...inline, stance: "request", reply: null, retention: "once" };
   const delegate = vi.fn(async (): Promise<Decision> => ({ kind: "groceries", input: { action: "bought", items: [] } }));
-  for (const mode of ["propose", "tasks", "lookup"]) {
+  for (const mode of ["propose", "lookup"]) {
     create.mockResolvedValueOnce(ok({ ...change, mode }));
     expect(await conversationalTurn(input, signal, delegate)).toMatchObject({
       kind: "answer", retention: "once", text: expect.stringContaining("nichts merken"),
     });
   }
+  // A one-off task request stays read-only instead of being refused outright.
+  create.mockResolvedValueOnce(ok({ ...change, mode: "tasks" }));
+  expect(await conversationalTurn(input, signal, delegate))
+    .toEqual({ kind: "tasks", access: { language: "pt-BR", propose: false }, once: true });
   expect(delegate).toHaveBeenCalledOnce();
   expect(create).toHaveBeenCalledTimes(3);
+});
+
+it("refuses a one-off change in the interpreted language", async () => {
+  create.mockResolvedValueOnce(ok({ ...inline, language: "en", stance: "request", mode: "propose", reply: null, retention: "once" }));
+  expect(await conversationalTurn(input, signal, vi.fn())).toMatchObject({
+    kind: "answer", language: "en", text: expect.stringContaining("not allowed to remember"),
+  });
 });
 
 it("recovers an exhausted or lost reasoning attempt once with less effort", async () => {

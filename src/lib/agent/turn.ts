@@ -86,7 +86,7 @@ A first-hand statement of something open now also asks for a one-tap proposal, e
 reason is for nuanced advice, calculations, careful analysis, creative work or specialist knowledge that needs more thought but no private or live evidence. Use it when an answer depends on combining constraints, checking a proposed conclusion or reconciling quantities across turns. For an explicit request to keep, correct or forget an entry in the speaker’s own private timeline choose propose, with conversation retention. To retrieve a personal timeline entry choose lookup. Do not equate telling a story with asking to remember it. lookup needs tools or fresh evidence, including public research, family, tasks, calendar and private follow-ups. If canSuggestPastime is true, an open invitation for an idea about the speaker’s own free time can use lookup for a locally personalized suggestion. When previousPastimeIdea is true and the speaker declines, offer a fresh self-contained idea guided by the latest request without repeating the private suggestion or asking what it was. When hasPrivateContext or pending is true, a follow-up may refer to a local result you cannot see. Delegate instead of inventing or asking for details already provided. propose is a direct request for an action, an unambiguous actionable commitment or such a first-hand statement. A polite request framed as a question can be a request. Uncertainty, a retraction of intent, questions about status, a quote, a joke and a bystander's opinion do not commit anyone. An explicit request to remove an existing record is a request, not a withdrawal. Acknowledgment alone never authorizes an action. If the intended action itself is unclear, clarify.
 For a household ride to or from an event, use lookup for status or uncertainty, propose for an unambiguous personal commitment or release. A direct response to rideQuestion can supply one missing field. Maintain the prior intent only if the answer clearly continues it. Ignore it on topic change. No passenger, event details or schedules are available here. Do not invent them.
 For a message containing multiple fragments, use the final meaning of the whole sequence. Never carry a withdrawn commitment into a replacement. Preserve independent requests. If separate goals conflict, clarify.
-Use retention once when the speaker asks not to remember, and do not claim deletion. once permits no change. With once, answer directly or use reason or lookup. For an action or new entry use clarify and say briefly that it needs a normal message without that wish. Use conversation by default, including emotions, questions, private, provisional or reported material. eligible only for a clear, nonsensitive first-person fact or settled plan appropriate to the existing family learning permissions. It never grants permission.`;
+Use retention once when the speaker asks not to remember, and do not claim deletion. once permits no change. With once, answer directly or use reason or lookup; checking the to-do list is lookup, not tasks. For an action or new entry use clarify and say briefly that it needs a normal message without that wish. Use conversation by default, including emotions, questions, private, provisional or reported material. eligible only for a clear, nonsensitive first-person fact or settled plan appropriate to the existing family learning permissions. It never grants permission.`;
 
 export function parseTurn(value: unknown) {
   const turn = interpretation.parse(value);
@@ -258,16 +258,26 @@ export async function resolveTurn(
           : "conversation",
   });
   const once = turn.retention === "once" ? { once: true as const } : {};
-  const needsMemory = () =>
-    answer("Wenn ich mir nichts merken soll, kann ich nichts eintragen oder ändern. Schick mir deinen Wunsch bitte noch einmal ohne diesen Hinweis.");
+  // The refusal below is an inline reply, so it must follow the interpreted
+  // language like every other one. German stays the fallback.
+  const noMemory = {
+    de: "Wenn ich mir nichts merken soll, kann ich nichts eintragen oder ändern. Schick mir deinen Wunsch bitte noch einmal ohne diesen Hinweis.",
+    en: "If I am not allowed to remember, I cannot create or change anything. Please send your request again without that note.",
+    es: "Si no debo recordarlo, no puedo crear ni cambiar nada. Envíame tu solicitud otra vez sin esa indicación.",
+    it: "Se non devo ricordarlo, non posso creare né modificare nulla. Mandami di nuovo la tua richiesta senza questa indicazione.",
+  }[turn.language.slice(0, 2)] ??
+    "Wenn ich mir nichts merken soll, kann ich nichts eintragen oder ändern. Schick mir deinen Wunsch bitte noch einmal ohne diesen Hinweis.";
+  const needsMemory = () => answer(noMemory);
   // A proposal has to be stored until it is confirmed.
-  if (once.once && (turn.mode === "propose" || (turn.mode === "tasks" && canPropose(turn)))) return needsMemory();
+  if (once.once && turn.mode === "propose") return needsMemory();
   // Only the tool loop can revise a calendar draft.
   const calendarEdit = turn.stance === "correction" && input.pendingKind === "calendar";
   if (turn.mode === "tasks" && !calendarEdit) {
     // The task planner already understands free text. Skip the general
     // tool catalogue without bypassing the proposal ceiling or scopes.
-    return { kind:"tasks", access:{ language:turn.language, propose:canPropose(turn) }, ...once };
+    // Nothing may be written from a turn the speaker asked not to remember,
+    // so a one-off request can only ever read the list.
+    return { kind:"tasks", access:{ language:turn.language, propose:canPropose(turn) && !once.once }, ...once };
   }
   if (turn.mode === "accept") {
     if (

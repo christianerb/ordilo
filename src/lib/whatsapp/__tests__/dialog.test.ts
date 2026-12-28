@@ -894,6 +894,30 @@ it("binds unlinked archive answers to the current revisions and keeps the prior 
   } finally { run.mockRestore(); search.mockRestore(); }
 });
 
+it("keeps a one-off file question out of the stored conversation", async () => {
+  enableConversationPilot();
+  const loop = await import("@/lib/agent/loop");
+  const archive = await import("../selected-archive");
+  const revision = randomUUID();
+  const context_revision = randomUUID();
+  const base = rpc.getMockImplementation()!;
+  rpc.mockImplementation(async (name, args) => {
+    if (name === "wa_memory_read") return { data: { revision, context_revision, sealed: null } };
+    return base(name, args);
+  });
+  const search = vi.spyOn(archive, "searchFamilyArchive").mockResolvedValue({ documents: [], totalMatches: 0 });
+  const run = vi.spyOn(loop, "runLoop").mockImplementation(async (_, input) => {
+    await input.reads.searchDocuments.read({ query: "Schuldnerberatung" }, new AbortController().signal);
+    return { kind: "answer", text: "Es geht um einen Vergleich." };
+  });
+  try {
+    const result = await dialog(client, config, job, auth, { command: "text", to: config.number,
+      text: "Was steht im Brief der Schuldnerberatung? Merk dir das bitte nicht." }, undefined, true);
+    expect(result).toMatchObject({ fileSearch: true, personalLookup: true, text: "Es geht um einen Vergleich." });
+    expect(result?.refs).toBeUndefined();
+  } finally { run.mockRestore(); search.mockRestore(); }
+});
+
 it("round-trips the birthday topic without passing profile details into the next month query", async () => {
   enableConversationPilot();
   vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", job.binding);

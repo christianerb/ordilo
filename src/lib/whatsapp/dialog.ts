@@ -25,6 +25,7 @@ import { resolveFamilyAssignee } from "@/lib/agent/family-names";
 import { resolveFamilyIntent, resolveFollowUp } from "@/lib/agent/family-intent";
 import { aboutName } from "@/lib/agent/family-context";
 import { memoryCommand } from "@/lib/agent/memory";
+import { onceWish } from "@/lib/agent/temporary";
 import { checkpoint, researchSteps, researchCommand, researchJob } from "./background";
 import { berlinDay } from "@/lib/berlin-date";
 import { firstStep, stepRequest } from "@/lib/agent/first-step";
@@ -297,10 +298,14 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         // Redaction can expand short inputs. Do not retain an incomplete preview.
         if (decision.draft && masked(text).length > 900)
           return reply("Der Entwurf ist zu lang. Welchen Teil soll ich kurz formulieren?");
-        const refs = isolated ? undefined : remember(msg.text, calendarRead || searched ? "" : text, profile.contextRevision);
+        // This block never runs the turn interpreter, so the wish not to
+        // remember is recognized locally and nothing is stored from it.
+        const oneOff = onceWish(msg.text);
+        const refs = isolated || oneOff ? undefined : remember(msg.text, calendarRead || searched ? "" : text, profile.contextRevision);
         if (refs && matched.size === 1) refs.exchange.calendarDay = [...matched][0];
         if (refs) refs.exchange.received = job.received_at;
         return { private: true, conversational: true, fileSearch: true, calendarRead, text, refs,
+          ...(oneOff && { personalLookup: true }),
           memoryRevision: profile.personalRevision ?? undefined, contextRevision: profile.contextRevision ?? undefined };
       }
       return reply("Schick mir die Datei oder antworte direkt auf die Ablagebestätigung.");
