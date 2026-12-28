@@ -41,7 +41,7 @@ export const subject = z.strictObject({
 });
 export const familyPath = subject.extend({
   steps: subject.shape.steps.min(1),
-  field: z.enum(["names","birthday","school","routine","relationship"]),
+  field: z.enum(["names","birthday","age","school","routine","relationship"]),
 });
 
 // Never infer a gender, co-parent or sibling from a shared household.

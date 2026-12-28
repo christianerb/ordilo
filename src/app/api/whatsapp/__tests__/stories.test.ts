@@ -475,7 +475,8 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1" && (qa || live || process.env.ORDIL
       expect(lost.map(f=>f.object)).toEqual([]);
       expect(failed).toBe(0);
     }
-    let passed = 0, modeled = 0;
+    let passed = 0, modeled = 0, withChatModel = 0, providerFailures = 0;
+    const broken: string[] = [];
     try {
       if (qa) {
         const { runQA } = await import("./whatsapp-qa");
@@ -528,6 +529,7 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1" && (qa || live || process.env.ORDIL
             const trace = traces.get(actor)!;
             const answer = replies[0]?.text ?? "";
             const snapshot = learned.get(story.id);
+            if (trace.errors.length) providerFailures++;
             const outcome = trace.errors.length ? "provider" : replies.length > 1 ? "multiple"
               : snapshot && !snapshot.stored ? "not-stored" : snapshot?.stale ? "stale"
               : snapshot && story.id==="R10" && answer && !matchesRetentionValue(story.id,answer,story.turns[step][1]!) ? "contradiction"
@@ -544,13 +546,24 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1" && (qa || live || process.env.ORDIL
           const rows = results.get(actor)!;
           const writes = await admin.from("tasks").select("id", { count: "exact", head: true }).eq("family_id", family).throwOnError();
           expect(writes.count).toBe(0);
-          if (rows.every(row => row.outcome === "pass")) passed++;
-          if (rows.some(row => row.calls.includes(CHAT_MODEL))) modeled++;
+          const complete = rows.every(row => row.outcome === "pass");
+          const usedModel = rows.some(row => row.calls.some(model => model === CHAT_MODEL || model === GENERAL_MODEL));
+          if (complete) passed++;
+          if (usedModel) modeled++;
+          if ((!usedModel && !complete) || rows.some(row => ["missing", "multiple", "unavailable"].includes(row.outcome)))
+            broken.push(story.id);
+          if (rows.some(row => row.calls.includes(CHAT_MODEL))) withChatModel++;
           process.stdout.write(story.id + " " + rows.map(row => row.outcome).join(" ") + "\n");
         }
       }
-      process.stdout.write(JSON.stringify({ cases: cases.length, passed, modeled }) + "\n");
-      if (live) expect(modeled).toBe(cases.length);
+      process.stdout.write(JSON.stringify({ cases: cases.length, passed, modeled, withChatModel, providerFailures }) + "\n");
+      // Direct profile/command flows may complete entirely locally. A
+      // provider failure must not be hidden by another successful model call.
+      if (live) {
+        expect(providerFailures).toBe(0);
+        expect(broken).toEqual([]);
+        if (!selected) expect(modeled).toBeGreaterThan(0);
+      }
       else expect(passed).toBe(cases.length);
     } finally {
       vi.unstubAllGlobals();

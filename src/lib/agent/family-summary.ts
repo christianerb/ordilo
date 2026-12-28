@@ -21,7 +21,7 @@ export type FamilySummary = z.infer<typeof familySummary>;
 const unclear = "Wen genau meinst du? Bitte nenn mir die Namen.";
 const missing = "Dazu finde ich keine passende Angabe.";
 
-export function summarizeFamily({ query }: FamilySummary, current: string, graph: FamilyGraph, notes: string[], onSubject?: (name: string) => void, now = new Date()) {
+export function summarizeFamily({ query }: FamilySummary, current: string, graph: FamilyGraph, notes: string[], onSubject?: (name: string, routine?: { activity?: string; day?: string }) => void, now = new Date()) {
   const members = graph.members;
   const named = (person: string) => members.filter(m => key(m.name) === key(person));
   const distinct = (names: string[]) => names.every(person => named(person).length <= 1);
@@ -127,6 +127,10 @@ export function summarizeFamily({ query }: FamilySummary, current: string, graph
       }
       const names = [...people.values()];
       if (!distinct(names)) return unclear;
+      // A single, verified participant can be the subject of a follow-up.
+      // Reuse only the filters that were actually applied to this read.
+      if (names.length === 1 && named(names[0]).length === 1)
+        onSubject?.(names[0], { activity: activity ? key(activity) : undefined, day: day || undefined });
       return names.length ? "Dazu finde ich " + names.join(" und ") + "." : missing;
     }
   }

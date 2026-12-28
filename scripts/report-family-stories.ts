@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { parseStoryRows, suspiciousReply } from "../src/lib/ai/evals/family-story-report.ts";
 import { retention } from "../src/lib/ai/evals/family-retention.ts";
 import { stories as standard } from "../src/lib/ai/evals/family-stories.ts";
-import { CHAT_MODEL } from "../src/lib/ai/models.ts";
+import { CHAT_MODEL, GENERAL_MODEL } from "../src/lib/ai/models.ts";
 
 const aging = process.env.ORDILO_RETENTION === "1";
 const stories = aging ? retention.map(p=>p.story) : standard;
@@ -15,7 +15,7 @@ function report(file: string) {
     throw Error("Duplicate or incomplete run");
   const passed = new Set<string>();
   const groups = new Map<string, number>();
-  let modeled = 0;
+  let modeled = 0, withChatModel = 0;
   for (const story of stories) {
     const turns = story.turns.map((_, i) => {
       const row = byKey.get(story.id + "/" + i);
@@ -29,12 +29,13 @@ function report(file: string) {
       if (last.days !== probe.days || last.stored === undefined || last.stale === undefined || !last.fields)
         throw Error("Missing retention snapshot for " + story.id);
     }
-    if (turns.some(row => row.calls.includes(CHAT_MODEL))) modeled++;
+    if (turns.some(row => row.calls.some(model => model === CHAT_MODEL || model === GENERAL_MODEL))) modeled++;
+    if (turns.some(row => row.calls.includes(CHAT_MODEL))) withChatModel++;
     if (turns.every(row => row.outcome === "pass")) passed.add(story.id);
     groups.set(story.group, (groups.get(story.group) ?? 0) + Number(passed.has(story.id)));
   }
   const times = rows.flatMap(row => row.ms === null ? [] : [row.ms]).sort((a,b) => a-b);
-  console.log({ file, passed: passed.size, modeled, turns: rows.length,
+  console.log({ file, passed: passed.size, modeled, withChatModel, turns: rows.length,
     ...(aging ? {stored:rows.filter(r=>r.stored).length, stale:rows.filter(r=>r.stale).length,
       storage: Object.fromEntries(rows.filter(r=>r.fields).map(r=>[r.id,r.fields]))} : {}),
     passedTurns: rows.filter(row => row.outcome === "pass").length,

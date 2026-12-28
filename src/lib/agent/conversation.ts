@@ -99,7 +99,8 @@ export function retainReplies(turns: Dialogue) {
 // Keep only previously masked user text across an intervening local profile read.
 // Do not propagate a profile answer, a holiday offer or a new retention timestamp.
 export function interruptedExchange(history: Exchange | undefined, focus: Pick<Focus,"memory"|"field"|"evidence"|"gap">, received: string): Exchange | undefined {
-  if (focus.evidence || focus.gap || focus.field !== "birthday") return;
+  if (focus.evidence || focus.gap || !focus.field ||
+      !["birthday", "age", "relationship"].includes(focus.field)) return;
   return earlierUserTurns(history, focus.memory, received);
 }
 

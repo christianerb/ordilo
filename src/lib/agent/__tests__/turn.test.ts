@@ -19,7 +19,12 @@ const inline: Interpretation = {
   reply: "Foi um dia pesado.",
 };
 const input = { style: "Natural", current: "Só queria desabafar.", pending: false, hasPrivateContext: false };
-const ok = (turn: unknown) => ({ status: "completed", output_text: JSON.stringify(turn) });
+function ok(turn: object) {
+  if (!("mode" in turn && "reply" in turn)) return { status: "completed", output_text: JSON.stringify(turn) };
+  const { mode, reply, ...rest } = turn;
+  const action = reply === null ? { mode } : { mode, reply };
+  return { status: "completed", output_text: JSON.stringify({ ...rest, action }) };
+}
 const signal = new AbortController().signal;
 it("listens in one request without showing tools or learning the disclosure", async () => {
   create.mockResolvedValueOnce(ok({ ...inline, retention: "eligible" }));
@@ -213,4 +218,31 @@ it("passes the same ordered roles to interpretation and reasoning without turnin
     {role:"assistant", content:previous.answer},
     {role:"user", content:expect.stringContaining(current)},
   ]);
+});
+
+it("rejects a tool request carrying a competing message before any delegation", async () => {
+  create.mockResolvedValueOnce(ok({ ...inline, mode: "tasks", stance: "request", reply: "Saved." }));
+  const delegate = vi.fn();
+  await expect(resolveTurn(input, signal, delegate)).rejects.toThrow();
+  expect(delegate).not.toHaveBeenCalled();
+});
+
+it("keeps a shared-note lookup read-only, even for an apparently committed speaker", async () => {
+  create.mockResolvedValueOnce(ok({ ...inline, mode: "household", stance: "commitment", reply: null }));
+  await expect(resolveTurn(input, signal, async () => ({ kind: "tasks" })))
+    .resolves.toMatchObject({ access: { propose: false } });
+});
+
+it("hands a profile field to the local reader without fetching the user's records", async () => {
+  const { language, stance, certainty, retention } = inline;
+  const action = { mode: "profile", field: "routine", person: "Nina", relative: null };
+  const request = { ...input, current: "Quando é a aula da Nina?", familyTools: true };
+  const model = { language, stance, certainty, retention, action };
+  create.mockResolvedValueOnce(ok(model)).mockResolvedValueOnce(ok({ ...model, retention: "once" }));
+  const delegate = vi.fn();
+  expect(await resolveTurn(request, signal, delegate)).toEqual({
+    kind: "family", language, intent: { field: "routine", person: "Nina", relative: null },
+  });
+  await expect(resolveTurn(request, signal, delegate)).rejects.toThrow();
+  expect(delegate).not.toHaveBeenCalled();
 });

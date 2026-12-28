@@ -1,0 +1,42 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { familyCopy } from "../family-copy";
+import type { Focus } from "../family-focus";
+import { cardCopy } from "../card-copy";
+
+vi.mock("../card-copy", async importOriginal => ({
+  ...await importOriginal<typeof import("../card-copy")>(),
+  cardCopy: vi.fn(async () => ({ locale: "fr", labels: { school: "{name} fréquente {school}." } })),
+}));
+
+const focus: Focus = { field: "birthday", person: "jana", graph: "a".repeat(64), memory: null, language: "es" };
+afterEach(() => {
+  vi.clearAllMocks();
+  vi.unstubAllEnvs();
+});
+
+it("renders dates, age and weekly wall times locally without a translation request", async () => {
+  expect(await familyCopy("Jana hat am 29.02.2020 Geburtstag.", focus)).toBe("Jana nació el 29 de febrero de 2020.");
+  expect(await familyCopy("Jana ist 1 Jahr alt.", { ...focus, field: "age" })).toBe("Jana tiene 1 año.");
+  const routine = { ...focus, field: "routine" as const, language: "en-GB" };
+  expect(await familyCopy("Jana hat sonntags um 17:30 Uhr Reiten.", routine))
+    .toBe("Jana · Horse riding every Sunday at 17:30.");
+  expect(cardCopy).not.toHaveBeenCalled();
+});
+
+it("passes only static catalog identifiers to the translator and never spends on a local follow-up", async () => {
+  const school = { ...focus, field: "school" as const, language: "fr" };
+  const input = "Jana besucht die Rosenschule.";
+  expect(await familyCopy(input, school, "actor")).toBe("Jana fréquente Rosenschule.");
+  expect(await familyCopy(input, school)).toBe("Jana fréquente Rosenschule.");
+  expect(vi.mocked(cardCopy).mock.calls).toEqual([["family", "fr", "actor"], ["family", "fr", undefined]]);
+});
+
+it("preserves uncertainty, different subjects, invalid dates and disabled translations", async () => {
+  const birthday = "Jana hat am 29.02.2020 Geburtstag.";
+  for (const text of ["Wen meinst du?", "Jana hat am 31.02.2020 Geburtstag.", birthday + "\nNoch eine Angabe.",
+    "Edith hat am 29.02.2020 Geburtstag."]) expect(await familyCopy(text, focus)).toBe(text);
+  expect(await familyCopy(birthday, { ...focus, gap: true })).toBe(birthday);
+  vi.stubEnv("ORDILO_TRANSLATE_CARDS", "0");
+  expect(await familyCopy(birthday, focus)).toBe(birthday);
+  expect(cardCopy).not.toHaveBeenCalled();
+});
