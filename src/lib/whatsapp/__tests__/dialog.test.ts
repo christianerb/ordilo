@@ -1010,6 +1010,25 @@ it("keeps a temporary turn out of conversation, proactive prompts and automatic 
   }finally{run.mockRestore()}
 });
 
+it("previews a setting from a voice note, but keeps private entries out of it", async () => {
+  enableConversationPilot();
+  vi.stubEnv("ORDILO_AGENT_PROACTIVE_BINDING", job.binding);
+  const loop = await import("@/lib/agent/loop");
+  const run = vi.spyOn(loop, "runLoop").mockResolvedValue({ kind: "proactiveSetting",
+    setting: { kind: "morning", enabled: true, time: "06:45", day: null } });
+  const db = { rpc, from: () => ({ select: () => ({ eq: () => ({ maybeSingle: () => ({ data: null }) }) }) }) } as unknown as typeof client;
+  const note = { command: "text" as const, to: config.number, text: "Schick mir morgens um Viertel vor sieben einen Überblick." };
+  const hear = (extra = {}, transcribed = true) => dialog(db, config, job, auth, { ...note, ...extra }, undefined, false, transcribed);
+  try {
+    const review = await hear();
+    expect(review?.text).toContain("06:45");
+    expect(review?.buttons?.[0].title).toBe("Einschalten");
+    expect(run.mock.calls[0][1].allowTimeline).toBe(false);
+    expect((await hear({}, false))?.buttons).toBeUndefined();
+    expect((await hear({ forwarded: true }))?.buttons).toBeUndefined();
+  } finally { run.mockRestore(); }
+});
+
 it("does not offer an uninterpreted turn to automatic learning", async () => {
   enableConversationPilot();
   const loop = await import("@/lib/agent/loop");
@@ -1044,23 +1063,4 @@ it.each(["pause","continue"])("discards a superseded handoff before any write ·
     expect(calls()).not.toContain("wa_prepare");
     if(mode==="continue")expect(run.mock.calls.at(-1)?.[1].conversation).toMatchObject({current:msg.text,fragments:2});
   }finally{run.mockRestore()}
-});
-
-it("previews a setting from a voice note, but keeps private entries out of it", async () => {
-  enableConversationPilot();
-  vi.stubEnv("ORDILO_AGENT_PROACTIVE_BINDING", job.binding);
-  const loop = await import("@/lib/agent/loop");
-  const run = vi.spyOn(loop, "runLoop").mockResolvedValue({ kind: "proactiveSetting",
-    setting: { kind: "morning", enabled: true, time: "06:45", day: null } });
-  const db = { rpc, from: () => ({ select: () => ({ eq: () => ({ maybeSingle: () => ({ data: null }) }) }) }) } as unknown as typeof client;
-  const note = { command: "text" as const, to: config.number, text: "Schick mir morgens um Viertel vor sieben einen Überblick." };
-  const hear = (extra = {}, transcribed = true) => dialog(db, config, job, auth, { ...note, ...extra }, undefined, false, transcribed);
-  try {
-    const review = await hear();
-    expect(review?.text).toContain("06:45");
-    expect(review?.buttons?.[0].title).toBe("Einschalten");
-    expect(run.mock.calls[0][1].allowTimeline).toBe(false);
-    expect((await hear({}, false))?.buttons).toBeUndefined();
-    expect((await hear({ forwarded: true }))?.buttons).toBeUndefined();
-  } finally { run.mockRestore(); }
 });
