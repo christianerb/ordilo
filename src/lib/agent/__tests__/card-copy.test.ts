@@ -140,3 +140,17 @@ it("renders task edits from the server preview with literal private fields", asy
   for (const [request] of create.mock.calls)
     expect(JSON.stringify(request)).not.toMatch(/Visita familiar|private-id|Testperson|Prueba|2027/);
 });
+
+it("localizes follow-ups on empty and incomplete task lists without sending the question", async () => {
+  const { runAgentTurn } = await import("../run");
+  translation({ emptySelection: "No open tasks.", partialSelection: "Which tasks?" });
+  for (const more of [false, true]) {
+    const result = await runAgentTurn({ actor, taskAccess: { language: "en-NZ", propose: false },
+      text: "How many of those private errands?", received: "2027-01-03T15:00:00Z", scopes: ["tasks.read"],
+      context: { visible: [], more, countedTasks: more ? 3 : 0, filter: { match: null, from: null, through: null } } },
+      { list: vi.fn(), get: vi.fn(), plan: async () => [{ action: "list", subset: true, match: null, title: null,
+        from: null, through: null, clearDue: false, due: null }] });
+    expect(result).toMatchObject({ text: more ? "Which tasks?" : "No open tasks." });
+  }
+  expect(JSON.stringify(create.mock.calls)).not.toContain("private errands");
+});

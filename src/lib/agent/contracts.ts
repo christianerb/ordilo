@@ -35,6 +35,7 @@ export const plannedIntent = taskIntent.extend({
   ownership, dueFilter,
   position: z.number().int().min(0).max(8).nullable().optional(),
   inherit: z.boolean().optional(),
+  subset: z.boolean().optional(),
   tone: z.enum(["compact", "agenda", "count"]).optional(),
   purpose: z.enum(["task", "revision", "thanks", "hello", "priority", "why", "clock", "unsupported"]).optional(),
   assignee: z.string().nullable().optional(),
@@ -61,6 +62,7 @@ export const exchange = z.strictObject({
 export type Exchange = z.infer<typeof exchange>;
 
 export const references = z.strictObject({
+  selectedTaskIds: z.array(z.uuid()).max(8).optional(),
   interrupted: exchange.pick({question:true,revision:true,language:true}).extend({
     earlier: z.array(userTurn).max(6).optional(),
     earlierOnly:z.literal(true), answer:z.literal(""), received:z.iso.datetime({offset:true}),
@@ -117,7 +119,7 @@ export const references = z.strictObject({
   question: z.enum(["priority", "select"]).optional(),
   pending: plannedIntent.optional(),
   visible: z.array(taskSummarySchema).max(8), more: z.boolean(),
-  filter: taskIntent.pick({ from: true, through: true, match: true }).extend({ ownership, dueFilter }),
+  filter: taskIntent.pick({ from: true, through: true, match: true }).extend({ ownership, dueFilter, priorMatches: z.array(z.string()).max(8).optional() }),
 });
 
 export const revisionPatch = z.strictObject({

@@ -205,7 +205,7 @@ vi.mock("@/lib/analytics/api-usage", () => ({
     }
     if (request.text.format.name === "ordilo_plan" && taskPlan) {
       requests = [{ ...first, ...taskPlan, purpose:"task", tone:"compact", position:null, inherit:false,
-        assignee:null, ownership:null, dueFilter:null }];
+        assignee:null, ownership:null, dueFilter:null, subset:false }];
     } else if (request.text.format.name === "ordilo_plan") {
       expect(request.input).not.toContain("TÜV");
       const revision = message.text === "Nee, lieber Montag.";
@@ -213,9 +213,9 @@ vi.mock("@/lib/analytics/api-usage", () => ({
       else expect(message.previous.count).toBe(3);
       const priority = message.text === "Was davon kann warten?";
       requests = revision ? [{ ...first, action: "update", purpose: "revision", title: null, position: null,
-        tone: "compact", inherit: false, due: "2027-01-11", assignee: null, ownership: null, dueFilter: null }] : [{ ...first, title: null, action: priority ? "clarify" : "update",
+        tone: "compact", inherit: false, due: "2027-01-11", assignee: null, ownership: null, dueFilter: null, subset:false }] : [{ ...first, title: null, action: priority ? "clarify" : "update",
         tone: "compact", purpose: priority ? "priority" : "task", position: priority ? null : 2,
-        inherit: false, due: priority ? null : "2027-01-08", assignee: null, ownership: null, dueFilter: null }];
+        inherit: false, due: priority ? null : "2027-01-08", assignee: null, ownership: null, dueFilter: null, subset:false }];
     }
     const text = JSON.stringify(request.text.format.name === "passage" ? { passage: 0 } : { requests });
     return Response.json({ object: "response", output: [{ type: "message", content: [{ type: "output_text", text }] }] });
