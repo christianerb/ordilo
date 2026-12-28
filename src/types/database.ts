@@ -2017,6 +2017,11 @@ export type Database = {
       wa_quoted_upload: { Args: { job: number; claim: string; inbound_key: string; receipt_key: string }; Returns: string | null };
       wa_open_upload: { Args: { job: number; claim: string; doc: string }; Returns: boolean };
       wa_file_access: { Args: { job: number; claim: string; doc: string }; Returns: boolean };
+      wa_commit_upload: { Args: {
+        job: number; claim: string; source_key: string; reply_to: string | null;
+        doc: string; path: string; mime: string; metered: boolean; fingerprint: string;
+        filename: string | null; failure_key: string | null; failure_body: string | null;
+      }; Returns: string | null };
       wa_file_edit: { Args: { job: number; claim: string; kind: string; source_key: string | null; reply_to: string | null; sealed: string | null; doc: string | null; path: string | null; mime: string | null }; Returns: boolean };
       wa_stage_learning: { Args: { job:number; claim:string; expected_revision:string | null; cipher:string;voice:boolean; prior?:string; initial_memory?:string | null; expected_family?:string | null; initial_family_memory?:string | null }; Returns:boolean };
       wa_confirm_learning: { Args: {job:number; claim:string; original:string; reply_to:string}; Returns:boolean };

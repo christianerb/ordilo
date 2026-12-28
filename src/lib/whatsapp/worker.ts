@@ -452,10 +452,16 @@ async function processJob(client: Backend, config: Config, job: Job) {
       if (digest(config, "sender", msg.to) !== job.subject) return drop("recipient");
       const auth = await authority(client, job);
       if (msg.afterFile) {
-        if (!job.binding || !auth || !conversationalPilot(job.binding, msg.to)) return drop("file_access");
+        const enabled = msg.failureOnly ? extendedPilot : conversationalPilot;
+        if (!job.binding || !auth || !enabled(job.binding, msg.to)) return drop("file_access");
         const access = await client.rpc("wa_file_access", { job: job.id, claim: job.lease, doc: msg.afterFile });
         if (access.error) throw Error("Follow-up check failed");
         if (!access.data) return drop("file_access");
+        if (msg.failureOnly) {
+          const status = await client.from("documents").select("status").eq("id", msg.afterFile)
+            .eq("family_id", auth.family).eq("uploaded_by", auth.actor).maybeSingle().throwOnError();
+          if (status.data?.status !== "failed") return drop("file_access");
+        }
       }
       // Keep the public story out of family memory, even on an already linked number.
       if (!msg.afterFile && !msg.part && !job.research_parent && (msg.command === "text" || msg.command === "button")) {

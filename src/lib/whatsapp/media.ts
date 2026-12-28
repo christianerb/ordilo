@@ -5,6 +5,15 @@ import { MAX_FILE_SIZE, validateFileWithSignature } from "@/lib/schemas/document
 import { validVoiceNote } from "./opus";
 import type { Config } from "./config";
 
+// Only use a display name as metadata, never as a path or a model instruction.
+export function displayFilename(input: unknown, mime: string) {
+  if (typeof input !== "string") return;
+  const name = input.normalize("NFC").trim();
+  if (name.length > 200 || !/^[\p{L}\p{N}][\p{L}\p{M}\p{N} ._()+-]*$/u.test(name) || name.includes("..")) return;
+  if (mime === "application/pdf" ? /\.pdf$/iu.test(name)
+    : mime === "image/png" ? /\.png$/iu.test(name) : /\.jpe?g$/iu.test(name)) return name;
+}
+
 export const attachment = z.object({
   id: z.string().regex(/^\d{1,40}$/),
   mime_type: z.enum(["application/pdf", "image/jpeg", "image/png"]),

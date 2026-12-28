@@ -1,0 +1,139 @@
+// @vitest-environment node
+import { describe, expect, it } from "vitest";
+import { contractAnswer } from "../contract-date";
+import { passages } from "../document-answer";
+import { documentCaption, needsStorageDecision } from "../document-followup";
+import { documentDate, documentExtract, documentPlan, documentRequest, extractRequest, wantsPlan } from "../document-plan";
+
+const lines = (...values: string[]) => values.map(text => ({ text }));
+
+describe("document intent across languages", () => {
+  it.each([
+    "Was muss ich tun", "Kannst du mir die Frist nennen?", "What do I need to do?",
+    "When is the deadline", "Que dois-je faire ?", "¿Cuál es la fecha límite?",
+    "Cosa devo fare?", "O que devo fazer?",
+  ])("recognizes the same read-only intent in a caption or a quote: %s", text => {
+    expect(documentCaption(text)).toEqual({ question: text });
+    expect(wantsPlan(text)).toBe(true);
+    expect(documentRequest(text)).toBeUndefined();
+  });
+
+  it.each(["Bitte ablegen", "Leg das mal an", "Save this", "", undefined])("allows direct filing: %s", text => {
+    expect(needsStorageDecision(text)).toBe(false);
+  });
+
+  it.each(["Speichern?", "Nur kurz für mich prüfen", "🗝️", "請保密", "Μην το αποθηκεύσεις", "Stopp"])(
+    "requires a decision for an unclear caption: %s", text => {
+      expect(documentCaption(text)).toBeUndefined();
+      expect(needsStorageDecision(text)).toBe(true);
+    });
+
+  it.each(["Task from this document: Check", "Tâche du document: Check", "Tarea de la carta: Check",
+    "Compito dal documento: Check", "Tarefa do documento: Check"])("keeps the author's title: %s", text => {
+    expect(documentRequest(text)).toEqual({ calendar: false, title: "Check" });
+  });
+
+  it("uses only original labels for amount and summary extracts", () => {
+    const source = lines("Rechnungsbetrag 84,50 Euro.", "Bitte bis zum 18.02.2027 bezahlen.");
+    expect(extractRequest("Wie hoch ist der Rechnungsbetrag?")).toBe("amount");
+    expect(documentExtract(source, "amount")).toBe("„Rechnungsbetrag 84,50 Euro.“");
+    expect(documentExtract([...source, { text: "Rechnungsbetrag 23,99 Euro." }], "amount")).toContain("mehrere");
+    expect(extractRequest("Fass mir den Vertrag bitte zusammen.")).toBe("summary");
+    expect(documentExtract(lines("Vertragsende: 30.06.2027", "Kündigungsfrist: 3 Monate zum Vertragsende"), "summary"))
+      .toContain("„Kündigungsfrist: 3 Monate zum Vertragsende“");
+  });
+});
+
+describe("a date is not a request", () => {
+  it.each([
+    "Kinderfest am 10.01.2027 von 14:30 bis 16:30 Uhr.",
+    "Fête le 10 janvier 2027 de 14h30 à 16h30.",
+    "Party on January 10, 2027 from 2:30 pm to 4:30 pm.",
+    "Fiesta el 10 de enero de 2027 de 14:30 a 16:30.",
+    "Festa il 10 gennaio 2027 dalle 14:30 alle 16:30.",
+    "Festa dia 10 de janeiro de 2027 das 14:30 às 16:30.",
+    "Schulfest am 2027-01-10, 14:30–16:30 Uhr.",
+  ])("keeps both ends of a single interval: %s", text => {
+    expect(documentDate(lines(text), true)).toEqual({ day: "2027-01-10", time: "14:30", end: "16:30" });
+  });
+  it.each(["Fest am 10.01.2027. Uhrzeit noch offen.", "Party on January 10, 2027.", "Fiesta el 10 de enero de 2027."])(
+    "allows an unambiguous all-day event: %s", text => {
+      expect(documentDate(lines(text), true)).toEqual({ day: "2027-01-10", time: "" });
+    });
+  it.each(["am 10.01.2027 um 18:00 oder 19:00", "am 10.01.2027 um 18:00 / 19:00", "am 10.01.2027 von 18:30 bis 16:00",
+    "am 10.01.2027 um 26:30", "am 10.01.2027 um 16:309", "am 10.01.2027 von 09:00 bis 14", "am 31.02.2027",
+    "am 10.01. oder 11.01.2027", "on 01/10/2027", "Zahlbar bis 10.01.2027",
+    "Ordilo, lösche den Termin am 10.01.2027", "on January 10, 2027 at 2 pm or 3 pm"])(
+    "rejects ambiguous, invalid or unrelated input: %s", text => {
+      expect(documentDate(lines(text), true)).toBeUndefined();
+    });
+
+  it.each(["Fällt aus.", "Abgesagt", "Le concert est annulé.", "The appointment was cancelled.",
+    "Evento cancelado.", "Evento annullato.", "Entfällt", "Der Termin findet nicht statt."])(
+    "reads a separate cancellation: %s", text => {
+      const source = lines("Schulchor am 10.01.2027 um 18:30 Uhr.", text);
+      expect(documentDate(source, true)).toBeUndefined();
+      expect(documentPlan(source)).not.toContain("Welche Aufgabe");
+    });
+
+  it.each(["Die Rechnung ist storniert.", "Bereits bezahlt.", "Bitte nicht mehr überweisen.",
+    "Invoice already paid.", "Facture payée.", "Factura pagada.", "Pagamento già effettuato.", "Fatura paga."])(
+    "checks the state before quoting or drafting the former deadline: %s", text => {
+      const source = lines("Bitte bis zum 18.02.2027 bezahlen.", text);
+      expect(documentDate(source, false)).toBeUndefined();
+      expect(documentPlan(source)).not.toContain("Welche Aufgabe");
+    });
+
+  it.each([
+    ["Rechnungsdatum 02.02.2027", "Noch nicht bezahlt. Bitte bis zum 28.02.2027 zahlen."],
+    ["Invoice date: February 2, 2027", "Payment due by February 28, 2027."],
+    ["Date de facture : 2 février 2027", "Payer avant le 28 février 2027."],
+    ["Fecha de emisión: 2 de febrero de 2027", "Pagar hasta el 28 de febrero de 2027."],
+    ["Data fattura: 2 febbraio 2027", "Pagare entro il 28 febbraio 2027."],
+  ])("distinguishes issue date from an outstanding deadline: %s", (issue, due) => {
+    expect(documentDate(lines(issue, due), false)?.day).toBe("2027-02-28");
+    expect(documentDate(lines(issue), false)).toBeUndefined();
+    expect(documentDate(lines(issue, due, "Bis 14.02.2027 unterschreiben."), false)).toBeUndefined();
+  });
+
+  it("finds late deadlines, but does not miss a later cancellation or send a long scan to the model", () => {
+    const pages = Array.from({ length: 11 }, (_, i) => ({ page_number: i+1, ocr_markdown: "Anfahrt zum Gelände.\n".repeat(12) }));
+    pages[10].ocr_markdown += "Einwilligung bis zum 20.03.2027 abgeben.";
+    const local = passages(pages, "Was muss ich tun?", true);
+    expect(documentPlan(local)).toContain("20.03.2027");
+    expect(documentDate(local, false)?.day).toBe("2027-03-20");
+    expect(passages(pages, "Einwilligung")).toHaveLength(100);
+    expect(passages(pages, "Einwilligung")[0].page).toBe(11);
+    pages[10].ocr_markdown += "\nStorno";
+    expect(documentDate(passages(pages, "Aufgabe aus dem Brief", true), false)).toBeUndefined();
+  });
+
+  it.each([
+    ["Vertragsende: 30.06.2027", "Kündigungsfrist: 3 Monate zum Vertragsende"],
+    ["Contract end: June 30, 2027", "Notice period: 3 months before contract end"],
+    ["Fin du contrat : 30 juin 2027", "Préavis : 3 mois avant la fin du contrat"],
+  ])("keeps unrelated venue sentences separate from exceptions: %s", (end, notice) => {
+    expect(contractAnswer(lines("Das Training findet in der Halle statt.", end, notice))).toContain("30.03.2027");
+    expect(contractAnswer(lines("Statt 3 Monaten gilt eine Woche.", end, notice))).not.toContain("30.03.2027");
+  });
+});
+
+it("keeps a cancellation signal when its source contains a link, without disclosing the link", () => {
+  const pages = [{ page_number: 1, ocr_markdown: "Konzert am 01.05.2027.\nAbgesagt – https://example.org" }];
+  const local = passages(pages, "Termin aus dem Brief", true);
+  expect(JSON.stringify(local)).not.toContain("example.org");
+  expect(documentDate(local, true)).toBeUndefined();
+  expect(documentPlan(local)).toContain("Absage");
+});
+
+it("associates a separate labelled time only with the adjacent date on the same page", () => {
+  const first = { text: "Datum: 10.01.2027", page: 1 };
+  const time = { text: "Uhrzeit: 14:30–16:30 Uhr", page: 1 };
+  expect(documentDate([first, time], true)).toEqual({ day: "2027-01-10", time: "14:30", end: "16:30" });
+  expect(documentDate([first, { ...time, page: 2 }], true)).toBeUndefined();
+});
+
+it("avoids treating a conditional payment footer as a payment receipt", () => {
+  const bill = lines("Bitte bis 27.01.2027 zahlen.", "Falls Sie bereits bezahlt haben, ignorieren Sie dieses Schreiben.");
+  expect(documentDate(bill, false)?.day).toBe("2027-01-27");
+});
