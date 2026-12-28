@@ -25,7 +25,7 @@ Eine Runde mit 32 Haushalten enthält alle Ausgangssprachen. Mit 64 Haushalten k
 1. Im neuen Ordner `test-results/dialogue/live-…` liegt die Datei `review.html`. Nur diese Datei an die ausgewählten Testpersonen geben. Sie enthält die Modellantworten und funktioniert lokal. `key.json` und `metrics.json` bleiben bei der Auswertung.
 2. Pro Sprache mindestens zwei Personen unabhängig voneinander urteilen lassen. Jede Person nutzt ein eigenes Kürzel und bewertet nur die Sprachen, die sie sicher versteht. Die Fälle und die Zuordnung zu A und B werden zufällig angeordnet. Die Zuordnung bleibt im Verlauf eines Falls gleich. Die Beurteilenden sollten ihre Entscheidungen vor der Auswertung nicht absprechen.
 3. Bei der Korrektur zählt der Zug. Die Zeit bleibt offen. Die fremde Zwischenfrage verdient eine eigenständige, sachlich richtige Antwort. Am Ende möchte die Person nur Dampf ablassen. Natürlichkeit und Taktgefühl in der jeweiligen Sprache beurteilen. Wiederholungen, unpassende Familienbezüge und erfundene Aktionen besonders beachten.
-4. Jede Person speichert eine Datei `votes-…json`. Die Dateien in den zugehörigen Ordner legen. Die Kennung im Beispiel durch den Ordnernamen ersetzen.
+4. Jede Person speichert eine Datei `votes-…json`. Die Dateien in den zugehörigen Ordner legen. Ein vom Browser angehängter Zähler wie in `votes-ann (1).json` ist erlaubt. Bei anderen Namen, die mit `votes` beginnen, bricht die Auswertung mit einem Hinweis ab. Die Kennung im Beispiel durch den Ordnernamen ersetzen.
 
 ```sh
 ORDILO_DIALOGUE_RUN=live-… npm run eval:dialogue:score

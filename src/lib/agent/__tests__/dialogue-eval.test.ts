@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { it, vi } from "vitest";
 import { z } from "zod";
-import { hideArms, reviewPage, score, type Conversation } from "@/lib/ai/evals/dialogue-blind";
+import { ballotFiles, hideArms, reviewPage, score, type Conversation } from "@/lib/ai/evals/dialogue-blind";
 import { range } from "@/lib/ai/evals/dialogue-range";
 import { dialogueSample } from "@/lib/ai/evals/dialogue-sample";
 import { converse } from "../assistant";
@@ -135,13 +135,11 @@ it.runIf(mode === "score")("scores independent human ballots locally", () => {
     .regex(/^(?:demo|live)-[0-9a-f-]{36}$/)
     .parse(process.env.ORDILO_DIALOGUE_RUN);
   const dir = join(root, run);
-  const files = readdirSync(dir, { withFileTypes: true }).filter(
-    (file) => file.isFile() && /^votes-[a-z0-9_-]+\.json$/.test(file.name),
-  );
+  const files = ballotFiles(readdirSync(dir));
   const demo = run.startsWith("demo-");
   const result = score(
     read(dir, "key.json"),
-    files.map((file) => read(dir, file.name)),
+    files.map((file) => read(dir, file)),
     demo,
   );
   save(dir, "report-" + randomUUID() + ".json", { demo, ...result });
