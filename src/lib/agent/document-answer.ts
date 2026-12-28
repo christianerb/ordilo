@@ -10,7 +10,7 @@ import { withUsageScope } from "@/lib/analytics/api-usage";
 const selection = z.strictObject({ passage: z.number().int().nullable() });
 const mask = (text: string) => redactPII(redactSecretsForStorage(text));
 // Keep written German dates ("12. Mai") in a single verifiable quote.
-const sentenceBreak = /\n+|(?<=[.!?])(?!\s+(?:Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember)\b)\s+/iu;
+export const sentenceBreak = /\n+|(?<=[.!?])(?!\s+(?:Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember)\b)\s+/iu;
 type Page = { page_number: number | null; ocr_markdown: string | null };
 
 // Only the selected original passage may leave the server as an answer.

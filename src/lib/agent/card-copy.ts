@@ -82,6 +82,8 @@ const ride = {
   cancel:"Verwerfen", cancelled:"Ich habe nichts geändert.", saved:"Gespeichert.",
 };
 const task = {
+  emptySelection: "In der vorherigen Auswahl gab es keine offenen Aufgaben.",
+  partialSelection: "Die vorige Auswahl war unvollständig. Welche Aufgaben soll ich genau prüfen?",
   create: "Anlegen",
   edit: "Ändern",
   done: "Abhaken",

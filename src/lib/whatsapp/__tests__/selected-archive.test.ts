@@ -295,6 +295,16 @@ describe("selected-archive default-on family document search", () => {
     expect(result.documents[0].passages).toEqual(lines.slice(0, 4));
   });
 
+  it.each([[8,39],[-1,39],[8,62]])("restores clipped semantic evidence at %i to %i", async (start, end) => {
+    const id = randomUUID();
+    const line = "Für den Ausflug am Freitag bitte eine Trinkflasche mitbringen.";
+    const doc = { id, family_id: family, status: "confirmed", document_type: "letter",
+      title: "Gruppenpost", summary: null, secret: null, ocr_text: "Anmeldung bis Dienstag. " + line + " Beitrag bis Montag." };
+    const client = makeClient({ docs: [doc], vectors: [{ document_id: id, score: 0.9, excerpt: (" " + line + " ").slice(start + 1, end + 1) }] });
+    const result = await searchFamilyArchive(client, job, owner, "Ausflug Freitag");
+    expect(result.documents[0].passages).toEqual([line]);
+  });
+
   it("finds synonyms beyond the latest fifty documents with a live, quotable source", async () => {
     const id = randomUUID();
     const excerpt = "Die Überweisung für die Schulfahrt ist bis 12. Mai fällig.";

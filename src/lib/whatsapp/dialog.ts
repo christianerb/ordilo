@@ -506,7 +506,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           allowFamilyFollowUp: !!focus && focusMatch,
           allowFamily: !job.research_parent && (!msg.context || !!focus) && profilesAllowed(job.binding, msg.to),
           actor: auth.actor, received: job.received_at, text: steps[done.length], reads, voiceNote: transcribed, fragmentCount:msg.fragmentCount,
-          researchOnly: !!job.research_parent, originalRequest: job.research_parent ? msg.text : undefined, pendingTasks: sources.length, listedTasks: context?.countedTasks ?? context?.visible.length,
+          researchOnly: !!job.research_parent, originalRequest: job.research_parent ? msg.text : undefined, pendingTasks: sources.length, listedTasks: context?.countedTasks ?? (context?.visible.length || undefined),
           calendar: calendarReadEnabled(job.binding)
             ? (from, through) => busyDays(client, auth.family, from, through) : undefined,
           latestDocument: archiveEnabled(job.binding) && !job.research_parent
@@ -678,7 +678,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       }
     }
     const result = await runAgentTurn({
-      taskAccess, pendingCount: sources.length, text: msg.text, received: job.received_at,
+      actor: auth.actor, taskAccess, pendingCount: sources.length, text: msg.text, received: job.received_at,
       context: context?.familyFocus || context?.planFocus || context?.exchange || context?.draftTitle ? undefined : context, quoted: !!msg.context, part: msg.part, scopes: auth.scopes,
     }, {
       plan: async input => standalone ? [quick.intent] : planTurn(auth.actor, input, quick?.kind === "planCreate"),
