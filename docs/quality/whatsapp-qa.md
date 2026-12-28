@@ -40,7 +40,7 @@ Nur mit `--live N` und einem gesetzten `OPENAI_API_KEY` oder `OpenAIKey` sendet 
 
 ## Agenten über MCP
 
-Ein Agent mit Shell-Zugang kann direkt die npm-Befehle nutzen. Für interaktives Testen den folgenden Eintrag in einem MCP-Client verwenden und den absoluten Pfad anpassen. Der Server läuft lokal über Standardein- und -ausgabe. Keine öffentliche URL und keine echten WhatsApp-Zugangsdaten erforderlich. Vor der ersten Verbindung einmal die CLI laufen lassen. Bei langsamer Docker-Umgebung den Start-Timeout auf bis zu 600 Sekunden setzen.
+Ein Agent mit Shell-Zugang kann direkt die npm-Befehle nutzen. Für interaktives Testen den folgenden Eintrag in einem MCP-Client verwenden und den absoluten Pfad anpassen. Der Server läuft lokal über Standardein- und -ausgabe. Keine öffentliche URL und keine echten WhatsApp-Zugangsdaten erforderlich. Vor der ersten Verbindung einmal die CLI laufen lassen. Bei langsamer Docker-Umgebung den Start-Timeout auf 900 Sekunden setzen. Auf dem getesteten Cloud-Rechner dauerte der Start bei gleichzeitig laufendem Build knapp zehn Minuten. Die Verbindung anschließend für mehrere Tests wiederverwenden.
 
 ```json
 {

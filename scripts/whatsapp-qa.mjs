@@ -36,16 +36,18 @@ const env = { ...process.env, PATH: join(root, "node_modules/.bin") + ":" + proc
 delete env.ORDILO_QA_SOCKET;
 delete env.OpenAIKey;
 env.OPENAI_API_KEY = values.live ? key : "";
-let bridge, directory;
+let bridge;
 if (values.mcp) {
   // A single private Unix socket bridges the Vitest worker's isolated stdio.
-  directory = mkdtempSync(join(tmpdir(), "ordilo-qa-"));
+  const directory = mkdtempSync(join(tmpdir(), "ordilo-qa-"));
   env.ORDILO_QA_SOCKET = join(directory, "mcp");
   bridge = createServer(socket => {
     bridge.close();
     process.stdin.pipe(socket).pipe(process.stdout, { end: false });
     socket.on("close", () => process.stdin.pause());
   });
+  // MCP clients may terminate the parent before Docker finishes cleanup.
+  bridge.once("close", () => rmdirSync(directory));
   await new Promise((resolve, reject) => bridge.once("error", reject).listen(env.ORDILO_QA_SOCKET, resolve));
 }
 const child = spawn("bash", ["scripts/test-whatsapp.sh"], {
@@ -53,7 +55,6 @@ const child = spawn("bash", ["scripts/test-whatsapp.sh"], {
   stdio: ["ignore", values.mcp ? 2 : 1, 2],
 });
 child.on("exit", code => {
-  bridge?.close();
-  if (directory) rmdirSync(directory);
+  if (bridge?.listening) bridge.close();
   process.exitCode = code ?? 1;
 });
