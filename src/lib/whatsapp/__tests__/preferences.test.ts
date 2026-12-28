@@ -14,6 +14,7 @@ import { decodePersonalBlob, memoryKey } from "../memory";
 import { digest, seal } from "../config";
 import { storeContext, readContext } from "../context";
 import { decidePreference, timeline, proposeSchedule } from "../preferences";
+import { scheduleDefaults } from "../proactive";
 import type { Inbound } from "../messages";
 
 const config = {
@@ -34,6 +35,16 @@ const job = {
   event_key: digest(config, "inbound", "a"),
 };
 const now = new Date(job.received_at);
+const defaults = {
+  morning_enabled: false,
+  morning_time: "07:30",
+  weekly_enabled: false,
+  weekly_day: 0,
+  weekly_time: "18:00",
+  nudges_enabled: false,
+  timezone: "Europe/Berlin",
+};
+type Schedule = typeof defaults;
 const raw = "Noch offen nur für mich: Vielleicht ziehe ich nach Sevilla.";
 const msg: Inbound = { command: "text", text: raw, to: config.number, messageId: "a" };
 const query: EpisodeQuery = {
@@ -300,6 +311,87 @@ it.each(["first", "change", "stale", "revoked"] as const)(
     expect(reply?.text).toContain(mode === "stale" ? "geändert" : "Wochenbriefing");
   },
 );
+
+// A stored row with the same compare-and-set semantics as the table.
+function scheduleStore(initial: Schedule | null) {
+  const state = { row: initial && { ...initial }, writes: 0, failReads: false };
+  const write = (next: Partial<Schedule>) => {
+    state.writes++;
+    state.row = { ...defaults, ...state.row, ...next };
+    return { binding: job.binding };
+  };
+  const once = (data: () => unknown) => ({ select: () => ({ maybeSingle: async () => ({ data: data() }) }) });
+  const from = () => ({
+    select: () => ({
+      eq: () => ({
+        maybeSingle: async () => (state.failReads ? { error: Error("offline") } : { data: state.row && { ...state.row } }),
+      }),
+    }),
+    update: (patch: Partial<Schedule>) => ({
+      eq: () => ({
+        match: (expected: Partial<Schedule>) =>
+          once(() =>
+            state.row && Object.entries(expected).every(([k, v]) => state.row![k as keyof Schedule] === v)
+              ? write(patch)
+              : null,
+          ),
+      }),
+    }),
+    upsert: (row: Schedule, options?: { ignoreDuplicates?: boolean }) =>
+      options?.ignoreDuplicates ? once(() => (state.row ? null : write(row))) : { error: write(row) && null },
+  });
+  return { state, db: { rpc, from } as unknown as typeof client };
+}
+async function schedulePreview(db: typeof client, cmd: Parameters<typeof proposeSchedule>[5]) {
+  const review = await proposeSchedule(db, config, job, auth, msg, cmd);
+  record = { source: job.event_key, sealed: storeContext(config, job.binding, job.event_key, auth, review.refs!) };
+  return { command: "button" as const, text: "", to: msg.to, context: "sent", button: review.buttons![0].id };
+}
+
+it.each(["first", "change"] as const)("confirms a committed setting again when the job is retried · %s", async (mode) => {
+  const { db, state } = scheduleStore(mode === "first" ? null : defaults);
+  const tap = await schedulePreview(db, { kind: "morning", enabled: true, time: "06:45" });
+  const first = await decidePreference(db, config, job, auth, tap);
+  expect(first?.text).toContain("06:45");
+  const saved = { ...state.row };
+  expect(await decidePreference(db, config, job, auth, tap)).toEqual(first);
+  expect(state.writes).toBe(1);
+  expect(state.row).toEqual(saved);
+});
+
+it.each(["first", "change"] as const)("leaves a later change alone when an earlier tap is retried · %s", async (mode) => {
+  const { db, state } = scheduleStore(mode === "first" ? null : defaults);
+  const tap = await schedulePreview(db, { kind: "morning", enabled: true, time: "06:45" });
+  await decidePreference(db, config, job, auth, tap);
+  state.row!.morning_time = "08:00";
+  expect((await decidePreference(db, config, job, auth, tap))?.text).toContain("haben sich geändert");
+  expect(state).toMatchObject({ writes: 1, row: { morning_enabled: true, morning_time: "08:00" } });
+});
+
+it("retries the job when the committed setting cannot be read", async () => {
+  const { db, state } = scheduleStore(defaults);
+  const tap = await schedulePreview(db, { kind: "nudges", enabled: true });
+  await decidePreference(db, config, job, auth, tap);
+  state.row!.timezone = "Europe/Vienna";
+  const read = db.from("wa_proactive_schedules").select("*");
+  let reads = 0;
+  const flaky = {
+    rpc,
+    from: () => ({
+      ...db.from("wa_proactive_schedules"),
+      select: () => {
+        state.failReads = ++reads > 1;
+        return read;
+      },
+    }),
+  } as unknown as typeof client;
+  await expect(decidePreference(flaky, config, job, auth, tap)).rejects.toThrow("Schedule unavailable");
+  expect(state.writes).toBe(1);
+});
+
+it("uses the database defaults for a new schedule", () => {
+  expect(defaults).toMatchObject(scheduleDefaults);
+});
 
 describe("numbers in a private entry", () => {
   const check = (text: string) => {

@@ -48,6 +48,9 @@ const WEEKDAY_PARSE: Record<string, number> = {
   samstag: 6, samstags: 6,
 };
 
+// Keep in step with the column defaults of wa_proactive_schedules.
+export const scheduleDefaults = { morning_time: "07:30", weekly_day: 0, weekly_time: "18:00" };
+
 function parseTime(raw?: string): string | undefined {
   if (!raw) return undefined;
   const m = /^(?:um\s+)?([01]?\d|2[0-3])(?:[:.](\d{2}))?(?:\s*uhr)?$/iu.exec(raw.trim());
@@ -227,7 +230,8 @@ export async function handleProactiveCommand(
       : "aus";
     const nudges = existing?.nudges_enabled ? "an" : "aus";
     const clock = localClock(new Date(receivedAt), existing?.timezone || "Europe/Berlin");
-    const slots: string[] = [];
+    const slots: [time: string, name: string][] = [];
+    let nextDay = "";
     let inWindow = false;
     for (let offset = 0; offset <= 7 && !slots.length; offset++) {
       const day = addDays(clock.day, offset);
@@ -238,11 +242,12 @@ export async function handleProactiveCommand(
         return true;
       };
       if (existing?.morning_enabled && existing.last_morning_day !== day && upcoming(existing.morning_time))
-        slots.push(existing.morning_time.slice(0,5) + " Uhr · Morgenbriefing");
+        slots.push([existing.morning_time.slice(0,5), "Morgenbriefing"]);
       if (existing?.weekly_enabled && existing.last_weekly_day !== day && (clock.weekday + offset) % 7 === existing.weekly_day && upcoming(existing.weekly_time))
-        slots.push(existing.weekly_time.slice(0,5) + " Uhr · Wochenbriefing");
-      if (slots.length) slots.sort().unshift(day.split("-").reverse().join("."));
+        slots.push([existing.weekly_time.slice(0,5), "Wochenbriefing"]);
+      nextDay = day.split("-").reverse().join(".");
     }
+    const [next] = slots.sort();
     return {
       private: true,
       refs: {briefingTopic:true, visible:[], more:false, filter:{match:null,from:null,through:null}},
@@ -251,7 +256,9 @@ export async function handleProactiveCommand(
         `• Morgenbriefing: ${morning}`,
         `• Wochenbriefing: ${weekly}`,
         `• Familienhinweise: ${nudges}`,
-        slots.length ? (inWindow ? "Versandfenster läuft: " : "Nächste Planzeit: ") + slots[0] + " um " + slots[1] : "Kein Briefing geplant.",
+        !next ? "Gerade ist kein Briefing geplant."
+          : inWindow ? `Kommt gleich: ${next[1]}, geplant für ${next[0]} Uhr.`
+            : `Als Nächstes: ${next[1]} am ${nextDay} um ${next[0]} Uhr.`,
         "Sag mir einfach Bescheid, wenn ich eine Zeit ändern oder etwas ein- oder ausschalten soll.",
       ].join("\n"),
     };
@@ -262,10 +269,10 @@ export async function handleProactiveCommand(
     sealed_recipient: sealRecipient(config, binding, to),
     last_inbound_at: receivedAt,
     morning_enabled: existing?.morning_enabled ?? false,
-    morning_time: existing?.morning_time ?? "07:30",
+    morning_time: existing?.morning_time ?? scheduleDefaults.morning_time,
     weekly_enabled: existing?.weekly_enabled ?? false,
-    weekly_day: existing?.weekly_day ?? 0,
-    weekly_time: existing?.weekly_time ?? "18:00",
+    weekly_day: existing?.weekly_day ?? scheduleDefaults.weekly_day,
+    weekly_time: existing?.weekly_time ?? scheduleDefaults.weekly_time,
     nudges_enabled: existing?.nudges_enabled ?? false,
     updated_at: new Date().toISOString(),
   };
@@ -295,22 +302,30 @@ export async function handleProactiveCommand(
     // Inbound delivery refreshes updated_at. Compare the actual preferences instead.
     // Avoid overwriting changes made after a preview, including on first opt-in.
     const schedules = client.from("wa_proactive_schedules");
+    const setting = command.kind === "weekly"
+      ? { weekly_enabled: command.enabled, weekly_day: base.weekly_day, weekly_time: base.weekly_time }
+      : command.kind === "morning"
+        ? { morning_enabled: command.enabled, morning_time: base.morning_time }
+        : { nudges_enabled: command.enabled };
     const patch = {
       sealed_recipient: base.sealed_recipient,
       last_inbound_at: base.last_inbound_at,
       updated_at: base.updated_at,
-      ...(command.kind === "weekly"
-        ? { weekly_enabled: command.enabled, weekly_day: base.weekly_day, weekly_time: base.weekly_time }
-        : command.kind === "morning"
-          ? { morning_enabled: command.enabled, morning_time: base.morning_time }
-          : { nudges_enabled: command.enabled }),
+      ...setting,
     };
     const result = await (expected === null
       ? schedules.upsert(base, { onConflict: "binding", ignoreDuplicates: true })
       : schedules.update(patch).eq("binding",binding).match(expected))
       .select("binding").maybeSingle();
     if (result.error) throw Error("Proactive schedule save failed");
-    if (!result.data) return {private:true, text:receipt?.stale ?? "Deine Einstellungen haben sich geändert. Ich habe sie so gelassen."};
+    if (!result.data) {
+      // The write can commit before the job finishes. A retry must then report what this tap did.
+      const latest = await client.from("wa_proactive_schedules").select("*").eq("binding", binding).maybeSingle();
+      if (latest.error) throw Error("Schedule unavailable");
+      const row: Record<string, unknown> | null = latest.data;
+      if (!row || !Object.entries(setting).every(([field, value]) => row[field] === value))
+        return {private:true, text:receipt?.stale ?? "Deine Einstellungen haben sich geändert. Ich habe sie so gelassen."};
+    }
     return {private:true, text:receipt?.saved ?? confirmation};
   }
   const { error } = await client.from("wa_proactive_schedules").upsert(base, { onConflict: "binding" });
