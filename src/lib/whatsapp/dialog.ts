@@ -14,7 +14,7 @@ import { DAILY_MESSAGE_LIMIT } from "@/lib/ai/rate-limit";
 import { channelTaskReads } from "@/lib/channels/tasks";
 import { digest, equals, open, seal, type Config } from "./config";
 import type { Inbound, Reply } from "./messages";
-import { calendarReadEnabled, conversationalPilot, learningFeatureEnabled, proactiveFeatureEnabled, webSearchEnabled, whatsappPilot } from "@/lib/agent/capabilities";
+import { calendarReadEnabled, conversationalPilot, learningFeatureEnabled, proactiveFeatureEnabled, semanticTurnsEnabled, webSearchEnabled, whatsappPilot } from "@/lib/agent/capabilities";
 import { protectedNames } from "@/lib/agent/research";
 import { PlanningError, runAgentTurn } from "@/lib/agent/run";
 import type { Intent, revisionPatch, TaskAccess } from "@/lib/agent/contracts";
@@ -183,7 +183,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
   // A conversational reply never enters wa_decide. Only the legacy task
   // interface and isolated replies have a fixed button-only protocol.
   const legacyButtons = !enabled || !conversational || !!msg.context ||
-    process.env.ORDILO_SEMANTIC_TURNS === "0";
+    !semanticTurnsEnabled();
   const shortAck = legacyButtons && /^(ja|ok|nein)[.!]?$/i.test(msg.text);
   const buttonOnlyWord = legacyButtons && /^(abbrechen|bestätigen)[.!]?$/i.test(msg.text);
   const buttonHint = enabled
@@ -317,7 +317,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       const series = await offerSeries(client, config, job, msg, request => ordinaryReminder(auth.actor, request));
       if (series !== undefined) return series;
     }
-    const legacyPlanner = process.env.ORDILO_SEMANTIC_TURNS === "0";
+    const legacyPlanner = !semanticTurnsEnabled();
     const quick = legacyPlanner && !msg.fragmentCount && conversational && !msg.part && !msg.context
       ? quickRequest(msg.text, job.received_at) : undefined;
     if (quick?.kind === "reminder") {
@@ -341,7 +341,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     const sources = pending?.data ?? [];
     if (history?.error || pending?.error) throw new PlanningError("Context unavailable");
     const context = history?.data ? readContext(config, job.binding, auth, history.data) : undefined;
-    const step = process.env.ORDILO_SEMANTIC_TURNS === "0" && conversational && !msg.context && !msg.forwarded && !msg.run && !msg.part &&
+    const step = !semanticTurnsEnabled() && conversational && !msg.context && !msg.forwarded && !msg.run && !msg.part &&
       !msg.afterFile && !job.research_parent && !unlinkedFileQuestion && stepRequest(msg.text);
     const offered = context?.social?.firstStepDay;
     if (step && (step === "today" || offered)) {
@@ -810,7 +810,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       const known = await memoryStore(client, config, job, auth).about(name, msg.to);
       if (known) return known;
     }
-    const social = enabled && (!conversational || process.env.ORDILO_SEMANTIC_TURNS === "0") &&
+    const social = enabled && (!conversational || !semanticTurnsEnabled()) &&
       !msg.context && !job.research_parent && socialTurn(msg.text);
     if (social) {
       const prefs=await memoryStore(client,config,job,auth).preferences();

@@ -1,5 +1,6 @@
 import { plannedIntent } from "@/lib/agent/contracts";
-import { languageTag } from "@/lib/agent/locale";
+import { taskAccess } from "@/lib/agent/contracts";
+import { clockTime } from "@/lib/schemas/clock";
 import { z } from "zod";
 import { digest, seal, type Config } from "./config";
 
@@ -40,7 +41,7 @@ export const inbound = z.object({
   }).optional(),
   afterFile: z.uuid().optional(),
   // Internal to a sealed child. The external webhook never accepts this field.
-  partAccess: z.strictObject({ language: languageTag, propose: z.boolean() }).optional(),
+  partAccess: taskAccess.optional(),
   part: plannedIntent.optional(), button: z.string().optional(), context: z.string().optional(),
 });
 export type Inbound = z.infer<typeof inbound>;
@@ -68,7 +69,7 @@ export const replySchema = z.object({
   activityRead: z.boolean().optional(),
   personalLookup: z.boolean().optional(),
   sourceRead: z.strictObject({ source: sourceId.or(z.literal("apple-calendar")), revision: z.uuid() }).optional(),
-  proposedSlot:z.strictObject({day:z.iso.date(),at:z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/)}).optional(),
+  proposedSlot:z.strictObject({day:z.iso.date(),at:clockTime}).optional(),
   watch: z.boolean().optional(),
   learnedPlan: z.boolean().optional(),
   briefing: z.iso.date().optional(),

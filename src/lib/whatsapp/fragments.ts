@@ -6,6 +6,7 @@ import { privateNoteCommand } from "@/lib/agent/private-notes";
 import { caseCommand } from "@/lib/agent/cases";
 import { memoryCommand } from "@/lib/agent/memory";
 import { temporaryRequest } from "@/lib/agent/temporary";
+import { messageFragmentsEnabled, semanticTurnsEnabled } from "@/lib/agent/capabilities";
 import { masked } from "@/lib/agent/conversation";
 import { chatClient } from "@/lib/ai/chat-client";
 import { GENERAL_MODEL } from "@/lib/ai/models";
@@ -100,8 +101,8 @@ export function sequenceReader(
   return async () => {
     const size = msg.fragmentCount ?? 1;
     if (
-      process.env.ORDILO_WHATSAPP_FRAGMENTS === "0" ||
-      process.env.ORDILO_SEMANTIC_TURNS === "0" ||
+      !messageFragmentsEnabled() ||
+      !semanticTurnsEnabled() ||
       !Number.isFinite(queued) ||
       Date.now() - queued > 24000 ||
       head.research_parent ||

@@ -1,7 +1,7 @@
 import "server-only";
 import { latestUpload, latestDescription } from "./latest-upload";
 import { z } from "zod";
-import { webSearchEnabled } from "./capabilities";
+import { semanticTurnsEnabled, webSearchEnabled } from "./capabilities";
 import { masked, conversationWindow, remember, retainReplies, type publicProfile } from "./conversation";
 import { runLoop, type ReadTool } from "./loop";
 import { singleClockTime } from "./task-clock";
@@ -300,7 +300,7 @@ export async function converse(input: Input) {
     !input.previousPastimeIdea && !input.isolated && !input.researchOnly);
   // A local sentence match cannot see the requested answer language,
   // user corrections or a reference to a different subject.
-  const timing = process.env.ORDILO_SEMANTIC_TURNS === "0" && !input.researchOnly && !input.isolated &&
+  const timing = !semanticTurnsEnabled() && !input.researchOnly && !input.isolated &&
     travelTime(text, previous && !prior ? recent : [], received);
   const draft = input.allowCalendarProposal && !input.isolated && !input.researchOnly ? input.calendarDraft : undefined;
   const calendarDraft = draft && {

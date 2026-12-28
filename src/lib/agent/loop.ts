@@ -1,6 +1,8 @@
 import { languageTag } from "./locale";
 import { episodeQuery, type EpisodeQuery } from "./episodes";
 import type { TaskAccess } from "./contracts";
+import { clockTime } from "@/lib/schemas/clock";
+import { semanticTurnsEnabled } from "./capabilities";
 import { conversationalTurn, canPropose, type ConversationInput } from "./turn";
 import { rideInput, groceriesInput, mealInput, requestInput, absenceInput, type HouseholdTool } from "./household-tools";
 import {privateQuery,type PrivateQuery} from "./plan-search";
@@ -37,8 +39,8 @@ export const calendarProposal = z.strictObject({
   action: z.enum(["create", "move", "delete"]),
   title: z.string().trim().min(1).max(160).regex(/^[^\p{Cc}\p{Cf}]+$/u),
   day: z.iso.date(),
-  start: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/).nullable(),
-  end: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/).nullable(),
+  start: clockTime.nullable(),
+  end: clockTime.nullable(),
   newDay: z.iso.date().nullable(),
   repeat: z.enum(["none", "weekly", "biweekly", "monthly", "yearly"]).nullable(),
   assignee: z.string().trim().min(1).max(80).nullable().optional(),
@@ -51,7 +53,7 @@ export type CalendarProposal = z.infer<typeof calendarProposal>;
 export const proactiveSetting = z.strictObject({
   kind: z.enum(["morning", "weekly", "nudges", "status"]),
   enabled: z.boolean().nullable(),
-  time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/).nullable(),
+  time: clockTime.nullable(),
   day: z.number().int().min(0).max(6).nullable(),
 });
 export type ProactiveSetting = z.infer<typeof proactiveSetting>;
@@ -330,7 +332,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
 
 export function runLoop(actor: string, input: LoopInput) {
   const provider = createOpenAI({ fetch: meteredOpenAIFetch });
-  const conversation = input.conversation && !input.researchOnly && process.env.ORDILO_SEMANTIC_TURNS !== "0"
+  const conversation = input.conversation && !input.researchOnly && semanticTurnsEnabled()
     ? input.conversation : undefined;
   const signal = AbortSignal.timeout(input.reads.openSource ? 65000 : conversation ? 30000 : 18000);
   const generate = (scoped: LoopInput) => decide(provider.responses(CHAT_MODEL), scoped, signal);

@@ -1,27 +1,28 @@
 import { languageTag } from "./locale";
 import {episodeChange} from "./episodes";
 import { z } from "zod";
+import { clockTime } from "@/lib/schemas/clock";
 import { externalTaskWriteSchema, taskSummarySchema } from "@ordilo/action-contract";
 
-const wallClock = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/u);
 const weekday = z.number().int().min(0).max(6);
 export const scheduleSnapshot = z.strictObject({
-  morning_enabled:z.boolean(),morning_time:wallClock,weekly_enabled:z.boolean(),
-  weekly_day:weekday,weekly_time:wallClock,nudges_enabled:z.boolean(),timezone:z.string().min(1).max(64),
+  morning_enabled:z.boolean(),morning_time:clockTime,weekly_enabled:z.boolean(),
+  weekly_day:weekday,weekly_time:clockTime,nudges_enabled:z.boolean(),timezone:z.string().min(1).max(64),
 });
 export const pendingPreference = z.strictObject({
   language:languageTag.optional(),
   expires:z.iso.datetime(),
   action:z.discriminatedUnion("kind",[
     episodeChange,
-    z.strictObject({kind:z.literal("morning"),enabled:z.boolean(),time:wallClock,expected:scheduleSnapshot.nullable()}),
-    z.strictObject({kind:z.literal("weekly"),enabled:z.boolean(),time:wallClock,day:weekday,expected:scheduleSnapshot.nullable()}),
+    z.strictObject({kind:z.literal("morning"),enabled:z.boolean(),time:clockTime,expected:scheduleSnapshot.nullable()}),
+    z.strictObject({kind:z.literal("weekly"),enabled:z.boolean(),time:clockTime,day:weekday,expected:scheduleSnapshot.nullable()}),
     z.strictObject({kind:z.literal("nudges"),enabled:z.boolean(),expected:scheduleSnapshot.nullable()}),
   ])
 });
 
 // Server-derived ceiling for a second planner, never part of its output.
-export type TaskAccess = { language: string; propose: boolean };
+export const taskAccess = z.strictObject({ language: languageTag, propose: z.boolean() });
+export type TaskAccess = z.infer<typeof taskAccess>;
 
 export const taskIntent = z.strictObject({
   action: z.enum(["list", "create", "update", "complete", "clarify"]),
@@ -46,7 +47,7 @@ const userTurn = z.strictObject({ text: z.string().max(1500), at: z.iso.datetime
 const dialogueTurn = userTurn.extend({ answer: z.string().max(replyLimit).optional() });
 
 export const exchange = z.strictObject({
-  language: z.string().regex(/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}$/u).optional(),
+  language: languageTag.optional(),
   calendarDay: z.iso.date().optional(),
   earlierOnly: z.literal(true).optional(),
   // Read encrypted snapshots from before answers were paired with their turns.

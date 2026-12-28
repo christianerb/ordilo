@@ -3,6 +3,7 @@ import { z } from "zod";
 import { chatClient } from "@/lib/ai/chat-client";
 import { CHAT_MODEL, GENERAL_MODEL } from "@/lib/ai/models";
 import { withUsageScope } from "@/lib/analytics/api-usage";
+import { cardTranslationEnabled } from "./capabilities";
 import { languageTag } from "./locale";
 
 // Only static product copy may go to the translator. No argument for a
@@ -191,7 +192,7 @@ async function translate(group: Card, target: string) {
 const cache = new Map<string, { until: number; data: Promise<Record<string, string>> }>();
 export async function cardCopy<K extends Card>(group: K, tag: string | undefined, actor?: string) {
   const fallback = { locale: "de", labels: catalog[group] };
-  if (!tag || !languageTag.safeParse(tag).success || process.env.ORDILO_TRANSLATE_CARDS === "0")
+  if (!tag || !languageTag.safeParse(tag).success || !cardTranslationEnabled())
     return fallback;
   try {
     const locale = new Intl.Locale(tag);

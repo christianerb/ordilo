@@ -201,9 +201,8 @@ export async function resolveTurn(
   input: ConversationInput,
   signal: AbortSignal,
   delegate: (turn: Interpretation) => Promise<Decision>,
-  understand = interpret,
 ): Promise<Decision> {
-  const turn = await understand(input, signal);
+  const turn = await interpret(input, signal);
   signal.throwIfAborted();
   const answer = (text: string): ReplyDecision => ({
     kind: "answer",

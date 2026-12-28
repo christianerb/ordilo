@@ -1,8 +1,11 @@
 // @vitest-environment node
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { scripts } from "@/lib/ai/evals/dialogue-scripts";
 import type { Decision } from "../loop";
 import { readOnly, resolveTurn, type Interpretation } from "../turn";
+
+const create = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/ai/chat-client", () => ({ chatClient: () => ({ responses: { create } }) }));
 
 // Hold the interpretation fixed while varying scripts. This checks the
 // application boundary, not the model's language comprehension.
@@ -106,6 +109,7 @@ it("applies the same action boundary to every language, stance and degree of cer
             reply: null,
             retention: "conversation",
           };
+          create.mockResolvedValue({ status: "completed", output_text: JSON.stringify(turn) });
           for (const action of actions) {
             const result = await resolveTurn(
               {
@@ -117,7 +121,6 @@ it("applies the same action boundary to every language, stance and degree of cer
               },
               signal,
               async () => action,
-              async () => turn,
             ).catch((error: unknown) => {
               if (
                 !(error instanceof Error) ||

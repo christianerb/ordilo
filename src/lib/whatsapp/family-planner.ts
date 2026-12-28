@@ -11,7 +11,7 @@ import { z } from "zod";
 import { reminders } from "@/lib/week/tips";
 import { fingerprint, managePass } from "@/lib/week/links";
 import { berlinDay } from "@/lib/berlin-date";
-import { calendarReadEnabled, conversationalPilot } from "@/lib/agent/capabilities";
+import { calendarReadEnabled, conversationalPilot, semanticTurnsEnabled } from "@/lib/agent/capabilities";
 import { type Db, readWeek, saveWeek, Conflict } from "@/lib/week/store";
 import { WeekError, weekDays } from "@/lib/week/model";
 import { participants, schedule } from "@/lib/week/schedule";
@@ -122,7 +122,7 @@ export async function familyPlannerReply(
     // question from a new topic. Do not consume it as calendar navigation.
     if (!tool && !button && !msg.context && !share && !importing && prior?.rideQuestion &&
         prior.asOf === berlinDay(new Date(job.received_at)) && Date.parse(prior.rideQuestion.until) > Date.now() &&
-        process.env.ORDILO_SEMANTIC_TURNS !== "0") return;
+        semanticTurnsEnabled()) return;
     if (tool && msg.context && (prior?.view !== "shopping" || prior.asOf !== berlinDay(new Date(job.received_at))))
       return stale;
     if (correction && !prior?.draft) return;
