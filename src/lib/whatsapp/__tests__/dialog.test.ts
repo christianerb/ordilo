@@ -922,8 +922,8 @@ it("checks both sources on a combined unlinked letter and calendar question", as
   enableConversationPilot();
   const loop = await import("@/lib/agent/loop");
   const archive = await import("../selected-archive");
-  const household = await import("../household-reads");
-  const lookup = vi.spyOn(household,"matchingDays").mockResolvedValue(["2027-02-04"]);
+  const availability = await import("@/lib/agent/availability");
+  const lookup = vi.spyOn(availability,"matchingDays").mockResolvedValue(["2027-02-04"]);
   const search = vi.spyOn(archive,"searchFamilyArchive").mockResolvedValue({documents:[],totalMatches:0});
   const run = vi.spyOn(loop,"runLoop").mockImplementation(async (_,input) => {
     const signal = new AbortController().signal;

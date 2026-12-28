@@ -1,5 +1,5 @@
-import { expect, it } from "vitest";
-import { calendarEntriesByDay, calendarEventsForDay, calendarSlotsForDay, occupied, overlapNotice } from "../availability";
+import { expect, it, vi } from "vitest";
+import { calendarEntriesByDay, calendarEventsForDay, calendarSlotsForDay, matchingDays, occupied, overlapNotice } from "../availability";
 
 const event = { title: "Kinderarzt", starts_on: "2027-10-04", ends_on: "2027-10-04", recurrence: "weekly",
   recurrence_until: null, recurrence_exceptions: ["2027-10-11"] };
@@ -57,4 +57,17 @@ it("reports both all-day presence and sorted busy intervals on mixed days withou
     busyIntervals: [{ start: "09:30", end: "10:15" }, { start: "15:00", end: "16:00" }],
   });
   expect(JSON.stringify(slots)).not.toContain("Kinderarzt");
+});
+
+it("returns only matching calendar dates including recurrence exceptions and rejects invented subjects", async () => {
+  const row = {title:"Konzert privat",starts_on:"2026-03-03",ends_on:"2026-03-03",recurrence:"weekly",
+    recurrence_until:null,recurrence_exceptions:["2026-03-10"]};
+  const chain = {select:vi.fn().mockReturnThis(),eq:vi.fn().mockReturnThis(),lte:vi.fn().mockReturnThis(),
+    or:vi.fn().mockReturnThis(),limit:vi.fn().mockResolvedValue({data:[row,{...row,title:"Andere",recurrence_exceptions:[]}]})};
+  const client = {from:()=>chain} as unknown as Parameters<typeof matchingDays>[0];
+  const ask = (term:string)=>matchingDays(client,"family","Wann ist das Konzert?",term,"2026-03-01","2026-03-17");
+  await expect(ask("Andere")).rejects.toThrow();
+  expect(chain.select).not.toHaveBeenCalled();
+  expect(await ask("konzert")).toEqual(["2026-03-03","2026-03-17"]);
+  expect(chain.eq).toHaveBeenCalledWith("family_id","family");
 });

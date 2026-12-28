@@ -1,6 +1,5 @@
 import "server-only";
 import { z } from "zod";
-import { occupied } from "@/lib/agent/availability";
 import { berlinDay, nextBerlinMidnight, startOfBerlinDay } from "@/lib/berlin-date";
 import type { createClient } from "@/lib/supabase/admin";
 import { readWeek } from "@/lib/week/store";
@@ -24,19 +23,4 @@ export async function completedCount(client:Client, family:string, day:string) {
     .lt("completed_at",new Date(nextBerlinMidnight(noon)).toISOString());
   if (error || count == null) throw Error("Completion count unavailable");
   return count;
-}
-
-// Do not expose calendar titles to the model. Only filter by a literal
-// substring supplied by this user on the current turn.
-export async function matchingDays(client:Client,family:string,current:string,term:string,from:string,through:string) {
-  const normalize = (text:string) => text.normalize("NFC").toLocaleLowerCase("de");
-  const needle = normalize(term.trim());
-  if (needle.length < 4 || !normalize(current).includes(needle)) throw Error("Missing calendar topic");
-  const start = z.iso.date().parse(from);
-  const end = z.iso.date().parse(through);
-  const {data,error} = await client.from("calendar_events")
-    .select("title,starts_on,ends_on,recurrence,recurrence_until,recurrence_exceptions")
-    .eq("family_id",family).lte("starts_on",end).or("recurrence.neq.none,ends_on.gte."+start).limit(501);
-  if (error || !data || data.length > 500) throw Error("Calendar unavailable");
-  return occupied(data.filter(row => row.title && normalize(row.title).includes(needle)),start,end);
 }

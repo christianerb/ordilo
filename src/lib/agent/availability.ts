@@ -37,13 +37,29 @@ export function occupied(rows: unknown, from: string, through: string) {
   return dates;
 }
 
-export async function busyDays(client: ReturnType<typeof createClient>, family: string, from: string, through: string) {
+async function calendarDays(client: ReturnType<typeof createClient>, family: string, from: string, through: string, title = "") {
   const { data, error } = await client.from("calendar_events")
-    .select("starts_on,ends_on,recurrence,recurrence_until,recurrence_exceptions")
-    .eq("family_id", family).lte("starts_on", through).or(activeFrom(from))
+    .select(title + "starts_on,ends_on,recurrence,recurrence_until,recurrence_exceptions")
+    .eq("family_id", family).lte("starts_on", z.iso.date().parse(through)).or(activeFrom(from))
     .limit(maxEvents + 1);
   if (error || !data) throw Error("Calendar unavailable");
-  return occupied(data, from, through);
+  return data as unknown;
+}
+
+export async function busyDays(client: ReturnType<typeof createClient>, family: string, from: string, through: string) {
+  return occupied(await calendarDays(client, family, from, through), from, through);
+}
+
+// Do not expose calendar titles to the model. Only filter by a literal
+// substring supplied by this user on the current turn.
+export async function matchingDays(client: ReturnType<typeof createClient>, family: string, current: string,
+  term: string, from: string, through: string) {
+  const normalize = (text: string) => text.normalize("NFC").toLocaleLowerCase("de");
+  const needle = normalize(term.trim());
+  if (needle.length < 4 || !normalize(current).includes(needle)) throw Error("Missing calendar topic");
+  const rows = z.array(event.extend({ title: z.string().nullable() })).max(maxEvents)
+    .parse(await calendarDays(client, family, from, through, "title,"));
+  return occupied(rows.filter(row => row.title && normalize(row.title).includes(needle)), from, through);
 }
 
 const timedEvent = event.extend({

@@ -1,5 +1,6 @@
 import "server-only";
 import { latestUpload, latestDescription } from "./latest-upload";
+import { calendarTopic, matchingDescription } from "./matching-days";
 import { z } from "zod";
 import { webSearchEnabled } from "./capabilities";
 import { masked, conversationWindow, remember, retainReplies, type publicProfile } from "./conversation";
@@ -247,12 +248,11 @@ export async function converse(input: Input) {
     },
   };
   if (aggregate && calendar && matchingDays) {
-    const topic = dates.extend({term:z.string().trim().min(4).max(100)});
     reads.matchingDays = {
-      description:"Calendar dates matching a literal title fragment copied from current. Maximum 56 days inclusive. Without a specified date check a nearby period and state its bounds. Combine with searchDocuments if requested. Clarify which day if multiple days match.",
-      input:topic,
+      description:matchingDescription,
+      input:calendarTopic,
       async read(args) {
-        const {term,from,through} = topic.parse(args);
+        const {term,from,through} = calendarTopic.parse(args);
         const days = await matchingDays(term,from,through);
         calendarRead = true;
         for (const day of days) queriedDays.add(day);
