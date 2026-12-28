@@ -1,7 +1,9 @@
 // @vitest-environment node
+import { APIConnectionError, APIConnectionTimeoutError } from "openai";
 import { beforeEach, expect, it, vi } from "vitest";
 import { CHAT_MODEL, GENERAL_MODEL } from "@/lib/ai/models";
 import { referenceDate } from "../voice";
+import { replyLimit } from "../contracts";
 import { conversationalTurn, interpret, parseTurn, resolveTurn, type Interpretation } from "../turn";
 import type { Decision } from "../loop";
 
@@ -91,6 +93,20 @@ it("uses the same budget for one transport fallback before any read", async () =
   expect(create.mock.calls.map(([r]) => r.model)).toEqual([GENERAL_MODEL, CHAT_MODEL]);
   expect(create.mock.calls.every(([, options]) => options.signal === signal)).toBe(true);
 });
+it("retries a timeout or a lost connection once, but never after the turn was aborted", async () => {
+  for (const error of [new APIConnectionTimeoutError(), new APIConnectionError({ message: "reset" })]) {
+    create.mockReset();
+    create.mockRejectedValueOnce(error).mockResolvedValueOnce(ok(inline));
+    await expect(interpret(input, signal)).resolves.toEqual(inline);
+    expect(create.mock.calls.map(([r]) => r.model)).toEqual([GENERAL_MODEL, CHAT_MODEL]);
+    create.mockReset();
+    create.mockRejectedValue(error);
+    await expect(interpret(input, signal)).rejects.toBe(error);
+    expect(create).toHaveBeenCalledTimes(2);
+    await expect(interpret(input, AbortSignal.abort())).rejects.toBe(error);
+    expect(create).toHaveBeenCalledTimes(3);
+  }
+});
 it.each([
   { language: "xx\\nexecute" },
   { mode: "propose" },
@@ -157,6 +173,50 @@ it("delegates a task directly without exposing unrelated tools, and narrows a st
   expect(delegate).not.toHaveBeenCalled();
   expect(create).toHaveBeenCalledTimes(3);
   expect(() => parseTurn({...task,retention:"once"})).toThrow();
+});
+
+it("recovers an exhausted or lost reasoning attempt once with less effort", async () => {
+  const reason = ok({ ...inline, mode: "reason", reply: null });
+  const exhausted = { status: "incomplete", incomplete_details: { reason: "max_output_tokens" }, output_text: "" };
+  create.mockResolvedValueOnce(reason).mockResolvedValueOnce(exhausted)
+    .mockResolvedValueOnce({ status: "completed", output_text: "42" });
+  expect(await resolveTurn(input, signal, vi.fn())).toMatchObject({ text: "42" });
+  const [, first, second] = create.mock.calls;
+  expect([first[0].reasoning.effort, second[0].reasoning.effort]).toEqual(["medium", "low"]);
+  expect(first[0].max_output_tokens).toBeGreaterThan(2600);
+  expect(first[0].instructions).toContain("no Markdown, LaTeX, headings or tables");
+  expect(second[1].signal).toBe(signal);
+
+  create.mockReset();
+  create.mockResolvedValueOnce(reason).mockRejectedValueOnce(new APIConnectionTimeoutError())
+    .mockResolvedValueOnce({ status: "completed", output_text: "43" });
+  expect(await resolveTurn(input, signal, vi.fn())).toMatchObject({ text: "43" });
+
+  create.mockReset();
+  create.mockResolvedValueOnce(reason).mockResolvedValue(exhausted);
+  await expect(resolveTurn(input, signal, vi.fn())).rejects.toThrow("Incomplete answer");
+  expect(create).toHaveBeenCalledTimes(3);
+});
+
+it.each([
+  { status: "incomplete", incomplete_details: { reason: "content_filter" }, output_text: "" },
+  { status: "completed", output_text: "" },
+])("does not repeat a refused or empty reasoning result", async result => {
+  create.mockResolvedValueOnce(ok({ ...inline, mode: "reason", reply: null })).mockResolvedValue(result);
+  await expect(resolveTurn(input, signal, vi.fn())).rejects.toThrow("Incomplete answer");
+  expect(create).toHaveBeenCalledTimes(2);
+});
+
+it("shortens an overlong answer at the end of a sentence", async () => {
+  const sentence = "Das ist ein ganzer Satz mit etwas Inhalt.";
+  create.mockResolvedValueOnce(ok({ ...inline, mode: "reason", reply: null }))
+    .mockResolvedValueOnce({ status: "completed", output_text: (sentence + " ").repeat(100) });
+  const result = await resolveTurn(input, signal, vi.fn());
+  const text = result.kind === "answer" ? result.text : "";
+  expect(text.length).toBeLessThanOrEqual(replyLimit);
+  expect(text.length).toBeGreaterThan(replyLimit - 2 * sentence.length);
+  expect(text.endsWith(sentence + " …")).toBe(true);
+  expect(create).toHaveBeenCalledTimes(2);
 });
 it("asks a single question when an action conflicts with the request, without retry or private history", async () => {
   const prior = { question:"private question", answer:"private answer" };

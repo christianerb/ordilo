@@ -1,7 +1,9 @@
 import "server-only";
+import { APIConnectionError } from "openai";
 import { z } from "zod";
 import { chatClient } from "@/lib/ai/chat-client";
 import { CHAT_MODEL, GENERAL_MODEL } from "@/lib/ai/models";
+import { replyLimit } from "./contracts";
 import type { Decision } from "./loop";
 
 import { languageTag } from "./locale";
@@ -133,12 +135,11 @@ export async function interpret(input: ConversationInput, signal: AbortSignal) {
     // Retry transport failures only, using the same scoped input and budget.
     // No action or tool read has taken place. Never retry a malformed decision.
     const status = error && typeof error === "object" && "status" in error ? error.status : null;
-    if (
-      signal.aborted ||
-      typeof status !== "number" ||
-      !(status === 408 || status === 429 || (status >= 500 && status <= 599))
-    )
-      throw error;
+    // The SDK reports timeouts and lost connections without a status.
+    const transport =
+      error instanceof APIConnectionError ||
+      (typeof status === "number" && (status === 408 || status === 429 || (status >= 500 && status <= 599)));
+    if (signal.aborted || !transport) throw error;
     return infer(CHAT_MODEL);
   }
 }
@@ -187,6 +188,15 @@ export function readOnly(d: Decision) {
 }
 
 type ReplyDecision = Extract<Decision, { kind: "answer" }>;
+function wholeSentences(text: string) {
+  let end = 0;
+  for (const { index, segment } of new Intl.Segmenter(undefined, { granularity: "sentence" }).segment(text)) {
+    if (index + segment.length > replyLimit - 2) break;
+    end = index + segment.length;
+  }
+  return end ? text.slice(0, end).trimEnd() + " …" : "";
+}
+
 class UnsettledTurn extends Error {
   readonly language: string;
   readonly transient: boolean;
@@ -245,27 +255,37 @@ export async function resolveTurn(
     };
   if (turn.mode === "reason") {
     const { style, ...context } = input;
-    const result = await chatClient(22000).responses.create(
+    const ask = (effort: "medium" | "low", timeout: number) => chatClient(timeout).responses.create(
       {
         model: CHAT_MODEL,
         store: false,
-        reasoning: { effort: "medium" },
-        max_output_tokens: 2600,
+        reasoning: { effort },
+        // Includes the hidden reasoning.
+        max_output_tokens: 5000,
         instructions:
           style +
           "\nAnswer in " +
           turn.language +
-          ". Think carefully about the request, adapt depth to the user. For quantitative claims, work from the speaker's latest facts and units. Treat prior answers as fallible. Check the result independently, including time boundaries, unstated gaps and lower or upper bounds. State any assumption that changes the conclusion. No tools, fresh sources or access to private records. Do not claim actions or invent evidence. Up to 2800 characters.",
+          ". Think carefully about the request, adapt depth to the user. For quantitative claims, work from the speaker's latest facts and units. Treat prior answers as fallible. Check the result independently, including time boundaries, unstated gaps and lower or upper bounds. State any assumption that changes the conclusion. No tools, fresh sources or access to private records. Do not claim actions or invent evidence. Plain text only, no Markdown, LaTeX, headings or tables. Up to 2800 characters.",
         input: turn.retention === "once"
           ? JSON.stringify({ current: input.current, currentAt: input.currentAt })
           : messages(context),
       },
       { signal },
     );
+    let result = await ask("medium", 18000).catch((error: unknown) => {
+      if (signal.aborted || !(error instanceof APIConnectionError)) throw error;
+    });
     signal.throwIfAborted();
-    if (result.status !== "completed" || !result.output_text?.trim() || result.output_text.length > 3000)
-      throw Error("Incomplete answer");
-    return answer(result.output_text.trim());
+    // Recover once with less reasoning. The outer signal still bounds the turn.
+    if (!result || (result.status === "incomplete" && result.incomplete_details?.reason !== "content_filter")) {
+      result = await ask("low", 10000);
+      signal.throwIfAborted();
+    }
+    const text = result.status === "completed" ? result.output_text?.trim() : undefined;
+    const fitting = text && text.length > replyLimit ? wholeSentences(text) : text;
+    if (!fitting) throw Error("Incomplete answer");
+    return answer(fitting);
   }
   const decision = await delegate(turn);
   signal.throwIfAborted();
