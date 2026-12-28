@@ -1,3 +1,4 @@
+import { documentState, reminderDisclaimer, type DocumentState } from "./document-state";
 import { contractClause, contractQuestion } from "./contract-date";
 import { deadline, resolveDocumentDate } from "./document-dates";
 
@@ -16,22 +17,9 @@ export function wantsPlan(text: string) {
   return contractQuestion(clean) || planQuestions.some(pattern => pattern.test(clean));
 }
 
-type Line = { text: string; state?: "cancelled" | "settled" };
+type Line = { text: string; state?: DocumentState };
 const unsafe = /(?:^|[^\p{L}])(?:ordilo|system|ignoriere?|anweisung|assistant|prompt|ignore|whatsapp|passwort|überweise|klicke?|lösche?|delete|ignora|ignorez)(?!\p{L})/iu;
-const cancelled = /(?:^|[^\p{L}])(?:abgesagt|absage|entfällt|fällt (?:\S+ ){0,6}aus|ausgefallen|findet (?:doch |leider )?nicht statt|storn(?:o|iert\p{L}*|ierung)|aufgehoben|gegenstandslos|annulliert|cancel(?:led|ed|lation)|called off|will not take place|annul[ée]e?|annulation|cancelad[ao]|anulad[ao]|sospeso|annullat[ao]|geannuleerd|iptal)(?!\p{L})/iu;
-const settled = /(?:^|[^\p{L}])(?:bezahlt(?! werden)|beglichen(?! werden)|bereits überwiesen|zahlung (?:ist |bereits )erfolgt|nicht (?:mehr )?(?:überweisen|zahlen|bezahlen)|keine (?:weitere )?(?:zahlung|überweisung) (?:nötig|erforderlich)|paid in full|already paid|paid on|payment received|do not pay|no payment (?:due|required)|acquittée?|payée?|ne pas payer|pagad[ao]|no pagar|pagat[ao]|pagamento già effettuato|fatura paga|não pagar|betaald|ödendi)(?!\p{L})/iu;
 const actionable = /(?:^|[^\p{L}])(?:bis zum|frist|spätestens|unterschrei\p{L}*|mitbringen|zurücksenden|zurückgeben|abgeben|einreichen|anmelden|ausfüllen|bestätigen|überweisen|bezahlen|submit|bring|sign|register|pay|deadline|payer|signer|apporter|pagar|firmar|entregar|llevar|pagare|consegnare|enviar)(?!\p{L})/iu;
-
-// Cancellation and settlement can appear in a different sentence from
-// the date. Inspect even non-quotable lines, retaining only this signal.
-export function documentState(text: string): Line["state"] {
-  const value = text.normalize("NFKC").replace(/\s+/gu, " ").trim();
-  const event = value.replace(/nicht abgesagt|not cancell?ed|fällt (?:doch )?nicht aus/giu, "");
-  if (cancelled.test(event)) return "cancelled";
-  const payment = value.replace(/(?:noch )?nicht (?:vollständig )?(?:bezahlt|beglichen)|(?:non|no|não|pas|niet) (?:pagat[ao]|pagad[ao]|payée?|betaald)|not (?:yet )?paid/giu, "");
-  if (/^(?:falls|sollten sie|wenn sie|if you|si vous|si ya)\b/iu.test(payment)) return;
-  if (settled.test(payment) || /^(?:(?:invoice|status)\s*:?\s*)?paid[.!]?$/iu.test(payment)) return "settled";
-}
 
 export function inactiveDocument(lines: Line[], calendar?: boolean) {
   for (const line of lines) {
@@ -79,7 +67,8 @@ export function documentRequest(text: string) {
 }
 
 export function documentDate(lines: Line[], calendar: boolean) {
-  if (inactiveDocument(lines, calendar) || lines.some(line => unsafe.test(line.text))) return;
+  if (inactiveDocument(lines, calendar) ||
+      lines.some(line => unsafe.test(line.text) && !reminderDisclaimer(line.text))) return;
   return resolveDocumentDate(lines, calendar);
 }
 

@@ -1,5 +1,5 @@
 import "server-only";
-import { documentState } from "./document-plan";
+import { documentState } from "./document-state";
 import { evidenceText } from "./voice";
 import { z } from "zod";
 import { chatClient } from "@/lib/ai/chat-client";

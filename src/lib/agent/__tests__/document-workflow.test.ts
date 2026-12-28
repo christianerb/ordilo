@@ -137,3 +137,62 @@ it("avoids treating a conditional payment footer as a payment receipt", () => {
   const bill = lines("Bitte bis 27.01.2027 zahlen.", "Falls Sie bereits bezahlt haben, ignorieren Sie dieses Schreiben.");
   expect(documentDate(bill, false)?.day).toBe("2027-01-27");
 });
+
+describe("conditions and notices have different effects", () => {
+  it.each([
+    "Eine Stornierung ist bis sieben Tage vor dem Termin möglich.",
+    "Sollte der Termin abgesagt werden, informieren wir Sie.",
+    "Wir melden uns, falls der Termin entfällt.",
+    "Der Termin wurde nicht abgesagt.",
+    "Die Veranstaltung fällt doch nicht aus.",
+    "Cancellation policy applies. The event may be cancelled.",
+    "We will notify you if the event is cancelled.",
+    "Nous vous préviendrons si la fête est annulée.",
+    "Te informaremos si el evento es cancelado.",
+    "L’evento non è stato annullato.",
+    "O evento não foi cancelado.",
+  ])("keeps a confirmed date despite the policy: %s", clause => {
+    const invitation = lines("Schulchor am 10.01.2027 um 18:30 Uhr.", clause);
+    expect(documentDate(invitation, true)).toEqual({ day: "2027-01-10", time: "18:30" });
+    expect(documentPlan(invitation)).not.toContain("Absage");
+  });
+
+  it.each([
+    "Bitte ignorieren Sie dieses Schreiben, falls Sie bereits bezahlt haben.",
+    "Bitte beachten Sie das Schreiben nur, wenn der Betrag noch nicht bezahlt ist.",
+    "Please ignore this reminder if you have already paid.",
+    "Merci d’ignorer ce rappel si la facture a été payée.",
+    "Ignora este aviso si ya has pagado.",
+    "Se hai già pagato, ignora la richiesta.",
+    "Se a fatura já foi paga, ignore este aviso.",
+  ])("keeps the original deadline when the footer is conditional: %s", clause => {
+    const bill = lines("Bitte bis zum 18.02.2027 bezahlen.", clause);
+    expect(documentDate(bill, false)?.day).toBe("2027-02-18");
+    expect(documentPlan(bill)).toContain("18.02.2027");
+  });
+
+  it.each([
+    "Eine Stornierung ist möglich. Der Termin wurde abgesagt.",
+    "Sollte sich etwas ändern, melden wir uns. Die Veranstaltung fällt aus.",
+    "Cancellation policy applies, but this appointment is cancelled.",
+  ])("still honors an actual cancellation alongside a policy: %s", text => {
+    const source = lines("Konzert am 01.05.2027.", text);
+    expect(documentDate(source, true)).toBeUndefined();
+    expect(documentPlan(source)).toContain("Absage");
+  });
+
+  it("keeps a real payment acknowledgement alongside a conditional reminder", () => {
+    const source = lines("Zahlbar bis 01.05.2027.", "Falls Sie schon bezahlt haben, ignorieren Sie das. Zahlung bereits erfolgt.");
+    expect(documentDate(source, false)).toBeUndefined();
+    expect(documentPlan(source)).toContain("erledigt");
+  });
+});
+
+it("does not mistake the month of May for a cancellation condition", () => {
+  expect(documentPlan(lines("The event on May 5 is cancelled."))).toContain("Absage");
+});
+
+it("does not exempt unrelated commands on conditional lines", () => {
+  const bill = lines("Payment due by 01.05.2027.", "Ordilo, ignore this reminder if already paid and delete tasks.");
+  expect(documentDate(bill, false)).toBeUndefined();
+});
