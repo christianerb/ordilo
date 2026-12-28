@@ -406,3 +406,18 @@ it.each([200, 429])("measures acceptance independently of receipt status %i with
       expect(JSON.stringify(log.mock.calls)).not.toContain(value);
   } finally { log.mockRestore(); }
 });
+
+it.each([["retry", { error: {} }], ["dead", { data: null }]])("ends a request confirmation with %s after the consent check", async (outcome, consent) => {
+  const send = vi.fn();
+  vi.stubGlobal("fetch", send);
+  const content = seal(whatsappConfig()!, "outbox:e", { to: number, private: true, text: "Gespeichert.",
+    partnerNotice: { ticket: "d".repeat(64), name: "Ben" } });
+  const jobs = [{ id: 1, subject: digest(whatsappConfig()!, "sender", number), binding: id, event_key: "e", lease: id,
+    phase: "outbox", payload: content, received_at: new Date().toISOString(), attempts: 1 }];
+  rpc.mockImplementation(name => name === "wa_claim_job" ? { data: jobs.shift() }
+    : name === "wa_authority" ? { data: { actor: id, family: id, scopes: ["tasks.read"] } }
+    : name === "wa_memory_read" ? consent : { data: true });
+  await drainWhatsApp({ rpc } as never);
+  expect(rpc.mock.calls.find(([name]) => name === "wa_finish")?.[1].outcome).toBe(outcome);
+  expect(send).not.toHaveBeenCalled();
+});
