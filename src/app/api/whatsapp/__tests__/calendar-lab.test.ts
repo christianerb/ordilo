@@ -1044,6 +1044,29 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")(
           await check([], [{ title: "Kuchen backen", due_date: null }]);
         },
       );
+      await test("55 Übernächster Montag mit richtigem Titel", local, async ({ send, tap, check }) => {
+        const [card] = await send("Termin Sport übernächsten Montag");
+        const weekday = new Date(now).getUTCDay();
+        const days = weekday === 0 ? 8 : 15 - weekday;
+        const expected = new Date(Date.parse(now) + days * 86_400_000).toISOString().slice(0, 10);
+        await tap(card);
+        await check([entry("Sport", expected)]);
+      });
+      await test(
+        "56 Die ursprüngliche Zeit bleibt über zwei Suchfragen erhalten",
+        scripted,
+        async ({ send, tap, check }) => {
+          await send("Was kostet der Hüpfpark Hamburg am 10.01 von 09:00 bis 11:00?", openingHours);
+          await send("Wie ist die Adresse vom Hüpfpark Hamburg?", openingHours);
+          const [card] = await send(
+            yes,
+            propose({ task: null, start: "09:00", end: "11:00", location: address }),
+          );
+          expect(card.text).toContain("09:00 bis 11:00");
+          await tap(card);
+          await check([entry(title, day, address, "09:00", "11:00")]);
+        },
+      );
     } finally {
       vi.unstubAllGlobals();
       vi.unstubAllEnvs();

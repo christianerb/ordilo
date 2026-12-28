@@ -311,3 +311,13 @@ it.each([
   expect(result?.buttons).toBeUndefined();
   expect(rpc).not.toHaveBeenCalled();
 });
+
+it("uses the complete weekday phrase or asks instead of dropping the modifier", async () => {
+  const { client, getSavedCipher } = makeClient();
+  const offer = (text: string) => calendarAction(client, config, job, { command: "text", to: config.number, text }, family);
+  expect((await offer("Termin Sport übernächsten Montag"))?.buttons).toHaveLength(2);
+  expect(open(config, "calendar:" + job.event_key, getSavedCipher()))
+    .toMatchObject({ title: "Sport", day: "2026-12-28" });
+  for (const phrase of ["letzten Montag", "diesen Mittwoch", "nächsten Freitag", "in zwei Wochen am Montag"])
+    expect((await offer("Termin Sport " + phrase))?.buttons).toBeUndefined();
+});

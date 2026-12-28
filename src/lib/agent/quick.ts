@@ -102,8 +102,8 @@ export function draftDay(text: string, received: string) {
   return nextWeekday(weekday, time);
 }
 
-export function nextWeekday(weekday: number, time: number) {
+export function nextWeekday(weekday: number, time: number, extraWeeks = 0) {
   const day = new Date(berlinDay(new Date(time)));
-  day.setUTCDate(day.getUTCDate() + ((weekday - day.getUTCDay() + 7) % 7 || 7));
+  day.setUTCDate(day.getUTCDate() + ((weekday - day.getUTCDay() + 7) % 7 || 7) + 7 * extraWeeks);
   return day.toISOString().slice(0,10);
 }

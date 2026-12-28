@@ -5,8 +5,9 @@ import { calendarTask } from "./contracts";
 
 export function parseGermanCalendarDate(value: string, now: string): string {
   const lower = value.trim().toLowerCase();
-  const weekday = weekdays.indexOf(lower);
-  if (weekday >= 0) return nextWeekday(weekday, Date.parse(now));
+  const dayName = lower.replace(/^übernächsten?\s+/u, "");
+  const weekday = weekdays.indexOf(dayName);
+  if (weekday >= 0) return nextWeekday(weekday, Date.parse(now), lower === dayName ? 0 : 1);
   const today = berlinDay(new Date(now));
   if (lower === "heute") return today;
   if (lower === "morgen") return new Date(Date.parse(today + "T00:00:00Z") + 86400000).toISOString().slice(0, 10);
@@ -31,7 +32,14 @@ export function parseGermanCalendarDate(value: string, now: string): string {
 }
 
 export function calendarDates(text: string) {
-  return [...text.matchAll(/(?<![\p{L}\d.])(?:heute|morgen|übermorgen|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag|\d{1,2}\.\d{1,2}(?:\.\d{4}|\.)?)(?![\p{L}\d]|\.\d)/giu)];
+  return [...text.matchAll(/(?<![\p{L}\d.])(?:heute|morgen|übermorgen|(?:übernächsten?\s+)?(?:montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)|\d{1,2}\.\d{1,2}(?:\.\d{4}|\.)?)(?![\p{L}\d]|\.\d)/giu)];
+}
+
+// Apply the same guard to direct, mixed and model-assisted requests.
+// Never consume only the weekday, leaving a modifier in the title.
+export function unsupportedCalendarDate(text: string) {
+  const rest = text.replace(/(?<!\p{L})übernächsten?\s+(?=montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)/giu, "");
+  return /(?<!\p{L})(?:übernächste|nächste|(?:vor)?letzte|kommende|diese|vergangene)[nmrse]?\s+(?:\p{L}*tag|mittwoch|woche|monat|jahr)\b|\bin \S+ (?:tagen?|wochen?|monaten?)\b/iu.test(rest);
 }
 
 const taskBoundary = /(?:\s+(?:und|&)\s+|[;,]\s*)(?:(?:mache?|lege?|erstelle?)\s+(?:(?:mir|bitte|noch|auch)\s+){0,3})?(?:eine\s+)?aufgabe\b/iu;
@@ -64,10 +72,7 @@ export function splitCalendarTask(text: string, received: string) {
   if (eventDates.length > 1 || day === "" || dates.length > 1 || hasCalendarTask(clause) ||
       /\b(?:nicht|keine?|stattdessen|oder)\b/iu.test(text) || clause.includes("\n"))
     return { eventText };
-  // A modified weekday or a deadline outside the supported grammar needs
-  // clarification. It must not be persisted as part of an undated title.
-  if (/(?<!\p{L})(?:übernächste|nächste|letzte|kommende|diese)[nmrse]? (?:\p{L}*tag|mittwoch|woche|monat|jahr)\b|\bin \S+ (?:tagen?|wochen?|monaten?)\b/iu.test(text))
-    return { eventText };
+  if (unsupportedCalendarDate(text)) return { eventText };
   const date = dates[0];
   const due = date ? parseGermanCalendarDate(date[0], received) : null;
   let title = clause;

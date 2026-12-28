@@ -50,3 +50,43 @@ it("does not mistake a house-number range for a time", () => {
     end: null,
   });
 });
+
+it("validates the original user range across another venue lookup", () => {
+  const first = { text: "Morgen von 9 bis 11 Uhr in die Halle, was kostet der Eintritt?", at: received };
+  const proposal = { start: "09:00", end: "11:00" };
+  const previous = (turns: (typeof first)[]) =>
+    conversationWindow(
+      {
+        question: "Und wie ist die Adresse?",
+        answer: "Geöffnet 10:00–18:00 Uhr",
+        received,
+        revision: null,
+        webLookup: true,
+        earlier: turns,
+      },
+      null,
+      received,
+    );
+  const check = (turns: (typeof first)[]) =>
+    calendarRange(proposal, "Ja, trag das ein", previous(turns), true);
+  expect(check([first])).toEqual(proposal);
+  const empty = { start: null, end: null };
+  expect(check([{ ...first, at: "2026-12-16T11:29:00Z" }])).toEqual(empty);
+  for (const text of ["Doch nicht", "Lieber ganztägig", "Stattdessen 12:00–15:00", "Anderes Thema"]) {
+    expect(check([first, { text, at: received }])).toEqual(empty);
+  }
+  expect(calendarRange(proposal, "Trag den Zahnarzttermin ein", previous([first]), true)).toEqual(empty);
+  expect(calendarRange(empty, "Ja", previous([first]), true)).toEqual(empty);
+});
+
+it("retains a single explicit start and ignores a guessed end after a lookup", () => {
+  const previous = lookup("Adresse der Halle?");
+  const proposal = { start: "09:00", end: "18:00" };
+  expect(calendarRange(proposal, "Trag das morgen um 9 ein", previous, true)).toEqual({ start: "09:00", end: null });
+});
+
+it("does not restore a discarded range just because the reply repeats it", () => {
+  const previous = lookup("Doch nicht von 9 bis 11 Uhr", "Nicht von 09:00 bis 11:00.");
+  const empty = { start: null, end: null };
+  expect(calendarRange({ start: "09:00", end: "11:00" }, "Ja", previous, true)).toEqual(empty);
+});

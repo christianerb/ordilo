@@ -4,7 +4,7 @@ import { calendarFollowUp, type CalendarChange } from "./calendar-followup";
 import { calendarPrefix } from "./permissions";
 import { calendarLocation } from "@/lib/agent/contracts";
 import { checkSlot } from "@/lib/agent/availability";
-import { calendarDates, hasCalendarTask, parseGermanCalendarDate } from "@/lib/agent/calendar-request";
+import { calendarDates, hasCalendarTask, parseGermanCalendarDate, unsupportedCalendarDate } from "@/lib/agent/calendar-request";
 import type { createClient } from "@/lib/supabase/admin";
 import { digest, open, seal, type Config } from "./config";
 import type { Inbound, Reply } from "./messages";
@@ -238,7 +238,7 @@ export function calendarCorrection(text: string, received: string) {
 
 export function parseCalendarCommand(text: string, received: string) {
   const prefix = calendarPrefix.exec(text);
-  if (!prefix) return;
+  if (!prefix || unsupportedCalendarDate(text)) return;
   const verb = prefix[1]?.toLowerCase();
   const action = verb === "lösche" ? "delete" : verb ? "move" : "create";
   const body = text.slice(prefix[0].length).trim().replace(/\s+/gu, " ");
