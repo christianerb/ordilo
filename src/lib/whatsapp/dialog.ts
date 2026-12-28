@@ -3,6 +3,7 @@ import { latestUpload, latestDescription } from "@/lib/agent/latest-upload";
 import { mentionsName } from "@/lib/agent/family-names";
 import { locationAnchor, reportedFact } from "@/lib/agent/household-location";
 import { localFamilyRead, routineContinuation } from "@/lib/agent/family-local";
+import { interruptedExchange } from "@/lib/agent/conversation";
 import { archiveEnabled, latestFamilyDocument, memberSearch, searchFamilyArchive } from "./selected-archive";
 import "server-only";
 import { z } from "zod";
@@ -429,15 +430,16 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     }
     const focus = profilesAllowed(job.binding, msg.to) && !job.research_parent && !msg.part
       ? context?.familyFocus : undefined;
-    // A thank-you may bridge a local profile lookup. Carry only the opaque
-    // reference, never its result, and never extend its original lifetime.
+    // Carry the profile reference and eligible masked user turns through
+    // thanks, without retaining profile answers or extending any timestamps.
     const lastRead = focus?.recent?.[0]?.at;
     const age = Date.parse(job.received_at) - (lastRead ?? NaN);
     if (chat && !msg.context && !msg.forwarded && !msg.afterFile && !msg.run &&
         !msg.fragmentCount && !sources.length && focus && age >= 0 && age < 30 * 60_000 &&
         focus.memory === profile?.contextRevision && socialTurn(msg.text) === "thanks") {
+      const exchange = interruptedExchange(context?.exchange ?? context?.interrupted, focus, job.received_at);
       return { private: true, text: socialReply("thanks", profile.preferences),
-        refs: { visible: [], more: false, filter: { match: null, from: null, through: null }, familyFocus: focus } };
+        refs: { visible: [], more: false, filter: { match: null, from: null, through: null }, familyFocus: focus, exchange } };
     }
     const quotedPlan = msg.context && !msg.forwarded && !msg.afterFile && !msg.run && !job.research_parent
       ? context?.planFocus : undefined;

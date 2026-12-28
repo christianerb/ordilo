@@ -623,6 +623,35 @@ it("keeps a casual plan across thanks and an unrelated exchange without an expli
   } finally { run.mockRestore(); }
 });
 
+it.each([5, 31])("keeps only eligible user turns across a birthday lookup and thanks (%i minutes old)", async minutes => {
+  enableConversationPilot();
+  vi.stubEnv("ORDILO_SEMANTIC_TURNS", "1");
+  vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", job.binding);
+  const revision = randomUUID();
+  const at = new Date(Date.parse(received) - minutes * 60_000).toISOString();
+  const familyFocus = { person: "romy", field: "birthday" as const, memory: revision, graph: "a".repeat(64),
+    recent: [{ key: "b".repeat(64), depth: 0, at: Date.parse(received) - 60_000 }] };
+  const question = "Wir fahren mit dem Zug, die Uhrzeit ist noch offen.";
+  const source = digest(config, "inbound", "birthday");
+  let sealed = storeContext(config, job.binding, source, auth, {
+    visible: [], more: false, filter: { match: null, from: null, through: null }, familyFocus,
+    exchange: { question, answer: "", received: at, revision, earlierOnly: true },
+  });
+  const base = rpc.getMockImplementation()!;
+  rpc.mockImplementation((name, args) => {
+    if (name === "wa_agent_context") return { data: { source, sealed } };
+    if (name === "wa_memory_read") return { data: { revision, context_revision: revision, sealed: null } };
+    return base(name, args);
+  });
+  for (const thanks of ["Danke dir!", "Vielen Dank"]) {
+    const reply = await text(thanks);
+    expect(reply?.refs?.familyFocus).toEqual(familyFocus);
+    if (minutes < 30) expect(reply?.refs?.exchange).toMatchObject({ question, received: at, earlierOnly: true, answer: "", revision });
+    else expect(reply?.refs?.exchange).toBeUndefined();
+    sealed = storeContext(config, job.binding, source, auth, reply!.refs!);
+  }
+});
+
 it("keeps the conversation window alive when background learning rotates revision without changing context_revision", async () => {
   enableConversationPilot();
   const loop = await import("@/lib/agent/loop");

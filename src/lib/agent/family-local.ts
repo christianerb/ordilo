@@ -75,17 +75,26 @@ export function routineContinuation(text: string, focus?: Focus) {
   return { kind: "family", field: "routine", person: focus.person, activity: focus.activity, day: focus.day } as const;
 }
 
+// Only combine a time question with a single statement about the ride
+// or the activity itself. Other clauses may be independent requests.
+function routineContext(clause: string) {
+  return /^(?:ich bringe|[\p{L}-]+ bringt) [\p{L}-]+ (?:zum|zur) [\p{L}-]+$/u.test(clause) ||
+    /^(?:ich hole|[\p{L}-]+ holt) [\p{L}-]+ nach (?:dem|der) [\p{L}-]+ ab$/u.test(clause) ||
+    /^[\p{L}-]+ wird nach (?:dem|der) [\p{L}-]+ abgeholt$/u.test(clause) ||
+    /^wie passen [\p{L}-]+ und [\p{L}-]+ zusammen$/u.test(clause);
+}
+
 // Resolve only a single, explicit recurring fact. A calendar search cannot
 // establish that a weekly activity is absent. Use the same scoped reader as
 // the normal profile handoff and never infer a person from a partial name.
 export function routineTimeRequest(text: string) {
   const q = key(text);
-  // Check the actual question separately from a preceding statement. A
-  // parent may mention pickup and then ask when the class starts, or vice versa.
-  const question = q.split(/[.!,]\s+/u).at(-1)!;
-  const start = /^(?:und )?(?:wann|um wie viel uhr|an welchem (?:wochen)?tag) (?:beginnt|startet|fängt|ist|hat) [\p{L} -]+\?$/u;
-  const recurring = /^(?:und )?wann geht (?:[\p{L}-]+ )+(?:immer|regelmäßig|los)\?$/u;
-  if ((!start.test(question) && !recurring.test(question)) || q.slice(0, -1).includes("?")) return;
+  const clauses = q.split(/[.!,]\s+/u);
+  const question = clauses.pop()!.replace(/^und /u, "");
+  if (clauses.length > 1 || (clauses.length && !routineContext(clauses[0]))) return;
+  const start = /^(?:wann|um wie viel uhr|an welchem (?:wochen)?tag) (?:beginnt|startet|fängt|ist|hat) (?:[\p{L}-]+ ){0,2}[\p{L}-]+(?: an)?\?$/u;
+  const recurring = /^wann geht (?:[\p{L}-]+ ){1,3}(?:immer|regelmäßig|los)\?$/u;
+  if ((!start.test(question) && !recurring.test(question)) || /\bund\b/u.test(question)) return;
   if (/\b(?:abholen|abholung|nach dem|nach der|holen|abgeholt|bringen|fahrt|fahrdienst|ende|fertig|vorbei|schluss|zurück|dauer|lange|zu ende)\b/u.test(question)) return;
   if (/\b(?:heute|morgen|gestern|diesmal|nächste\w*|diese\w* woche|termin|kalender|ausfall|ausfallen|verschoben|abgesagt|nicht|kein\w*|statt|oder|wo|erinnere|aufgabe|übersetze|english|englisch)\b|\d/iu.test(q)) return;
   const { activity, day } = familyFilters("routine", q);

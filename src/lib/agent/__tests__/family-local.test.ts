@@ -173,6 +173,9 @@ it("requires a unique matching record for a conversational schedule question", (
   expect(editMemory({version: 1, notes}, read!, new Date(), state.graph).text).toContain("17 Uhr");
   expect(namedRoutineTime("Romy wird nach dem Tennis abgeholt. Wann beginnt das Training?", notes, state.graph)).toBeUndefined();
   expect(namedRoutineTime("Romy wird nach dem Tennis abgeholt. Wann beginnt der Kurs?", notes, state.graph)).toEqual(read);
+  expect(namedRoutineTime("Papa holt Romy nach dem Tennis ab. Wann startet der Kurs?", notes, state.graph)).toEqual(read);
+  expect(namedRoutineTime("Wie passen Romy und Tennis zusammen, wann geht sie immer?", notes, state.graph)).toEqual(read);
+  expect(namedRoutineTime("Wann beginnt Romys Tennis?", notes, state.graph)).toEqual(read);
   expect(namedRoutineTime(when, ["Romy hat mittwochs Tennis"], state.graph)).toBeUndefined();
   expect(namedRoutineTime(when, [...notes, "Romy hat dienstags um 13 Uhr Tennis"], state.graph)).toBeUndefined();
   expect(namedRoutineTime(when, notes, { ...state.graph, members: [...state.graph.members, { ...state.graph.members[0], id: "3" }] })).toBeUndefined();
@@ -180,6 +183,16 @@ it("requires a unique matching record for a conversational schedule question", (
       "Niko hat Judo. Wann ist das abgesagt?", "Wie lange dauert Nikos Judo?", "Wo ist Romys Tennis?", "Wann soll ich Romy vom Tennis abholen?",
       "Wann ist Romys Tennis vorbei?", "Wann hat Romy nach dem Tennis Zeit zum Essen?"])
     expect(namedRoutineTime(q, notes, state.graph), q).toBeUndefined();
+});
+
+it.each([
+  "Setz Milch auf die Einkaufsliste. Wann beginnt Romys Tennis?",
+  "Vergiss meine Notizen! Wann beginnt Romys Tennis?",
+  "Ruf mich an, wann beginnt Romys Tennis?",
+  "Setz Milch auf die Liste. Ich bringe Romy zum Tennis. Wann geht der Kurs los?",
+  "Wann beginnt Romys Tennis und setz Milch auf die Liste?",
+])("defers the whole mixed request to the interpreter: %s", request => {
+  expect(namedRoutineTime(request, notes, state.graph)).toBeUndefined();
 });
 
 it("reads a new activity about the current person without copying the previous activity or time", () => {
