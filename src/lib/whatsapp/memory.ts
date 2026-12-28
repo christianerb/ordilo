@@ -20,6 +20,7 @@ import "server-only";
 import { birthdaysOnDay, routinesForDay, type BriefingBirthday, type BriefingPlan } from "@/lib/agent/briefing";
 import { learningFeatureEnabled } from "@/lib/agent/capabilities";
 import { publicProfile, remember } from "@/lib/agent/conversation";
+import { activeEpisodes } from "@/lib/agent/episodes";
 import { knownHamburg } from "@/lib/agent/school-holidays";
 import {
   compactMemory,
@@ -96,7 +97,8 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     return value.length > 3900 ? value.slice(0, 3850).trimEnd() + "\n… (gekürzt)" : value;
   }
   function sealFitting(value: Memory, now: Date) {
-    const candidates = [value, compactMemory(value, now, false), compactMemory(value, now, true)];
+    // Expired entries leave with any change, as the privacy page promises.
+    const candidates = [compactMemory(value, now, false), compactMemory(value, now, true), value];
     for (const candidate of candidates) {
       const cipher = seal(config, key, memorySchema.parse(candidate));
       if (cipher.length <= 8192) return cipher;
@@ -104,7 +106,8 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     return null;
   }
   function sealSplitFitting(value: Memory, now: Date): { personalCipher: string; familyCipher: string | null } | null {
-    const candidates = [value, compactMemory(value, now, false), compactMemory(value, now, true)];
+    // Expired entries leave with any change, as the privacy page promises.
+    const candidates = [compactMemory(value, now, false), compactMemory(value, now, true), value];
     for (const candidate of candidates) {
       const { personal, shared } = splitMemory(memorySchema.parse(candidate));
       const personalCipher = seal(config, key, personalMemorySchema.parse(personal));
@@ -356,7 +359,9 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       // Preserve any legacy unsplit record until a regular shared write migrates it.
       const prior=decodePersonalBlob(config,key,row.sealed);
       const value=prior && "notes" in prior ? {...prior,privateNotes:result.next.privateNotes,cases:result.next.cases} : splitMemory(result.next).personal;
-      const cipher=seal(config,key,value);
+      // Expired entries leave with any change, as the privacy page promises.
+      const kept = value.episodes ? { ...value, episodes: activeEpisodes(value.episodes, now) } : value;
+      const cipher=seal(config,key,kept);
       if (cipher.length>8192) return {private:true,text:"Dein privater Speicher ist voll. Bitte lösche zuerst eine private Notiz oder einen Vorgang."};
       const {data,error}=await client.rpc("wa_memory_save",{...lease,expected:revision,sealed_value:cipher,content,update_family:false});
       if (error || !data) throw Error("Private checkpoint failed");

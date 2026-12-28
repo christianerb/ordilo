@@ -537,5 +537,10 @@ describe("numbers in a private entry", () => {
     "Der Code ist A1B2C3D4E5F6G7H8I9.",
     "Der Code ist 48213.",
     "Die PIN 12.03.2027 ist neu.",
+    "Meine Nummer 151, 234, 567, 89.",
+    "Die Karte ist 4111, 1111, 1111, 1111.",
+    "Die Nummer 4111 | 1111 | 1111 | 1111.",
+    "Meine Nummer ۰۱۷۱ ۲۳۴ ۵۶۷۸.",
+    "Die Karte ist ４１１１ １１１１ １１１１ １１１１.",
   ])("refuses %s", (text) => expect(check(text)).toBe(false));
 });

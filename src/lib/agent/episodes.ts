@@ -66,7 +66,8 @@ export function activeEpisodes(history: Episode[] | undefined, now: Date) {
 
 // Stands in for a recognized date, time or amount, so the digits next to it stay visible.
 const KNOWN = "\ue000";
-const JOIN = String.raw`[\s\p{Cf}\p{Pd}()/.]*`;
+// Numbers pasted from address books use comma, semicolon or pipe too.
+const JOIN = String.raw`[\s\p{Cf}\p{Pd}(),;|·/.]*`;
 const HOUR = String.raw`(?:[01]?\d|2[0-3])`;
 const AMOUNT = String.raw`(?:[1-9]\d{0,2}(?:\.\d{3})+|[1-9]\d{0,3})(?:,\d{2})?`;
 const dayFirst = /(?<!\d|\d\.)(\d{1,2})([./-])\s?(\d{1,2})(?:\2\s?((?:19|20)\d{2}|\d{2})|\.(?:\s?((?:19|20)\d{2}))?)(?!\d|\.\d)/gu;
@@ -79,15 +80,16 @@ const clock = new RegExp(
 const amount = new RegExp(String.raw`(?<!\d|\d[.,])${AMOUNT}(?:\s?\p{Pd}\s?${AMOUNT})?(?=\s?(?:€|Euro\b))`, "giu");
 const numbers = new RegExp(
   [
-    String.raw`\d{5}`,
+    // Any decimal digit counts, not only the ASCII range.
+    String.raw`\p{Nd}{5}`,
     // A number written in groups, or a code without spaces.
-    String.raw`(?:\d${JOIN}){7}`,
-    String.raw`(?:\d[^\d\s]*){9}`,
+    String.raw`(?:\p{Nd}${JOIN}){7}`,
+    String.raw`(?:\p{Nd}[^\p{Nd}\s]*){9}`,
     // Words between the groups do not hide a number that starts like a phone number.
-    String.raw`(?:\+\d\d|(?<![\d.,:])0\d\d)(?:\D*\d){6}`,
+    String.raw`(?:\+\p{Nd}\p{Nd}|(?<![\p{Nd}.,:])0\p{Nd}\p{Nd})(?:\P{Nd}*\p{Nd}){6}`,
     // Groups that only look like a date because of where they were split.
-    String.raw`(?:\+\d|\(0\)|(?<![\d.,:])0[\s\p{Pd}]*\d[\s\p{Pd}]*\d)(?:${JOIN}\d)*${JOIN}${KNOWN}`,
-    String.raw`${KNOWN}${JOIN}(?!${HOUR}\.[0-5]\d(?!\.?\d))\d(?:${JOIN}\d){2,}(?!${JOIN}\d|\s*[\p{L}€%,${KNOWN}])`,
+    String.raw`(?:\+\p{Nd}|\(0\)|(?<![\p{Nd}.,:])0[\s\p{Pd}]*\p{Nd}[\s\p{Pd}]*\p{Nd})(?:${JOIN}\p{Nd})*${JOIN}${KNOWN}`,
+    String.raw`${KNOWN}${JOIN}(?!${HOUR}\.[0-5]\d(?!\.?\d))\p{Nd}(?:${JOIN}\p{Nd}){2,}(?!${JOIN}\p{Nd}|\s*[\p{L}€%,${KNOWN}])`,
   ].join("|"),
   "u",
 );
