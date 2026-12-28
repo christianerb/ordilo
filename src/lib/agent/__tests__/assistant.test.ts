@@ -536,6 +536,39 @@ it("can revise the ending of a long creative response after a social aside witho
   expect(reply?.text).toBe("La lampe s’éteint.");
 });
 
+it("keeps a reacted-to draft out of the tool handoff across midnight", async () => {
+  const base = { actor: "actor", profile, reads };
+  const original = "2026-12-31T22:59:40.000Z";
+  const text = "Écris une invitation pour demain.";
+  const draft = "Rendez-vous à la fontaine, à midi.";
+  vi.mocked(runLoop)
+    .mockResolvedValueOnce({ kind: "answer", text: draft, language: "fr" })
+    .mockResolvedValueOnce({ kind: "answer", text: "Qué bonito.", language: "es", reaction: true });
+  const first = await converse({ ...base, received: original, text });
+  const reaction = await converse({
+    ...base, previous: first?.refs?.exchange, received: "2026-12-31T22:59:55Z",
+    text: "Me gusta ese sitio.",
+  });
+  vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+    const tools = JSON.parse(input.message);
+    for (const context of [tools, input.conversation]) {
+      expect(context).toMatchObject({
+        previousAt: "2026-12-31 23:59:55 GMT+01:00",
+        currentAt: "2027-01-01 00:00:10 GMT+01:00",
+        previous: { question: "Me gusta ese sitio.", answer: "" },
+      });
+    }
+    expect(input.conversation?.earlier).toEqual([{ text, at: original, answer: draft }]);
+    expect(tools.earlier).toEqual([{ text, at: original }]);
+    expect(input.message).not.toContain(draft);
+    return { kind: "tasks" };
+  });
+  await converse({
+    ...base, previous: reaction?.refs?.exchange, received: "2026-12-31T23:00:10Z",
+    text: "¿Qué tareas tengo hoy?",
+  });
+});
+
 it("passes just the missing ride field and stance across turns with the right permissions",async()=>{
   const rideQuestion={missing:"when",leg:"collect",stance:"self_commit"} as const;
   const decision={kind:"ridePlan",input:{leg:"collect",person:null,event:null,day:"2027-10-12",
