@@ -10,6 +10,8 @@ import type { Inbound, Reply } from "./messages";
 
 type Args = Parameters<typeof memoryStore>;
 const stale: Reply = { private: true, personalLookup: true, text: "Diese Anfrage ist nicht mehr aktuell. Ich habe niemanden gefragt." };
+// An earlier tap may already have sent the request, so make no claim about it.
+const outdated: Reply = { ...stale, text: "Diese Auswahl gilt nicht mehr. Schreib „Familienanfragen“. Dann siehst du den aktuellen Stand." };
 const token = (config: Config, event: string, yes: boolean) =>
   "spoken-request:" + digest(config, "spoken-request", JSON.stringify([event, yes]));
 
@@ -46,23 +48,25 @@ export async function decideRequest(client: Args[0], config: Config, job: Args[2
   msg: Inbound): Promise<Reply | null> {
   if (msg.command !== "button" || !msg.context || !msg.button || msg.forwarded || msg.run || msg.part ||
       msg.afterFile || !auth.scopes.includes("tasks.propose") || !auth.scopes.includes("tasks.read") ||
-      !profilesAllowed(job.binding, msg.to)) return stale;
+      !profilesAllowed(job.binding, msg.to)) return outdated;
   const lease = { job: job.id, claim: job.lease };
   const [quoted, latest] = await Promise.all([
     client.rpc("wa_agent_context", { ...lease, reply_to: digest(config, "sent", msg.context) }),
     client.rpc("wa_agent_context", lease),
   ]);
-  if (quoted.error || latest.error || !quoted.data || quoted.data.source !== latest.data?.source) return stale;
+  if (quoted.error || latest.error || !quoted.data || quoted.data.source !== latest.data?.source) return outdated;
   const draft = readSpokenRequest(config, job.binding, auth, quoted.data);
-  if (!draft || Date.parse(draft.expires) <= Date.now()) return stale;
-  if (equals(msg.button, token(config, quoted.data.source, false))) return { ...stale, text: "Verworfen. Ich habe niemanden gefragt." };
-  if (!equals(msg.button, token(config, quoted.data.source, true))) return stale;
+  if (!draft || Date.parse(draft.expires) <= Date.now()) return outdated;
+  const cancel = equals(msg.button, token(config, quoted.data.source, false));
+  if (!cancel && !equals(msg.button, token(config, quoted.data.source, true))) return outdated;
+  // Sending changes the revision. Unchanged means this preview was never sent.
   const consent = await client.rpc("wa_memory_read", lease);
-  if (consent.error || !consent.data || consent.data.revision !== draft.memory) return stale;
+  if (consent.error || !consent.data || consent.data.revision !== draft.memory) return outdated;
+  if (cancel) return { ...stale, text: "Verworfen. Ich habe niemanden gefragt." };
   const family = await loadFamily(client, config, job.binding, msg.to, auth);
-  if (!family || family.revision !== draft.graph) return stale;
+  if (!family || family.revision !== draft.graph) return outdated;
   const target = resolveFamilyAssignee(draft.name, family.graph.members);
-  if (target.status !== "matched" || target.member.id !== draft.member || target.member.linked_user_id !== draft.actor) return stale;
+  if (target.status !== "matched" || target.member.id !== draft.member || target.member.linked_user_id !== draft.actor) return outdated;
   return memoryStore(client, config, job, auth).handle({ kind: "familyRequest", action: "ask", name: draft.name,
     text: draft.text }, msg.to, undefined, "", { graph: family.revision, memory: consent.data.revision });
 }

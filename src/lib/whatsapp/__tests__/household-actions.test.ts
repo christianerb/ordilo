@@ -320,28 +320,37 @@ it("checks a transcribed recipient and only queues the request after a signed ye
   expect(state.saves).toBe(0);
   expect(await decideRequest(db, config, job, auth, click)).toBeNull();
   expect(state.saves).toBe(1);
+  // Saving changed the revision. Neither button may now deny what was sent.
+  state.revision = randomUUID();
+  for (const button of preview.buttons!) {
+    const again = await decideRequest(db, config, job, auth, { ...click, button: button.id });
+    expect(again?.text).toContain("Familienanfragen");
+    expect(again?.text).not.toContain("niemanden");
+  }
+  expect(state.saves).toBe(1);
 });
 
 it("never sends a voice request on a forwarded, forged or stale confirmation", async () => {
   const { db, state } = fixture();
+  const outdated = /^(?!.*niemanden).*„Familienanfragen“/u;
   const preview = await previewRequest(db, config, job, auth, { command: "text", to: config.number, text: "Frag Ben" },
     "Ben", "ob er Mia abholt");
   expect(preview.text).toContain("Ben");
   expect(preview.text).toContain("ob er Mia abholt");
   state.sealed = storeContext(config, job.binding, job.event_key, auth, preview.refs!);
   const click = { command: "button" as const, to: config.number, text: "", context: "sent", button: preview.buttons![0].id };
-  expect((await decideRequest(db, config, job, auth, { ...click, forwarded: true }))?.text).toContain("niemanden");
-  expect((await decideRequest(db, config, job, auth, { ...click, button: click.button+"x" }))?.text).toContain("niemanden");
+  expect((await decideRequest(db, config, job, auth, { ...click, forwarded: true }))?.text).toMatch(outdated);
+  expect((await decideRequest(db, config, job, auth, { ...click, button: click.button+"x" }))?.text).toMatch(outdated);
   state.role = "Sohn";
-  expect((await decideRequest(db, config, job, auth, click))?.text).toContain("niemanden");
+  expect((await decideRequest(db, config, job, auth, click))?.text).toMatch(outdated);
   state.role = "Tochter";
   state.consent = false;
-  expect((await decideRequest(db, config, job, auth, click))?.text).toContain("niemanden");
+  expect((await decideRequest(db, config, job, auth, click))?.text).toMatch(outdated);
   state.consent = true;
-  expect((await decideRequest(db, config, job, auth, {...click,button:preview.buttons![1].id}))?.text).toContain("Verworfen");
+  expect((await decideRequest(db, config, job, auth, {...click,button:preview.buttons![1].id}))?.text).toBe("Verworfen. Ich habe niemanden gefragt.");
   expect(state.saves).toBe(0);
   state.source = randomUUID();
-  expect((await decideRequest(db, config, job, auth, click))?.text).toContain("niemanden");
+  expect((await decideRequest(db, config, job, auth, click))?.text).toMatch(outdated);
   expect(deliverWhatsAppMessage).not.toHaveBeenCalled();
 });
 
@@ -350,9 +359,13 @@ it("offers opt-in at pairing without overwriting a newer preference", async () =
   const offer = pairingChoice(config, job.binding, phone, "Verbinden");
   expect(offer.text).toContain("Ohne Zustimmung bleibt es aus");
   const click = { command: "button" as const, to: phone, text: "", context: "sent", button: offer.buttons![0].id };
-  const maybeSingle = vi.fn().mockResolvedValueOnce({ data: { binding: job.binding } }).mockResolvedValue({ data: null });
+  const current = { nudges_enabled: false };
+  let broken = "";
+  const maybeSingle = vi.fn().mockResolvedValueOnce({ data: { binding: job.binding } })
+    .mockImplementation(() => broken === "save" ? { error: {} } : { data: null });
   const upsert = vi.fn(() => ({ select: () => ({ maybeSingle }) }));
-  const db = { from: () => ({ upsert }), rpc: () => ({ data: {} }) } as unknown as Parameters<typeof answerChoice>[0];
+  const select = () => ({ eq: () => ({ maybeSingle: () => broken === "read" ? { error: {} } : { data: current } }) });
+  const db = { from: () => ({ upsert, select }), rpc: () => broken === "consent" ? { error: {} } : { data: {} } } as unknown as Parameters<typeof answerChoice>[0];
   await answerChoice(db, config, job, { ...click, forwarded: true });
   await answerChoice(db, config, { ...job, binding: randomUUID() }, click);
   expect(upsert).not.toHaveBeenCalled();
@@ -360,4 +373,11 @@ it("offers opt-in at pairing without overwriting a newer preference", async () =
   expect(upsert).toHaveBeenCalledWith(expect.objectContaining({ binding: job.binding, nudges_enabled: true }),
     { onConflict: "binding", ignoreDuplicates: true });
   expect((await answerChoice(db, config, job, click)).text).toContain("nicht mehr aktiv");
+  current.nudges_enabled = true;
+  expect((await answerChoice(db, config, job, click)).text).toContain("sind an");
+  expect((await answerChoice(db, config, job, { ...click, button: offer.buttons![1].id })).text).toContain("nicht mehr aktiv");
+  for (const fail of ["consent", "save", "read"]) {
+    broken = fail;
+    await expect(answerChoice(db, config, job, click)).rejects.toThrow();
+  }
 });
