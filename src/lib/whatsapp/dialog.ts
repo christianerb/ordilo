@@ -610,7 +610,11 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         if (answer?.calendarRevision) {
           if (!pending) return stale;
           const { reviseCalendar } = await import("./calendar-actions");
-          return reviseCalendar(client, config, job, auth.family, pending, answer.calendarRevision);
+          const { assignee } = answer.calendarRevision;
+          const resolved = assignee && pending.command.action === "create" ? await resolveAssignee(assignee) : null;
+          return reviseCalendar(client, config, job, auth.family, pending, {
+            ...answer.calendarRevision, responsible: resolved && resolved !== "ambiguous" ? resolved : undefined,
+          });
         }
         if (answer?.calendarOffer) {
           if (!calendarWrites(job.binding, msg.to, auth.scopes)) return stale;

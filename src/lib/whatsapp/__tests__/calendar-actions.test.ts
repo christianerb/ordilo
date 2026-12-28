@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
-import { calendarAction, parseGermanCalendarDate, proposeCalendarAction } from "../calendar-actions";
+import { calendarAction, parseGermanCalendarDate, pendingCalendar, proposeCalendarAction, reviseCalendar } from "../calendar-actions";
+import { calendarFollowUp } from "../calendar-followup";
 import { open, type Config } from "../config";
 
 const config: Config = {
@@ -257,4 +258,91 @@ it("recovers a committed revision on retry without applying a relative correctio
   expect(rpc.mock.calls.map(([, args]) => args.operation)).toEqual(["prepare", "followup", "revise", "resume"]);
   results.resume = "expired";
   expect((await calendarAction(client, config, retry, msg, family))?.buttons).toBeUndefined();
+});
+
+it.each([
+  ["lieber Freitag", "2027-04-12", "2026-12-28T10:00:00Z", "2027-04-16"],
+  ["lieber Montag", "2027-04-18", "2026-12-28T10:00:00Z", "2027-04-12"],
+  ["Sonntag passt besser", "2027-04-12", "2026-12-28T10:00:00Z", "2027-04-18"],
+  // Monday 28 December to Sunday 3 January is a single ISO week.
+  ["lieber Freitag", "2026-12-28", "2026-12-28T10:00:00Z", "2027-01-01"],
+  ["lieber Montag", "2027-01-03", "2026-12-21T10:00:00Z", "2026-12-28"],
+  // Never in the past, today included.
+  ["lieber Montag", "2026-12-18", "2026-12-16T12:00:00Z", "2026-12-21"],
+  ["lieber Mittwoch", "2026-12-18", "2026-12-16T12:00:00Z", "2026-12-16"],
+  ["lieber Mittwoch", "2026-12-18", "2026-12-16T23:30:00Z", "2026-12-23"],
+  ["lieber morgen", "2027-04-12", "2026-12-28T10:00:00Z", "2026-12-29"],
+])("resolves %s for a preview on %s received %s", (text, day, received, expected) => {
+  expect(calendarFollowUp(text, received)?.({ title: "Test", day, start: "15:00", end: "16:00" })).toEqual({ day: expected });
+});
+
+it("leaves ambiguous weekday wording to the conversation", () => {
+  for (const text of ["lieber nächsten Freitag", "doch diesen Freitag", "lieber kommenden Freitag"])
+    expect(calendarFollowUp(text, "2026-12-28T10:00:00Z")).toBeUndefined();
+});
+
+async function pendingPreview(start: string, end: string, move = false) {
+  const prior = { id: family, title: "Turnen", day: "2027-04-12", start: "09:00", end: "10:00" };
+  const results: Record<string, string> = { prepare: "prepared", revise: "prepared", lookup: JSON.stringify([prior]) };
+  const { client, getSavedCipher, rpc } = makeClient([], results);
+  await proposeCalendarAction(client, config, job, family, {
+    action: move ? "move" : "create", title: "Turnen", day: "2027-04-12", start, end, ...(move && { newDay: "2027-04-13" }),
+  });
+  results.followup = JSON.stringify({ source: job.event_key, cipher: getSavedCipher() });
+  const next = { ...job, id: 43, event_key: "b".repeat(64) };
+  const send = (text: string) => calendarAction(client, config, next, { command: "text", to: config.number, text }, family);
+  const pending = (await pendingCalendar(client, config, next, { command: "text", to: config.number, text: "" }))!;
+  return { client, next, pending, rpc, send };
+}
+
+it.each([
+  ["doch um 17 Uhr", "17:00 bis 18:00"],
+  ["um 14 Uhr", "14:00 bis 15:00"],
+  ["doch halb vier", "15:30 bis 16:30"],
+  ["erst um 15:30", "15:30 bis 16:00"],
+  ["ab 14 Uhr", "14:00 bis 16:00"],
+  ["doch erst um 17 Uhr", "17:00 bis 18:00"],
+])("keeps the duration for %s unless only the beginning moves", async (text, expected) => {
+  const { send } = await pendingPreview("15:00", "16:00");
+  expect((await send(text))?.text).toContain("am 12.04.2027 von " + expected + " Uhr");
+});
+
+it("asks for the times when a shifted end would pass midnight", async () => {
+  const { send, rpc } = await pendingPreview("15:00", "17:00");
+  for (const text of ["um 22 Uhr", "um 23 Uhr"]) {
+    const reply = await send(text);
+    expect(reply?.text).toContain("Welche Uhrzeiten");
+    expect(reply?.buttons).toBeUndefined();
+  }
+  expect(rpc.mock.calls.some(([, args]) => args.operation === "revise")).toBe(false);
+});
+
+it("applies the duration rule to model corrections and restricts a move to day and time", async () => {
+  const empty = { title: null, day: null, start: null, end: null };
+  const create = await pendingPreview("15:00", "16:30");
+  const revise = ({ client, next, pending }: typeof create, patch: object) =>
+    reviseCalendar(client, config, next, family, pending, { ...empty, ...patch });
+  expect((await revise(create, { start: "17:00" })).text).toContain("von 17:00 bis 18:30 Uhr");
+  expect((await revise(create, { start: "16:00", end: "16:30" })).text).toContain("von 16:00 bis 16:30 Uhr");
+  expect((await revise(create, { repeat: "monthly" })).text).toContain("von 15:00 bis 16:30 Uhr, monatlich eintragen?");
+  const move = await pendingPreview("15:00", "16:30", true);
+  expect((await revise(move, { start: "17:00", repeat: "none" })).text).toContain("auf den 13.04.2027 von 17:00 bis 18:30 Uhr verschieben");
+  for (const patch of [{ repeat: "weekly" }, { assignee: "Max" }]) {
+    const reply = await revise(move, patch);
+    expect(reply.text).toBe("Beim Verschieben kann ich nur Datum und Uhrzeit ändern.");
+    expect(reply.buttons).toBeUndefined();
+  }
+});
+
+it("confirms exactly the corrected rhythm and responsible person", async () => {
+  const { client, next, pending, rpc } = await pendingPreview("15:00", "16:00");
+  const reply = await reviseCalendar(client, config, next, family, pending, {
+    repeat: "biweekly", assignee: "Max", responsible: { id: family, name: "Max" },
+  });
+  expect(reply.text).toContain("alle zwei Wochen (zuständig: Max) eintragen?");
+  const cipher = rpc.mock.calls.at(-1)![1].cipher;
+  rpc.mockImplementation(async (_, args) => ({ data: args.operation === "read" ? cipher : "created", error: null }));
+  await calendarAction(client, config, { ...next, id: 44 }, { command: "button", to: config.number, text: "",
+    button: reply.buttons![0].id, context: "sent" }, family);
+  expect(rpc.mock.calls.at(-1)![1]).toMatchObject({ operation: "apply", command: { repeat: "biweekly", responsibleMemberId: family } });
 });

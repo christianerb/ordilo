@@ -43,9 +43,10 @@ export const calendarProposal = z.strictObject({
   repeat: z.enum(["none", "weekly", "biweekly", "monthly", "yearly"]).nullable(),
   assignee: z.string().trim().min(1).max(80).nullable().optional(),
 });
-const calendarRevision = calendarProposal.pick({ title: true, day: true, start: true, end: true })
-  .extend({ title: calendarProposal.shape.title.nullable(), day: z.iso.date().nullable() })
-  .refine(patch => Object.values(patch).some(value => value !== null));
+const calendarRevision = calendarProposal.pick({ title: true, day: true, start: true, end: true, assignee: true })
+  .extend({ title: calendarProposal.shape.title.nullable(), day: z.iso.date().nullable(),
+    repeat: calendarProposal.shape.repeat.optional() })
+  .refine(patch => Object.values(patch).some(value => value != null));
 
 export type CalendarProposal = z.infer<typeof calendarProposal>;
 export const proactiveSetting = z.strictObject({
@@ -208,7 +209,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
         inputSchema: handoff,
       }) } : {}),
       ...(input.allowCalendarRevision && input.allowCalendarProposal && !input.researchOnly ? { calendarRevision: tool({
-        description: "First step only. Revise the pending calendar preview only for an explicit correction in current. Set all unchanged fields to null. Never confirm, change the target or create another event. For move only change destination day or times.",
+        description: "First step only. Revise the pending calendar preview only for an explicit correction in current. Set all unchanged fields to null. Never confirm, change the target or create another event. A new start alone keeps the duration. If only the beginning changes and the end stays, also set end to its current value. Set repeat to none to make a series a single event. Put a newly named responsible family member in assignee, copied from current. For move only change destination day or times.",
         inputSchema: calendarRevision,
       }) } : {}),
       ...(input.allowCalendarProposal && !input.researchOnly ? { calendarProposal: tool({

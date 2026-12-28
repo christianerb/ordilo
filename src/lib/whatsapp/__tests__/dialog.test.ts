@@ -975,6 +975,53 @@ it("continues an encrypted calendar preview across a natural language title chan
   } finally { run.mockRestore(); }
 });
 
+it("writes a corrected rhythm and responsible person into the pending preview and never guesses a name", async () => {
+  enableConversationPilot();
+  const loop = await import("@/lib/agent/loop");
+  const family = await import("../family");
+  const { open } = await import("../config");
+  const ids = [randomUUID(), randomUUID(), randomUUID()];
+  const members = ["Tom Beispiel", "Lea Beispiel", "Lea Muster"].map((name, i) => ({ id: ids[i], name, role: "parent" as const }));
+  const loaded = vi.spyOn(family, "loadFamily").mockResolvedValue({ graph: { members, relations: [] }, revision: "a".repeat(64) } as never);
+  const run = vi.spyOn(loop, "runLoop").mockResolvedValueOnce({
+    kind: "calendarProposal", proposal: { action: "create", title: "Schwimmen", day: "2027-04-12",
+      start: "15:00", end: "16:00", repeat: null, newDay: null },
+  });
+  const rpcImpl = rpc.getMockImplementation()!;
+  let cipher = "", source = job.event_key;
+  let sealed: string | undefined;
+  rpc.mockImplementation((name, args) => {
+    if (name === "wa_agent_context" && sealed) return { data: { source, sealed } };
+    if (name !== "wa_calendar") return rpcImpl(name, args);
+    if (args.operation === "followup") return { data: JSON.stringify({ source, cipher }) };
+    cipher = args.cipher;
+    return { data: "prepared" };
+  });
+  const revise = (patch: object, id: number) => {
+    run.mockResolvedValueOnce({ kind: "calendarRevision", patch: { title: null, day: null, start: null, end: null, ...patch } });
+    return dialog(client, config, { ...job, id, event_key: digest(config, "inbound", "next" + id) }, auth,
+      { command: "text", to: config.number, text: "Doch jede Woche, das macht jemand anderes" });
+  };
+  try {
+    sealed = storeContext(config, job.binding, source, auth, (await text("Schwimmen am 12.4. um 15 Uhr"))!.refs!);
+    for (const name of ["Lea", "Oma"]) {
+      const question = await revise({ assignee: name }, 2);
+      expect(question?.text).toContain("Wen genau meinst du?");
+      expect(question?.buttons).toBeUndefined();
+    }
+    const result = await revise({ repeat: "weekly", assignee: "Tom" }, 3);
+    expect(result?.text).toContain("am 12.04.2027 von 15:00 bis 16:00 Uhr, wöchentlich (zuständig: Tom Beispiel) eintragen?");
+    source = digest(config, "inbound", "next3");
+    expect(open(config, "calendar:" + source, cipher)).toMatchObject({ repeat: "weekly", responsibleMemberId: ids[0] });
+    sealed = storeContext(config, job.binding, source, auth, result!.refs!);
+    await revise({ title: "Schwimmkurs" }, 4);
+    const message = run.mock.calls.at(-1)![1].message;
+    expect(JSON.parse(message).calendarDraft).toMatchObject({ repeat: "weekly", hasAssignee: true });
+    expect(message).not.toMatch(/Tom|Beispiel/);
+    expect(message).not.toContain(ids[0]);
+  } finally { run.mockRestore(); loaded.mockRestore(); }
+});
+
 it("carries a freely phrased offer across languages without a write or an invented task",async()=>{
   enableConversationPilot();
   const loop=await import("@/lib/agent/loop");
