@@ -172,10 +172,19 @@ async function previewCalendar(
 
 // Keep IDs, the old event snapshot and the signed button reference server-side.
 export async function pendingCalendar(
-  client: ReturnType<typeof createClient>, config: Config, job: Job, msg: Inbound, source?: string,
+  client: ReturnType<typeof createClient>, config: Config, job: Job & { binding?: string }, msg: Inbound, source?: string, carried = false,
 ): Promise<Pending | undefined> {
   if (msg.command !== "text" || msg.part || msg.afterFile || msg.forwarded || msg.run) return;
-  const reply_to = msg.context ? digest(config, "sent", msg.context) : undefined;
+  let reply_to = msg.context ? digest(config, "sent", msg.context) : undefined;
+  // The latest reply was a pause, so point at the preview before it. The
+  // follow-up below still checks chat, grants and age for that message.
+  if (carried && !reply_to && job.binding) {
+    const sent = await client.from("wa_jobs").select("event_key,sent_digest").eq("binding", job.binding)
+      .eq("phase", "sent").not("calendar_cipher", "is", null).order("id", { ascending: false }).limit(1).maybeSingle();
+    if (!sent.data?.sent_digest) return;
+    source = sent.data.event_key;
+    reply_to = sent.data.sent_digest;
+  }
   const value = await calendarRpc(client, job, "followup", { source_key: source, reply_to });
   if (!value) return;
   const saved = z.object({ source: z.string(), cipher: z.string() }).parse(JSON.parse(value));
