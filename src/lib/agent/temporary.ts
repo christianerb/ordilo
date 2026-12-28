@@ -8,7 +8,7 @@ import { masked } from "./conversation";
 // decide retention from meaning. Nothing here may relax the check: a match
 // only ever withholds context, it never grants access to anything.
 export function onceWish(input: string) {
-  return /(?:^|[\s,.:;!?–-])(?:(?:bitte\s+)?(?:nicht (?:merken|speichern|aufschreiben)|ohne gedächtnis)|(?:merk(?:e)?|behalte)\s+(?:dir|das|dies(?:e nachricht)?)[\sA-Za-zÄÖÜäöü]*?\s+nicht|verg(?:iss|ess)e?\s+(?:das|dies(?:e nachricht)?)(?![^.!?]{0,40}\bnicht\b)|nichts davon merken|(?:speicher|schreib)(?:e|st)?\s+(?:das|dies(?:e nachricht)?)[^.,;:!?]*?\bnicht\b|(?:please\s+)?don'?t\s+(?:remember|save|store)(?:\s+(?:this|it))?|no\s+(?:me\s+)?lo?\s+(?:recuerdes|memorices)|non\s+(?:ricordarlo|memorizzarlo))(?=$|[\s,.:;!?–-])/iu.test(input);
+  return /(?:^|[\s,.:;!?–-])(?:(?:bitte\s+)?(?:nicht (?:merken|speichern|aufschreiben)|ohne gedächtnis)|(?:merk(?:e)?|behalte)\s+(?:dir|das|dies(?:e nachricht)?)[\sA-Za-zÄÖÜäöü]*?\s+nicht|verg(?:iss|ess)e?\s+(?:das|dies(?:e nachricht)?)(?![^.!?]{0,40}\bnicht\b)|nichts davon merken|(?:speicher|schreib)(?:e|st)?\s+(?:das|dies(?:e nachricht)?)[^.,;:!?]*?\bnicht\b|(?:please\s+)?don'?t\s+(?:remember|save|store)(?:\s+(?:this|it))?|no\s+(?:me\s+)?(?:lo\s+)?(?:recuerdes|memorices)|non\s+(?:ricordarlo|memorizzarlo))(?=$|[\s,.:;!?–-])/iu.test(input);
 }
 
 // Never replay a one-off message through the regular agent, even on provider failure.

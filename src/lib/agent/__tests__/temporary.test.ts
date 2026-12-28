@@ -21,6 +21,7 @@ it("recognizes a wish not to remember in common wordings", () => {
     "Vergiss das.", "Vergiss das bitte!", "vergesse das",
     "nichts davon merken", "Speichere das nicht", "Schreib das nicht auf",
     "Bitte nicht merken", "please don't remember this", "no me lo recuerdes",
+    "no me recuerdes esto", "no recuerdes esto", "no memorices esto",
   ])
     expect(onceWish(text)).toBe(true);
   // Over-matching only withholds context, so keep the known gap out of scope.
