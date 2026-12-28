@@ -77,6 +77,7 @@ const partner = {
 const ride = {
   held:"Ich konnte die Fahrt nicht sicher zuordnen. Ich habe nichts geändert.",
   who:"Für wen ist die Fahrt?", when:"An welchem Tag?", which:"Zu welchem Termin?",
+  none:"An dem Tag finde ich dafür keinen passenden Termin.",
   collect:"Abholen",bring:"Hinbringen",open:"Noch offen",self:"Du",
   confirm:"Soll ich das für euch eintragen?", volunteer:"Ich übernehme",release:"Fahrt abgeben",
   cancel:"Verwerfen", cancelled:"Ich habe nichts geändert.", saved:"Gespeichert.",
