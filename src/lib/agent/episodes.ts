@@ -74,8 +74,9 @@ const dayFirst = /(?<!\d|\d\.)(\d{1,2})([./-])\s?(\d{1,2})(?:\2\s?((?:19|20)\d{2
 const yearFirst = /(?<!\d|\d\.)((?:19|20)\d{2})-(\d{2})-(\d{2})(?!\d|\.\d)/gu;
 const yearSpan = /(?<!\d|\d\.)((?:19|20)\d{2})\s?[/\p{Pd}]\s?((?:19|20)\d{2})(?!\d|\.\d)/gu;
 // Comma lists of plausible years or of amounts read naturally in a sentence.
-const yearList = /(?<!\d|\d\.)((?:19|20)\d{2})(?:\s?,\s?(?:19|20)\d{2}(?!\d)){1,4}(?!\d|\.\d)/gu;
-const amountList = new RegExp(`(?:${AMOUNT}\\s?,\\s?)+${AMOUNT}(?=\\s?(?:€|Euro\\b))`, "gu");
+// A list that starts right after another digit group is a number, not a list.
+const yearList = new RegExp(`(?<!\\d|\\d\\.|\\p{Nd}${JOIN})((?:19|20)\\d{2})(?:\\s?,\\s?(?:19|20)\\d{2}(?!\\d)){1,4}(?!\\d|\\.\\d)`, "gu");
+const amountList = new RegExp(`(?<!\\p{Nd})(?:${AMOUNT}\\s?,\\s?)+${AMOUNT}(?=\\s?(?:€|Euro\\b))`, "gu");
 const clock = new RegExp(
   String.raw`(?<!\d|\d[.:])${HOUR}(?::[0-5]\d(?::[0-5]\d)?(?!\d|[.:]\d)|\.[0-5]\d(?=(?:\s?\p{Pd}\s?${HOUR}(?:\.[0-5]\d)?)?\s?Uhr\b))`,
   "giu",

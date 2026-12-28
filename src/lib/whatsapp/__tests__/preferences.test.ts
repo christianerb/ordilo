@@ -544,5 +544,7 @@ describe("numbers in a private entry", () => {
     "Die Nummer 4111 | 1111 | 1111 | 1111.",
     "Meine Nummer ۰۱۷۱ ۲۳۴ ۵۶۷۸.",
     "Die Karte ist ４１１１ １１１１ １１１１ １１１１.",
+    "49, 176, 1998, 2001",
+    "151, 234, 1988, 2001, 55",
   ])("refuses %s", (text) => expect(check(text)).toBe(false));
 });
