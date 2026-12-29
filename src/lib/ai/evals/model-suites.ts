@@ -41,6 +41,11 @@ export const suites: Record<string, Suite> = {
     env: { ORDILO_CHARACTER_MODEL: "1" },
     files: [...persona, ...agent("turn")],
   },
+  behavior: {
+    tests: tests("behavior"),
+    env: { ORDILO_BEHAVIOR_LIVE: "1" },
+    files: agent("turn voice"),
+  },
   retention: {
     tests: tests("turn-retention-model"),
     env: { ORDILO_RETENTION_MODEL: "1" },
@@ -65,9 +70,10 @@ export const suites: Record<string, Suite> = {
     tests: ["src/lib/ai/__tests__/prompts-model.test.ts"],
     env: { ORDILO_PROMPT_MODEL: "1" },
     files: [
-      ...agent("capture temporary document-answer card-copy plan observe-household"),
+      ...agent("capture temporary document-answer card-copy plan observe-household overview"),
       "src/lib/whatsapp/fragments.ts",
       "src/lib/whatsapp/intent.ts",
+      "src/lib/whatsapp/voice-repair.ts",
       "src/lib/week/extract.ts",
       "src/lib/family-memory/semantic.ts",
       "src/lib/ai/inbound-email-insights.ts",

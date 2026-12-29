@@ -1,15 +1,18 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { capturePreview } from "@/lib/agent/capture";
 import { cardCopy } from "@/lib/agent/card-copy";
 import { answerFromFile } from "@/lib/agent/document-answer";
 import { observeHouseholdNote } from "@/lib/agent/observe-household";
+import { planOverview } from "@/lib/agent/overview";
 import { ordinaryReminder, planTurn } from "@/lib/agent/plan";
 import { temporaryAnswer } from "@/lib/agent/temporary";
 import { searchTerms } from "@/lib/family-memory/semantic";
 import { extractDraft } from "@/lib/week/extract";
 import { understandSequence } from "@/lib/whatsapp/fragments";
 import { understand } from "@/lib/whatsapp/intent";
+import { repairVoice, retryVoice } from "@/lib/whatsapp/voice-repair";
 import { runExtraction } from "../extraction";
 import { extractEmailSuggestions } from "../inbound-email-insights";
 import { expandQuery } from "../query-expansion";
@@ -44,6 +47,24 @@ live("answers with the real model", () => {
     expect(await answerFromFile(actor, "When does it close on Fridays?", choices)).toContain("15 Uhr");
     expect(await answerFromFile(actor, "Wer leitet die Kita?", choices)).toContain("keine eindeutige Antwort");
   }, 40_000);
+
+  it("sums up several sources instead of falling back to the plain list", async () => {
+    const read = (data: unknown) => ({ description: "", input: z.object({}).loose(), read: async () => data });
+    const { text } = await planOverview(actor, { current: "How full is my week and how long is the shopping list?" }, "en",
+      { sources: ["busyDays", "shoppingOverview"], from: "2027-03-01", through: "2027-03-07" },
+      { busyDays: read({ occupied: ["2027-03-02", "2027-03-04"] }), shoppingOverview: read({ openItems: 4 }) },
+      AbortSignal.timeout(20_000));
+    expect(text).toMatch(/\b(?:4|four)\b/iu);
+    expect(text).not.toContain(" · ");
+  }, 40_000);
+
+  it("asks about the unclear part of a voice note without promising anything", async () => {
+    const unavailable = vi.fn();
+    const reply = await repairVoice(actor, "Please remind me on […] to call the dentist.", unavailable);
+    expect(unavailable).not.toHaveBeenCalled();
+    expect(reply).not.toBe(retryVoice);
+    expect(reply).not.toMatch(/reminder (?:is )?set|I(?:'ll| will) remind/iu);
+  }, 20_000);
 
   it.each(["en", "tr"])("translates the buttons to %s", async (language) => {
     const { locale, labels } = await cardCopy("timeline", language, actor);
