@@ -45,3 +45,11 @@ it("avoids a false morning collision and preserves a foreign title in the real a
   expect(check("15:30")).toContain(title);
   expect(retimeTitle(title, "16 Uhr")).toBeUndefined();
 });
+
+it("preserves a location after a clock without reinterpreting a real meridiem", () => {
+  expect(retimeTitle("Hanna um 15:30 am Bahnhof abholen", "16 Uhr")).toBe("Hanna um 16 Uhr am Bahnhof abholen");
+  expect(retimeTitle("Meet at 3:30 AM tomorrow", "16 Uhr")).toBeUndefined();
+  expect(retimeTitle("Meet at 3:30 pm tomorrow", "16 Uhr")).toBeUndefined();
+});
+it.each(["Training 3 to 5 pm", "Training 3 pm to 5", "Essai 14 à 15:30", "１４時から１５：３０"])(
+  "does not use a single endpoint in a word-separated span · %s", title => expect(singleClockTime(title)).toBeUndefined());

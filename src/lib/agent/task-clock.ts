@@ -15,8 +15,15 @@ function normalizeDigits(value: string) {
 }
 
 const hint = /(?<![\p{N}:])(\d{1,2})(?::(\d{2}))?(?:\s*(Uhr|[ap]\.?m\.?)(?!\p{L}))?(?![\p{N}:])/giu;
-const rangeBefore = /\d\s*[–—−~\/-]\s*$/u;
-const rangeAfter = /^\s*[–—−~\/+\-]\s*\d/u;
+// Either side of a shared clock unit may be a bare hour. Treat a short
+// word between two numbers as an ambiguous range in any language.
+const rangeBefore = /\d\s*(?:[–—−~\/-]|\p{L}{1,10})\s*$/u;
+const rangeAfter = /^\s*(?:[–—−~\/+\-]|\p{L}{1,10})\s*\d/u;
+
+function clockMarker(suffix: string | undefined, tail: string) {
+  // A lower-case "am" introducing a word may be a preposition.
+  return suffix === "am" && /^\s+\p{L}/u.test(tail) ? undefined : suffix?.toLowerCase();
+}
 
 export function singleClockTime(title: string) {
   const clean = normalizeDigits(title);
@@ -24,8 +31,7 @@ export function singleClockTime(title: string) {
   for (const match of clean.matchAll(hint)) {
     const [full, h, m, suffix] = match;
     const tail = clean.slice(match.index! + full.length);
-    // A lower-case "am" introducing a word may be a preposition.
-    const marker = suffix === "am" && /^\s+\p{L}/u.test(tail) ? undefined : suffix?.toLowerCase();
+    const marker = clockMarker(suffix, tail);
     if (!m && !marker) continue;
     if (found || Number(m) > 59 || rangeBefore.test(clean.slice(0, match.index)) || rangeAfter.test(tail) ||
         /^\s*(?:Z\b|(?:UTC|GMT|CET|CEST)\b)/iu.test(tail)) return;
@@ -53,7 +59,11 @@ export function clockCorrection(text: string) {
 
 export function retimeTitle(title: string, value: string) {
   // The legacy replacement only handles the original 24-hour notation.
-  if (normalizeDigits(title) !== title || /\d\s*[ap]\.?m\.?\b/iu.test(title)) return;
+  if (normalizeDigits(title) !== title) return;
+  for (const match of title.matchAll(hint)) {
+    const marker = clockMarker(match[3], title.slice(match.index! + match[0].length));
+    if (marker && marker !== "uhr") return;
+  }
   const hits = [...title.matchAll(time)];
   if (hits.length > 1) return;
   const rest = title.replace(time, "");
