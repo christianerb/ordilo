@@ -26,6 +26,10 @@ export type DaySlots = {
   hasAllDay: boolean;
   busyIntervals: { start: string; end: string }[];
   routineTimes: string[];
+  routinesUnavailable?: boolean;
+  familyRevision?: string;
+  familyMemoryRevision?: string;
+  contextRevision?: string | null;
 };
 export type DocumentSearchHit = {
   title: string;
@@ -175,6 +179,8 @@ export async function converse(input: Input) {
         tasks.search({ from: day, through: day, match: null }),
       ]);
       trace.calendar();
+      if (slots.contextRevision !== undefined && slots.contextRevision !== windowRevision) inconsistent = true;
+      if (slots.familyRevision) bindFamily({ familyRevision: slots.familyRevision, familyMemoryRevision: slots.familyMemoryRevision });
       queriedDays.add(day);
       if (++calendarCalls === 2 && range && day >= range.from && day <= range.through) focusDay = day;
       const taskTimes = dayTasks
@@ -185,6 +191,7 @@ export async function converse(input: Input) {
         hasAllDay: slots.hasAllDay,
         busyIntervals: slots.busyIntervals,
         routineTimes: slots.routineTimes,
+        ...(slots.routinesUnavailable && { routinesUnavailable: true }),
         taskTimes,
         openTaskCount: dayTasks ? dayTasks.visible.length : null,
         incomplete: dayTasks ? dayTasks.more : true,
@@ -341,6 +348,8 @@ export async function converse(input: Input) {
       canSetStyle: !!input.allowStyle,
       profileTopic: hasSubject ? input.profileTopic : undefined,
       sharedNotes: !!reads.familyContext,
+      canPlanDay: aggregate && !!daySlots,
+      ...(preferences.short && { compact: true }),
       canCompare: aggregate && !!(reads.busyDays || reads.shoppingOverview || reads.requestCounts),
       rideQuestion, previousLookup, hasPrivateContext: !!(previousLookup || rideQuestion || hasSubject || previousCalendarDay || input.previousPlan || input.previousList ||
         input.previousMealDay || input.birthdayTopic || input.briefingTopic || input.listedTasks != null ||
