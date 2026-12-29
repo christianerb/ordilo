@@ -775,7 +775,7 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")(
         scripted,
         async ({ send, check }) => {
           await send(booking, propose());
-          await send("ja", ask("Bitte tippe auf den Button."));
+          await send("ja", { ...ask("Bitte tippe auf den Button."), related:true });
           await check();
         },
       );
@@ -829,7 +829,7 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")(
         scripted,
         async ({ send, tap, check }) => {
           const [old] = await send(basic);
-          await send("ja", ask("Bitte tippe auf den Button."));
+          await send("ja", { ...ask("Bitte tippe auf den Button."), related:true });
           const [newCard] = await send("11.01", reschedule({ day: laterDay }));
           await check();
           await tap(old);
