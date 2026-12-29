@@ -84,6 +84,7 @@ vi.mock("@/lib/analytics/api-usage", () => ({
         const answer = {
           language: "de",
           action: reply ? { mode, reply } : { mode },
+          ...(payload.text.format.schema?.properties?.profileForm ? { profileForm: "normal" } : {}),
           stance: mode === "lookup" ? "question" : mode === "talk" ? "statement" : "request",
           certainty: "clear",
           retention: "conversation",

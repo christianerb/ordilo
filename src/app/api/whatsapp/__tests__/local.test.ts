@@ -107,8 +107,9 @@ vi.mock("@/lib/analytics/api-usage", () => ({
         retention:"conversation",reply:conversationalStep==="offer"?"Soll ich dir eine Sache von der Liste für heute raussuchen?":null};
       const {mode,reply,...common}=answer;
       const action=reply==null?{mode}:{mode,reply};
+      const presentation = request.text.format.schema?.properties?.profileForm ? {profileForm:"normal"} : {};
       return Response.json({object:"response",status:"completed",output:[{type:"message",
-        content:[{type:"output_text",text:JSON.stringify({...common,action})}]}]});
+        content:[{type:"output_text",text:JSON.stringify({...common,...presentation,action})}]}]});
     }
     if (request.text?.format?.name === "plan_observation" && /Pilze|Schwimmkarten/.test(request.input)) {
       const answer={intent:"ignore",speaker:false,subject:"",topic:"",anchor:null,evidence:"",previous:null};

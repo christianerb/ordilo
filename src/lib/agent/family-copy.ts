@@ -1,4 +1,5 @@
 import { activityLabels } from "./family-activities";
+import { localRoutine, localSchool } from "./family-dialogue";
 import { key } from "./family-graph";
 import { cardCopy, fillCopy } from "./card-copy";
 import type { ProfileForm } from "./turn";
@@ -69,8 +70,8 @@ export async function familyCopy(text: string, focus: Focus, actor?: string, for
   }
   const birthday = focus.field === "birthday" && /^(.+) hat am (\d\d)\.(\d\d)\.(\d{4}) Geburtstag\.$/u.exec(text);
   const age = focus.field === "age" && /^(.+) ist (\d+) Jahre? alt\.$/u.exec(text);
-  const school = focus.field === "school" && /^(.+) besucht (?:die |das |den )?([^.!?]+)\.$/u.exec(text);
-  const routine = focus.field === "routine" && /^(.+) hat (\p{L}+) um (\d{1,2})(?::(\d\d))? Uhr ([\p{L} -]+)\.$/u.exec(text);
+  const school = localSchool(text, focus);
+  const routine = localRoutine(text, focus);
   const match = birthday || age || school || routine;
   if (!match || key(match[1]) !== focus.person) return text;
   const catalog = await copy(language, actor).catch(() => undefined);
