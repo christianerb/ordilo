@@ -455,11 +455,11 @@ Wenn die letzte Ferienauskunft in den Kalender soll, nutze direkt holidayProposa
     return { private: true, text: "Aus dem Schulnamen kann ich die Lehrkraft nicht bestimmen." };
   if (decision.kind === "familyFollowUp") {
     if (!input.allowFamilyFollowUp || !input.allowFamily || input.researchOnly) throw Error("Unexpected family reference");
-    return { familyFollowUp: decision.field, familyLanguage: decision.language };
+    return { familyFollowUp: decision.field, familyLanguage: decision.language, profileForm: decision.profileForm };
   }
   if (decision.kind === "familyPath") {
     if (!(input.allowFamily && !input.researchOnly)) throw Error("Unexpected family query");
-    return { familyPath: decision.query, familyLanguage: decision.language };
+    return { familyPath: decision.query, familyLanguage: decision.language, profileForm: decision.profileForm };
   }
   if (decision.kind === "familyDocument") {
     if (!(input.allowFamily && input.allowFamilyDocuments && !input.researchOnly)) throw Error("Unexpected family query");
@@ -471,11 +471,11 @@ Wenn die letzte Ferienauskunft in den Kalender soll, nutze direkt holidayProposa
   }
   if (decision.kind === "familyReference") {
     if (!(input.allowFamily && !input.researchOnly)) throw Error("Unexpected family query");
-    return { familyReference: decision.query, familyLanguage: decision.language };
+    return { familyReference: decision.query, familyLanguage: decision.language, profileForm: decision.profileForm };
   }
   if (decision.kind === "family") {
     if (!input.allowFamily || input.researchOnly) throw Error("Unexpected family read");
-    return { familyIntent: decision.intent, familyLanguage: decision.language };
+    return { familyIntent: decision.intent, familyLanguage: decision.language, profileForm: decision.profileForm };
   }
   if(decision.kind==="ridePlan") {
     if(!allowRide) throw Error("Unexpected ride");

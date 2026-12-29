@@ -117,6 +117,9 @@ const task = {
 const family = {
   ...activityLabels,
   birth: "{name} wurde am {date} geboren.",
+  limited: "Ob das noch stimmt, kann ich hier nicht unabhängig prüfen.",
+  missingSchool: "Welche Schule {name} besucht, weiß ich nicht.",
+  missingDaycare: "Welche Kita {name} besucht, weiß ich nicht.",
   school: "{name} besucht {school}.",
   oneYear: "{name} ist {age} Jahr alt.",
   years: "{name} ist {age} Jahre alt.",
