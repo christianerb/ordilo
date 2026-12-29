@@ -849,14 +849,15 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           return handleProactiveCommand(client, config, job.binding, msg.to, job.received_at, answer.proactiveCommand);
         }
         if (answer?.reminderStatus) return {
-          ...await pendingReminders(client, job.binding, job.received_at),
+          ...await pendingReminders(client, job.binding, job.received_at, answer.cardLanguage, auth.actor),
           memoryRevision: currentProfile.personalRevision ?? undefined,
           contextRevision: currentProfile.contextRevision ?? undefined,
         };
         if (answer?.reminderOffer) {
           const safe = await ordinaryReminder(auth.actor, msg.text, answer.reminderOffer, job.received_at);
-          if (!safe) return reply("Woran und wann soll ich dich erinnern? Ich kann nur einfache Alltagserinnerungen übernehmen.");
-          return offerReminder(client, config, job, msg.to, answer.reminderOffer);
+          const copy = await cardCopy("reminder", answer.cardLanguage, auth.actor);
+          if (!safe) return reply(copy.labels.clarify);
+          return offerReminder(client, config, job, msg.to, answer.reminderOffer, copy);
         }
         if (pending?.command.action === "create" && !msg.context && answer?.refs?.exchange) {
           const { title, location } = pending.command;
