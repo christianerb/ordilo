@@ -178,3 +178,22 @@ it("tracks the status of separate thoughts without treating an aside as a decisi
   expect(JSON.stringify(earlierUserTurns(correction, revision, at(31)))).not.toContain("state");
   expect(conversationWindow(correction, randomUUID(), at(31)).dialogue).toBeUndefined();
 });
+
+it("retains the original draft through a recovered reaction and a later edit", async () => {
+  const draft = await send(undefined, 0, question, "talk", original);
+  create.mockResolvedValueOnce({ status: "completed", output_text: JSON.stringify({
+    action: { mode: "react", reply: "Soll ich es ändern?" }, stance: "statement",
+    language: "de", retention: "conversation", certainty: "clear",
+  }) }).mockRejectedValueOnce(Error("review unavailable")).mockResolvedValueOnce({
+    status: "completed", output_text: JSON.stringify({ intent: "acknowledge", reply: "Das Ende geht dir nah." }),
+  });
+  const result = await converse({
+    actor, previous: draft, text: reaction, received: at(1), reads: { list: vi.fn(), get: vi.fn() },
+    profile: { revision, preferences: { home: undefined, short: true, emojis: false } },
+  });
+  expect(result?.text).toBe("Das Ende geht dir nah.");
+  const kept = references.parse(result?.refs).exchange;
+  expect(kept?.answer).toBe("");
+  await send(kept, 2, edit, "talk", "Sie klingelte wieder.");
+  expect(lastInput().filter(m => m.role === "assistant").map(m => m.content)).toEqual([original]);
+});

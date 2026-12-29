@@ -88,3 +88,13 @@ it("resolves competing versions with the stronger model before deciding on a loo
   expect(create.mock.calls.map(([r]) => r.model)).toEqual([CHAT_MODEL, GENERAL_MODEL]);
   expect(handoff).not.toHaveBeenCalled();
 });
+
+it("checks a comparison against earlier eligible drafts but never a withheld lookup", async () => {
+  const followUp = { ...context, current: "Compara los dos finales." };
+  const comparison: Interpretation = { ...turn, mode: "reason", stance: "request", reply: null };
+  create.mockResolvedValueOnce(accept);
+  expect(await reviewDialogue(followUp, comparison, "comparison", signal)).toBe("comparison");
+  expect(JSON.parse(create.mock.calls[0][0].input).earlier).toEqual(context.earlier);
+  await reviewDialogue({ ...followUp, previousLookup: "calendar" }, comparison, "comparison", signal);
+  expect(create).toHaveBeenCalledOnce();
+});

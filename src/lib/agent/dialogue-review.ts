@@ -51,7 +51,11 @@ export async function reviewDialogue(input: ConversationInput, turn: Interpretat
   if (!needsReview(input, turn)) return original;
   const context = {
     current: input.current, currentAt: input.currentAt, language: turn.language, mode: turn.mode,
-    earlier: input.earlier?.slice(-5).map(({ text, at, state }) => ({ text, at, state })),
+    // Only the already filtered dialogue can contain previous drafts.
+    // Standalone listening needs no older assistant text.
+    earlier: input.earlier?.slice(-5).map(({ text, at, state, answer }) => ({
+      text, at, state, ...(turn.mode !== "listen" && answer && { answer }),
+    })),
     previous: input.previous, previousAt: input.previousAt, previousState: input.previousState,
   };
   const draftModel = turn.mode === "reason" ? CHAT_MODEL : dialogueModel(input);

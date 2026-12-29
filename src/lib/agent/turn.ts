@@ -341,11 +341,11 @@ function wholeSentences(text: string) {
 class UnsettledTurn extends Error {
   readonly language: string;
   readonly transient: boolean;
-  readonly supportOnly: boolean;
+  readonly supportOnly?: "listen" | "react";
   constructor(turn: Interpretation, reason: "Unclear overview" | "Inconsistent action" | "No matching offer" | "Conflicting offer" | "Unverified reply") {
     super(reason);
     this.language = turn.language;
-    this.supportOnly = turn.mode === "listen" || turn.mode === "react";
+    if (turn.mode === "listen" || turn.mode === "react") this.supportOnly = turn.mode;
     this.transient = turn.retention === "once";
   }
 }
@@ -535,7 +535,7 @@ export async function conversationalTurn(
     if (!text || text.length > 240 || /[\p{Cc}]|https?:|www\./iu.test(text)) throw error;
     return {
       kind:"answer", text, language:error.language, retention:"conversation",
-      ...(error.supportOnly ? {} : {
+      ...(error.supportOnly ? (error.supportOnly === "react" ? { reaction: true } : {}) : {
         acknowledge: response.intent === "acknowledge" || undefined,
         keepDialogue: true,
       }),
