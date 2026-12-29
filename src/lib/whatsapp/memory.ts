@@ -15,8 +15,7 @@ import { resolveFollowUp } from "@/lib/agent/family-intent";
 import { key as normalize } from "@/lib/agent/family-graph";
 import { focusFor, validContinuation, type Focus } from "@/lib/agent/family-focus";
 import { loadFamily } from "./family";
-import { namedRoutineTime, routineTimeRequest } from "@/lib/agent/family-local";
-import { aboutPerson, familyFacts } from "@/lib/agent/family-context";
+import { familyFacts } from "@/lib/agent/family-context";
 import "server-only";
 import { birthdaysOnDay, routinesForDay, type BriefingBirthday, type BriefingPlan } from "@/lib/agent/briefing";
 import { learningFeatureEnabled } from "@/lib/agent/capabilities";
@@ -137,18 +136,6 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       return { short, emojis, tone };
     } catch { return {}; }
   }
-  async function about(name: string, to: string) {
-    const row = await load();
-    const ctxRev = contextRev(row);
-    const memory = decode(row);
-    const family = await loadFamily(client,config,job.binding,to,auth);
-    const command = aboutPerson(name, memory.notes, family?.graph);
-    if (!command) return;
-    const result = editMemory(memory, command, new Date(), family?.graph);
-    return { private: true, text: result.text.length > 3900 ? "Welche Angabe suchst du genau?" : result.text,
-      refs: family ? focusFor(command,memory.notes,family,ctxRev,result.schoolMember) : undefined,
-      familyRevision: family?.revision, conversational: true, ...snapshot(row) };
-  }
   async function exactLocation(anchor:string, text:string, to:string, expected:string|null):Promise<Reply|undefined> {
     const row = await load();
     if (row.learning_pending || !expected || (row.revision ?? row.family_revision) !== expected) return;
@@ -161,16 +148,6 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     const place = /\b(?:im|in der|auf dem|auf der|unter dem|hinter dem)\b|(?:schrank|keller|regal|truhe|kommode|kammer|garage|garderobe|dachboden|raum|schuppen|werkstatt|gartenhaus)\b/iu;
     if (!tokens?.includes(normalize(anchor)) || !place.test(local[0])) return;
     return { private:true, conversational:true, familyRevision:family.revision, ...snapshot(row), text:"„"+local[0]+"“" };
-  }
-  async function hasSubject(name: string, to: string) {
-    const row = await load();
-    const family = await loadFamily(client,config,job.binding,to,auth);
-    return !!aboutPerson(normalize(name),decode(row).notes,family?.graph);
-  }
-  async function hasProfile(name: string, to: string) {
-    await load();
-    const family = await loadFamily(client,config,job.binding,to,auth);
-    return family?.graph.members.some(m => normalize(m.name) === normalize(name));
   }
   async function reference(query: FamilyReference, current: string, to: string, focus?: Focus): Promise<Reply> {
     const row = await load();
@@ -242,7 +219,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     const memory = decode(row);
     const command: MemoryCommand = query.field === "names"
       ? { kind: "family", field: "about", person: member.name }
-      : resolveFollowUp(query.field,normalize(member.name),undefined,current);
+      : resolveFollowUp(query.field,normalize(member.name),query.selectors);
     const result=query.field==="names" ? {text:member.name+".",schoolMember:undefined}
       : editMemory(memory,command,new Date(),family.graph);
     const text=result.text;
@@ -461,8 +438,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     const row = await load();
     const { revision } = row;
     const memory = decode(row);
-    const routine = current && routineTimeRequest(current);
-    const graph = getFamily && (routine || memory.details?.some(d => d.kind === "hobby" && d.relationship === "self"))
+    const graph = getFamily && (memory.details?.some(d => d.kind === "hobby" && d.relationship === "self"))
       ? (await getFamily())?.graph : undefined;
     const speakers = graph?.members.filter(member => member.linked_user_id === auth.actor);
     const hasPastime = !!graph && speakers?.length === 1 &&
@@ -473,9 +449,6 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       hasPastime,
       allowRecall:(!!current && hasLocalHit(memory,current)) || (!!current && learningFeatureEnabled(job.binding) && (row.learning_pending || !!memory.plans?.some(g=>g.versions.length))),
       hasDetails:!!memory.details?.length,
-      // Resolve against this snapshot only. Do not copy notes into the
-      // public profile or the conversation passed to the interpreter.
-      routineTime: graph && current && routine ? namedRoutineTime(current, memory.notes, graph) : undefined,
       privateNames: familyFacts(memory.notes).map(f => f.person),
       preferences: publicProfile(memory),
       personalRevision: revision ?? null,
@@ -622,5 +595,5 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       familyMemoryRevision: row.family_revision ?? undefined,
     };
   }
-  return { exactLocation, retrieve, planningRoutines, recall, reference, hasSubject, hasProfile, summary, path, about, preferences, handle, hamburg, profile, routines, weekContext, sharedContext, requestCounts };
+  return { exactLocation, retrieve, planningRoutines, recall, reference, summary, path, preferences, handle, hamburg, profile, routines, weekContext, sharedContext, requestCounts };
 }

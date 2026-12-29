@@ -55,7 +55,7 @@ const familyRead = familyIntent.extend({
   field: z.enum([...familyIntent.shape.field.options, "previous"]),
   person: familyReference.shape.person.nullable(),
 });
-const followFamily = z.strictObject({ field: z.enum(["school","routine","birthday","age","relationship"]) });
+const followFamily = z.strictObject({ selectors: familyIntent.shape.selectors, field: z.enum(["school","routine","birthday","age","relationship"]) });
 const handoff = z.strictObject({});
 export type ReadTool = {
   description: string;
@@ -89,7 +89,7 @@ export type LoopInput = {
   allowProactive?: boolean;
   reads: Record<string, ReadTool>;
 };
-export type Decision = (HouseholdTool | {kind:"privateTimeline";query:EpisodeQuery} | {kind:"firstStep"} | {kind:"recallPrivate";query:PrivateQuery} | {kind:"memorySource"} | {kind:"personalDetail";query:DetailRead} | { kind: "familyReference"; query: z.infer<typeof familyReference> } | { kind: "familySummary"; query: z.infer<typeof familySummary> } | { kind: "familyDocument"; query: z.infer<typeof familyDocument> } | { kind: "familyPath"; query: z.infer<typeof familyPath> } | { kind: "familyFollowUp"; field: z.infer<typeof followFamily>["field"] } | { kind: "family"; intent: FamilyIntent } | { kind: "answer"; text: string; draft?: true; offer?:boolean; acknowledge?:boolean; reaction?:boolean; keepDialogue?:boolean; language?:string; retention?:"once"|"conversation"|"eligible" } | { kind: "reminderStatus" } | { kind: "tasks"; access?: TaskAccess } | { kind: "holidayProposal" } | { kind: "calendarRevision"; patch: z.infer<typeof calendarRevision> } | { kind: "calendarProposal"; proposal: CalendarProposal } | { kind: "proactiveSetting"; setting: ProactiveSetting; language?: string } | { kind: "reminder"; reminder: z.infer<typeof reminder> }) & { language?: string };
+export type Decision = (HouseholdTool | {kind:"privateTimeline";query:EpisodeQuery} | {kind:"firstStep"} | {kind:"recallPrivate";query:PrivateQuery} | {kind:"memorySource"} | {kind:"personalDetail";query:DetailRead} | { kind: "familyReference"; query: z.infer<typeof familyReference> } | { kind: "familySummary"; query: z.infer<typeof familySummary> } | { kind: "familyDocument"; query: z.infer<typeof familyDocument> } | { kind: "familyPath"; query: z.infer<typeof familyPath> } | { kind: "familyFollowUp"; field: z.infer<typeof followFamily>["field"]; selectors?: FamilyIntent["selectors"] } | { kind: "family"; intent: FamilyIntent } | { kind: "answer"; text: string; draft?: true; offer?:boolean; acknowledge?:boolean; reaction?:boolean; keepDialogue?:boolean; language?:string; retention?:"once"|"conversation"|"eligible" } | { kind: "reminderStatus" } | { kind: "tasks"; access?: TaskAccess } | { kind: "holidayProposal" } | { kind: "calendarRevision"; patch: z.infer<typeof calendarRevision> } | { kind: "calendarProposal"; proposal: CalendarProposal } | { kind: "proactiveSetting"; setting: ProactiveSetting; language?: string } | { kind: "reminder"; reminder: z.infer<typeof reminder> }) & { language?: string };
 
 // Only trusted server code registers tools. No user or model input selects
 // credentials, an actor, a channel, or a destination for a write.
@@ -309,7 +309,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
     if (intent.field === "previous") {
       if (intent.relative || !input.allowFamilyFollowUp) throw Error("Invalid reference");
       return { kind: "familyReference", query: familyReference.parse({
-        person: intent.person, field: intent.field,
+        person: intent.person, field: intent.field, selectors: intent.selectors,
       }) };
     }
     return { kind: "family", intent: familyIntent.parse(intent) };
