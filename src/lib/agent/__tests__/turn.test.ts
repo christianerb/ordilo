@@ -388,6 +388,15 @@ it("keeps a shared-note lookup read-only, even for an apparently committed speak
     .resolves.toMatchObject({ access: { propose: false } });
 });
 
+it("reports unavailable notes locally for a one-off turn without a retry or handoff", async () => {
+  const delegate = vi.fn();
+  create.mockResolvedValueOnce(ok({ ...inline, mode: "familyNotes", reply: null, retention: "once" }));
+  const result = await conversationalTurn({ ...input, sharedNotes: false }, signal, delegate);
+  expect(result).toMatchObject({ kind: "answer", retention: "once", text: expect.stringContaining("notas") });
+  expect(delegate).not.toHaveBeenCalled();
+  expect(create).toHaveBeenCalledOnce();
+});
+
 it("clarifies without opening the general catalogue if the model selects unavailable notes", async () => {
   const delegate = vi.fn();
   create.mockResolvedValueOnce(ok({ ...inline, mode: "familyNotes", reply: null }))

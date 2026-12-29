@@ -390,8 +390,16 @@ export async function resolveTurn(
     if (!fitting) throw Error("Incomplete answer");
     return answer(fitting);
   }
-  if (turn.mode === "familyNotes" && !input.sharedNotes)
+  if (turn.mode === "familyNotes" && !input.sharedNotes) {
+    if (once.once) return answer({
+      en: "I can't access the family notes here.",
+      es: "Aquí no tengo acceso a las notas de la familia.",
+      fr: "Je ne peux pas consulter les notes de famille ici.",
+      it: "Qui non posso consultare le note di famiglia.",
+      pt: "Não consigo consultar as notas da família aqui.",
+    }[turn.language.slice(0, 2)] ?? "Ich kann hier nicht in den Familiennotizen nachsehen.");
     throw new UnsettledTurn(turn, "Unavailable notes");
+  }
   const decision = await delegate(turn);
   signal.throwIfAborted();
   if (!readOnly(decision)) {
