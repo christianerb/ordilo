@@ -34,7 +34,7 @@ async function send(
 }
 const [question, reaction, edit] = range[0].questions;
 const original = "1. Der Wecker klingelte. 2. Die Klingel verstummte.";
-const lastInput = (): { role: string; content: string }[] => create.mock.calls.findLast(([r]) => r.text.format.name === "conversation_turn")![0].input;
+const lastInput = (): { role: string; content: string }[] => create.mock.calls.slice().reverse().find(([r]) => r.text.format.name === "conversation_turn")![0].input;
 const transcript = () => lastInput().map(({ role, content }) =>
   role === "user" ? { role, ...JSON.parse(content) } : { role, content });
 
