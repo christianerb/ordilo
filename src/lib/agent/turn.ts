@@ -4,6 +4,7 @@ import { z } from "zod";
 import { chatClient } from "@/lib/ai/chat-client";
 import { CHAT_MODEL, GENERAL_MODEL } from "@/lib/ai/models";
 import { replyLimit, responseStyle, type ResponseStyle, type ThreadState } from "./contracts";
+import { cardCopy } from "./card-copy";
 import type { Decision } from "./loop";
 
 import { familyIntent, type FamilyIntent } from "./family-intent";
@@ -354,6 +355,7 @@ export async function resolveTurn(
   input: ConversationInput,
   signal: AbortSignal,
   delegate: (turn: Interpretation) => Promise<Decision>,
+  actor?: string,
 ): Promise<TurnDecision> {
   const turn = await interpret(input, signal);
   signal.throwIfAborted();
@@ -381,9 +383,12 @@ export async function resolveTurn(
     es: "Si no debo recordarlo, no puedo crear ni cambiar nada. Envíame tu solicitud otra vez sin esa indicación.",
     it: "Se non devo ricordarlo, non posso creare né modificare nulla. Mandami di nuovo la tua richiesta senza questa indicazione.",
     pt: "Se não devo lembrar disso, não posso criar nem alterar nada. Por favor, envie seu pedido novamente sem essa observação.",
-  }[turn.language.slice(0, 2)] ??
-    "Wenn ich mir nichts merken soll, kann ich nichts eintragen oder ändern. Schick mir deinen Wunsch bitte noch einmal ohne diesen Hinweis.";
-  const needsMemory = () => answer(noMemory);
+  }[turn.language.split("-")[0].toLowerCase()];
+  const needsMemory = async () => {
+    const message = noMemory ?? (await cardCopy("step", turn.language, actor)).labels.withoutMemory;
+    signal.throwIfAborted();
+    return answer(message);
+  };
   // A proposal has to be stored until it is confirmed.
   if (once.once && turn.mode === "propose") return needsMemory();
   if (turn.mode === "draftStatus") {
@@ -421,7 +426,7 @@ export async function resolveTurn(
       !["request", "commitment"].includes(turn.stance)
     )
       throw new UnsettledTurn(turn, "No matching offer");
-    return { kind: "firstStep" };
+    return { kind: "firstStep", language: turn.language };
   }
   if (turn.mode === "offer" && (input.pending || input.firstStepOffered || turn.retention === "once"))
     throw new UnsettledTurn(turn, "Conflicting offer");
@@ -504,9 +509,10 @@ export async function conversationalTurn(
   input: ConversationInput,
   signal: AbortSignal,
   delegate: (turn: Interpretation) => Promise<Decision>,
+  actor?: string,
 ): Promise<TurnDecision> {
   try {
-    return await resolveTurn(input, signal, delegate);
+    return await resolveTurn(input, signal, delegate, actor);
   } catch (error) {
     if (!(error instanceof UnsettledTurn) || error.transient || signal.aborted) throw error;
     const result = await chatClient(4500).responses.create({

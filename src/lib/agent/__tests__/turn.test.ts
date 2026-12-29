@@ -140,7 +140,7 @@ it("offers one concrete next step only when useful, and acceptance needs the act
   expect(await resolveTurn(input, signal, delegate)).toMatchObject({ kind: "answer", offer: true });
   await expect(resolveTurn(input, signal, delegate)).rejects.toThrow("No matching offer");
   expect(await resolveTurn({ ...input, firstStepOffered: true }, signal, delegate)).toEqual({
-    kind: "firstStep",
+    kind: "firstStep", language: "pt-BR",
   });
   await expect(
     resolveTurn({ ...input, firstStepOffered: true, pending: true }, signal, delegate),

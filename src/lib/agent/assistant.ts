@@ -440,7 +440,7 @@ Wenn die letzte Ferienauskunft in den Kalender soll, nutze direkt holidayProposa
   if (decision.kind==="firstStep") {
     if(!input.firstStepOffered || input.isolated || input.researchOnly || input.pendingTasks)
       throw Error("Unexpected first step");
-    return { firstStep:true as const };
+    return { firstStep:true as const, cardLanguage:decision.language };
   }
   if (decision.kind === "draftStatus") {
     if (input.isolated || input.researchOnly) throw Error("Unexpected draft question");
