@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { day, received } from "@/lib/ai/evals/agent-dialog";
-import { calendarReadEnabled, calendarWriteFeatureEnabled, cardTranslationEnabled, conversationalPilot, learningFeatureEnabled, messageFragmentsEnabled, semanticTurnsEnabled, webSearchEnabled, whatsappPilot } from "../capabilities";
+import { calendarReadEnabled, calendarWriteFeatureEnabled, cardTranslationEnabled, conversationalPilot, learningFeatureEnabled, messageFragmentsEnabled, webSearchEnabled, whatsappPilot } from "../capabilities";
 import { turnResult } from "../contracts";
 import { PlanningError, runAgentTurn } from "../run";
 
@@ -30,7 +30,6 @@ it("enables all WhatsApp agent features by default and respects kill-switches an
 });
 
 it.each([
-  ["ORDILO_SEMANTIC_TURNS", semanticTurnsEnabled],
   ["ORDILO_TRANSLATE_CARDS", cardTranslationEnabled],
   ["ORDILO_WHATSAPP_FRAGMENTS", messageFragmentsEnabled],
 ] as const)("only turns off %s with 0", (name, enabled) => {

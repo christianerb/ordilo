@@ -64,6 +64,5 @@ Für einen begrenzten Test können die bestehenden Freigaben `ORDILO_AGENT_WHATS
 | --- | --- |
 | `ORDILO_WHATSAPP_FRAGMENTS=0` | Neue Nachrichten einzeln behandeln. Bereits zusammengeführte Nachrichten nicht erneut einspielen. |
 | `ORDILO_TRANSLATE_CARDS=0` | Die geprüften deutschen Vorlagen für Vorschauen verwenden. Bereits ausgelieferte Knöpfe behalten ihre ursprüngliche Signatur. |
-| `ORDILO_SEMANTIC_TURNS=0` | Zum früheren Gesprächsweg zurückkehren. Die automatische Zusammenführung entfällt ebenfalls. |
 
 Die sprachliche Abdeckung ist je nach Weg verschieden. Explizite Steuerbefehle wie „Stopp“, lokale Notizfunktionen, einzelne Kalender- und Briefingwege sowie Fehlermeldungen verwenden weiterhin deutsche Texte. Bei fehlender oder ungeprüfter Übersetzung einer Vorschau greift die deutsche Vorlage. Für neue Fälle im freien Gespräch zuerst die Interpretation, den übergebenen Verlauf und die Rechte prüfen. Varianten mit anderer Sprache, anderer Wortwahl und gegenteiliger Absicht zum Test hinzufügen.

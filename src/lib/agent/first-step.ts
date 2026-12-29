@@ -11,31 +11,6 @@ const clock = new Intl.DateTimeFormat("de-DE", {
   hourCycle: "h23",
 });
 
-export function stepRequest(text: string) {
-  const value = text
-    .trim()
-    .toLowerCase()
-    .replace(/[.!?]+$/u, "");
-  if (
-    /^(?:welche aufgabe soll ich (?:heute )?(?:zuerst|als erstes) machen|was ist (?:heute )?bei meinen aufgaben (?:heute )?(?:zuerst|als erstes) dran)$/u.test(
-      value,
-    )
-  )
-    return "today";
-  if (
-    /^(?:ja|ok(?:ay)?|gerne?|mach mal|ja,? (?:gerne?|bitte|mach mal)|(?:bitte )?nur (?:den ersten schritt|eine sache)(?: bitte)?)$/u.test(
-      value,
-    )
-  )
-    return "accept";
-  if (
-    /^(?:nein|nee?|lieber nicht|nein,? danke|jetzt nicht|ich wollte das (?:einfach |nur )?(?:kurz )?loswerden)$/u.test(
-      value,
-    )
-  )
-    return "decline";
-}
-
 // Show just one item. The time in a title is a hint, never a new deadline.
 export async function firstStep(reads: TaskReads, now: Date, language?: string, actor?: string): Promise<{ text: string; refs?: Context }> {
   const copy = async () => (await cardCopy("step", language, actor)).labels;

@@ -40,7 +40,7 @@ beforeEach(() => {
     throw new Error("Unexpected RPC " + name);
   });
 });
-afterEach(() => { vi.unstubAllEnvs(); });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
 it("lists only through the verified channel and never writes when reading", async () => {
   vi.mocked(understand).mockResolvedValue([list]);
@@ -162,23 +162,29 @@ it("groups repeated prompts on resuming research without changing evidence posit
   } finally { run.mockRestore(); }
 });
 
-it("keeps local greetings available in rollback mode", async () => {
-  vi.stubEnv("ORDILO_SEMANTIC_TURNS","0");
+it("uses the preceding exchange to interpret a repeated greeting", async () => {
   enableConversationPilot();
-  const first=await text("Hey");
-  expect(first?.text).toBe("Hey! Was kann ich dir heute abnehmen?");
-  expect(calls()).toEqual(["wa_memory_read","wa_agent_context"]);
-  const sealed=storeContext(config,job.binding,job.event_key,auth,first!.refs!);
-  rpc.mockResolvedValueOnce({data:{revision:null,sealed:null}})
-    .mockResolvedValueOnce({data:{source:job.event_key,sealed}});
-  expect((await text("Hey"))?.text).not.toBe(first?.text);
-  expect(calls()).not.toContain("wa_reserve");
+  const loop = await import("@/lib/agent/loop");
+  const run = vi.spyOn(loop, "runLoop")
+    .mockResolvedValueOnce({ kind: "answer", text: "Hey!", language: "de", retention: "conversation" })
+    .mockResolvedValueOnce({ kind: "answer", text: "Ich höre dich." });
+  const first = await text("Hey");
+  const sealed = storeContext(config, job.binding, job.event_key, auth, first!.refs!);
+  const base = rpc.getMockImplementation()!;
+  rpc.mockImplementation((name,args) => name === "wa_agent_context" ? {data:{source:job.event_key,sealed}} : base(name,args));
+  await text("Hey");
+  expect(run.mock.calls[1][1].conversation?.previous).toMatchObject({ question: "Hey", answer: "Hey!" });
+  expect(calls().filter(name => name === "wa_reserve")).toHaveLength(2);
   expect(understand).not.toHaveBeenCalled();
 });
 
 async function offerStep(pending: string[] = []) {
-  vi.stubEnv("ORDILO_SEMANTIC_TURNS","0");
   enableConversationPilot();
+  const loop = await import("@/lib/agent/loop");
+  const run = vi.spyOn(loop, "runLoop")
+    .mockResolvedValueOnce({ kind:"answer", offer:true, language:"de", retention:"conversation",
+      text:"Soll ich dir eine Sache von der Liste für heute raussuchen?" })
+    .mockResolvedValue({ kind:"firstStep" });
   const offer = await text("Ich hab gerade den Überblick verloren.");
   expect(offer?.text).toBe("Soll ich dir eine Sache von der Liste für heute raussuchen?");
   expect(calls()).not.toContain("channel_tasks");
@@ -202,13 +208,13 @@ async function offerStep(pending: string[] = []) {
       };
     throw Error("Unexpected RPC " + name);
   });
-  return revision;
+  return { revision, run };
 }
 
 it.each(["Ja", "Okay!", "Ja, bitte.", "Nur den ersten Schritt bitte."])(
-  "answers %s after the actual local offer with just one live task",
+  "answers %s after the semantic offer with just one live task",
   async (value) => {
-    const revision = await offerStep();
+    const { revision } = await offerStep();
     const result = await text(value);
     expect(result).toMatchObject({
       private: true,
@@ -233,31 +239,26 @@ it.each(["Ja", "Okay!", "Ja, bitte.", "Nur den ersten Schritt bitte."])(
 it.each(["Nein", "Lieber nicht", "Ich wollte das nur loswerden."])(
   "respects %s without more work",
   async (value) => {
-    await offerStep();
+    const { run } = await offerStep();
+    run.mockResolvedValueOnce({ kind:"answer", text:"Alles gut." });
     expect((await text(value))?.text).toBe("Alles gut.");
     expect(calls()).not.toContain("channel_tasks");
   },
 );
 it("never treats a new pending proposal as an acceptance", async () => {
-  await offerStep(["pending"]);
-  expect((await text("Ja"))?.text).toContain("Button");
+  const { run } = await offerStep(["pending"]);
+  await text("Ja");
+  expect(run.mock.calls.at(-1)?.[1].conversation?.firstStepOffered).toBe(false);
   expect(calls()).not.toContain("channel_tasks");
 });
 it("does not apply an offer to a different Berlin day or quoted message", async () => {
-  await offerStep();
+  const { run } = await offerStep();
   const msg = { command: "text" as const, to: config.number, text: "Ja" };
-  const next = await dialog(client, config, { ...job, received_at: "2026-12-16T23:01:00Z" }, auth, msg);
-  expect(next?.text).toContain("gestern");
+  await dialog(client, config, { ...job, received_at: "2026-12-16T23:01:00Z" }, auth, msg);
+  expect(run.mock.calls.at(-1)?.[1].conversation?.firstStepOffered).toBe(false);
   await dialog(client, config, job, auth, { ...msg, context: "quote" });
   expect(calls()).not.toContain("channel_tasks");
 });
-it("answers a direct question without requiring an offer in rollback mode", async () => {
-  vi.stubEnv("ORDILO_SEMANTIC_TURNS","0");
-  enableConversationPilot();
-  expect((await text("Welche Aufgabe soll ich heute zuerst machen?"))?.text).toContain("nichts mehr");
-  expect(calls()).toContain("channel_tasks");
-});
-
 it.each(["OK", "Nein", "abbrechen", "أكيد", "🤔"])(
   "interprets %s in conversation even if there is no previous turn",
   async (value) => {
@@ -465,24 +466,6 @@ it("only runs a conversation for the bound recipient after the normal reservatio
   } finally { run.mockRestore(); }
 });
 
-it("keeps the previous timed pickup optimization in rollback mode", async () => {
-  vi.stubEnv("ORDILO_SEMANTIC_TURNS","0");
-  enableConversationPilot();
-  const loop = await import("@/lib/agent/loop");
-  const run = vi.spyOn(loop, "runLoop").mockResolvedValue({ kind: "tasks" });
-  try {
-    const pickup = { ...list, action: "create" as const, title: "Paket um 15 Uhr abholen", due: tomorrow, from: null, through: null };
-    vi.mocked(understand).mockResolvedValue([list, pickup]);
-    await text("Was steht morgen an? Kannst du eine Aufgabe für mich einstellen, dass ich morgen das Paket um 15 Uhr hole?");
-    expect(run).not.toHaveBeenCalled();
-    expect(understand).toHaveBeenCalledOnce();
-    expect(calls()).toContain("wa_split");
-    expect(calls()).not.toContain("wa_remind");
-    await text("Erinnere mich um 15 Uhr an die Aufgabe, die ich erstellen wollte.");
-    expect(run).toHaveBeenCalledOnce();
-  } finally { run.mockRestore(); }
-});
-
 it.each(["Paket holen", "Paket um 16 Uhr holen", "Paket um 15:00 holen"])("checks split task time before preparing %s", async title => {
   vi.stubEnv("ORDILO_AGENT_WHATSAPP", "1");
   vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", job.binding);
@@ -524,36 +507,6 @@ it("reads and previews from meaning without splitting a social aside", async () 
     expect(calls()).not.toContain("wa_split");
     expect(calls()).not.toContain("wa_decide");
   } finally { run.mockRestore(); }
-});
-
-it("keeps local explicit tasks and trailing thanks in rollback mode", async () => {
-  vi.stubEnv("ORDILO_SEMANTIC_TURNS","0");
-  enableConversationPilot();
-  await text("Zeig mir bitte die offenen Aufgaben. Danke!");
-  expect(calls()).toEqual(["wa_reserve", "channel_tasks"]);
-  expect(understand).not.toHaveBeenCalled();
-  const thanks = { ...list, action: "clarify" as const, purpose: "thanks", from: null, through: null };
-  vi.mocked(understand).mockResolvedValue([
-    { ...list, action: "create", title: "Paket abholen", from: null, through: null },
-    thanks,
-  ]);
-  await text("Leg mir eine Aufgabe an: Paket abholen. Danke!");
-  expect(understand).toHaveBeenCalledOnce();
-  expect(calls()).toContain("wa_prepare");
-  expect(calls()).not.toContain("wa_memory_read");
-  expect(calls()).not.toContain("wa_split");
-});
-
-it("keeps a spoken clock time in the short task proposal in rollback mode", async () => {
-  vi.stubEnv("ORDILO_SEMANTIC_TURNS","0");
-  enableConversationPilot();
-  const proposal = await text("Aufgabe für heute, um 15 Uhr das Paket holen. Danke!");
-  expect(proposal?.text).toContain("15 Uhr");
-  expect(proposal?.buttons?.[0].title).toBe("Anlegen");
-  expect(understand).not.toHaveBeenCalled();
-  expect(calls()).toEqual(["wa_reserve", "wa_prepare"]);
-  expect(calls()).not.toContain("wa_memory_read");
-  expect(calls()).not.toContain("wa_remind");
 });
 
 it.each([["last"], ["other"], ["last", "other"]] as string[][])(
@@ -613,18 +566,13 @@ it("resumes a single live draft after an interruption through the authorized quo
   expect(answer?.buttons?.[0].title).toBe("Anlegen");
 });
 
-it("keeps local single pickup handling in rollback mode", async () => {
-  vi.stubEnv("ORDILO_SEMANTIC_TURNS","0");
-  enableConversationPilot();
-  const proposal = await text("Kannst du eine Aufgabe für mich einstellen, dass ich Hanna heute um 15 Uhr hole?");
-  expect(proposal?.buttons?.[0].title).toBe("Anlegen");
-  expect(understand).not.toHaveBeenCalled();
-  expect(calls()).toEqual(["wa_reserve","wa_prepare"]);
-});
-
 it.each([
   "Aufgabe für heute, um 15 Uhr das Paket holen. Danke!",
   "Kannst du eine Aufgabe für mich einstellen, dass ich Hanna heute um 15 Uhr hole?",
+  "Nur eine Sache bitte.",
+  "Ja, bitte lösche das",
+  "Ich habe den Überblick verloren und brauche dringend Hilfe",
+  "Welche Aufgabe soll ich heute zuerst machen?",
   "Dekliniere den Satz „Aufgabe erstellen um 15 Uhr“.",
   "Erinnere mich in 15 Minuten an den Brief",
   "ممكن تشرح لي كيف أقول هذا بالإنجليزي؟",
@@ -674,7 +622,6 @@ it("keeps a casual plan across thanks and an unrelated exchange without an expli
 
 it.each([5, 31])("keeps only eligible user turns across a birthday lookup and thanks (%i minutes old)", async minutes => {
   enableConversationPilot();
-  vi.stubEnv("ORDILO_SEMANTIC_TURNS", "1");
   vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", job.binding);
   const revision = randomUUID();
   const at = new Date(Date.parse(received) - minutes * 60_000).toISOString();
