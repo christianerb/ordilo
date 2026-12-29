@@ -765,7 +765,8 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           const reply = await result;
           if (reply?.refs?.familyFocus && answer && "familyLanguage" in answer && answer.familyLanguage) {
             reply.refs.familyFocus.language = answer.familyLanguage;
-            reply.text = await familyCopy(reply.text, reply.refs.familyFocus, auth.actor);
+            reply.text = await familyCopy(reply.text, reply.refs.familyFocus, auth.actor,
+              "profileForm" in answer ? answer.profileForm : undefined);
           }
           return reply;
         }

@@ -558,7 +558,7 @@ async function processJob(client: Backend, config: Config, job: Job) {
         const fingerprint = digest(config,"family-answer",dialogueIdentity(refs.familyFocus,output.text));
         const turn = familyDialogue(output.text,refs.familyFocus,fingerprint,prior,Date.now());
         refs.familyFocus = turn.next;
-        // Repetition prompts and shortening rules are German only.
+        // Only the German local reader emits a detachable gap question.
         if (!refs.familyFocus.language || /^de(?:-|$)/i.test(refs.familyFocus.language)) output.text = turn.text;
       }
       const content = seal(config, "outbox:" + job.event_key, { to: msg.to, ...output });

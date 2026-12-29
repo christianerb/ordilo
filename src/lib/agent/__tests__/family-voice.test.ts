@@ -25,16 +25,14 @@ const focus: Focus = { person:"nika", field:"school", graph:"f".repeat(64), memo
 const fact = "Nika besucht die Grundschule West.";
 const hash = "a".repeat(64);
 
-it("uses the verified fact differently as the conversation advances", () => {
+it("does not infer a school change, a source or a need for advice from repetitions", () => {
   let prior: Focus | undefined;
   const answers = Array.from({length:5}, () => {
     const response = familyDialogue(fact,focus,hash,prior,100);
     prior = response.next;
     return response.text;
   });
-  expect(new Set(answers).size).toBeGreaterThanOrEqual(4);
-  expect(answers.every(answer => answer.includes("Grundschule West"))).toBe(true);
-  expect(answers.filter(answer => answer.includes("?"))).toHaveLength(1);
+  expect(answers).toEqual(Array(5).fill(fact));
   expect(JSON.stringify(prior)).not.toContain("West");
 });
 
@@ -49,7 +47,7 @@ it("remembers a gap across another topic and resets when data changes or expires
   expect(familyDialogue(text,{...unknown,memory:"changed"},hash,other.next,30).text).toBe(text);
 });
 
-it("asks a shared gap question only once across five distinct people", () => {
+it("never turns repeated gaps across people into a request for private information", () => {
   let prior: Focus | undefined;
   const answers = ["Kim","Alex","Sam","Noa","Mika"].map((person,index) => {
     const query = familyQuestion(index % 2 ? "Welche Schule besucht " + person + "?" : "Wo geht " + person + " zur Schule?");
@@ -64,7 +62,7 @@ it("asks a shared gap question only once across five distinct people", () => {
     return response.text;
   });
   expect(answers.join(" ")).not.toContain("Wie heißt sie?");
-  expect(answers.filter(text => text.includes("?"))).toHaveLength(1);
+  expect(answers.filter(text => text.includes("?"))).toHaveLength(0);
 });
 
 it("never implies knowledge of a missing relationship, birthday or note", () => {

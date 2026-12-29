@@ -392,7 +392,7 @@ it("hands a profile field to the local reader without fetching the user's record
   const { language, stance, certainty, retention } = inline;
   const action = { mode: "profile", field: "routine", person: "Nina", relative: null };
   const request = { ...input, current: "Quando é a aula da Nina?", familyTools: true };
-  const model = { language, stance, certainty, retention, action };
+  const model = { language, stance, certainty, retention, action, profileForm: "normal" };
   create.mockResolvedValueOnce(ok(model)).mockResolvedValueOnce(ok({ ...model, retention: "once" }));
   const delegate = vi.fn();
   expect(await resolveTurn(request, signal, delegate)).toEqual({
@@ -435,4 +435,24 @@ it("previews only a clear lasting style request in scope, never a transient or r
   await expect(resolveTurn(ask, signal, tools)).rejects.toThrow("Inconsistent action");
   await expect(resolveTurn(input, signal, tools)).rejects.toThrow("Inconsistent action");
   expect(tools).not.toHaveBeenCalled();
+});
+
+it.each(["brief", "verify"])(
+  "keeps %s scoped to a verified family read", async profileForm => {
+    const action = { mode: "profile", field: "school", person: "Nina", relative: null };
+    create.mockResolvedValueOnce(ok({ action, profileForm, language: "pt", certainty: "clear", stance: "question", retention: "conversation" }));
+    const delegate = vi.fn();
+    const result = await resolveTurn({ ...input, current: "E a escola da Nina?", familyTools: true }, signal, delegate);
+    expect(result).toEqual({ kind: "family", language: "pt", profileForm,
+      intent: { field: "school", person: "Nina", relative: null } });
+    expect(delegate).not.toHaveBeenCalled();
+  });
+
+it("retains a requested presentation after a delegated read, without granting a tool", async () => {
+  create.mockResolvedValueOnce(ok({ action: { mode: "lookup" }, profileForm: "verify",
+    language: "en", certainty: "clear", stance: "question", retention: "conversation" }));
+  const delegate = vi.fn(async () => ({ kind: "familyFollowUp" as const, field: "school" as const }));
+  const result = await resolveTurn({ ...input, current: "Still the same school?", familyTools: true }, signal, delegate);
+  expect(result).toEqual({ kind: "familyFollowUp", field: "school", profileForm: "verify", language: "en" });
+  expect(delegate).toHaveBeenCalledOnce();
 });

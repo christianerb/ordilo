@@ -66,7 +66,14 @@ const wireTurn = interpretation.omit({ mode: true, reply: true }).extend({
     }),
   ]),
 });
-export type Interpretation = z.infer<typeof interpretation> & { profile?: FamilyIntent; responseStyle?: ResponseStyle; overview?: z.infer<typeof overview> };
+// How to present a result is independent of which scoped reader can prove it.
+const familyTurn = wireTurn.extend({
+  profileForm: z.enum(["normal", "brief", "verify"]).describe(
+    "For a family fact: brief when asked for only the value. Verify if the speaker doubts a fact or asks if it is still current. Otherwise normal. Repetition alone does not imply doubt."
+  ),
+});
+export type ProfileForm = "brief" | "verify";
+export type Interpretation = z.infer<typeof interpretation> & { profile?: FamilyIntent; profileForm?: ProfileForm; responseStyle?: ResponseStyle; overview?: z.infer<typeof overview> };
 export type ConversationInput = {
   style: string;
   canSetStyle?: boolean;
@@ -118,8 +125,8 @@ When canSetStyle is true, use responseStyle only for a clear, explicit request t
 Resolve evidence BEFORE composing a reply:
 - previousLookup marks an intentionally withheld private result. For follow-ups about its contents, selection or timing, delegate to lookup to check the source again. Calendar availability and document contents require lookup, even for casual questions. Do not claim access is missing based on this first step. For general advice or amounts about a subject the speaker named, use their words without assuming anything about private data. Ignore unrelated context on topic changes.
 - Read the user's turns chronologically. A correction or cancellation supersedes only the affected fact. A later question, thank-you or unrelated topic does not undo it. If the messages already answer the question, answer from them with talk (or reason for calculations). Do not look for evidence of a conversational plan in an empty calendar. Use the speaker's statements as evidence. Never turn your own suggestions or evaluations into agreed facts. Preserve where people are going and where they will be collected. If the user asks what was decided, give only the decision or state that it is still open.
-- familyTools means there is an authorized local family directory you cannot see here. Use profile for ONE field: names of direct relatives, relationship to a named person, age, birth date, school or daycare and recurring activities including times and weekdays. For comparisons, multiple hops, counts, documents or other tools use lookup. A name, relationship or a follow-up is enough. profileTopic indicates a recent verified local read. A follow-up about that subject does not require the person or course name again. For a detail outside the available fields (course duration, instructor, venue, etc.) always choose household when available, even in a short follow-up. Do not equate absence in a calendar with absence of a recurring activity. Never answer from absence of records in this prompt. Never ask which person or event before checking the directory.
-- sharedNotes means you can delegate to household to search saved family notes. Choose household for household objects and where to find them, personal preferences, relatives' details and facts the family may have shared. This includes implicit recall and follow-ups to a prior result you cannot see. Never give generic search tips, ask the speaker for the missing fact or deny knowledge before checking. Use lookup for calendar reads, personal timeline, private agreements, external research and combined read requests.
+- familyTools means there is an authorized local family directory you cannot see here. When familyTools is enabled choose profile ahead of generic lookup and household for ONE field: names of direct relatives, relationship to a named person, age, birth date, school or daycare and recurring activities including times and weekdays. Choose profileForm independently of the read plan, including for follow-ups. For comparisons, multiple hops, counts, documents or other tools use lookup. A name, relationship or a follow-up is enough. profileTopic indicates a recent verified local read. A follow-up about that subject does not require the person or course name again. For a detail outside the available fields (course duration, instructor, venue, etc.) always choose household when available, even in a short follow-up. Do not equate absence in a calendar with absence of a recurring activity. Never answer from absence of records in this prompt. Never ask which person or event before checking the directory.
+- sharedNotes means you can delegate to household to search saved family notes. For questions outside the directory fields choose household for household objects and where to find them, personal preferences, relatives' details and facts the family may have shared. This includes implicit recall and follow-ups to a prior result you cannot see. Never give generic search tips, ask the speaker for the missing fact or deny knowledge before checking. Use lookup for calendar reads, personal timeline, private agreements, external research and combined read requests.
 - A task-list request limited to that domain, including creating or reassigning a task, always uses tasks, even if a family member or due date is given. Use request for polite requests. Read-only questions must stay read-only.
 - For a request to add an appointment AND a to-do, use propose with stance request. Keep the two dates separate. An additional birthday fact is not a request for another event. For a clear request to add an event with a known title and day always use propose with stance request, even without a time or address. A missing or uncertain time means an all-day preview. Do not ask for a time, address or extra confirmation. A request to find an address uses lookup even if it supplies a time. When the speaker then asks to enter it, resolve the whole unfinished request from the user turns before and after the lookup. A short date or time directly answering a clarification can complete that request. Never treat a bare acknowledgment, an unrelated date or a tool result as permission.
 - retention once is ONLY for a direct, explicit request not to retain this message. Ordinary questions, calculations, corrections, cancellations and personal conversations must use conversation or eligible. Reuse earlier quantities, constraints and units for follow-ups. Never treat a reported cancellation as a command to delete an event.
@@ -152,7 +159,7 @@ export function parseTurn(value: unknown) {
 
 export async function interpret(input: ConversationInput, signal: AbortSignal): Promise<Interpretation> {
   const { style, ...context } = input;
-  async function infer(model: string) {
+  async function infer(model: string): Promise<Interpretation> {
     const response = await chatClient(8000).responses.create(
       {
         model,
@@ -166,7 +173,7 @@ export async function interpret(input: ConversationInput, signal: AbortSignal): 
             type: "json_schema",
             name: "conversation_turn",
             strict: true,
-            schema: z.toJSONSchema(wireTurn),
+            schema: z.toJSONSchema(input.familyTools ? familyTurn : wireTurn),
           },
         },
       },
@@ -174,7 +181,10 @@ export async function interpret(input: ConversationInput, signal: AbortSignal): 
     );
     signal.throwIfAborted();
     if (response.status !== "completed") throw Error("Incomplete interpretation");
-    const { action, ...common } = wireTurn.parse(JSON.parse(response.output_text));
+    const raw: unknown = JSON.parse(response.output_text);
+    const { action, profileForm, ...common } = input.familyTools
+      ? familyTurn.parse(raw) : { ...wireTurn.parse(raw), profileForm: "normal" as const };
+    const form = profileForm === "normal" ? undefined : profileForm;
     if (action.mode === "overview") {
       const turn = parseTurn({ ...common, mode: "lookup", reply: null });
       const { sources, from, through } = action;
@@ -197,9 +207,10 @@ export async function interpret(input: ConversationInput, signal: AbortSignal): 
     if (action.mode === "profile") {
       const turn = parseTurn({ ...common, mode: "lookup", reply: null });
       const { person, field, relative } = action;
-      return { ...turn, profile: { person, field, relative } };
+      return { ...turn, profile: { person, field, relative }, profileForm: form };
     }
-    return parseTurn({ ...common, reply: null, ...action });
+    const turn = parseTurn({ ...common, reply: null, ...action });
+    return form && turn.mode === "lookup" ? { ...turn, profileForm: form } : turn;
   }
   // Family turns must choose between several private sources before any
   // disclosure. Use the same model responsible for the subsequent tool choice.
@@ -288,7 +299,7 @@ export function readOnly(d: Decision) {
 type ReplyDecision = Extract<Decision, { kind: "answer" }>;
 // Set for a lookup the speaker asked not to remember. The channel must not
 // store any context from its result.
-export type TurnDecision = (Decision | { kind: "responseStyle"; changes: ResponseStyle; language: string }) & { once?: true; threadState?: ThreadState };
+export type TurnDecision = (Decision | { kind: "responseStyle"; changes: ResponseStyle; language: string }) & { once?: true; threadState?: ThreadState; profileForm?: ProfileForm };
 
 // A scoped archive read shares the conversation interpreter, but can never
 // acquire tools via its classification. The interpreter sees no file contents.
@@ -376,10 +387,11 @@ export async function resolveTurn(
   // explicit names, ambiguous relationships, grants and snapshot revisions.
   if (turn.mode === "lookup" && turn.profile && input.familyTools) {
     const { person, relative, field } = turn.profile;
+    const form = turn.profileForm ? { profileForm: turn.profileForm } : {};
     if (!!person !== !!relative && (field !== "names" || relative))
-      return { kind: "family", intent: turn.profile, language: turn.language, ...once };
+      return { kind: "family", intent: turn.profile, language: turn.language, ...form, ...once };
     if (!person && !relative && input.profileTopic && field !== "names")
-      return { kind: "familyFollowUp", field, language: turn.language, ...once };
+      return { kind: "familyFollowUp", field, language: turn.language, ...form, ...once };
   }
   if (turn.mode === "tasks" && !calendarEdit) {
     // The task planner already understands free text. Skip the general
@@ -461,7 +473,7 @@ export async function resolveTurn(
   if (decision.kind === "answer") return { ...decision, language: turn.language, retention: once.once ? "once" : "conversation" };
   if (decision.kind === "family" || decision.kind === "familyFollowUp" ||
       decision.kind === "familyReference" || decision.kind === "familyPath")
-    return { ...decision, language: turn.language, ...once };
+    return { ...decision, language: turn.language, ...(turn.profileForm && { profileForm: turn.profileForm }), ...once };
   if (decision.kind === "reminder" || decision.kind === "reminderStatus" ||
       decision.kind === "proactiveSetting" || decision.kind === "calendarProposal" || decision.kind === "ridePlan" || decision.kind === "partnerRequest" ||
     decision.kind === "groceries" || decision.kind === "mealPlan") return { ...decision, language: turn.language, ...once };

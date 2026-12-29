@@ -40,3 +40,24 @@ it("preserves uncertainty, different subjects, invalid dates and disabled transl
   expect(await familyCopy(birthday, focus)).toBe(birthday);
   expect(cardCopy).not.toHaveBeenCalled();
 });
+
+it("varies presentation by the requested intent while keeping the local reader in control", async () => {
+  const subject = { ...focus, field: "school" as const, language: "en" };
+  const text = "Jana besucht die Rosenschule.";
+  expect(await familyCopy(text, subject, "actor", "brief")).toBe("Rosenschule");
+  expect(await familyCopy(text, subject, "actor", "verify")).toBe(
+    "Jana attends Rosenschule. I can’t independently verify whether this is still current.");
+  expect(await familyCopy("Jana hat am 29.02.2020 Geburtstag.", focus, "actor", "brief")).toBe("29 de febrero de 2020");
+  expect(await familyCopy(text, { ...subject, person: "anna" }, "actor", "brief")).toBe(text);
+  expect(await familyCopy(text + " Oder doch nicht?", subject, "actor", "brief")).toBe(text + " Oder doch nicht?");
+  expect(cardCopy).not.toHaveBeenCalled();
+});
+
+it("localizes only a verified gap for the same subject without exposing the name", async () => {
+  const gap = { ...focus, field: "school" as const, gap: true };
+  const text = "Welche Schule Jana besucht, weiß ich nicht.";
+  expect(await familyCopy(text, gap, "actor", "brief")).toBe("No sé a qué escuela va Jana.");
+  expect(await familyCopy(text, { ...gap, person: "anna" }, "actor", "verify")).toBe(text);
+  expect(await familyCopy(text + " Warum?", gap)).toBe(text + " Warum?");
+  expect(cardCopy).not.toHaveBeenCalled();
+});
