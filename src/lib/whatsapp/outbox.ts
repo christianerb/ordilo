@@ -37,8 +37,6 @@ export async function processOutbox(client: Backend, config: Config, job: Job, p
   if (output.expires && Date.parse(output.expires) <= Date.now()) return { drop: "expired" };
   const sent = await deliver(config, output.to, output, job.attempts);
   if (!sent) return { finish: "retry" };
-  // A delayed confirmation can land inside the dispatch window. Wake only
-  // after its sent checkpoint, never replay the acknowledgement on failure.
   return { finish: "sent", content: sent,
-    wake: !!output.reminder && !output.buttons && !output.expires && reminderDue <= Date.now() + 30000 };
+    reminderDue: output.reminder && !output.buttons && !output.expires ? reminderDue : undefined };
 }

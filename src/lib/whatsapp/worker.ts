@@ -31,7 +31,9 @@ async function processJob(client: Backend, config: Config, job: Job) {
   }
   if (result.finish === "retry") return finish("retry");
   await finish(result.finish, result.content);
-  return result.wake ? "wake" as const : undefined;
+  // A delayed confirmation can land inside the dispatch window. The clock is
+  // read after the checkpoint, because the write itself can take that long.
+  return result.reminderDue !== undefined && result.reminderDue <= Date.now() + 30000 ? "wake" as const : undefined;
 }
 
 export async function drainWhatsApp(client: Backend, remindersOnly = false) {
