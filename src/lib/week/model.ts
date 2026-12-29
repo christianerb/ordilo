@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { clockTime } from "@/lib/schemas/clock";
+import { clockTime } from "../schemas/clock";
 
 export const label = z
   .string()
