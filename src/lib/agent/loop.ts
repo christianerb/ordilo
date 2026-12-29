@@ -355,7 +355,12 @@ export function runLoop(actor: string, input: LoopInput): Promise<TurnDecision> 
   return withUsageScope({ userId: actor, operation: "chat" }, () => {
     if (!conversation) return generate(input);
     return conversationalTurn(conversation, signal, turn => {
-      if (turn.overview) return planOverview(actor, conversation.current, turn.language, turn.overview, input.reads, signal, conversation.currentAt);
+      if (turn.overview) {
+        const request = turn.retention === "once"
+          ? { current: conversation.current, currentAt: conversation.currentAt }
+          : conversation;
+        return planOverview(actor, request, turn.language, turn.overview, input.reads, signal);
+      }
       const writable = canPropose(turn);
       if (turn.mode === "household" && input.reads.familyContext) {
         // This is a closed read. The only tools are the scoped snapshot

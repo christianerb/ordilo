@@ -54,7 +54,7 @@ it("keeps verified partial progress on a source outage, an invented success or a
     .mockResolvedValueOnce(ok({ grounded: true, complete: true, readOnly: false }))
     .mockRejectedValueOnce(Error("offline"));
   for (let i = 0; i < 2; i++) {
-    const result = await planOverview("actor", "Überblick?", "de", plan, reads, signal);
+    const result = await planOverview("actor", { current: "Überblick?" }, "de", plan, reads, signal);
     expect(result.text).toContain("Konnte ich nicht prüfen");
     expect(result.text).toContain("Offene Einkäufe · 0");
     expect(result.text).not.toContain("erledigt");
@@ -96,8 +96,31 @@ it("preserves lower bounds and rejects out-of-period or malformed evidence", asy
     busyDays: tool(async () => ({ occupied: ["2027-01-13"] })),
     requestCounts: tool(async () => ({ incoming: 1.5, outgoing: 2 })),
   };
-  const result = await planOverview("actor", "Zusammen?", "de",
+  const result = await planOverview("actor", { current: "Zusammen?" }, "de",
     { ...plan, sources: ["deadlines", "busyDays", "requestCounts"] }, reads, signal);
   expect(result.text).toContain("mindestens 2");
   expect(result.text.match(/Konnte ich nicht prüfen/g)).toHaveLength(2);
+});
+
+it("keeps a threshold from a clarified request in both model passes without carrying assistant claims", async () => {
+  const request = {
+    current: "Morgen.",
+    earlier: [{ text: "Sind es zusammen mehr als zehn?", at: "2027-01-13", answer: "Ungeprüfte Behauptung" }],
+    previous: { question: "Ich meine Aufgaben und Einkäufe.", answer: "Welcher Zeitraum?" },
+  };
+  const reads = {
+    deadlines: tool(async () => ({ dates: [day, day], incomplete: false })),
+    shoppingOverview: tool(async () => ({ openItems: 7 })),
+  };
+  create.mockResolvedValueOnce(ok("Nein, es sind zusammen neun."))
+    .mockResolvedValueOnce(ok({ grounded: true, complete: true, readOnly: true }));
+  await planOverview("actor", request, "de", { ...plan, sources: ["deadlines", "shoppingOverview"] }, reads, signal);
+  expect(create).toHaveBeenCalledTimes(2);
+  for (const [call] of create.mock.calls) {
+    expect(JSON.parse(call.input)).toMatchObject({
+      prior: [{ text: request.earlier[0].text }, { text: request.previous.question }], current: request.current,
+    });
+    expect(call.input).not.toContain("Behauptung");
+    expect(call.input).not.toContain("Welcher Zeitraum");
+  }
 });
