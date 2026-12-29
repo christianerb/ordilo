@@ -78,7 +78,7 @@ export function conversationWindow(history: Exchange | undefined, revision: stri
   const earlier = previous ? recent.slice(0, -1) : recent;
   const language = latest && (previous || recent.length) ? history?.language : undefined;
   const window = { recent, previous, earlier: earlier.length ? earlier : undefined, ...(language && { language }) };
-  if (!previous || !history?.received || history.holiday || history.calendarDay) return { ...window, dialogue: undefined };
+  if (!previous || !history?.received || history.holiday || history.calendarDay || history.webLookup) return { ...window, dialogue: undefined };
 
   // Match a legacy answer by identity before projecting the turns. Timestamps
   // can coincide and trimming may have removed the original question.
@@ -99,7 +99,8 @@ export function retainReplies(turns: Dialogue) {
 // Keep only previously masked user text across an intervening local profile read.
 // Do not propagate a profile answer, a holiday offer or a new retention timestamp.
 export function interruptedExchange(history: Exchange | undefined, focus: Pick<Focus,"memory"|"field"|"evidence"|"gap">, received: string): Exchange | undefined {
-  if (focus.evidence || focus.gap || focus.field !== "birthday") return;
+  if (focus.evidence || focus.gap || !focus.field ||
+      !["birthday", "age", "relationship"].includes(focus.field)) return;
   return earlierUserTurns(history, focus.memory, received);
 }
 

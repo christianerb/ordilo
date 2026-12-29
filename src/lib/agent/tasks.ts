@@ -4,7 +4,7 @@ import { taskSummarySchema, type TaskSummary } from "@ordilo/action-contract";
 import { taskReads } from "@/lib/actions/registry";
 import type { Intent } from "./contracts";
 
-type TaskFilter = Pick<Intent, "from" | "through" | "match" | "ownership" | "dueFilter">;
+type TaskFilter = Pick<Intent, "from" | "through" | "match" | "ownership" | "dueFilter"> & { priorMatches?: string[] };
 export type TaskReads = {
   filterTasks?: (ids: string[], ownership: "mine" | "unassigned") => Promise<ReadonlySet<string> | null>;
   list: (input: z.output<typeof taskReads["tasks.list"]["input"]>) => Promise<unknown>;
@@ -21,7 +21,7 @@ export const displayTitle = (title: string) =>
 export const displayDate = (day: string) => day.split("-").reverse().join(".");
 
 // The caller supplies only already-authorized reads. No model-generated ID is accepted.
-export function taskTools(reads: TaskReads, allowed: boolean) {
+export function taskTools(reads: TaskReads, allowed: boolean, selection?: ReadonlySet<string>) {
   let remaining = 3;
   async function scan(filter: TaskFilter, reserveGet = false, limit=8) {
     const matches: TaskSummary[] = [];
@@ -40,6 +40,8 @@ export function taskTools(reads: TaskReads, allowed: boolean) {
         : undefined;
       if (restricted && result.data.tasks.length && !included) return null;
       for (const task of result.data.tasks) {
+        if (selection && !selection.has(task.id)) continue;
+        if (filter.priorMatches?.some(term => !normalize(task.title).includes(normalize(term)))) continue;
         if (filter.dueFilter === "undated" && task.due_date !== null) continue;
         if (filter.dueFilter === "dated" && !task.due_date) continue;
         if (included && !included.has(task.id)) continue;
@@ -76,7 +78,7 @@ export function taskTools(reads: TaskReads, allowed: boolean) {
   }
   async function count(filter: TaskFilter) {
     const page = await scan(filter, false, 300);
-    return page && { total: page.visible.length, more: page.more };
+    return page && { total: page.visible.length, more: page.more, ids: selection ? page.visible.map(t => t.id) : undefined };
   }
   return { search, current, dayTasks, dayTitles, count };
 }

@@ -47,11 +47,16 @@ type Owner = { actor: string; family: string; scopes?: readonly string[] };
 
 const reply = (text: string) => ({ private: true, text, fileSearch: true });
 
-export async function filePassages(client: Client, doc: string, fallback: string | null, text: string, signal: AbortSignal) {
+export async function filePassages(client: Client, doc: string, fallback: string | null, text: string, signal: AbortSignal, localPlan = false) {
   const pages = await client.from("document_pages").select("page_number,ocr_markdown")
-    .eq("document_id", doc).order("page_number").limit(100).abortSignal(signal);
+    .eq("document_id", doc).order("page_number").limit(localPlan ? 101 : 100).abortSignal(signal);
   if (pages.error) throw Error("Cannot read pages");
-  return passages(pages.data.length ? pages.data : [{ page_number: null, ocr_markdown: fallback }], text);
+  // Use the full OCR fallback beyond the page cap. A partial set of
+  // dates cannot prove uniqueness or rule out a later cancellation.
+  if (localPlan && pages.data.length > 100 && !fallback) return [];
+  const selected = pages.data.length && pages.data.length <= 100 ? pages.data
+    : [{ page_number: null, ocr_markdown: fallback }];
+  return passages(selected, text, localPlan);
 }
 
 type Query = NonNullable<NonNullable<Reply["refs"]>["fileQuery"]>;

@@ -105,8 +105,10 @@ vi.mock("@/lib/analytics/api-usage", () => ({
         ? {language:"de",mode:"talk",stance:"statement",certainty:"clear",retention:"eligible",reply:"Danke für die Info!"}
         : {language:"de",mode:taskPlan ? "tasks" : conversationalStep??"propose",stance:"request",certainty:"clear",
         retention:"conversation",reply:conversationalStep==="offer"?"Soll ich dir eine Sache von der Liste für heute raussuchen?":null};
+      const {mode,reply,...common}=answer;
+      const action=reply==null?{mode}:{mode,reply};
       return Response.json({object:"response",status:"completed",output:[{type:"message",
-        content:[{type:"output_text",text:JSON.stringify(answer)}]}]});
+        content:[{type:"output_text",text:JSON.stringify({...common,action})}]}]});
     }
     if (request.text?.format?.name === "plan_observation" && /Pilze|Schwimmkarten/.test(request.input)) {
       const answer={intent:"ignore",speaker:false,subject:"",topic:"",anchor:null,evidence:"",previous:null};
@@ -202,7 +204,7 @@ vi.mock("@/lib/analytics/api-usage", () => ({
     }
     if (request.text.format.name === "ordilo_plan" && taskPlan) {
       requests = [{ ...first, ...taskPlan, purpose:"task", tone:"compact", position:null, inherit:false,
-        assignee:null, ownership:null, dueFilter:null }];
+        assignee:null, ownership:null, dueFilter:null, subset:false }];
     } else if (request.text.format.name === "ordilo_plan") {
       expect(request.input).not.toContain("TÜV");
       const revision = message.text === "Nee, lieber Montag.";
@@ -210,9 +212,9 @@ vi.mock("@/lib/analytics/api-usage", () => ({
       else expect(message.previous.count).toBe(3);
       const priority = message.text === "Was davon kann warten?";
       requests = revision ? [{ ...first, action: "update", purpose: "revision", title: null, position: null,
-        tone: "compact", inherit: false, due: "2027-01-11", assignee: null, ownership: null, dueFilter: null }] : [{ ...first, title: null, action: priority ? "clarify" : "update",
+        tone: "compact", inherit: false, due: "2027-01-11", assignee: null, ownership: null, dueFilter: null, subset:false }] : [{ ...first, title: null, action: priority ? "clarify" : "update",
         tone: "compact", purpose: priority ? "priority" : "task", position: priority ? null : 2,
-        inherit: false, due: priority ? null : "2027-01-08", assignee: null, ownership: null, dueFilter: null }];
+        inherit: false, due: priority ? null : "2027-01-08", assignee: null, ownership: null, dueFilter: null, subset:false }];
     }
     const text = JSON.stringify(request.text.format.name === "passage" ? { passage: 0 } : { requests });
     return Response.json({ object: "response", output: [{ type: "message", content: [{ type: "output_text", text }] }] });
@@ -255,7 +257,9 @@ it.runIf(realFamily && process.env.ORDILO_WA_LOCAL==="1" && process.env.ORDILO_D
 localTest("keeps personal choices separate on a fresh binding", () => runSigned("preferences"), 45000);
 localTest("carries both speakers through signed WhatsApp follow-ups", () => runSigned("thread"), 30000);
 
-async function runSigned(benchmark: boolean | "preferences" | "thread", rounds: Sample[][] = [], onboarding=false, recall=false, dialogue=false) {
+localTest("confirms a mixed calendar and task request independently after a lookup", () => runSigned("calendar"), 30000);
+
+async function runSigned(benchmark: boolean | "preferences" | "thread" | "calendar", rounds: Sample[][] = [], onboarding=false, recall=false, dialogue=false) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
   expect(url).toMatch(/^http:\/\/(localhost|127\.0\.0\.1):\d+$/);
   const number = "49123456789";
@@ -449,6 +453,45 @@ async function runSigned(benchmark: boolean | "preferences" | "thread", rounds: 
         expect(replies.at(-1)?.interactive).toBeUndefined();
         return replies.at(-1)?.text?.body ?? "";
       };
+      if (benchmark === "calendar") {
+        vi.stubEnv("ORDILO_AGENT_CALENDAR_WRITE_BINDING", binding.data);
+        vi.stubEnv("ORDILO_AGENT_CALENDAR_BINDING", binding.data);
+        const request = "mach eine Aufgabe, am 09.01 zwei Kuchen zu backen";
+        const location = "Wolkenweg 5, 21000 Hamburg";
+        const task = { title: "Zwei Kuchen backen", due: "2027-01-09", request };
+        const proposal = { action: "create", title: "Kindergeburtstag", day: "2027-01-10", location,
+          start: null, end: null, newDay: null, repeat: null, assignee: null, task };
+        scriptedReply = { mode: "clarify", reply: "Wann geht die Feier los?", language: "de" };
+        await ask("Trag die Feier am 10.01 im Hüpfpark ein und " + request);
+        scriptedReply = { mode: "talk", reply: location + ". Die Feier ist von 14:30–16:30 Uhr.", language: "de" };
+        await ask("Schau nach der Adresse vom Hüpfpark Hamburg. Uhrzeit ist 14:30 Uhr - 16:30 Uhr.");
+        scriptedReply = undefined;
+        weekCall = ["calendarProposal", proposal];
+        const start = replies.length;
+        await send({type:"text", text:{body:"Ja, trag das bitte ein"}});
+        weekCall = undefined;
+        expect(replies).toHaveLength(start + 2);
+        expect(JSON.stringify(replies[start].interactive)).toContain(task.title);
+        expect(JSON.stringify(replies[start + 1].interactive)).toContain("10.01.2027 von 14:30 bis 16:30");
+        expect(JSON.stringify(replies[start + 1].interactive)).toContain(location);
+        const click = (index: number) => send({type:"interactive", context:{id:"sent-" + (index + 1)},
+          interactive:{type:"button_reply",button_reply:replies[index].interactive!.action.buttons[0].reply}});
+        const events = async () => (await session.from("calendar_events").select("title,location,starts_on,starts_time,ends_time")
+          .eq("family_id",family).throwOnError()).data;
+        const tasks = async () => (await session.from("tasks").select("title,due_date").eq("family_id",family).throwOnError()).data;
+        expect(await events()).toEqual([]);
+        expect(await tasks()).toEqual([]);
+        await click(start + 1);
+        expect(await events()).toEqual([{title:proposal.title, location, starts_on:proposal.day,
+          starts_time:"14:30:00", ends_time:"16:30:00"}]);
+        expect(await tasks()).toEqual([]);
+        await click(start);
+        await click(start);
+        await click(start + 1);
+        expect(await tasks()).toEqual([{title:task.title,due_date:task.due}]);
+        expect(await events()).toHaveLength(1);
+        return;
+      }
       if (benchmark === "thread") {
         // Inspect the request after each real outbox checkpoint. The scripted
         // answers deliberately include an unnecessary clarification.
@@ -1568,6 +1611,7 @@ async function runSigned(benchmark: boolean | "preferences" | "thread", rounds: 
     followUp = false;
     realRecall = false;
     scriptedReply = undefined;
+    weekCall = undefined;
     measuring = false;
     benchmarking = false;
     vi.unstubAllGlobals();

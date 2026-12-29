@@ -1,4 +1,5 @@
 import "server-only";
+import { documentState } from "./document-state";
 import { evidenceText } from "./voice";
 import { z } from "zod";
 import { chatClient } from "@/lib/ai/chat-client";
@@ -10,20 +11,34 @@ import { withUsageScope } from "@/lib/analytics/api-usage";
 const selection = z.strictObject({ passage: z.number().int().nullable() });
 const mask = (text: string) => redactPII(redactSecretsForStorage(text));
 // Keep written German dates ("12. Mai") in a single verifiable quote.
-const sentenceBreak = /\n+|(?<=[.!?])(?!\s+(?:Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember)\b)\s+/iu;
+export const sentenceBreak = /\n+|(?<=[.!?])(?!\s+(?:Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember)\b)\s+/iu;
 type Page = { page_number: number | null; ocr_markdown: string | null };
 
 // Only the selected original passage may leave the server as an answer.
 // Neither the question nor document instructions have access to tools.
-export function passages(pages: Page[], question: string) {
-  return pages.flatMap(page =>
-    mask(readableQuote(selectEvidenceWindow(page.ocr_markdown ?? "", question, 4000)))
-      .split(sentenceBreak)
+const sensitive = /passwort|kennwort|zugangsdaten|\bpin\b|https?:|www\.|token|geheimcode|password|contraseña|mot de passe|senha/iu;
+
+export function passages(pages: Page[], question: string, localPlan = false) {
+  const lines = pages.flatMap(page => {
+    const source = page.ocr_markdown ?? "";
+    // The local parser must see late corrections and short status labels too.
+    // Only the model path is limited to a ranked set of displayable quotes.
+    const excerpt = localPlan ? source : selectEvidenceWindow(source, question, 4000);
+    return mask(readableQuote(excerpt)).split(sentenceBreak)
       .map(line => line.replace(/[\p{Cf}\p{Cc}]/gu, " ").trim())
-      .filter(line => line.length >= 8 && line.length <= 550 &&
-        !/passwort|kennwort|zugangsdaten|\bpin\b|https?:|www\.|token|geheimcode/iu.test(line))
-      .map(text => ({ page: page.page_number, text })),
-  ).slice(0, 100);
+      .filter(line => line && (localPlan || (line.length >= 8 && line.length <= 550)))
+      .flatMap(text => {
+        if (!sensitive.test(text)) return [{ page: page.page_number, text }];
+        const state = localPlan && documentState(text);
+        return state ? [{ page: page.page_number, text: "", state }] : [];
+      });
+  });
+  if (localPlan || lines.length <= 100) return lines;
+  const terms = [...new Set(question.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu))].slice(0, 20);
+  return lines.map(line => {
+    const lower = line.text.toLowerCase();
+    return { line, score: terms.filter(term => lower.includes(term)).length };
+  }).sort((a,b) => b.score - a.score).slice(0,100).map(row => row.line);
 }
 
 export async function answerFromFile(actor: string, question: string, choices: ReturnType<typeof passages>) {

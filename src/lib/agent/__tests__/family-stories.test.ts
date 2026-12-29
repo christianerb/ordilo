@@ -44,3 +44,15 @@ it("flags misleading passes separately from the original frozen criteria", () =>
   expect(suspiciousReply("Haushalt","Die Hausnummer weiß ich nicht.")).toBe(false);
   expect(suspiciousReply("Absagen","Der Brunch fällt aus.")).toBe(false);
 });
+
+it("checks failures before uncertainty patterns and validates localized dates including the year", () => {
+  const retry = "Ich konnte deine Nachricht gerade nicht verstehen. Bitte versuch es später noch einmal.";
+  expect(gradeStoryTurn(["Ist das gebucht?", /nicht/], retry, false)).toBe("unavailable");
+  expect(gradeStoryTurn(["Wie viele waren es?", /was/i],
+    "Hier kann ich dir bei offenen Aufgaben helfen. Was möchtest du dazu wissen?", false)).toBe("unavailable");
+  const [first, second] = stories.find(s => s.id === "S095")!.turns;
+  expect(gradeStoryTurn(first, "Nació el 23 de abril de 2016.", false)).toBe("pass");
+  expect(gradeStoryTurn(first, "Nació el 23 de abril de 2017.", false)).toBe("incomplete");
+  expect(gradeStoryTurn(second, "Nació el 17 de agosto de 2019.", false)).toBe("incomplete");
+  expect(gradeStoryTurn(second, "Nació el 7 de agosto de 2019.", false)).toBe("pass");
+});

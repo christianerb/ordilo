@@ -2,8 +2,9 @@ import "server-only";
 import { z } from "zod";
 import { calendarFollowUp, type CalendarChange } from "./calendar-followup";
 import { calendarPrefix } from "./permissions";
+import { calendarLocation } from "@/lib/agent/contracts";
 import { checkSlot } from "@/lib/agent/availability";
-import { berlinDay } from "@/lib/berlin-date";
+import { calendarDates, hasCalendarTask, parseGermanCalendarDate, unsupportedCalendarDate } from "@/lib/agent/calendar-request";
 import type { createClient } from "@/lib/supabase/admin";
 import { digest, open, seal, type Config } from "./config";
 import type { Inbound, Reply } from "./messages";
@@ -12,20 +13,23 @@ const repeats = ["none","weekly","biweekly","monthly","yearly"] as const;
 const rhythms: Record<typeof repeats[number], string> = { none: "", weekly: "wöchentlich", biweekly: "alle zwei Wochen", monthly: "monatlich", yearly: "jährlich" };
 const event = z.object({
   title: z.string().trim().min(1).max(160), day: z.iso.date(),
-  start: z.iso.time({ precision: -1 }), end: z.iso.time({ precision: -1 }),
+  start: z.iso.time({ precision: -1 }).nullable(), end: z.iso.time({ precision: -1 }).nullable(),
 });
-const existing = event.extend({ id: z.uuid(), responsibleMemberId: z.uuid().nullable().optional() });
+const existing = event.extend({ location: calendarLocation.nullish(), id: z.uuid(), responsibleMemberId: z.uuid().nullable().optional() });
 const draft = event.extend({
+  location: calendarLocation.optional(),
+  taskSource: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   action: z.enum(["create", "move", "delete"]), repeat: z.enum(repeats),
-  id: z.uuid().optional(), oldDay: z.iso.date().optional(), oldStart: z.string().optional(), oldEnd: z.string().optional(),
+  id: z.uuid().optional(), oldDay: z.iso.date().optional(), oldStart: z.string().nullish(), oldEnd: z.string().nullish(),
   responsibleMemberId: z.uuid().optional(), responsibleName: z.string().trim().optional(),
-});
+}).refine(({ start, end }) => start === null ? end === null : end !== null && start < end);
 type Job = { attempts?: number; id: number; lease: string; event_key: string; received_at: string };
 
 export type CalendarProposalInput = {
   action: "create" | "move" | "delete";
   title: string;
   day: string;
+  location?: string | null;
   start?: string | null;
   end?: string | null;
   newDay?: string | null;
@@ -34,34 +38,12 @@ export type CalendarProposalInput = {
   responsibleName?: string | null;
 };
 
-export function parseGermanCalendarDate(value: string, now: string): string {
-  const lower = value.trim().toLowerCase();
-  const today = berlinDay(new Date(now));
-  if (lower === "heute") return today;
-  if (lower === "morgen") return new Date(Date.parse(today + "T00:00:00Z") + 86400000).toISOString().slice(0, 10);
-  if (lower === "übermorgen") return new Date(Date.parse(today + "T00:00:00Z") + 2 * 86400000).toISOString().slice(0, 10);
-  const full = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(lower);
-  if (full) {
-    return `${full[3]}-${full[2].padStart(2, "0")}-${full[1].padStart(2, "0")}`;
-  }
-  const short = /^(\d{1,2})\.(\d{1,2})\.?$/.exec(lower);
-  if (short) {
-    const year = Number(today.slice(0, 4));
-    const md = `${short[2].padStart(2, "0")}-${short[1].padStart(2, "0")}`;
-    // Advance up to 4 years to handle both already-passed dates and Feb 29 leap years.
-    for (let offset = 0; offset <= 4; offset++) {
-      const candidate = `${year + offset}-${md}`;
-      if (z.iso.date().safeParse(candidate).success && candidate >= today) return candidate;
-    }
-    return "";
-  }
-  return "";
-}
+export { parseGermanCalendarDate };
 
 const clock = (s: string) => (s.includes(":") ? s : s + ":00").padStart(5,"0");
 const minutes = (time: string) => Number(time.slice(0,2))*60 + Number(time.slice(3));
 function shiftedEnd(start: string, previous?: z.infer<typeof existing>) {
-  const duration = previous ? minutes(previous.end) - minutes(previous.start) : 60;
+  const duration = previous?.start && previous.end ? minutes(previous.end) - minutes(previous.start) : 60;
   const end = minutes(start) + duration;
   return clock(Math.floor(end/60)+":"+String(end%60).padStart(2,"0"));
 }
@@ -71,7 +53,7 @@ const results: Record<string,string> = {
   cancelled: "Alles klar, ich lasse den Kalender so.", exists: "Der Termin steht schon im Kalender.",
 };
 const stale = "Der Vorschlag ist nicht mehr gültig. Schick mir den Termin bitte noch mal.";
-const helpText = "Wie soll der Termin aussehen? Zum Beispiel „Termin Zahnarzt morgen um 15 Uhr“ oder „Verschiebe Termin Zahnarzt morgen auf 22.12.2026 um 16 Uhr“.";
+const helpText = "Wie heißt der Termin und an welchem Tag ist er? Für einen ganztägigen Termin reicht zum Beispiel „Termin Schulfest morgen“.";
 
 function calendarReply(text: string): Reply {
   return { private: true, calendarRead: true, calendarWrite: true, text };
@@ -81,7 +63,7 @@ async function calendarRpc(
   client: ReturnType<typeof createClient>,
   job: Job,
   operation: string,
-  args: { source_key?: string; reply_to?: string; cipher?: string; command?: Record<string, string> },
+  args: { source_key?: string; reply_to?: string; cipher?: string; command?: Record<string, string | null> },
 ) {
   const { data, error } = await client.rpc("wa_calendar", { job: job.id, claim: job.lease, operation, ...args });
   if (error) throw Error("Calendar unavailable");
@@ -93,7 +75,7 @@ export async function proposeCalendarAction(
   config: Config,
   job: Job,
   family: string,
-  input: CalendarProposalInput,
+  input: CalendarProposalInput, taskSource?: string,
 ): Promise<Reply> {
   const { action, title, day } = input;
   const from = input.start ?? undefined;
@@ -101,7 +83,8 @@ export async function proposeCalendarAction(
   const next = input.newDay ?? undefined;
   const repeat = input.repeat ?? "none";
 
-  if (!z.iso.date().safeParse(day).success || (action === "delete" ? from || next : !from) ||
+  if (!z.iso.date().safeParse(day).success || (action === "delete" && (from || to)) ||
+      (action === "move" && !from && !next) ||
       (action !== "move" && next) || (action !== "create" && repeat !== "none")) {
     return calendarReply(helpText);
   }
@@ -113,14 +96,16 @@ export async function proposeCalendarAction(
     if (!found.success || found.data.length !== 1) return calendarReply("Ich finde keinen eindeutigen Einzeltermin, den du hier angelegt hast.");
     previous = found.data[0];
   }
-  const start = from ? clock(from) : previous!.start;
-  const end = to ? clock(to) : shiftedEnd(start, previous);
+  const start = from ? clock(from) : previous?.start ?? null;
+  const end = start && (to ? clock(to) : shiftedEnd(start, previous));
   const responsibleMemberId = action === "create"
     ? (input.responsibleMemberId ?? undefined)
     : (previous?.responsibleMemberId ?? undefined);
   const parsed = draft.safeParse({
     action,
     title: previous?.title ?? title,
+    taskSource,
+    location: (previous ? previous.location : input.location) ?? undefined,
     day: next ?? day,
     start,
     end,
@@ -129,7 +114,9 @@ export async function proposeCalendarAction(
     ...(action === "create" && input.responsibleName ? { responsibleName: input.responsibleName } : {}),
     ...(previous && { id: previous.id, oldDay: day, oldStart: previous.start, oldEnd: previous.end }),
   });
-  if (!parsed.success || end <= start) return calendarReply(helpText);
+  if (!parsed.success) return calendarReply(start
+    ? "Von wann bis wann geht „" + title + "“ am " + label(next ?? day) + "? Start und Ende müssen am selben Tag liegen."
+    : helpText);
   return previewCalendar(client, config, job, family, parsed.data);
 }
 
@@ -142,25 +129,28 @@ async function previewCalendar(
   command: Draft, ref?: Reference | "resume",
 ): Promise<Reply> {
   const { action, day, start, end } = command;
-  const when = label(day) + " von " + start + " bis " + end + " Uhr";
+  const when = label(day) + (start ? " von " + start + " bis " + end + " Uhr" : " ganztägig");
   const ownerNote = action === "create" && command.responsibleName ? " (zuständig: " + command.responsibleName + ")" : "";
+  const place = command.location ? "\nOrt: " + command.location : "";
+  const oldTime = command.oldStart ? command.oldStart + "–" + command.oldEnd + " Uhr" : "ganztägig";
   const change = action === "move"
-    ? "vom " + label(command.oldDay!) + " (" + command.oldStart + "–" + command.oldEnd + " Uhr) auf den " + when + " verschieben"
+    ? "vom " + label(command.oldDay!) + " (" + oldTime + ") auf den " + when + " verschieben"
     : "am " + when + (command.repeat !== "none" ? ", " + rhythms[command.repeat] : "") + ownerNote + (action === "delete" ? " löschen" : " eintragen");
-  const warning = action === "delete" ? "" : await checkSlot(client, family, command);
+  const warning = action === "delete" || !start || !end ? "" :
+    await checkSlot(client, family, { day, start, end, id: command.id });
   if (ref !== "resume") {
     const cipher = seal(config, "calendar:" + job.event_key, command);
     if (await calendarRpc(client, job, ref ? "revise" : "prepare", { ...ref, cipher }) !== "prepared") return calendarReply(stale);
   }
-  const scope = command.repeat === "none" ? "" : "Ich prüfe nur den ersten Termin der Serie. ";
+  const scope = command.repeat === "none" || !start ? "" : "Ich prüfe nur den ersten Termin der Serie. ";
   const button = (op: string, btnTitle: string) => ({
     title: btnTitle,
     id: "cal:" + op + ":" + job.event_key + ":" + digest(config, "calendar", op + ":" + job.event_key),
   });
   return {
-    ...calendarReply(scope + warning + "Soll ich „" + command.title + "“ " + change + "?"),
+    ...calendarReply(scope + warning + "Soll ich „" + command.title + "“ " + change + "?" + place),
     refs: action === "delete" ? undefined : {
-      calendarDraft: true, visible: [], more: false, filter: { match: null, from: null, through: null },
+      calendarDraft: true, calendarTask: command.taskSource, visible: [], more: false, filter: { match: null, from: null, through: null },
     },
     expires: new Date(Date.parse(job.received_at) + 900000).toISOString(),
     buttons: [
@@ -172,10 +162,10 @@ async function previewCalendar(
 
 // Keep IDs, the old event snapshot and the signed button reference server-side.
 export async function pendingCalendar(
-  client: ReturnType<typeof createClient>, config: Config, job: Job, msg: Inbound, source?: string,
+  client: ReturnType<typeof createClient>, config: Config, job: Job, msg: Inbound, source?: string, linkedReply?: string,
 ): Promise<Pending | undefined> {
   if (msg.command !== "text" || msg.part || msg.afterFile || msg.forwarded || msg.run) return;
-  const reply_to = msg.context ? digest(config, "sent", msg.context) : undefined;
+  const reply_to = msg.context ? digest(config, "sent", msg.context) : linkedReply;
   const value = await calendarRpc(client, job, "followup", { source_key: source, reply_to });
   if (!value) return;
   const saved = z.object({ source: z.string(), cipher: z.string() }).parse(JSON.parse(value));
@@ -189,13 +179,17 @@ export async function reviseCalendar(
   pending: Pending, patch: CalendarChange,
 ): Promise<Reply> {
   const { command, ref } = pending;
-  if (command.action === "delete" || (command.action === "move" && patch.title && patch.title !== command.title))
+  if (command.action === "delete" || (command.action === "move" &&
+      ((patch.title && patch.title !== command.title) || (patch.location && patch.location !== command.location))))
     return calendarReply("Beim Verschieben kann ich nur Datum und Uhrzeit ändern.");
+  const start = patch.start ?? command.start;
+  const end = patch.end ?? command.end ?? (start && shiftedEnd(start));
   const next = draft.safeParse({
     ...command, title: patch.title ?? command.title, day: patch.day ?? command.day,
-    start: patch.start ?? command.start, end: patch.end ?? command.end,
+    location: patch.location ?? command.location,
+    start, end,
   });
-  if (!next.success || next.data.end <= next.data.start)
+  if (!next.success)
     return calendarReply("Welche Uhrzeiten meinst du für „" + command.title + "“? Antworte bitte direkt auf den Vorschlag mit Start und Ende, zum Beispiel „von 11:30 bis 14:30 Uhr“.");
   return previewCalendar(client, config, job, family, next.data, ref);
 }
@@ -223,9 +217,8 @@ export async function calendarAction(client: ReturnType<typeof createClient>, co
       return previewCalendar(client, config, job, family, command, "resume");
     }
   }
-  const prefix = calendarPrefix.exec(msg.text);
-  if (!prefix) {
-    const followUp = calendarFollowUp(msg.text, job.received_at);
+  if (!calendarPrefix.test(msg.text)) {
+    const followUp = calendarCorrection(msg.text, job.received_at);
     if (!followUp) return;
     const pending = await pendingCalendar(client, config, job, msg);
     if (!pending) return;
@@ -233,26 +226,44 @@ export async function calendarAction(client: ReturnType<typeof createClient>, co
     if (patch) return reviseCalendar(client, config, job, family, pending, patch);
     return;
   }
-  const verb = prefix[1];
-  const dateToken = "heute|morgen|übermorgen|\\d{1,2}\\.\\d{1,2}\\.\\d{4}|\\d{1,2}\\.\\d{1,2}\\.";
-  const pattern = new RegExp(
-    `^(.+?)\\s+(?:am )?(${dateToken})(?: auf (?:den )?(${dateToken}))?(?: (?:um|von) (\\d{1,2}(?::\\d\\d)?)(?: uhr)?(?: bis (\\d{1,2}(?::\\d\\d)?)(?: uhr)?)?)?(?: (wöchentlich|alle zwei wochen|monatlich|jährlich))?[.!]?$`,
-    "iu",
-  );
-  const match = pattern.exec(msg.text.slice(prefix[0].length));
-  if (!match) return;
-  const [,title,first,next,from,to,frequency] = match;
-  const action = verb?.toLowerCase() === "lösche" ? "delete" : verb ? "move" : "create";
-  const day = parseGermanCalendarDate(first, job.received_at);
-  const newDay = next ? parseGermanCalendarDate(next, job.received_at) : undefined;
-  const repeat = (Object.entries(rhythms).find(([,name]) => name.toLowerCase() === frequency?.toLowerCase())?.[0] ?? "none") as (typeof repeats)[number];
-  return proposeCalendarAction(client, config, job, family, {
-    action,
-    title,
-    day,
-    start: from ?? null,
-    end: to ?? null,
-    newDay: newDay ?? null,
-    repeat,
-  });
+  if (hasCalendarTask(msg.text)) return;
+  const command = parseCalendarCommand(msg.text, job.received_at);
+  if (command) return proposeCalendarAction(client, config, job, family, command);
+}
+
+export function calendarCorrection(text: string, received: string) {
+  const day = /^\d{1,2}\.\d{1,2}(?:\.\d{4}|\.)?$/.test(text.trim()) && parseGermanCalendarDate(text, received);
+  return day ? () => ({ day }) : calendarFollowUp(text, received);
+}
+
+export function parseCalendarCommand(text: string, received: string) {
+  const prefix = calendarPrefix.exec(text);
+  if (!prefix || unsupportedCalendarDate(text)) return;
+  const verb = prefix[1]?.toLowerCase();
+  const action = verb === "lösche" ? "delete" : verb ? "move" : "create";
+  const body = text.slice(prefix[0].length).trim().replace(/\s+/gu, " ");
+  const [first, next, extra] = calendarDates(body);
+  if (!first || extra || !body.slice(0, first.index).endsWith(" ")) return;
+  const title = body.slice(0, first.index).replace(/ (?:am )?$/iu, "");
+  const day = parseGermanCalendarDate(first[0], received);
+  const after = first.index + first[0].length;
+  if (next && (action !== "move" || !/^ auf (?:den )?$/iu.test(body.slice(after, next.index)))) return;
+  const newDay = next ? parseGermanCalendarDate(next[0], received) : null;
+  let rest = body.slice(next ? next.index + next[0].length : after).replace(/^[, ]+|[.!]$/gu, "").trim();
+  const frequency = /(?:^| )(wöchentlich|alle zwei wochen|monatlich|jährlich)$/iu.exec(rest);
+  const repeat = repeats.find(key => rhythms[key].toLowerCase() === frequency?.[1].toLowerCase()) ?? "none";
+  if (frequency) rest = rest.slice(0, frequency.index).trim();
+  if (action === "create")
+    rest = rest.replace(/(?:^|[, ]+)(?:ganztägig|ohne uhrzeit|(?:uhr)?zeit (?:ist )?(?:noch )?(?:offen|unbekannt|unklar|egal))$/iu, "");
+
+  // A standalone house number must stay part of the address.
+  const range = /(?:^|[, ]+)(?:(?:um|von) )?(\d{1,2}(?::\d\d)?)(?: uhr)?\s*(?:bis|[-–—])\s*(\d{1,2}(?::\d\d)?)(?: uhr)?(?=$|[, ])/iu.exec(rest);
+  const addressNumbers = range && range.index > 0 && !/[:\p{L}]/u.test(range[0]);
+  const time = addressNumbers ? undefined : range ?? /(?:^|[, ]+)(?:(?:um|von) (\d{1,2}(?::\d\d)?)(?: uhr)?|(\d{1,2}:\d\d)(?: uhr)?)(?=$|[, ])/iu.exec(rest);
+  const from = time?.[1] ?? time?.[2];
+  if (time) rest = (rest.slice(0, time.index) + " " + rest.slice(time.index + time[0].length)).replace(/^[, ]+|[, ]+$/gu, "");
+  const location = action === "create" && rest ? /^(?:im|in|bei|am) (.+)$/iu.exec(rest)?.[1] : undefined;
+  if (rest && (!location || /\b(?:um|von|bis|uhr|uhrzeit|aufgabe)\b|\d:\d/iu.test(location))) return;
+  return { action, title, day, newDay, repeat, location,
+    start: from ? clock(from) : null, end: time && range ? clock(range[2]) : null } as const;
 }

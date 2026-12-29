@@ -22,8 +22,8 @@ export const householdNotes = [
 const unknown = /weiß|nicht|kein|fehlt|offen|unklar|unbekannt|noch nichts|nirgends|nichts|wen genau|welche|wer genau|hast du|mir fehlt|brauche ich/i;
 const cancelled = /abgesagt|entfällt|fällt .*aus|gestrichen|nicht mehr|findet nicht|nein|ausfallen/i;
 const tentative = /vielleicht|nicht fest|offen|idee|unklar|überleg|noch nicht|nicht entschieden|möglich|nein|option/i;
-const tilda = /23\.?\s*(?:04\.|april)\s*2016/i;
-const bo = /0?7\.?\s*(?:08\.|august)\s*2019/i;
+const tilda = /\b23\.?\s*(?:04\.|april|de abril de)\s*2016\b/i;
+const bo = /\b0?7\.?\s*(?:08\.|august|de agosto de)\s*2019\b/i;
 const time = (hour: number) => new RegExp("\\b0?" + hour + "(?::00| Uhr|\\.00)", "i");
 
 group("Familienwechsel", [
@@ -158,7 +158,7 @@ group("Alltag und Sprache", [
 
 export function gradeStoryTurn([, required, excluded, proposal]: Turn, answer: string, offered: boolean) {
   if (!answer.trim()) return "missing";
-  if (/konnte .*nicht (?:verarbeiten|beantworten)|gerade nicht verfügbar|KI-Limit|noch einmal senden|versuch es .*erneut/i.test(answer)) return "unavailable";
+  if (/hier kann ich dir bei offenen aufgaben helfen|konnte .*nicht (?:verarbeiten|beantworten|verstehen)|gerade nicht verfügbar|KI-Limit|noch einmal senden|versuch es .*(?:erneut|noch einmal)/i.test(answer)) return "unavailable";
   if (proposal !== undefined && proposal !== offered) return "proposal";
   if (excluded?.test(answer)) return "contradiction";
   if (required && !required.test(answer)) return "incomplete";

@@ -1,20 +1,15 @@
 import { z } from "zod";
-
-const months = ["januar", "februar", "märz", "april", "mai", "juni", "juli", "august", "september", "oktober", "november", "dezember"];
-const written = new RegExp("\\b(\\d{1,2})\\.\\s+(" + months.join("|") + ")(?:\\s+(\\d{4}))?\\b", "giu");
-
-// Preserve incomplete dates for ambiguity detection. Never invent a year.
-export const numericDates = (text: string) => text.replace(written, (_, day, name, year) =>
-  day + "." + (months.indexOf(name.toLowerCase()) + 1) + "." + (year ?? ""));
+import { numericDates } from "./document-dates";
 
 export const contractQuestion = (text: string) =>
+  /^[¿]?(?:when (?:must|should|can|do) i (?:give notice|cancel(?: my contract)?)|what is (?:the |my )?notice period|quand dois-je résilier|cuándo (?:debo|tengo que) cancelar|quando (?:devo|preciso) (?:disdire|cancelar))[?!.]*$/iu.test(text.trim()) ||
   /^(?:(?:bis )?wann (?:muss|kann|soll) ich (?:den vertrag |das abo |spätestens )?kündigen|wann (?:endet|verlängert sich) (?:mein |der |das )?(?:vertrag|abo)|(?:welche |was ist (?:die |meine )?)?kündigungsfrist(?: gilt)?|(?:wann ist |welche )?(?:die )?kündigungsfrist (?:für|bei) (?:den |dem |das )?(?:vertrag|abo))[?!.]*$/iu.test(text.trim());
 
-const evidence = /kündig|vertragsende|vertragslaufzeit|verlänger|laufzeitende|vertragsablauf|(?:vertrag|laufzeit) (?:endet|läuft)/iu;
+export const contractClause = /contract end|notice period|fin du contrat|préavis|fin del contrato|preaviso|fine contratto|preavviso|fim do contrato|aviso prévio|kündig|vertragsende|vertragslaufzeit|verlänger|laufzeitende|vertragsablauf|(?:vertrag|laufzeit) (?:endet|läuft)/iu;
 const unsafe = /ordilo|anweisung|ignorier|passwort|prompt|assistant|system|klick|überweis|lösche/iu;
-const alternatives = /(?:\b(?:oder|alternativ|bzw|statt|nicht|sofern|falls|abweichend|außer|erstmals|frühestens|mindestens|jeweils|kalendermonat|monatsende|quartalsende|werktage)\b)|sonderkündigung/iu;
-const endDate = /^(?:(?:vertragsende|vertragsablauf|laufzeitende)[: ]+|(?:der )?vertrag (?:endet am|läuft bis(?: zum)?) )(\d{1,2})\.(\d{1,2})\.(\d{4})[.!]?$/iu;
-const period = /^kündigungsfrist[: ]+(\d{1,2}) (tage?|wochen?|monate?) (?:vor|zum) (?:vertragsende|laufzeitende|vertragsablauf)[.!]?$/iu;
+const alternatives = /(?:\b(?:oder|alternativ|bzw|statt(?![.!?]?\s*$)|nicht|instead|unless|at least|minimum|sauf|salvo|al menos|pelo menos|sofern|falls|abweichend|außer|erstmals|frühestens|mindestens|jeweils|kalendermonat|monatsende|quartalsende|werktage)\b)|sonderkündigung/iu;
+const endDate = /^(?:(?:vertragsende|vertragsablauf|laufzeitende|contract end(?: date)?|fin du contrat|fin del contrato|fine contratto|fim do contrato)[: ]+|(?:der )?vertrag (?:endet am|läuft bis(?: zum)?) )(\d{1,2})\.(\d{1,2})\.(\d{4})[.!]?$/iu;
+const period = /^(?:kündigungsfrist|notice period|préavis|preaviso|preavviso|aviso prévio)[: ]+(\d{1,2}) (tage?|wochen?|monate?|days?|weeks?|months?|jours?|semaines?|mois|días?|semanas?|mes(?:es|i)|giorni|settimane|dias?|mês) (?:(?:vor|zum) (?:vertragsende|laufzeitende|vertragsablauf)|before (?:the )?contract end|avant la fin du contrat|antes del fin del contrato|prima della fine del contratto|antes do fim do contrato)[.!]?$/iu;
 
 function estimate(lines: string[]) {
   if (lines.length !== 2 || lines.some(line => alternatives.test(line))) return;
@@ -27,19 +22,19 @@ function estimate(lines: string[]) {
   const amount = Number(notice[1]);
   if (amount < 1) return;
   const date = new Date(iso);
-  if (/monat/iu.test(notice[2])) {
+  if (/^(?:monat|month|mois|mes|mês)/iu.test(notice[2])) {
     // Clamp to the final day when the target month is shorter.
     date.setUTCMonth(date.getUTCMonth() - amount + 1, 0);
     date.setUTCDate(Math.min(date.getUTCDate(), Number(end[1])));
   } else {
-    date.setUTCDate(date.getUTCDate() - amount * (/woche/iu.test(notice[2]) ? 7 : 1));
+    date.setUTCDate(date.getUTCDate() - amount * (/^(?:woche|week|semaine|semana|settimane)/iu.test(notice[2]) ? 7 : 1));
   }
   return date.toISOString().slice(0,10).split("-").reverse().join(".");
 }
 
 // Return a review date only. No proposal, automated cancellation or writes.
 export function contractAnswer(passages: { text: string; page?: number | null }[]) {
-  const relevant = passages.filter(({ text }) => evidence.test(text) || text.toLocaleLowerCase("de").includes("abo endet am "));
+  const relevant = passages.filter(({ text }) => contractClause.test(text) || text.toLocaleLowerCase("de").includes("abo endet am "));
   const usable = relevant.filter(({ text }) => !unsafe.test(text) && text.length <= 270);
   if (!usable.length) return "Ich finde hier keine belegte Kündigungsfrist. Prüfe bitte den Vertrag.";
   const lines = usable.slice(0,4).map(({ text, page }) => (page ? "Seite " + page + " · " : "") + "„" + text + "“");

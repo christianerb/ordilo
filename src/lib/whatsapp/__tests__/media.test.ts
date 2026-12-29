@@ -80,3 +80,34 @@ it.each([
   expect(input).toMatchObject({ media, text: "", command: "other" });
   expect((input as { caption?: unknown }).caption).toEqual(expected);
 });
+
+it.each([
+  "Bitte speichere das nicht", "Das ist privat, bitte nicht ablegen", "Nicht in Ordilo speichern",
+  "Nur lesen. Leg das bitte nicht ab", "Lade es nicht hoch, nicht speichern!",
+  "Bitte NICHT\u200b speichern. Was muss ich tun?", "Do not share this with my family",
+  "Please don’t save it", "Ne l'enregistre pas", "No lo guardes", "Non salvarlo",
+  "Não guarde isso", "Niet opslaan", "Bunu kaydetme", "Не сохраняй", "不要保存",
+  "x".repeat(650) + "\nBitte nicht ablegen",
+])("intercepts privacy instructions before any forwarded caption question: %s", caption => {
+  const [row] = parseMessages(config, { object: "whatsapp_business_account", entry: [{ changes: [{
+    field: "messages", value: { messaging_product: "whatsapp", metadata: { phone_number_id: config.phoneId },
+      messages: [{ from: config.number, id: "file", timestamp: "1800000000", type: "document",
+        context: { forwarded: true }, document: { ...media, caption, filename: "Familie.pdf" } }] },
+  }] }] });
+  const input = open(config, "inbox:" + row.event_id, row.sealed);
+  expect(input).toMatchObject({ caption: { skip: true }, command: "other", text: "" });
+  expect(input).not.toHaveProperty("filename");
+});
+
+it("keeps a display name inside the sealed envelope only", async () => {
+  const { displayFilename } = await import("../media");
+  const [row] = parseMessages(config, { object: "whatsapp_business_account", entry: [{ changes: [{
+    field: "messages", value: { messaging_product: "whatsapp", metadata: { phone_number_id: config.phoneId },
+      messages: [{ from: config.number, id: "file", timestamp: "1800000000", type: "document",
+        document: { ...media, filename: "Ärztlicher Brief.pdf" } }] },
+  }] }] });
+  expect(JSON.stringify(row)).not.toContain("Ärztlicher");
+  expect(open(config, "inbox:" + row.event_id, row.sealed)).toMatchObject({ filename: "Ärztlicher Brief.pdf" });
+  for (const unsafe of ["../secret.pdf", "dir\\name.pdf", "Buch.png", "hidden\u202e.exe.pdf", "abc\n.pdf"])
+    expect(displayFilename(unsafe, media.mime_type)).toBeUndefined();
+});

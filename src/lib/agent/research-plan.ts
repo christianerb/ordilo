@@ -25,3 +25,14 @@ export function researchEvidence(result: unknown): string[] {
       ? page.untrustedPage : undefined
   )].filter((value): value is string => typeof value === "string" && !!value.trim());
 }
+
+export const keywordPrompt = "Welche Stichwörter soll ich nachschlagen? Ort und Thema reichen. Lass persönliche Angaben bitte weg.";
+
+export function researchReply(results: string[]) {
+  const missing = results.flatMap((result, i) => result === keywordPrompt ? [i + 1] : []);
+  if (missing.length && missing.length === results.length) return keywordPrompt;
+  const lines = results.flatMap((result, i) => missing.length > 1 && result === keywordPrompt
+    ? [] : [(i + 1) + ". " + result]);
+  if (missing.length > 1) lines.push("Zu den Punkten " + missing.join(" und ") + " – " + keywordPrompt);
+  return lines.join("\n\n");
+}

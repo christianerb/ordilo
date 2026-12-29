@@ -8,12 +8,12 @@ import type { MemoryCommand } from "./memory";
 // Semantic read plan only. No account IDs, model-provided answers, writes or web lookups.
 export const roles = {
   daughter: "tochter", son: "sohn", children: "kinder", mother: "mutter", father: "vater",
-  sister: "schwester", brother: "bruder",
+  sister: "schwester", brother: "bruder", partner: "partner",
 } as const;
 export const familyIntent = z.strictObject({
-  field: z.enum(["school", "routine", "relationship", "birthday", "names"]),
+  field: z.enum(["school", "routine", "relationship", "birthday", "age", "names"]),
   person: z.string().trim().min(1).max(100).nullable().describe("Exact person name from the current message, or null"),
-  relative: z.enum(["daughter","son","children","mother","father","sister","brother"]).nullable()
+  relative: z.enum(["daughter","son","children","mother","father","sister","brother","partner"]).nullable()
     .describe("Relationship to the current speaker, or null. Use exactly one of person and relative."),
 });
 export type FamilyIntent = z.infer<typeof familyIntent>;
@@ -26,7 +26,7 @@ export function resolveFamilyIntent(intent: FamilyIntent, current: string): Memo
   if (!!person === !!relative) return;
   if (person) {
     if (!mentionsName(current,person)) return;
-    if (field === "birthday") return { kind: "profiles", query: { type: "birthday", name: key(person) } };
+    if (field === "birthday" || field === "age") return { kind: "profiles", query: { type: field, name: key(person) } };
     if (field === "relationship") return { kind: "family", field: "role", person };
   }
   const relation = relative ? roles[relative] : undefined;
@@ -34,7 +34,7 @@ export function resolveFamilyIntent(intent: FamilyIntent, current: string): Memo
   if (field === "school" || field === "routine") return { kind: "family", field, person: person ?? "", relation, ...familyFilters(field,current) };
 }
 
-export function resolveFollowUp(field: "birthday"|"relationship"|"school"|"routine", person: string, institution?: "schule" | "kita", current = ""): MemoryCommand {
-  return field === "birthday" ? { kind: "profiles", query: { type: "birthday", name: person } }
+export function resolveFollowUp(field: "birthday"|"age"|"relationship"|"school"|"routine", person: string, institution?: "schule" | "kita", current = ""): MemoryCommand {
+  return field === "birthday" || field === "age" ? { kind: "profiles", query: { type: field, name: person } }
     : { kind: "family", field: field === "relationship" ? "role" : field, person, ...(field === "relationship" ? {} : familyFilters(field,current)), ...(field === "school" && institution ? {institution} : {}) };
 }

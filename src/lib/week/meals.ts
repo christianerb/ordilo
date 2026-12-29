@@ -3,7 +3,7 @@ import { WeekError, norm, type Planner, slot, shift } from "./model";
 import { cookbook, findRecipe } from "./catalog";
 import { logistics, mealAt } from "./plan";
 import { options, variant } from "./alternatives";
-import { dayWord, peopleWord, numberOf, page, type Focus } from "./talk";
+import { logisticsQuestion, dayWord, peopleWord, numberOf, page, type Focus } from "./talk";
 import { split, type Intent } from "./groceries";
 import type { Context } from "./actions";
 import type { Card } from "./cards";
@@ -246,9 +246,7 @@ export function meals(
   if (/^(?:familienwoche|zeig(?:e)? (?:mir )?(?:die |unsere )?familienwoche)/u.test(t))
     return { view: "home" };
   if (
-    /^(?:fahrdienst|packliste|fahrplan|familienlogistik|wer (?:holt|bringt)|wann (?:haben wir|ist)|was (?:müssen wir|brauchen wir) mitnehmen)/u.test(
-      t,
-    )
+    /^(?:fahrdienst|packliste|fahrplan|familienlogistik)/u.test(t) || logisticsQuestion.test(t)
   )
     return { view: "calendar" };
   if (

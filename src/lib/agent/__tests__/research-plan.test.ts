@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { researchEvidence, researchSteps, supportedFigures } from "../research-plan";
+import { keywordPrompt, researchReply, researchEvidence, researchSteps, supportedFigures } from "../research-plan";
 
 it("keeps the comparison criterion for both lookups", () => {
   expect(researchSteps("Recherchiere im Hintergrund: Vergleiche Preise für Hagenbeck und Tierpark Berlin"))
@@ -22,4 +22,12 @@ it("accepts prices from opened pages but never uses link IDs, budgets or unavail
   expect(sources).toEqual(["Eintritt", "Kinder 12 Euro"]);
   expect(supportedFigures("12 Euro", sources)).toBe(true);
   for (const n of [8, 9, 123]) expect(supportedFigures(n + " Euro", sources)).toBe(false);
+});
+
+it("asks once for missing keywords without losing the position of partial answers", () => {
+  expect(researchReply([keywordPrompt, keywordPrompt])).toBe(keywordPrompt);
+  expect(researchReply(["110 Meter", keywordPrompt])).toBe("1. 110 Meter\n\n2. " + keywordPrompt);
+  expect(researchReply(["110 Meter", "110 Meter"])).toContain("2. 110 Meter");
+  expect(researchReply([keywordPrompt, "110 Meter", keywordPrompt]))
+    .toBe("2. 110 Meter\n\nZu den Punkten 1 und 3 – " + keywordPrompt);
 });
