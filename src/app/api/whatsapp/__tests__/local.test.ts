@@ -872,8 +872,12 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
       expect(householdChecks).not.toContain(stopped);
       expect(await ask(school)).not.toContain("Waldschule");
       await ask("Merk dir Vorliebe für Arin: Pistazieneis");
+      // Script the speaker act independently of the following private read.
+      eligibleFact=true;
+      try {
+        expect(await ask("Arin geht freitags um 14 Uhr zum Fechten.")).toContain("Danke für die Info");
+      } finally { eligibleFact=false; }
       recallTool="personalDetail";
-      expect(await ask("Arin geht freitags um 14 Uhr zum Fechten.")).toContain("Danke für die Info");
       expect(await ask("¿Qué le gusta a Arin?")).toContain("Pistazieneis");
       recallTool="memorySource";
       expect(await ask("Come lo sai?")).toContain("gebeten");
@@ -1633,6 +1637,8 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
     docRead = false;
     pathRead = false;
     plannedRead = false;
+    recallTool = undefined;
+    eligibleFact = false;
     followUp = false;
     realRecall = false;
     scriptedReply = undefined;
