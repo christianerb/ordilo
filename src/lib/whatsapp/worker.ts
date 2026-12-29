@@ -244,7 +244,7 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
     const cmd = parseProactiveCommand(msg.text);
     if (cmd && cmd.kind !== "status" && cmd.enabled) {
       const { proposeSchedule } = await import("./preferences");
-      return proposeSchedule(client, config, { ...job, binding: job.binding }, auth, msg, cmd);
+      return proposeSchedule(client, config, { ...job, binding: job.binding }, auth, msg, cmd, undefined, spokenWeek);
     }
     if (cmd) return handleProactiveCommand(client, config, job.binding, msg.to, job.received_at, cmd);
   }

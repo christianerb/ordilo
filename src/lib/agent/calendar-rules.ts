@@ -11,7 +11,7 @@ export const ruleSet = z.strictObject({
   })).max(6),
 });
 type Rules = z.infer<typeof ruleSet>;
-const key = (s: string) => s.normalize("NFC").toLowerCase().trim().replace(/\s+/gu, " ");
+export const key = (s: string) => s.normalize("NFC").toLowerCase().trim().replace(/\s+/gu, " ");
 const help = "Schreib „Regel: Wenn morgen Schwimmen ist, erinnere mich an die Schwimmtasche“. Ich prüfe den genauen Termintitel für dein Morgenbriefing.";
 
 export function calendarRule(text: string) {

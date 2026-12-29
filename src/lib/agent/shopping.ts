@@ -1,25 +1,14 @@
 import { z } from "zod";
+import { wholeWords } from "./whole-words";
 
 const limit = 32;
 const item = z.string().min(1).max(56).regex(/^[\p{L}\p{M}\p{N} .,()&%+/'’-]+$/u)
   .refine(s => /\p{L}/u.test(s) && !/\d{5}|passwort|kennwort|\bpin\b|token|zugangscode/iu.test(s));
 export const shoppingList = z.array(item).max(limit);
 const key = (s: string) => s.normalize("NFC").toLowerCase().trim().replace(/ +/gu, " ");
-// Match a complete source span, not a substring of a different product.
-// Segmentation handles accents and punctuation without a product dictionary.
-const segmenter = new Intl.Segmenter("de", { granularity: "word" });
 export function groundedProducts(current: string, names: string[]) {
-  const source = key(current);
-  const boundaries = new Set(Array.from(segmenter.segment(source), part => part.index));
-  boundaries.add(source.length);
-  return names.every(raw => {
-    const name = key(raw);
-    if (!name) return false;
-    for (let i = source.indexOf(name); i !== -1; i = source.indexOf(name, i + 1)) {
-      if (boundaries.has(i) && boundaries.has(i + name.length)) return true;
-    }
-    return false;
-  });
+  const contains = wholeWords(key(current));
+  return names.every(name => contains(key(name)));
 }
 
 const help = "Mit „Familieneinkauf: Milch, Brot“ ergänzt du die gemeinsame Liste für alle in der Familie. „Eingekauft: Milch“ entfernt den Eintrag.";
