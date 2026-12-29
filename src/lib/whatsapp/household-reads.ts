@@ -27,11 +27,11 @@ export async function completedCount(client:Client, family:string, day:string) {
 }
 
 // Do not expose calendar titles to the model. Only filter by a literal
-// substring supplied by this user on the current turn.
-export async function matchingDays(client:Client,family:string,current:string,term:string,from:string,through:string) {
+// substring supplied now or the exact filter previously checked for this user.
+export async function matchingDays(client:Client,family:string,current:string,term:string,from:string,through:string,previousTerm?:string) {
   const normalize = (text:string) => text.normalize("NFC").toLocaleLowerCase("de");
   const needle = normalize(term.trim());
-  if (needle.length < 4 || !normalize(current).includes(needle)) throw Error("Missing calendar topic");
+  if (needle.length < 4 || (!normalize(current).includes(needle) && normalize(previousTerm ?? "") !== needle)) throw Error("Missing calendar topic");
   const start = z.iso.date().parse(from);
   const end = z.iso.date().parse(through);
   const {data,error} = await client.from("calendar_events")

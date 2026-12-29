@@ -897,6 +897,50 @@ it("distinguishes a draft from an unverified file answer without dispatching any
   } finally { run.mockRestore(); }
 });
 
+it.each(["pantry", "owner"] as const)("keeps the user's %s subject, without replaying the private result", async action => {
+  enableConversationPilot();
+  vi.stubEnv("FAMILY_MEMORY_KEY", config.key);
+  vi.stubEnv("ORDILO_AGENT_CALENDAR_BINDING", "0");
+  vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", "0");
+  const loop = await import("@/lib/agent/loop");
+  const run = vi.spyOn(loop, "runLoop").mockResolvedValueOnce({
+    kind: "groceries", input: { action, items: [{ name: "Hafer", amount: 1, unit: "Stück" }] },
+  }).mockResolvedValue({ kind: "answer", text: "Für welche Portionen?" });
+  const base = rpc.getMockImplementation()!;
+  let sealed: string | undefined;
+  rpc.mockImplementation((name, args) => {
+    if (name === "family_week") return { data: { revision: null, sealed: null } };
+    if (name === "wa_agent_context" && sealed) return { data: { source: job.event_key, sealed } };
+    return base(name, args);
+  });
+  const msg = { command: "text" as const, to: config.number, messageId: "m", text: "Und Hafer?" };
+  try {
+    const result = await dialog(client, config, job, auth, msg);
+    expect(result?.refs?.week?.view).toBe("shopping");
+    sealed = storeContext(config, job.binding, job.event_key, auth, result!.refs!);
+    for (const [seconds, expected] of [[15, true], [1800, false]] as const) {
+      const received_at = new Date(Date.parse(received) + seconds * 1000).toISOString();
+      await dialog(client, config, { ...job, received_at }, auth, { ...msg, text: "Wie viel davon pro Portion?" });
+      const input = run.mock.calls.at(-1)![1];
+      expect(JSON.stringify(input.conversation).includes("Hafer")).toBe(expected);
+      expect(input.message.includes("Hafer")).toBe(expected);
+      expect(JSON.stringify(input)).not.toContain(result!.text);
+    }
+    run.mockResolvedValue({
+      kind: "groceries", input: { action: action === "owner" ? "pantry" : "owner",
+        items: [{ name: "Hafer", amount: 1, unit: "Stück" }] },
+    });
+    const refer = (seconds: number) => dialog(client, config,
+      { ...job, received_at: new Date(Date.parse(received) + seconds * 1000).toISOString() },
+      auth, { ...msg, text: action === "owner" ? "Ist davon noch etwas da?" : "Wer kauft das?" });
+    const next = await refer(1700);
+    expect(next?.refs?.week?.view).toBe("shopping");
+    sealed = storeContext(config, job.binding, job.event_key, auth, next!.refs!);
+    expect((await refer(1800))?.text).toContain("Welche Produkte");
+    expect(calls()).not.toContain("wa_prepare");
+  } finally { run.mockRestore(); }
+});
+
 it("binds unlinked archive answers to the current revisions and keeps the prior topic", async () => {
   enableConversationPilot();
   const loop = await import("@/lib/agent/loop");
@@ -904,7 +948,7 @@ it("binds unlinked archive answers to the current revisions and keeps the prior 
   const revision = randomUUID();
   const context_revision = randomUUID();
   const source = digest(config, "inbound", "previous");
-  const sealed = storeContext(config, job.binding, source, auth, {
+  let sealed = storeContext(config, job.binding, source, auth, {
     visible: [], more: false, filter: { match: null, from: null, through: null },
     exchange: { question: "Was kostet die Fahrt?", answer: "Siehe Wanderbrief.", received, revision: context_revision },
   });
@@ -923,7 +967,15 @@ it("binds unlinked archive answers to the current revisions and keeps the prior 
     const result = await dialog(client, config, job, auth, { command: "text", to: config.number,
       text: "Was steht in dem Schreiben?" }, undefined, true);
     expect(result).toMatchObject({ fileSearch: true, memoryRevision: revision, contextRevision: context_revision });
+    expect(result?.refs?.exchange).toMatchObject({ answer: "", lookup: "searchDocuments" });
     expect(run.mock.calls[0][1].message).toContain("Wanderbrief");
+    sealed = storeContext(config, job.binding, source, auth, result!.refs!);
+    await dialog(client, config, job, auth, { command: "text", to: config.number,
+      text: "Und laut Anhang?" }, undefined, true);
+    expect(JSON.parse(run.mock.calls[1][1].message)).toMatchObject({
+      previousLookup: "searchDocuments", earlier: [{ text: "Was kostet die Fahrt?" }],
+    });
+    expect(run.mock.calls[1][1].message).not.toContain("Wanderbrief");
   } finally { run.mockRestore(); search.mockRestore(); }
 });
 
@@ -985,7 +1037,7 @@ it("checks both sources on a combined unlinked letter and calendar question", as
   try {
     const result = await dialog(client,config,job,auth,{command:"text",to:config.number,
       text:"Wann ist das Festival laut Brief und Kalender?"},undefined,true);
-    expect(result).toMatchObject({calendarRead:true,fileSearch:true,refs:{exchange:{answer:"",calendarDay:"2027-02-04"}}});
+    expect(result).toMatchObject({calendarRead:true,fileSearch:true,refs:{exchange:{answer:"",calendarDay:"2027-02-04",lookup:"calendar"}}});
   } finally { lookup.mockRestore(); search.mockRestore(); run.mockRestore(); }
 });
 

@@ -25,6 +25,18 @@ const today = "2026-03-23";
 const ctx = { today, start: today, actor: "user", id: "turn", events: [],
   members: [{ id: "partner", name: "Ravi", account: "other" }] };
 const item = (name: string) => ({ name, amount: 1, unit: "Stück" as const });
+it.each(["pantry", "owner", "add", "bought", "claim", "release"] as const)(
+  "permits only exact single-product lookups by reference for %s", action => {
+    const read = (name: string) => toolIntent(emptyPlan(), ctx, {
+      kind: "groceries", input: { action, items: [item(name)] },
+    }, "Und davon?", "Roter Reis");
+    expect(() => read("Reis")).toThrow();
+    expect(() => read("Weizen")).toThrow();
+    if (action === "owner" || action === "pantry") expect(read("Roter Reis").cmd).toBeUndefined();
+    else expect(() => read("Roter Reis")).toThrow();
+  },
+);
+
 it.each([
   ["Ei", "Wir brauchen beim Einkauf Spinat"],
   ["Reis", "Wie hoch ist der Preis?"],
