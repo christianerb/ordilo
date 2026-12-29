@@ -26,7 +26,7 @@ it("keeps all previous cases and runs every cross-topic case without sending exp
 it("rejects a wrong action or unsupported arguments even for an otherwise valid tool", () => {
   const test = { id: "negative", text: "Bitte nichts eintragen.", expected: "none" };
   expect(correctRoute(test, undefined)).toBe(false);
-  expect(correctRoute(test, { reminderOffer: { at: "2026-03-19T13:00:00Z", text: "Anrufen" } })).toBe(false);
+  expect(correctRoute(test, { cardLanguage: "en", reminderOffer: { at: "2026-03-19T13:00:00Z", text: "Anrufen" } })).toBe(false);
   expect(correctRoute(test, { proactiveCommand: { kind: "nudges", enabled: true }, cardLanguage: undefined })).toBe(false);
   expect(correctRoute({ ...test, expected: "groceries.add", text: "Hafermilch fehlt." }, {
     household: { kind: "groceries", input: { action: "add", items: [{ name: "Milch", unit: "Stück", amount: 1 }] } },
@@ -44,7 +44,7 @@ it("requires a writable task handoff and the requested reminder", () => {
   expect(reminders.map(row => row.id)).toEqual(["food-reminder", "change-to-reminder"]);
   const texts = ["Buy coffee", "Telefonat"];
   for (const [i, test] of reminders.entries()) {
-    const offer = (minutes: number, text: string) => ({ reminderOffer: {
+    const offer = (minutes: number, text: string) => ({ cardLanguage: "en", reminderOffer: {
       text, at: new Date(Date.parse(received) + minutes * 60_000).toISOString(),
     } });
     const minutes = [10, 15][i];

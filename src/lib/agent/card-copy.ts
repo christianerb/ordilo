@@ -113,9 +113,36 @@ const family = {
   years: "{name} ist {age} Jahre alt.",
   routine: "{name} · {activity} jeden {day} um {time}.",
 };
-const catalog = { timeline, schedule, shopping, partner, ride, task, family };
+const reminder = {
+  ask: "Soll ich dich am {when} Uhr hier an „{subject}“ erinnern?",
+  confirm: "Ja, erinner mich",
+  cancel: "Abbrechen",
+  saved: "Alles klar, ich erinnere dich hier.",
+  cancelled: "Okay, ich lasse die Erinnerung weg.",
+  due: "Gleich um {time} Uhr",
+  range: "Ich kann dich hier nur innerhalb der nächsten {hours} Stunden erinnern. Welche Uhrzeit passt?",
+  soon: "Das ist zu knapp. Nenn mir bitte eine Uhrzeit mit etwas mehr Vorlauf.",
+  clarify: "Woran und wann soll ich dich erinnern? Ich kann nur einfache Alltagserinnerungen übernehmen.",
+  stale: "Der Vorschlag ist abgelaufen oder die Zeit ist zu knapp. Nenn mir bitte eine neue Uhrzeit.",
+  failed: "Ich konnte deine Erinnerungen gerade nicht prüfen.",
+  empty: "In diesem Chat sind keine bestätigten Erinnerungen mehr geplant.",
+  pending: "Geplante Erinnerungen in diesem Chat (bei Serien jeweils der nächste Termin)",
+  more: "Es gibt weitere Erinnerungen.",
+};
+const overview = {
+  busyDays: "Belegte Kalendertage",
+  deadlines: "Fällige offene Aufgaben",
+  shoppingOverview: "Offene Einkäufe",
+  requestCounts: "Offene Familienanfragen",
+  requests: "Offene Familienanfragen · {incoming} an dich, {outgoing} von dir",
+  missing: "Konnte ich nicht prüfen",
+  minimum: "mindestens {count}",
+};
+const catalog = { overview, reminder, timeline, schedule, shopping, partner, ride, task, family };
 type Card = keyof typeof catalog;
 const buttons: Record<Card, string[]> = {
+  overview: [],
+  reminder: ["confirm", "cancel"],
   family: [],
   timeline: ["save", "replace", "remove", "cancel"],
   schedule: ["enable", "disable", "cancel"],

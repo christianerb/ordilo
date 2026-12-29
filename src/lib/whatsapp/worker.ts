@@ -213,6 +213,16 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
       return current?.actor === auth.actor && current.family === auth.family;
     }, timing);
     if ("error" in result) return privateReply(result.error);
+    if ("gaps" in result) {
+      const { repairVoice, retryVoice } = await import("./voice-repair");
+      if (msg.forwarded || msg.context || msg.part || msg.run || msg.afterFile || !msg.messageId ||
+          (await getAiDataSharingStatus(auth.actor, client)) !== "granted") return privateReply(retryVoice);
+      const current = await authority(client, job);
+      if (current?.actor !== auth.actor || current.family !== auth.family || !current.scopes.includes("tasks.read"))
+        return privateReply(retryVoice);
+      const answer = await isolatedReply(client, job, auth, result.gaps, repairVoice);
+      return { ...answer, personalLookup: true };
+    }
     if (captureSelection(result.text)) return privateReply("Bitte wähle die Nummern direkt als Textantwort auf die Vorschau aus.");
     const once = temporaryRequest(result.text);
     if (once !== undefined) return oneOff(once);
@@ -403,7 +413,7 @@ export async function deliverWhatsAppMessage(
       console.warn("whatsapp.delivery_failed", {
         reason: "rejected", status, attempt, code: error?.code, subcode: error?.error_subcode,
       });
-      return { ok: false, outsideWindow: error?.code === 131047, uncertain: status >= 500 };
+      return { ok: false, outsideWindow: error?.code === 131047, uncertain: status === 408 || status >= 500 };
     }
     const data = graphSuccess.safeParse(body);
     if (!data.success) {
@@ -416,11 +426,6 @@ export async function deliverWhatsAppMessage(
     console.warn("whatsapp.delivery_failed", { reason, status, attempt });
     return { ok: false, outsideWindow: false, uncertain: true };
   }
-}
-
-async function deliver(config: Config, to: string, response: Reply, attempt?: number) {
-  const result = await deliverWhatsAppMessage(config, to, response, attempt);
-  return result.ok ? result.sentDigest : null;
 }
 
 async function recordVoiceTiming(client: Backend, job: Job, sample: VoiceTiming) {
@@ -747,11 +752,32 @@ async function processJob(client: Backend, config: Config, job: Job) {
       }
     }
     if (output.expires && Date.parse(output.expires) <= Date.now()) return drop("expired");
-    const sent = await deliver(config, output.to, output, job.attempts);
-    if (!sent) return finish("retry");
+    const delivery = await deliverWhatsAppMessage(config, output.to, output, job.attempts);
+    // A lost checkpoint response may hide a committed write. Only repeat
+    // the same terminal checkpoint with the same lease, never the Meta POST.
+    async function terminal(outcome: "sent" | "dead", receipt?: string) {
+      const args = { job: job.id, claim: job.lease, outcome, content: receipt };
+      let result;
+      try {
+        result = await client.rpc("wa_finish", args);
+      } catch {
+        return finish(outcome, receipt);
+      }
+      if (result.error) return finish(outcome, receipt);
+      if (result.data !== true) throw Error("Lost delivery lease");
+    }
+    if (!delivery.ok) {
+      if (delivery.uncertain || delivery.outsideWindow) {
+        console.info("whatsapp.reply_dropped", {
+          phase: job.phase, reason: delivery.uncertain ? "delivery_unknown" : "outside_window",
+        });
+        return terminal("dead");
+      }
+      return finish("retry");
+    }
     // A delayed confirmation can land inside the dispatch window. Wake only
     // after its sent checkpoint, never replay the acknowledgement on failure.
-    return finish("sent", sent).then(() => output.reminder && !output.buttons && !output.expires &&
+    return terminal("sent", delivery.sentDigest).then(() => output.reminder && !output.buttons && !output.expires &&
       reminderDue <= Date.now() + 30000 ? "wake" as const : undefined);
   } catch {
     console.warn("whatsapp.queue_failed", { stage: "process", phase: job.phase, attempt: job.attempts });

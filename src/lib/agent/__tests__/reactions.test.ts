@@ -18,10 +18,10 @@ const actor = randomUUID();
 const at = (seconds: number) => new Date(Date.parse("2027-03-17T10:00:00Z") + seconds * 1000).toISOString();
 async function send(
   previous: Exchange | undefined, seconds: number, text: string, mode: string, reply: string,
-  language = "de", retention = "conversation",
+  language = "de", retention = "conversation", stance = "statement",
 ) {
   create.mockResolvedValueOnce({ status: "completed", output_text: JSON.stringify({
-    action: { mode, reply }, language, retention, certainty: "clear", stance: "statement",
+    action: { mode, reply }, language, retention, certainty: "clear", stance,
   }) });
   const result = await converse({
     actor, previous, text, received: at(seconds), reads: { list: vi.fn(), get: vi.fn() },
@@ -153,4 +153,25 @@ it.each([
   ]);
   expect(conversationWindow(second, randomUUID(), at(3)).recent).toHaveLength(0);
   expect(conversationWindow(second, revision, at(1801)).recent).toHaveLength(0);
+});
+
+it("tracks the status of separate thoughts without treating an aside as a decision", async () => {
+  const idea = await send(undefined, 0, "Peut-être Rome cet été.", "talk", "On verra.", "fr", "conversation", "tentative");
+  const aside = await send(idea, 10, "Çok teşekkür ederim!", "acknowledge", "Rica ederim.", "tr", "conversation", "other");
+  expect(aside).toMatchObject({ received: at(0), state: "tentative", language: "tr" });
+  const report = await send(aside, 20, "Ada says she is moving.", "talk", "Oh.", "en", "conversation", "reported");
+  const correction = await send(report, 30, "Merci, mais pas Rome, plutôt Turin.", "acknowledge",
+    "D’accord.", "fr", "conversation", "correction");
+  await send(correction, 40, "Qu’est-ce qui est décidé ?", "talk", "Rien de ferme.");
+  expect(transcript().filter(m => m.role === "user")).toMatchObject([
+    { state: "tentative", text: "Peut-être Rome cet été." },
+    { state: "reported", text: "Ada says she is moving." },
+    { state: "correction", text: "Merci, mais pas Rome, plutôt Turin." },
+    { current: "Qu’est-ce qui est décidé ?" },
+  ]);
+  const window = conversationWindow(correction, revision, at(1800));
+  expect(window.dialogue?.map(t => t.state)).toEqual(["reported", "correction"]);
+  expect(JSON.stringify(window.recent)).not.toContain("state");
+  expect(JSON.stringify(earlierUserTurns(correction, revision, at(31)))).not.toContain("state");
+  expect(conversationWindow(correction, randomUUID(), at(31)).dialogue).toBeUndefined();
 });

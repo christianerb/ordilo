@@ -115,6 +115,7 @@ async function checkNote(name: keyof typeof hashes, reference?: string) {
     return;
   }
   if ("error" in result) throw Error(result.error);
+  if ("gaps" in result) throw Error("Uncertain voice fixture");
   const text = result.text;
   const today = "2026-03-23";
   const send = (raw: string, plan = emptyPlan()) => {

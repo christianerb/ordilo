@@ -1,9 +1,10 @@
 import { languageTag } from "./locale";
+import { planOverview } from "./overview";
 import { episodeQuery, type EpisodeQuery } from "./episodes";
 import { calendarEvent, calendarTask, type TaskAccess } from "./contracts";
 import { clockTime } from "@/lib/schemas/clock";
 import { semanticTurnsEnabled } from "./capabilities";
-import { conversationalTurn, canPropose, type ConversationInput, type TurnDecision } from "./turn";
+import { conversationalTurn, documentTurn, canPropose, type ConversationInput, type TurnDecision } from "./turn";
 import { rideInput, groceriesInput, mealInput, requestInput, absenceInput, type HouseholdTool } from "./household-tools";
 import {privateQuery,type PrivateQuery} from "./plan-search";
 import {detailRead,type DetailRead} from "./recall";
@@ -64,6 +65,7 @@ export type ReadTool = {
 };
 export type LoopInput = {
   conversation?: ConversationInput;
+  documentQuestion?: Pick<ConversationInput, "current" | "language">;
   readHousehold?: boolean;
   instructions: string;
   message: string;
@@ -140,6 +142,11 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
       if (input.readHousehold) return stepNumber === 0
         ? { activeTools: ["familyContext"], toolChoice: { type: "tool", toolName: "familyContext" } }
         : { activeTools: ["finish"] };
+      if (!stepNumber && input.documentQuestion) return { activeTools: [
+        ...Object.keys(input.reads), "finish",
+        ...(input.allowDraft ? ["composeDraft"] : []),
+        ...(input.allowFamily && input.allowFamilyDocuments ? ["familyDocument"] : []),
+      ] };
       if (!stepNumber) return {};
       if (publicData && (stepNumber >= browserTurns || Date.now() >= deadline)) return { activeTools: ["finish"] };
       if (correctSearch) return { activeTools: ["searchWeb", "finish"] };
@@ -349,11 +356,22 @@ export function runLoop(actor: string, input: LoopInput): Promise<TurnDecision> 
   const provider = createOpenAI({ fetch: meteredOpenAIFetch });
   const conversation = input.conversation && !input.researchOnly && semanticTurnsEnabled()
     ? input.conversation : undefined;
-  const signal = AbortSignal.timeout(input.reads.openSource ? 65000 : conversation ? 30000 : 18000);
+  const document = semanticTurnsEnabled() && !input.researchOnly && input.documentQuestion;
+  const signal = AbortSignal.timeout(input.reads.openSource ? 65000 : conversation || document ? 30000 : 18000);
   const generate = (scoped: LoopInput) => decide(provider.responses(CHAT_MODEL), scoped, signal);
   return withUsageScope({ userId: actor, operation: "chat" }, () => {
+    if (document) return documentTurn(document, signal, language => generate({
+      ...input, instructions: input.instructions + "\nReply in " + language +
+        " unless the speaker explicitly asks for a draft in another language. Preserve names and exact quotations.",
+    }));
     if (!conversation) return generate(input);
     return conversationalTurn(conversation, signal, turn => {
+      if (turn.overview) {
+        const request = turn.retention === "once"
+          ? { current: conversation.current, currentAt: conversation.currentAt }
+          : conversation;
+        return planOverview(actor, request, turn.language, turn.overview, input.reads, signal);
+      }
       const writable = canPropose(turn);
       if (turn.mode === "household" && input.reads.familyContext) {
         // This is a closed read. The only tools are the scoped snapshot

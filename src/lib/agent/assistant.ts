@@ -14,7 +14,7 @@ import { webTool } from "./research";
 import { holidayIntent, holidayRequest, researchHamburg } from "./school-holidays";
 import { keywordPrompt, researchEvidence, supportedFigures } from "./research-plan";
 import { travelTime } from "./travel-time";
-import { isCourtesy, conversationalVoice, messageTime, voice } from "./voice";
+import { conversationalVoice, messageTime, voice } from "./voice";
 import type { Exchange } from "./contracts";
 
 const dates = z.strictObject({ from: z.iso.date(), through: z.iso.date() });
@@ -334,10 +334,12 @@ export async function converse(input: Input) {
       current: masked(text), previous, voice: input.voiceNote, fragments: input.fragmentCount,
       // The immediately preceding exchange is already in previous.
       earlier: earlier && (dialogue?.slice(0, -1) ?? earlier),
+      previousState: dialogue?.at(-1)?.state,
       language,
       familyTools: !!input.allowFamily,
       profileTopic: hasSubject ? input.profileTopic : undefined,
       sharedNotes: !!reads.familyContext,
+      canCompare: aggregate && !!(reads.busyDays || reads.shoppingOverview || reads.requestCounts),
       rideQuestion, previousLookup, hasPrivateContext: !!(previousLookup || rideQuestion || hasSubject || previousCalendarDay || input.previousPlan || input.previousList ||
         input.previousMealDay || input.birthdayTopic || input.briefingTopic || input.listedTasks != null ||
         // A traced source counts through previousLookup, and only while it is still readable.
@@ -539,9 +541,9 @@ Wenn die letzte Ferienauskunft in den Kalender soll, nutze direkt holidayProposa
   }
   if (decision.kind === "reminderStatus") {
     if (!allowReminderStatus) throw Error("Unexpected reminder lookup");
-    return { reminderStatus: true as const };
+    return { reminderStatus: true as const, cardLanguage: decision.language };
   }
-  if (decision.kind === "reminder") return { reminderOffer: decision.reminder };
+  if (decision.kind === "reminder") return { reminderOffer: decision.reminder, cardLanguage: decision.language };
   if (searchFallback && !sources.size) return { private: true, personalLookup: true, text: searchFallback };
   const clean = decision.text
     .replace(/(?:^|\n)\s*(?:\*{0,2}Quellen?(?:angaben)?\*{0,2}[ \t]*(?::|\n|$)|Im Browser gelesen (?:\(API |·))[\s\S]*$/i, "")
@@ -572,9 +574,11 @@ Wenn die letzte Ferienauskunft in den Kalender soll, nutze direkt holidayProposa
   }
   if (periods.size === 1 && !sources.size) refs.exchange.holiday = periods.get(publicPeriod);
   if (decision.language) refs.exchange.language = decision.language;
+  if ("threadState" in decision && decision.threadState && !protectedRead && !sources.size)
+    refs.exchange.state = decision.threadState;
   // A social aside should not evict real conversational content or make an
   // old permission, date or action current again.
-  if (decision.acknowledge && isCourtesy(text) && history?.received && previous && !history.holiday && !history.calendarDay && !history.webLookup)
+  if (decision.acknowledge && !decision.keepDialogue && history?.received && previous && !history.holiday && !history.calendarDay && !history.webLookup)
     refs.exchange = { ...history, language: decision.language ?? history.language };
   else if ((decision.keepDialogue || decision.acknowledge || decision.reaction) && dialogue && !protectedRead && !sources.size) {
     refs.exchange.earlier = retainReplies(dialogue);
