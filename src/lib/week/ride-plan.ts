@@ -1,5 +1,6 @@
 import "server-only";
 import { berlinDay } from "@/lib/berlin-date";
+import { futureSlot } from "@/lib/agent/initiative";
 import { cardCopy } from "@/lib/agent/card-copy";
 import type { RideInput } from "@/lib/agent/household-tools";
 import { norm, type Planner, WeekError } from "./model";
@@ -61,7 +62,7 @@ export async function resolveRide(
   if (confirm && Date.parse(confirm.until) <= Date.now()) return denied();
   if (!person) return ask("person", l.who);
   if (!day || !input.when) return ask("when", l.when);
-  if (day !== c.start || day < c.today) return denied();
+  if (day !== c.start) return denied();
   const matches = c.members.filter(
     (m) => norm(m.name) === norm(person) || norm(m.name).split(" ")[0] === norm(person),
   );
@@ -71,6 +72,7 @@ export async function resolveRide(
     (e) =>
       e.day === day && e.attendees.includes(passenger.id) && (!event || norm(e.title).includes(norm(event))),
   );
+  if (!events.length) return confirm ? denied() : response(l.none);
   if (events.length !== 1) return ask("event", l.which);
   const e = events[0];
   const ride = p.rides.find((r) => r.day === day && r.event === e.id);
@@ -81,15 +83,6 @@ export async function resolveRide(
     owner === null ? l.open : owner === self ? l.self : c.members.find((m) => m.id === owner)?.name;
   if (!assigned) return denied();
   const time = leg === "bring" ? e.start : e.end;
-  const now = new Date();
-  const today = berlinDay(now);
-  const localTime = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Europe/Berlin",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).format(now);
-  if (day < today || (day === today && time && localTime >= time)) return denied();
   const date = new Intl.DateTimeFormat(locale, {
     timeZone: "UTC",
     weekday: "short",
@@ -103,6 +96,9 @@ export async function resolveRide(
   const release = stance === "self_withdraw";
   if (!self || self === passenger.id || !(release ? owner === self : stance === "self_commit" && !owner))
     return confirm ? denied() : response(status);
+  // Past rides can still be read, never changed.
+  const now = new Date();
+  if (day < c.today || (time ? !futureSlot({ day, at: time }, now) : day < berlinDay(now))) return denied();
   // Bind the occurrence including time, location and occupants. The full
   // event and the other attendees never enter a model prompt or a button.
   const snapshot = fingerprint(

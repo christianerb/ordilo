@@ -1,5 +1,6 @@
-import { shoppingOverview, completedCount, matchingDays } from "./household-reads";
+import { shoppingOverview, completedCount } from "./household-reads";
 import { latestUpload, latestDescription } from "@/lib/agent/latest-upload";
+import { calendarTopic, matchingDescription } from "@/lib/agent/matching-days";
 import { mentionsName } from "@/lib/agent/family-names";
 import { locationAnchor, reportedFact } from "@/lib/agent/household-location";
 import { localFamilyRead, routineContinuation } from "@/lib/agent/family-local";
@@ -15,7 +16,7 @@ import { DAILY_MESSAGE_LIMIT } from "@/lib/ai/rate-limit";
 import { channelTaskReads } from "@/lib/channels/tasks";
 import { digest, equals, open, seal, type Config } from "./config";
 import type { Inbound, Reply } from "./messages";
-import { calendarReadEnabled, conversationalPilot, learningFeatureEnabled, proactiveFeatureEnabled, webSearchEnabled, whatsappPilot } from "@/lib/agent/capabilities";
+import { calendarReadEnabled, conversationalPilot, learningFeatureEnabled, proactiveFeatureEnabled, semanticTurnsEnabled, webSearchEnabled, whatsappPilot } from "@/lib/agent/capabilities";
 import { researchReply } from "@/lib/agent/research-plan";
 import { protectedNames } from "@/lib/agent/research";
 import { conversationWindow } from "@/lib/agent/conversation";
@@ -29,6 +30,7 @@ import { resolveFamilyAssignee } from "@/lib/agent/family-names";
 import { resolveFamilyIntent, resolveFollowUp } from "@/lib/agent/family-intent";
 import { aboutName } from "@/lib/agent/family-context";
 import { memoryCommand } from "@/lib/agent/memory";
+import { onceWish } from "@/lib/agent/temporary";
 import { checkpoint, researchSteps, researchCommand, researchJob } from "./background";
 import { berlinDay } from "@/lib/berlin-date";
 import { firstStep, stepRequest } from "@/lib/agent/first-step";
@@ -44,7 +46,7 @@ import { calendarPrefix, calendarWrites } from "./permissions";
 import { draftDay, quickRequest } from "@/lib/agent/quick";
 import { ordinaryReminder, planTurn } from "@/lib/agent/plan";
 import { readContext, readWeekContext } from "./context";
-import { briefingCalendar, busyDays, dayCalendarSlots, weeklyCalendarEntries } from "@/lib/agent/availability";
+import { briefingCalendar, busyDays, dayCalendarSlots, matchingDays, weeklyCalendarEntries } from "@/lib/agent/availability";
 import { holidays } from "./holidays";
 import { pointTime } from "@/lib/agent/initiative";
 import { pendingReminders, watchesEnabled, offerReminder, offerSeries, scheduledBriefing } from "./reminders";
@@ -83,7 +85,7 @@ function briefingDelivery(snapshot: Pick<BriefingSnapshot,
 export async function dialog(client: ReturnType<typeof createClient>, config: Config, job: Job,
   auth: { actor: string; family: string; scopes: string[] }, msg: Inbound,
   fileTask?: { title: string; due_date: string }, unlinkedFileQuestion = false, transcribed = false,
-  refresh?: () => Promise<{pause?:string} | undefined>): Promise<Reply | null> {
+  refresh?: () => Promise<{pause?:string; once?:boolean} | undefined>): Promise<Reply | null> {
   const reads = channelTaskReads(client, { provider: "whatsapp", binding: job.binding, digest: job.subject });
   const enabled = whatsappPilot(job.binding);
   const conversational = conversationalPilot(job.binding, msg.to) && auth.scopes.includes("tasks.read");
@@ -206,7 +208,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
   // A conversational reply never enters wa_decide. Only the legacy task
   // interface and isolated replies have a fixed button-only protocol.
   const legacyButtons = !enabled || !conversational || !!msg.context ||
-    process.env.ORDILO_SEMANTIC_TURNS === "0";
+    !semanticTurnsEnabled();
   const shortAck = legacyButtons && /^(ja|ok|nein)[.!]?$/i.test(msg.text);
   const buttonOnlyWord = legacyButtons && /^(abbrechen|bestätigen)[.!]?$/i.test(msg.text);
   const buttonHint = enabled
@@ -285,7 +287,31 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       (control === "start" && !webSearchEnabled()))) {
     return reply("Die Hintergrundrecherche ist für diese Nachricht nicht verfügbar.");
   }
+  // A withheld request stays an earlier remark, like a turn before a lookup.
+  // It is never the exchange a following "yes" could refer to.
+  async function paused(text: string, once?: boolean): Promise<Reply> {
+    const answer = { ...reply(text), personalLookup: true };
+    if (once) return answer;
+    try {
+      const { remember, recentTurns } = await import("@/lib/agent/conversation");
+      const { resumeAfterLookup } = await import("./context");
+      const [history, { contextRevision }] = await Promise.all([
+        client.rpc("wa_agent_context", lease), memoryStore(client, config, job, auth).profile(),
+      ]);
+      const data = history.data ?? undefined;
+      const prior = data && resumeAfterLookup(config, job.binding, auth, data, job.received_at);
+      const refs = remember(msg.text, "", contextRevision);
+      Object.assign(refs.exchange, { earlierOnly: true, received: job.received_at,
+        earlier: recentTurns(prior, contextRevision, job.received_at) });
+      // The pause becomes the latest reply, so point at the open card itself.
+      const open = data && readContext(config, job.binding, auth, data);
+      return { ...answer, refs: { ...refs, calendarTask: open?.calendarTask,
+        calendarSource: open?.calendarSource ?? (open?.calendarDraft && data?.source) } };
+    } catch { return answer; }
+  }
   let uncertainProfile: "birthday" | "school" | undefined;
+  // The speaker asked not to remember this exchange.
+  let once = false;
 
   async function pilot(replanned=false):Promise<Reply|null> {
     if (canProposeCalendar && calendarPrefix.test(msg.text)) {
@@ -334,7 +360,6 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       const trace = lookupTrace();
       const canMatch = !isolated && auth.scopes.includes("tasks.read") && calendarReadEnabled(job.binding);
       const matched = new Set<string>();
-      const calendarTopic = z.strictObject({term:z.string().trim().min(4).max(100),from:z.iso.date(),through:z.iso.date()});
       const docQuerySchema = z.strictObject({ query: z.string().trim().min(2).max(160) });
       const decision = await runLoop(auth.actor, {
         allowDraft: !isolated,
@@ -343,7 +368,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         reads: {
           ...(canMatch && {
             matchingDays: {
-              description: "For a combined document and calendar question also check matching dates using an exact literal title fragment from current or the same verified term for a follow-up. Maximum 56 days inclusive. Give the bounds and clarify ambiguous dates.",
+              description: matchingDescription,
               input: calendarTopic,
               async read(args: unknown) {
                 const {term,from,through} = calendarTopic.parse(args);
@@ -387,7 +412,10 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         // Redaction can expand short inputs. Do not retain an incomplete preview.
         if (decision.draft && masked(text).length > 900)
           return reply("Der Entwurf ist zu lang. Welchen Teil soll ich kurz formulieren?");
-        const refs = isolated ? undefined : remember(msg.text, calendarRead || searched ? "" : text, profile.contextRevision);
+        // This block never runs the turn interpreter, so the wish not to
+        // remember is recognized locally and nothing is stored from it.
+        const oneOff = onceWish(msg.text);
+        const refs = isolated || oneOff ? undefined : remember(msg.text, calendarRead || searched ? "" : text, profile.contextRevision);
         if (refs && matched.size === 1) refs.exchange.calendarDay = [...matched][0];
         if (refs) {
           refs.exchange.received = job.received_at;
@@ -395,6 +423,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           trace.attach(refs.exchange);
         }
         return { private: true, conversational: true, fileSearch: true, calendarRead, text, refs,
+          ...(oneOff && { personalLookup: true }),
           memoryRevision: profile.personalRevision ?? undefined, contextRevision: profile.contextRevision ?? undefined };
       }
       return reply("Schick mir die Datei oder antworte direkt auf die Ablagebestätigung.");
@@ -413,7 +442,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       const series = await offerSeries(client, config, job, msg, request => ordinaryReminder(auth.actor, request));
       if (series !== undefined) return series;
     }
-    const legacyPlanner = process.env.ORDILO_SEMANTIC_TURNS === "0";
+    const legacyPlanner = !semanticTurnsEnabled();
     const quick = legacyPlanner && !msg.fragmentCount && conversational && !msg.part && !msg.context
       ? quickRequest(msg.text, job.received_at) : undefined;
     if (quick?.kind === "reminder") {
@@ -437,7 +466,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     const sources = pending?.data ?? [];
     if (history?.error || pending?.error) throw new PlanningError("Context unavailable");
     const context = history?.data ? readContext(config, job.binding, auth, history.data) : undefined;
-    const step = process.env.ORDILO_SEMANTIC_TURNS === "0" && conversational && !msg.context && !msg.forwarded && !msg.run && !msg.part &&
+    const step = !semanticTurnsEnabled() && conversational && !msg.context && !msg.forwarded && !msg.run && !msg.part &&
       !msg.afterFile && !job.research_parent && !unlinkedFileQuestion && stepRequest(msg.text);
     const offered = context?.social?.firstStepDay;
     if (step && (step === "today" || offered)) {
@@ -589,7 +618,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           const { pendingCalendar } = await import("./calendar-actions");
           if (context?.calendarDraft) {
             pending = await pendingCalendar(client, config, job, msg, history?.data?.source);
-          } else if (context?.calendarSource && (!context.exchange ||
+          } else if (context?.calendarSource && (!context.exchange || context.exchange.earlierOnly ||
               conversationWindow(context.exchange, currentProfile.contextRevision, job.received_at).previous)) {
             // The original card still has to pass the quoted-reply check,
             // including expiry, binding, grants and consumption.
@@ -606,6 +635,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         }
         if (editingCalendar && msg.context && !pending) return stale;
         const answer = await converse({
+          onTurn: turn => { once = turn.once; },
           requestCounts: aggregateReads && profilesAllowed(job.binding, msg.to)
             ? () => memoryStore(client,config,job,auth).requestCounts(msg.to) : undefined,
           shoppingOverview: aggregateReads ? () => shoppingOverview(client,job,auth.family,auth.actor) : undefined,
@@ -676,7 +706,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         });
         if (refresh && !replanned && canUseList && !msg.context && !transcribed) {
           const arrived=await refresh();
-          if(arrived?.pause)return {...reply(arrived.pause),personalLookup:true};
+          if(arrived?.pause)return paused(arrived.pause,arrived.once);
           if(arrived)return pilot(true);
         }
         if (job.research_parent) {
@@ -755,7 +785,11 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         if (answer?.calendarRevision) {
           if (!pending) return stale;
           const { reviseCalendar } = await import("./calendar-actions");
-          return reviseCalendar(client, config, job, auth.family, pending, answer.calendarRevision);
+          const { assignee } = answer.calendarRevision;
+          const resolved = assignee && pending.command.action === "create" ? await resolveAssignee(assignee) : null;
+          return reviseCalendar(client, config, job, auth.family, pending, {
+            ...answer.calendarRevision, responsible: resolved && resolved !== "ambiguous" ? resolved : undefined,
+          });
         }
         if (answer?.calendarOffer) {
           if (!calendarWrites(job.binding, msg.to, auth.scopes)) return stale;
@@ -858,7 +892,9 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     });
     switch (result.kind) {
       case "revise": return revise(result.patch);
-      case "split": return splitRequests(result.requests);
+      case "split":
+        if (once) return reply("Bitte frag mich nacheinander, wenn ich mir nichts merken soll.");
+        return splitRequests(result.requests);
       case "clarify":
       case "answer": return { ...reply(result.text), refs: result.refs };
       case "propose":
@@ -973,7 +1009,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       const known = await memoryStore(client, config, job, auth).about(name, msg.to);
       if (known) return known;
     }
-    const social = enabled && (!conversational || process.env.ORDILO_SEMANTIC_TURNS === "0") &&
+    const social = enabled && (!conversational || !semanticTurnsEnabled()) &&
       !msg.context && !job.research_parent && socialTurn(msg.text);
     if (social) {
       const prefs=await memoryStore(client,config,job,auth).preferences();
@@ -1017,9 +1053,10 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       try {
         if(refresh && conversational && !msg.context && !msg.forwarded && !msg.afterFile && !msg.run && !transcribed && !control && !uncertainProfile){
           const arrived=await refresh().catch(()=>{throw new PlanningError("Sequence unavailable")});
-          if(arrived?.pause)return {...reply(arrived.pause),personalLookup:true};
+          if(arrived?.pause)return await paused(arrived.pause,arrived.once);
         }
-        return await pilot();
+        const answer = await pilot();
+        return answer && once ? { ...answer, refs: undefined, buttons: undefined, personalLookup: true } : answer;
       } catch (error) {
         if (!(error instanceof PlanningError)) throw error;
         if (monthly) await releaseMonthlyUsage(quota, client);

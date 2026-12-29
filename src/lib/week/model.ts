@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { clockTime } from "../schemas/clock";
 
 export const label = z
   .string()
@@ -82,12 +83,11 @@ export const receipt = z.strictObject({
   reserved: z.array(errand).max(600).optional(),
   document: z.uuid().optional(),
 });
-const clock = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/u);
 export const schoolDay = z.strictObject({
   member: z.uuid(),
   from: day,
-  start: clock,
-  end: clock,
+  start: clockTime,
+  end: clockTime,
   subjects: z.array(label).min(1).max(15),
   pack: z.array(label).max(20),
 });

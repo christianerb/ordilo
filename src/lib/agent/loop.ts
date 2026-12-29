@@ -1,7 +1,9 @@
 import { languageTag } from "./locale";
 import { episodeQuery, type EpisodeQuery } from "./episodes";
 import { calendarEvent, calendarTask, type TaskAccess } from "./contracts";
-import { conversationalTurn, canPropose, type ConversationInput } from "./turn";
+import { clockTime } from "@/lib/schemas/clock";
+import { semanticTurnsEnabled } from "./capabilities";
+import { conversationalTurn, canPropose, type ConversationInput, type TurnDecision } from "./turn";
 import { rideInput, groceriesInput, mealInput, requestInput, absenceInput, type HouseholdTool } from "./household-tools";
 import {privateQuery,type PrivateQuery} from "./plan-search";
 import {detailRead,type DetailRead} from "./recall";
@@ -36,15 +38,16 @@ const relativeReminder = reminder.omit({ at: true }).extend({
 export const calendarProposal = calendarEvent.extend({
   task: calendarTask.nullish().describe("Only for a separate, explicitly requested to-do alongside a new appointment. Keep its own deadline. Otherwise null."),
 });
-const calendarRevision = calendarProposal.pick({ title: true, day: true, start: true, end: true, location: true })
-  .extend({ title: calendarProposal.shape.title.nullable(), day: z.iso.date().nullable() })
-  .refine(patch => Object.values(patch).some(value => value !== null));
+const calendarRevision = calendarProposal.pick({ title: true, day: true, start: true, end: true, location: true, assignee: true })
+  .extend({ title: calendarProposal.shape.title.nullable(), day: z.iso.date().nullable(),
+    repeat: calendarProposal.shape.repeat.optional() })
+  .refine(patch => Object.values(patch).some(value => value != null));
 
 export type CalendarProposal = z.infer<typeof calendarProposal>;
 export const proactiveSetting = z.strictObject({
   kind: z.enum(["morning", "weekly", "nudges", "status"]),
   enabled: z.boolean().nullable(),
-  time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/).nullable(),
+  time: clockTime.nullable(),
   day: z.number().int().min(0).max(6).nullable(),
 });
 export type ProactiveSetting = z.infer<typeof proactiveSetting>;
@@ -219,7 +222,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
         inputSchema: handoff,
       }) } : {}),
       ...(input.allowCalendarRevision && input.allowCalendarProposal && !input.researchOnly ? { calendarRevision: tool({
-        description: "First step only. Revise the pending calendar preview only for an explicit edit in current, including a request to use newly looked-up venue details and the time supplied by the user. Set all unchanged fields to null. Never confirm, change the target or create another event. For move only change destination day or times.",
+        description: "First step only. Revise the pending calendar preview only for an explicit edit in current, including a request to use newly looked-up venue details and the time supplied by the user. Set all unchanged fields to null. Never confirm, change the target or create another event. A new start alone keeps the duration. If only the beginning changes and the end stays, also set end to its current value. Set repeat to none to make a series a single event. Put a newly named responsible family member in assignee, copied from current. For move only change destination day or times.",
         inputSchema: calendarRevision,
       }) } : {}),
       ...(input.allowCalendarProposal && !input.researchOnly ? { calendarProposal: tool({
@@ -342,9 +345,9 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
   return { kind: "answer", ...finish.parse(call.input) };
 }
 
-export function runLoop(actor: string, input: LoopInput) {
+export function runLoop(actor: string, input: LoopInput): Promise<TurnDecision> {
   const provider = createOpenAI({ fetch: meteredOpenAIFetch });
-  const conversation = input.conversation && !input.researchOnly && process.env.ORDILO_SEMANTIC_TURNS !== "0"
+  const conversation = input.conversation && !input.researchOnly && semanticTurnsEnabled()
     ? input.conversation : undefined;
   const signal = AbortSignal.timeout(input.reads.openSource ? 65000 : conversation ? 30000 : 18000);
   const generate = (scoped: LoopInput) => decide(provider.responses(CHAT_MODEL), scoped, signal);

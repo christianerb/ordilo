@@ -10,6 +10,7 @@ import {
   archiveSearch,
   searchFamilyArchive,
   latestFamilyDocument,
+  memberSearch,
 } from "../selected-archive";
 
 vi.mock("@/lib/ai/embeddings", async importOriginal => ({
@@ -43,7 +44,7 @@ function makeClient(opts: {
   docs?: FakeDoc[];
   facts?: FakeFact[];
   lexical?: { document_id: string; score: number }[];
-  consent?: boolean;
+  consent?: boolean | "error";
   period?: string[];
   corrected?: string;
   vectors?: { document_id: string; score: number; excerpt: string }[];
@@ -59,6 +60,7 @@ function makeClient(opts: {
       if (name === "wa_archive_year") return { data: opts.period ?? [], error: null };
       if (name === "wa_document_matches") return { data: opts.vectors ?? [], error: null };
       if (name === "wa_memory_read") {
+        if (consent === "error") return { data: null, error: { message: "offline" } };
         return consent ? { data: { revision: randomUUID() }, error: null } : { data: null, error: null };
       }
       if (name === "lexical_search") {
@@ -267,6 +269,55 @@ describe("selected-archive default-on family document search", () => {
       document: { title:"Gerät [Zahl]", summary:"Wert [Zahl]" },
     });
     expect(await latestFamilyDocument(makeClient({ docs, consent: false }), job, owner)).toEqual({ document: null });
+  });
+
+  it("never reports a failed consent check as a missing document", async () => {
+    const doc = { id: randomUUID(), family_id: family, status: "confirmed", document_type: "letter",
+      title: "Schulpost", summary: null, secret: null, ocr_text: "Der Elternabend ist Dienstag.", created_at: "2026-03-03" };
+    const client = makeClient({ docs: [doc], consent: "error" });
+    await expect(latestFamilyDocument(client, job, owner)).rejects.toThrow();
+    await expect(searchFamilyArchive(client, job, owner, "Elternabend")).rejects.toThrow();
+    // The outbox retries a failed check instead of dropping the answer.
+    await expect(archiveAllowed(client, job, owner, doc.id, "„" + doc.ocr_text + "“")).rejects.toThrow();
+    const found = await archiveSearch(client, job, owner, "Archiv, Elternabend");
+    expect(found?.text).toContain("gerade nicht prüfen");
+    expect(found?.archiveDoc).toBeUndefined();
+    vi.stubEnv("ORDILO_AGENT_CALENDAR_BINDING", "1");
+    const config = {} as Parameters<typeof memberSearch>[1];
+    const linked = await memberSearch(client, config, job, owner, "", "Wann ist Mias Elternabend?",
+      { anchor: "Mia", steps: [], terms: ["Elternabend"] });
+    expect(linked.text).toContain("gerade nicht prüfen");
+    expect(client.from).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["Steuerbescheid 2026", "Steuerbescheid 2026"],
+    ["Bescheid für 2025, Seite 1", "Bescheid für 2025, Seite 1"],
+    ["Ausweis gültig bis 12.05.2031", "Ausweis gültig bis 12.05.2031"],
+    ["Elternbrief Mai 2026", "Elternbrief Mai 2026"],
+    ["Beitrag im Jahr 2027. Gerät 2024.", "Beitrag im Jahr 2027. Gerät [Zahl]."],
+    ["Karte gültig bis Ende 2029", "Karte gültig bis Ende 2029"],
+    ["Code 1998", "Code [Zahl]"],
+    ["Schließfach 2024", "Schließfach [Zahl]"],
+    ["Rechnung 2024-0815", "Rechnung [Zahl]-[Zahl]"],
+    ["Rechnung 2024 0815", "Rechnung [Zahl] [Zahl]"],
+    ["Rechnung Nr. 2024", "Rechnung Nr. [Zahl]"],
+    ["Rechnungsnummer 2024", "Rechnungsnummer [Zahl]"],
+    ["Zugangscode zum Vertrag 2024", "Zugangscode zum Vertrag [Zahl]"],
+    ["Vertrag 2024 ist der Code", "Vertrag [Zahl] ist der Code"],
+    ["Vertrag 7654", "Vertrag [Zahl]"],
+    ["Kind geb. 12.05.2015", "Kind geb. 12.05.[Zahl]"],
+    ["Konto 112.05.2031", "Konto 112.05.[Zahl]"],
+  ])("keeps only labelled years readable in %s", async (title, expected) => {
+    const client = makeClient({ docs: [{ id: randomUUID(), family_id: family, status: "confirmed",
+      document_type: "letter", title, summary: title, secret: null, ocr_text: null, created_at: "2026-03-03" }] });
+    expect((await latestFamilyDocument(client, job, owner, true)).document).toMatchObject({ title: expected, summary: expected });
+  });
+
+  it("keeps a bare PIN masked even if it looks like a year", async () => {
+    const client = makeClient({ docs: [{ id: randomUUID(), family_id: family, status: "confirmed",
+      document_type: "letter", title: "PIN 2024", summary: null, secret: null, ocr_text: null, created_at: "2026-03-03" }] });
+    expect(JSON.stringify(await latestFamilyDocument(client, job, owner))).not.toContain("2024");
   });
 
   it("keeps relevant sentences beyond the introduction and preserves their source order", async () => {

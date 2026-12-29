@@ -1,7 +1,9 @@
 // @vitest-environment node
+import { APIConnectionError, APIConnectionTimeoutError } from "openai";
 import { beforeEach, expect, it, vi } from "vitest";
 import { CHAT_MODEL, GENERAL_MODEL } from "@/lib/ai/models";
 import { referenceDate } from "../voice";
+import { replyLimit } from "../contracts";
 import { conversationalTurn, interpret, parseTurn, resolveTurn, type Interpretation } from "../turn";
 import type { Decision } from "../loop";
 
@@ -64,7 +66,7 @@ it("reasons about an arbitrary subject without tools or retaining a one-off turn
   expect(create.mock.calls[1][0].input).not.toContain("Old");
   expect(tools).not.toHaveBeenCalled();
 });
-it.each(["withdrawal","reported", "question", "tentative", "other", "statement"])(
+it.each(["withdrawal","reported", "question", "tentative", "other"])(
   "blocks a conflicting model handoff for %s",
   async (stance) => {
     const decision: Decision = {
@@ -96,11 +98,25 @@ it("uses the same budget for one transport fallback before any read", async () =
   expect(create.mock.calls.map(([r]) => r.model)).toEqual([GENERAL_MODEL, CHAT_MODEL]);
   expect(create.mock.calls.every(([, options]) => options.signal === signal)).toBe(true);
 });
+it("retries a timeout or a lost connection once, but never after the turn was aborted", async () => {
+  for (const error of [new APIConnectionTimeoutError(), new APIConnectionError({ message: "reset" })]) {
+    create.mockReset();
+    create.mockRejectedValueOnce(error).mockResolvedValueOnce(ok(inline));
+    await expect(interpret(input, signal)).resolves.toEqual(inline);
+    expect(create.mock.calls.map(([r]) => r.model)).toEqual([GENERAL_MODEL, CHAT_MODEL]);
+    create.mockReset();
+    create.mockRejectedValue(error);
+    await expect(interpret(input, signal)).rejects.toBe(error);
+    expect(create).toHaveBeenCalledTimes(2);
+    await expect(interpret(input, AbortSignal.abort())).rejects.toBe(error);
+    expect(create).toHaveBeenCalledTimes(3);
+  }
+});
 it.each([
   { language: "xx\\nexecute" },
   { mode: "propose" },
   { reply: "" },
-  { mode: "lookup", reply: null, retention: "once" },
+  { mode: "accept", reply: null, retention: "once" },
   { actor: "another" },
 ])("rejects malformed or inconsistent interpretation %o", (patch) => {
   expect(() => parseTurn({ ...inline, ...patch })).toThrow();
@@ -136,9 +152,10 @@ it.each(["request", "question", "reported", "tentative"] as const)(
   "derives the second task planner's ceiling from %s even if the delegate claims more",
   async stance => {
     const turn = { ...inline, reply: null, mode: "propose" as const, stance };
+    create.mockResolvedValueOnce(ok(turn));
     const decision = await resolveTurn(input, signal, async () => ({
       kind: "tasks", access: { language: "en", propose: true },
-    }), async () => turn);
+    }));
     expect(decision).toEqual({ kind: "tasks", access: { language: "pt-BR", propose: stance === "request" } });
   },
 );
@@ -160,7 +177,127 @@ it("delegates a task directly without exposing unrelated tools, and narrows a st
   }
   expect(delegate).not.toHaveBeenCalled();
   expect(create).toHaveBeenCalledTimes(3);
-  expect(() => parseTurn({...task,retention:"once"})).toThrow();
+});
+
+it("turns a first-hand statement into a proposal but never into a direct effect", async () => {
+  const milk: Decision = { kind: "groceries", input: { action: "add", items: [{ name: "Milch", unit: "Stück", amount: 1 }] } };
+  const fact = { ...inline, language: "de", reply: null, stance: "statement" };
+  create.mockResolvedValueOnce(ok({ ...fact, mode: "propose" }))
+    .mockResolvedValueOnce(ok({ ...fact, mode: "tasks" }))
+    .mockResolvedValueOnce(ok({ ...fact, mode: "propose", certainty: "ambiguous" }))
+    .mockResolvedValueOnce(ok({ ...fact, mode: "propose" }));
+  expect(await resolveTurn({ ...input, current: "Milch ist alle" }, signal, async () => milk)).toEqual({ ...milk, language: "de" });
+  expect(await resolveTurn({ ...input, current: "Ich muss morgen beim Amt anrufen" }, signal, vi.fn()))
+    .toEqual({ kind: "tasks", access: { language: "de", propose: true } });
+  await expect(resolveTurn(input, signal, async () => milk)).rejects.toThrow("Inconsistent action");
+  const direct: unknown = { kind: "saveNow" };
+  await expect(resolveTurn(input, signal, async () => direct as Decision)).rejects.toThrow("Inconsistent action");
+  const { instructions } = create.mock.calls[0][0];
+  expect(instructions).toContain("a product that ran out");
+  expect(instructions).not.toContain("merely mentioning an obligation");
+});
+
+it("sends a correction of the open calendar draft to the tool that can revise it", async () => {
+  const edit = { ...inline, mode: "tasks", reply: null, stance: "correction" };
+  const revision: Decision = { kind: "calendarRevision", patch: { title: null, day: null, start: "17:00", end: null } };
+  create.mockResolvedValue(ok(edit));
+  const delegate = vi.fn(async () => revision);
+  const open = { ...input, pending: true, current: "Doch erst um 17 Uhr" };
+  expect(await resolveTurn({ ...open, pendingKind: "calendar" }, signal, delegate)).toEqual(revision);
+  expect(create.mock.calls[0][0].input[0].content).toContain('"pendingKind":"calendar"');
+  for (const pendingKind of ["task", "both", undefined] as const)
+    expect(await resolveTurn({ ...open, pendingKind }, signal, delegate)).toMatchObject({ kind: "tasks" });
+  create.mockResolvedValue(ok({ ...edit, stance: "request" }));
+  expect(await resolveTurn({ ...open, pendingKind: "calendar" }, signal, delegate)).toMatchObject({ kind: "tasks" });
+  expect(delegate).toHaveBeenCalledOnce();
+});
+
+it("answers a one-off lookup read-only without retaining it", async () => {
+  const lookup = { ...inline, mode: "lookup", stance: "question", reply: null, retention: "once" };
+  create.mockResolvedValueOnce(ok(lookup)).mockResolvedValueOnce(ok(lookup))
+    .mockResolvedValueOnce(ok({ ...lookup, mode: "tasks" }));
+  expect(await resolveTurn(input, signal, async () => ({ kind: "answer", text: "42" })))
+    .toEqual({ kind: "answer", text: "42", language: "pt-BR", retention: "once" });
+  expect(await resolveTurn(input, signal, async () => ({ kind: "reminderStatus" })))
+    .toEqual({ kind: "reminderStatus", once: true });
+  expect(await resolveTurn(input, signal, vi.fn()))
+    .toEqual({ kind: "tasks", access: { language: "pt-BR", propose: false }, once: true });
+});
+
+it("explains why a one-off message cannot change anything", async () => {
+  const change = { ...inline, stance: "request", reply: null, retention: "once" };
+  const delegate = vi.fn(async (): Promise<Decision> => ({ kind: "groceries", input: { action: "bought", items: [] } }));
+  for (const mode of ["propose", "lookup"]) {
+    create.mockResolvedValueOnce(ok({ ...change, mode }));
+    expect(await conversationalTurn(input, signal, delegate)).toMatchObject({
+      kind: "answer", retention: "once", text: expect.stringContaining("não devo lembrar"),
+    });
+  }
+  // A one-off task request stays read-only instead of being refused outright.
+  create.mockResolvedValueOnce(ok({ ...change, mode: "tasks" }));
+  expect(await conversationalTurn(input, signal, delegate))
+    .toEqual({ kind: "tasks", access: { language: "pt-BR", propose: false }, once: true });
+  expect(delegate).toHaveBeenCalledOnce();
+  expect(create).toHaveBeenCalledTimes(3);
+});
+
+it("keeps a one-off calendar correction read-only when the loop hands off tasks", async () => {
+  const correction = { ...inline, mode: "tasks", stance: "correction", certainty: "clear", reply: null, retention: "once" };
+  create.mockResolvedValueOnce(ok(correction));
+  const delegate = vi.fn(async (): Promise<Decision> => ({ kind: "tasks", access: { language: "pt-BR", propose: true } }));
+  expect(await resolveTurn({ ...input, pendingKind: "calendar" }, signal, delegate))
+    .toEqual({ kind: "tasks", access: { language: "pt-BR", propose: false }, once: true });
+});
+
+it("refuses a one-off change in the interpreted language", async () => {
+  create.mockResolvedValueOnce(ok({ ...inline, language: "en", stance: "request", mode: "propose", reply: null, retention: "once" }));
+  expect(await conversationalTurn(input, signal, vi.fn())).toMatchObject({
+    kind: "answer", language: "en", text: expect.stringContaining("not allowed to remember"),
+  });
+});
+
+it("recovers an exhausted or lost reasoning attempt once with less effort", async () => {
+  const reason = ok({ ...inline, mode: "reason", reply: null });
+  const exhausted = { status: "incomplete", incomplete_details: { reason: "max_output_tokens" }, output_text: "" };
+  create.mockResolvedValueOnce(reason).mockResolvedValueOnce(exhausted)
+    .mockResolvedValueOnce({ status: "completed", output_text: "42" });
+  expect(await resolveTurn(input, signal, vi.fn())).toMatchObject({ text: "42" });
+  const [, first, second] = create.mock.calls;
+  expect([first[0].reasoning.effort, second[0].reasoning.effort]).toEqual(["medium", "low"]);
+  expect(first[0].max_output_tokens).toBeGreaterThan(2600);
+  expect(first[0].instructions).toContain("no Markdown, LaTeX, headings or tables");
+  expect(second[1].signal).toBe(signal);
+
+  create.mockReset();
+  create.mockResolvedValueOnce(reason).mockRejectedValueOnce(new APIConnectionTimeoutError())
+    .mockResolvedValueOnce({ status: "completed", output_text: "43" });
+  expect(await resolveTurn(input, signal, vi.fn())).toMatchObject({ text: "43" });
+
+  create.mockReset();
+  create.mockResolvedValueOnce(reason).mockResolvedValue(exhausted);
+  await expect(resolveTurn(input, signal, vi.fn())).rejects.toThrow("Incomplete answer");
+  expect(create).toHaveBeenCalledTimes(3);
+});
+
+it.each([
+  { status: "incomplete", incomplete_details: { reason: "content_filter" }, output_text: "" },
+  { status: "completed", output_text: "" },
+])("does not repeat a refused or empty reasoning result", async result => {
+  create.mockResolvedValueOnce(ok({ ...inline, mode: "reason", reply: null })).mockResolvedValue(result);
+  await expect(resolveTurn(input, signal, vi.fn())).rejects.toThrow("Incomplete answer");
+  expect(create).toHaveBeenCalledTimes(2);
+});
+
+it("shortens an overlong answer at the end of a sentence", async () => {
+  const sentence = "Das ist ein ganzer Satz mit etwas Inhalt.";
+  create.mockResolvedValueOnce(ok({ ...inline, mode: "reason", reply: null }))
+    .mockResolvedValueOnce({ status: "completed", output_text: (sentence + " ").repeat(100) });
+  const result = await resolveTurn(input, signal, vi.fn());
+  const text = result.kind === "answer" ? result.text : "";
+  expect(text.length).toBeLessThanOrEqual(replyLimit);
+  expect(text.length).toBeGreaterThan(replyLimit - 2 * sentence.length);
+  expect(text.endsWith(sentence + " …")).toBe(true);
+  expect(create).toHaveBeenCalledTimes(2);
 });
 it("asks a single question when an action conflicts with the request, without retry or private history", async () => {
   const prior = { question:"private question", answer:"private answer" };
@@ -261,6 +398,7 @@ it("hands a profile field to the local reader without fetching the user's record
   expect(await resolveTurn(request, signal, delegate)).toEqual({
     kind: "family", language, intent: { field: "routine", person: "Nina", relative: null },
   });
-  await expect(resolveTurn(request, signal, delegate)).rejects.toThrow();
+  // The channel drops the context of a one-off lookup, so it must see the wish.
+  expect(await resolveTurn(request, signal, delegate)).toMatchObject({ kind: "family", once: true });
   expect(delegate).not.toHaveBeenCalled();
 });

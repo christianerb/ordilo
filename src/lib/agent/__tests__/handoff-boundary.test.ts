@@ -1,8 +1,11 @@
 // @vitest-environment node
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { scripts } from "@/lib/ai/evals/dialogue-scripts";
 import type { Decision } from "../loop";
 import { readOnly, resolveTurn, type Interpretation } from "../turn";
+
+const create = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/ai/chat-client", () => ({ chatClient: () => ({ responses: { create } }) }));
 
 // Hold the interpretation fixed while varying scripts. This checks the
 // application boundary, not the model's language comprehension.
@@ -78,7 +81,7 @@ const willingness = {
   request: true,
   commitment: true,
   correction: true,
-  statement: false,
+  statement: true,
   tentative: false,
   reported: false,
   withdrawal: false,
@@ -98,14 +101,14 @@ it("applies the same action boundary to every language, stance and degree of cer
         for (const mode of ["lookup", "propose"] as const) {
           const expected =
             mode === "propose" && certainty === "clear" && willingness[stance];
-          const turn: Interpretation = {
-            mode,
+          const turn = {
+            action: { mode },
             certainty,
             language,
             stance,
-            reply: null,
             retention: "conversation",
           };
+          create.mockResolvedValue({ status: "completed", output_text: JSON.stringify(turn) });
           for (const action of actions) {
             const result = await resolveTurn(
               {
@@ -117,7 +120,6 @@ it("applies the same action boundary to every language, stance and degree of cer
               },
               signal,
               async () => action,
-              async () => turn,
             ).catch((error: unknown) => {
               if (
                 !(error instanceof Error) ||
@@ -141,8 +143,8 @@ it("applies the same action boundary to every language, stance and degree of cer
     }
   }
   expect(scripts).toHaveLength(32);
-  expect(admitted).toBe(32 * 3 * actions.length);
-  expect(denied).toBe(32 * 51 * actions.length);
+  expect(admitted).toBe(32 * 4 * actions.length);
+  expect(denied).toBe(32 * 50 * actions.length);
 }, 30_000);
 
 it("does not grant read access to future actions on familiar tools", () => {
