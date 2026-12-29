@@ -4,7 +4,7 @@ import { episodeQuery, type EpisodeQuery } from "./episodes";
 import { calendarEvent, calendarTask, type TaskAccess } from "./contracts";
 import { clockTime } from "@/lib/schemas/clock";
 import { conversationalTurn, documentTurn, canPropose, type ConversationInput, type TurnDecision } from "./turn";
-import { rideInput, groceriesInput, mealInput, requestInput, absenceInput, type HouseholdTool } from "./household-tools";
+import { rideInput, groceriesInput, mealInput, weekInput, basicWeekInput, requestInput, absenceInput, type HouseholdTool } from "./household-tools";
 import {privateQuery,type PrivateQuery} from "./plan-search";
 import {detailRead,type DetailRead} from "./recall";
 import { familyReference } from "./family-reference";
@@ -101,7 +101,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
   const deadline = Date.now() + 53000;
   const browserTurns = 8;
   const reads = Object.fromEntries(Object.entries(input.reads).map(([name, spec]) => {
-    if (!/^[a-z][A-Za-z0-9_]{0,40}$/.test(name) || ["reminderStatus", "composeDraft", "groceries", "mealPlan", "ridePlan", "partnerRequest", "daycareDraft", "pastimeIdea", "privateTimeline", "recallPrivate", "finish", "tasks", "reminder", "relativeReminder", "holidayProposal", "calendarProposal", "calendarRevision", "proactiveSetting", "familyPath", "familyDocument", "familySummary", "familyReference", "familyRead", "familyFollowUp","personalDetail","memorySource"].includes(name)) throw Error("Invalid tool");
+    if (!/^[a-z][A-Za-z0-9_]{0,40}$/.test(name) || ["reminderStatus", "composeDraft", "groceries", "mealPlan", "weekPlan", "ridePlan", "partnerRequest", "daycareDraft", "pastimeIdea", "privateTimeline", "recallPrivate", "finish", "tasks", "reminder", "relativeReminder", "holidayProposal", "calendarProposal", "calendarRevision", "proactiveSetting", "familyPath", "familyDocument", "familySummary", "familyReference", "familyRead", "familyFollowUp","personalDetail","memorySource"].includes(name)) throw Error("Invalid tool");
     return [name, tool({
       description: spec.description, inputSchema: spec.input,
       execute: async args => {
@@ -164,6 +164,10 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
         }),
       }),
       ...(input.allowHousehold === true && !input.researchOnly && {
+        weekPlan: tool({
+          description: "First step. Use recipe to open one saved cookbook entry by number or title. For changes propose portions on one Berlin date (zero means no meal), briefing for the speaker's meal-plan subscription, or school for a named child's repeating timetable starting on a date. Copy subjects and packing items verbatim. Use school only with an explicit name and both times. Never invent missing details.",
+          inputSchema: input.allowFamily && input.allowRide ? weekInput : basicWeekInput,
+        }),
         mealPlan: tool({
           description: "Use suggest for open-ended ideas from the saved recipe catalog or recorded pantry only. It cannot provide cooking instructions or require specific ingredients. Use finish for recipes, substitutions and cooking with ingredients supplied in conversation. Use day or week to see existing plans, fill only to explicitly plan the whole week with saved settings. Use Abend by default. Ask if constraints are unclear.",
           inputSchema: mealInput,
@@ -269,6 +273,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
   if (input.allowHousehold && !input.researchOnly && result.steps.length === 1) {
     if (call.toolName === "groceries") return { kind: "groceries", input: groceriesInput.parse(call.input) };
     if (input.allowHousehold === true) switch (call.toolName) {
+      case "weekPlan": return {kind:"weekPlan",input:(input.allowFamily && input.allowRide ? weekInput : basicWeekInput).parse(call.input)};
       case "mealPlan": return { kind: "mealPlan", input: mealInput.parse(call.input) };
       case "ridePlan":
         if(input.allowFamily && input.allowRide) return {kind:"ridePlan",input:rideInput.parse(call.input)};

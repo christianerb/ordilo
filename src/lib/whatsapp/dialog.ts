@@ -784,7 +784,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         if (answer?.household) {
           if (!canUseList || (msg.context && (!shoppingCard || answer.household.kind !== "groceries"))) return stale;
           const tool = answer.household;
-          if (tool.kind === "groceries" || tool.kind === "mealPlan" || tool.kind === "ridePlan") {
+          if (tool.kind === "groceries" || tool.kind === "mealPlan" || tool.kind === "weekPlan" || tool.kind === "ridePlan") {
             const { familyPlannerReply } = await import("./family-planner");
             const result = await familyPlannerReply(client, config, job, auth, msg, transcribed, tool, previousProduct);
             // The product has been grounded in the current request by toolIntent.

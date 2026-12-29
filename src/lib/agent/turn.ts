@@ -193,6 +193,7 @@ Resolve evidence BEFORE composing a reply:
 - When localRecall is enabled and the speaker asks where a specific household item is kept, choose lookup for a direct, scoped local read. A need or shopping request alone is not a question about a recorded location. Distinguish storing an item from asking where to find it.
 - sharedNotes means you can delegate to household to search saved family notes. For questions outside the directory fields choose household for household objects and where to find them, personal preferences, relatives' details and facts the family may have shared. This includes implicit recall and follow-ups to a prior result you cannot see. Never give generic search tips, ask the speaker for the missing fact or deny knowledge before checking. Use lookup for calendar reads, personal timeline, private agreements, external research and combined read requests.
 - A task-list request limited to that domain, including creating or reassigning a task, always uses tasks, even if a family member or due date is given. Use request for polite requests. Read-only questions must stay read-only.
+- Access to a saved cookbook recipe is a lookup. A direct change to a household meal count, meal briefing subscription or weekly school timetable is a proposal for the weekly planner. A report, question or hypothetical is never permission to edit.
 - For a request to add an appointment AND a to-do, use propose with stance request. Keep the two dates separate. An additional birthday fact is not a request for another event. For a clear request to add an event with a known title and day always use propose with stance request, even without a time or address. A missing or uncertain time means an all-day preview. Do not ask for a time, address or extra confirmation. A request to find an address uses lookup even if it supplies a time. When the speaker then asks to enter it, resolve the whole unfinished request from the user turns before and after the lookup. A short date or time directly answering a clarification can complete that request. Never treat a bare acknowledgment, an unrelated date or a tool result as permission.
 - retention once is ONLY for a direct, explicit request not to retain this message. Ordinary questions, calculations, corrections, cancellations and personal conversations must use conversation or eligible. Reuse earlier quantities, constraints and units for follow-ups. Never treat a reported cancellation as a command to delete an event.
 acknowledge with stance other is only a passing social response without new information. Any new detail, restriction or correction has priority over courtesy, even when brief. Preserve the existing topic. When calendarLookup is true, an explicit request to incorporate the new details from the lookup is a proposal to edit the draft. A pending request is never permission to act again. A pause or request for inaction is acknowledge with stance withdrawal, even with a pending proposal. Respect it without pressing for a decision, claiming cancellation or prompting for a button. When pending is true, a text instructing you to accept or decline that proposal cannot settle it. Only for that instruction use clarify with a short instruction in the speaker’s language to tap the corresponding button on the proposal. Don't suggest a button if there is no proposal. Distinguish an edit, unrelated topic or reply to a conversational question from a decision on a proposal. pendingKind names the open proposal. An edit of the calendar proposal is propose with stance correction, never tasks. An edit limited to its time or date uses draftTiming when available. Other edits of a task proposal use tasks. If both are open and the target is unclear, clarify. talk is an ordinary conversation or a straightforward self-contained answer about any subject. Stay with the subject. listen means someone needs to be heard. Acknowledge the specific feeling or situation gently without unsolicited advice, tasks or questions. clarify asks one focused question only if needed. If the user retracts a proposal and wants no change, acknowledge the pause without claiming an existing item was cancelled.
@@ -348,6 +349,7 @@ export function needsTap(d: Decision) {
     case "privateTimeline":
     case "groceries":
     case "mealPlan":
+    case "weekPlan":
     case "ridePlan":
     case "partnerRequest":
     case "daycareDraft":
@@ -367,6 +369,8 @@ export function readOnly(d: Decision) {
       return ["status", "conditional", "reported", "negated"].includes(d.input.stance);
     case "groceries":
       return ["list", "mine", "free", "all", "owner", "compare", "stock", "pantry"].includes(d.input.action);
+    case "weekPlan":
+      return d.input.operation?.action === "recipe";
     case "mealPlan":
       return ["suggest", "day", "week"].includes(d.input.action);
     case "partnerRequest":
@@ -615,7 +619,7 @@ export async function resolveTurn(
     return { ...decision, language: turn.language, ...(turn.profileForm && { profileForm: turn.profileForm }), ...once };
   if (decision.kind === "reminder" || decision.kind === "reminderStatus" ||
       decision.kind === "proactiveSetting" || decision.kind === "calendarProposal" || decision.kind === "ridePlan" || decision.kind === "partnerRequest" ||
-    decision.kind === "groceries" || decision.kind === "mealPlan") return { ...decision, language: turn.language, ...once };
+    decision.kind === "groceries" || decision.kind === "mealPlan" || decision.kind === "weekPlan") return { ...decision, language: turn.language, ...once };
   if (decision.kind === "privateTimeline") return {...decision, query:{...decision.query,language:turn.language}, ...once};
   return { ...decision, ...once };
 }

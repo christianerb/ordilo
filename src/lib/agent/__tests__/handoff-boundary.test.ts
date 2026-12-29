@@ -14,6 +14,7 @@ const actions: Decision[] = [
     kind: "partnerRequest",
     input: { action: "ask", person: "Ari", excerpt: "Test" },
   },
+  { kind: "weekPlan", input: {operation:{action:"briefing",enabled:true}} },
   { kind: "daycareDraft", input: { child: "Ari", day: null } },
   {
     kind: "mealPlan",
@@ -151,6 +152,7 @@ it("does not grant read access to future actions on familiar tools", () => {
   for (const kind of [
     "groceries",
     "mealPlan",
+    "weekPlan",
     "ridePlan",
     "partnerRequest",
     "privateTimeline",

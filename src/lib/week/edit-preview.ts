@@ -37,6 +37,18 @@ export async function describeEdit(
     );
   }
   switch (edit.type) {
+    case "briefing":
+      return card(l.save, edit.enabled ? l.includeMeals : l.excludeMeals);
+    case "day":
+      return card(l.save, (edit.value.people ? l.mealCount : l.noMeal) + "\n" +
+        edit.value.day + " · " + edit.value.people);
+    case "school": {
+      const {member,from,start,end,subjects,pack} = edit.value;
+      const child = context.members.find(m => m.id === member);
+      if (!child) throw new WeekError(l.stale);
+      return card(l.save, [l.schoolWeek, child.name, from + " · " + start + "–" + end, subjects.join(", "),
+        ...(pack.length ? [l.bring + " · " + pack.join(", ")] : [])].join("\n"));
+    }
     case "fill": {
       const days = weekDays(context.start);
       return card(

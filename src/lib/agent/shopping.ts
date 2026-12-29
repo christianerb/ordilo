@@ -14,7 +14,7 @@ export function groundedProducts(current: string, names: string[]) {
 const help = "Mit „Familieneinkauf: Milch, Brot“ ergänzt du die gemeinsame Liste für alle in der Familie. „Eingekauft: Milch“ entfernt den Eintrag.";
 
 export function shoppingCommand(text: string) {
-  if (/^(?:(?:zeige? (?:mir )?)?(?:die |unsere )?einkaufsliste|was steht auf (?:der|unserer) einkaufsliste|was müssen wir (?:noch )?einkaufen)[?!.]*$/iu.test(text))
+  if (/^einkaufsliste[?!.]*$/iu.test(text))
     return { kind: "shopping", op: "list" } as const;
   const match = /^(familieneinkauf|eingekauft|einkaufsliste)\s*:\s*([\s\S]*)$/iu.exec(text);
   if (!match) return;

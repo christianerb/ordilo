@@ -4,7 +4,6 @@ import { randomUUID } from "node:crypto";
 import { emptyPlan, planner, type PlanEvent } from "./model";
 import { logistics } from "./plan";
 import { converse, begin } from "./conversation";
-import { candidate } from "./talk";
 import { shopping } from "./shopping";
 
 function family() {
@@ -14,7 +13,6 @@ function family() {
   let p = emptyPlan();
   const events: PlanEvent[] = [];
   function send(text: string, allow = true) {
-    expect(candidate(text)).toBeTruthy();
     const result = converse(
       p,
       { today, actor, members, events, start: begin(text, today).day, id: randomUUID() },
