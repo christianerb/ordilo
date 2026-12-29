@@ -144,6 +144,8 @@ const reminder = {
   more: "Es gibt weitere Erinnerungen.",
 };
 const overview = {
+  dayAvailability: "Kalenderzeiten", allDay: "Es gibt auch ganztägige Einträge.",
+  overlap: "Überschneidungen im Familienkalender", routines: "Routinen",
   busyDays: "Belegte Kalendertage",
   deadlines: "Fällige offene Aufgaben",
   shoppingOverview: "Offene Einkäufe",

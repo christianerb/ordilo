@@ -692,12 +692,16 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
             ? async (slotDay: string) => {
                 const [cal, dayRoutines] = await Promise.all([
                   dayCalendarSlots(client, auth.family, slotDay),
-                  memoryStore(client, config, job, auth).routines(slotDay, msg.to).catch(() => ({ items: [] as string[] })),
+                  memoryStore(client, config, job, auth).routines(slotDay, msg.to).catch(() => undefined),
                 ]);
                 return {
                   hasAllDay: cal.hasAllDay,
                   busyIntervals: cal.busyIntervals,
-                  routineTimes: dayRoutines.items.map(singleClockTime).filter((t): t is string => !!t).sort(),
+                  routineTimes: (dayRoutines?.items ?? []).map(singleClockTime).filter((t): t is string => !!t).sort(),
+                  routinesUnavailable: !dayRoutines,
+                  familyRevision: dayRoutines?.familyRevision,
+                  familyMemoryRevision: dayRoutines?.familyMemoryRevision,
+                  contextRevision: dayRoutines ? dayRoutines.contextRevision ?? null : undefined,
                 };
               }
             : undefined,
