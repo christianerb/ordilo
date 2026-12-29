@@ -789,7 +789,7 @@ it.each([false, true])("keeps the event and separate task across a public venue 
       expect(input.message).toContain(lookup);
       if (askAgain) expect(input.message).not.toContain(address);
       else expect(handoff.previous.answer).toBe(result);
-      return { kind: "calendarProposal", proposal: { action: "create", title: "Kindergeburtstag",
+      return { kind: "calendarProposal", timeOrigin: askAgain ? 3 : 1, proposal: { action: "create", title: "Kindergeburtstag",
         location: askAgain ? "Hüpfpark Hamburg" : address, day: "2027-01-10", start: null, end: null,
         newDay: null, repeat: null, task } };
     });
@@ -817,7 +817,7 @@ it("adds a user-supplied range when the venue lookup revises an all-day preview"
     answer: "Wolkenweg 5. Die Feier ist von 14:30 bis 16:30 Uhr.", webLookup: true as const, received, revision: null };
   const calendarDraft = { action: "create", title: "Feier", location: "Hüpfpark", day: "2027-01-10", start: null, end: null };
   const patch = { location: "Wolkenweg 5", day: null, title: null, start: null, end: null };
-  vi.mocked(runLoop).mockResolvedValueOnce({ kind: "calendarRevision", patch });
+  vi.mocked(runLoop).mockResolvedValueOnce({ kind: "calendarRevision", patch, timeOrigin: 1 });
   const result = await converse({ actor: "actor", text: "Ja, trag das bitte ein", allowCalendarProposal: true,
     calendarDraft, profile, reads, previous, received });
   expect(result?.calendarRevision).toEqual({ ...patch, start: "14:30", end: "16:30" });
@@ -847,4 +847,19 @@ it("does not revive a cancelled task or attach public hours to a new proposal", 
   const result = await converse({ actor: "actor", text: "Nur den Termin, die Aufgabe entfällt.", profile, reads,
     received, previous, allowCalendarProposal: true });
   expect(result?.calendarOffer).toEqual({ ...proposal, start: null, end: null });
+});
+
+it("isolates background only at verified message boundaries in a combined request", async () => {
+  const original = "Trag das Fest am 20.12. ein und Aufgabe Getränke holen bis 18.12.";
+  const proposal = {action:"create" as const, title:"Fest", day:"2026-12-20",
+    newDay:null, start:null, end:null, repeat:null, task:null};
+  const send = async (count?:number, tail?:number) => {
+    vi.mocked(runLoop).mockResolvedValueOnce({kind:"calendarProposal",proposal});
+    return converse({actor:"actor",text:original+"\nC'est aussi la fête du club le 17.12.",
+      profile,reads,received,allowCalendarProposal:true,fragmentCount:count,contextTail:tail});
+  };
+  expect((await send(2,1))?.calendarOffer?.task?.due).toBe("2026-12-18");
+  expect((await send())?.calendarOffer).toBeUndefined();
+  expect((await send(3,1))?.calendarOffer).toBeUndefined();
+  expect((await send(2))?.calendarOffer).toBeUndefined();
 });

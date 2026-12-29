@@ -12,7 +12,7 @@ import { familyMemoryKey } from "@/lib/whatsapp/memory";
 import { drainWhatsApp } from "@/lib/whatsapp/worker";
 import { POST } from "../webhook/route";
 
-type Step = { mode: string; reply?: string; tools?: [string, object][] };
+type Step = { mode: string; related?: boolean; reply?: string; tools?: [string, object][] };
 let step: Step | undefined;
 let prompts: string[] = [];
 let planned: string[] = [];
@@ -70,7 +70,7 @@ vi.mock("@/lib/analytics/api-usage", () => ({
             content: [
               {
                 type: "output_text",
-                text: JSON.stringify({ take: 1, meaning: "continuation", reply: null, once: false }),
+                text: JSON.stringify({ take: 1, meaning: "context", reply: null, once: false }),
               },
             ],
           },
@@ -83,6 +83,7 @@ vi.mock("@/lib/analytics/api-usage", () => ({
         const { mode, reply } = step;
         const answer = {
           language: "de",
+          ...(payload.text.format.schema?.properties?.calendarThread && { calendarThread: !!step.related }),
           action: reply ? { mode, reply } : { mode },
           ...(payload.text.format.schema?.properties?.profileForm ? { profileForm: "normal", referenceBasis: "other" } : {}),
           stance: mode === "lookup" ? "question" : mode === "talk" ? "statement" : "request",
@@ -373,7 +374,7 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")(
     };
     const revise: Step = {
       mode: "propose",
-      tools: [["calendarRevision", { title: null, day: null, start: null, end: null, location: address }]],
+      tools: [["calendarRevision", { title: null, day: null, start: null, end: null, location: address, timeOrigin:1 }]],
     };
     // A neutral finish lets us inspect what the planner could actually see.
     const inspect: Step = { mode: "propose", tools: [["finish", { text: "Kontextprüfung im Test." }]] };
@@ -741,10 +742,10 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")(
         scripted,
         async ({ send, tap, check }) => {
           await send(booking, ask("Wann ist die Feier?"));
-          await send(fact, talk("Danke für den Hinweis."));
+          await send(fact, { ...talk("Danke für den Hinweis."), related:true });
           await send(locationQuery, lookup);
           expect(searches).toEqual(["hüpfpark hamburg"]);
-          const cards = await send(yes, propose({ location: address }));
+          const cards = await send(yes, propose({ location: address, timeOrigin:1 }));
           expect(prompts.join(" ")).toContain("Kuchen backen");
           expect(planned.join(" ")).toContain("Kuchen backen");
           expect(cards).toHaveLength(2);
@@ -757,12 +758,12 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")(
       );
       await test("27 Nach zusätzlicher Datumsfrage reicht 10.01", scripted, async ({ send, tap, check }) => {
         await send(booking, ask("Wann ist die Feier?"));
-        await send(fact, talk("Danke für den Hinweis."));
+        await send(fact, { ...talk("Danke für den Hinweis."), related:true });
         await send(locationQuery, lookup);
         expect(searches).toEqual(["hüpfpark hamburg"]);
         await send(yes, ask("Für welches Datum? Ich habe 14:30–16:30 Uhr."));
         await send("ja", ask("Welches Datum?"));
-        const cards = await send("10.01", propose());
+        const cards = await send("10.01", propose({ timeOrigin:3 }));
         expect(planned.join(" ")).toContain("Kuchen backen");
         expect(cards).toHaveLength(2);
         await tap(cards[1]);
@@ -783,7 +784,7 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")(
         probe,
         async ({ send, check }) => {
           await send(booking, propose());
-          await send(fact, talk("Danke für den Hinweis."));
+          await send(fact, { ...talk("Danke für den Hinweis."), related:true });
           await send(locationQuery, lookup);
           expect(searches).toEqual(["hüpfpark hamburg"]);
           await send(yes, inspect);
@@ -977,7 +978,7 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")(
         scripted,
         async ({ send, tap, check }) => {
           const [todo, original] = await send(booking, propose());
-          await send(fact, talk("Danke für den Hinweis."));
+          await send(fact, { ...talk("Danke für den Hinweis."), related:true });
           await send(locationQuery, lookup);
           const [card] = await send(yes, revise);
           await tap(original);
@@ -1065,7 +1066,7 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")(
           await send("Wie ist die Adresse vom Hüpfpark Hamburg?", openingHours);
           const [card] = await send(
             yes,
-            propose({ task: null, start: "09:00", end: "11:00", location: address }),
+            propose({ task: null, start: "09:00", end: "11:00", location: address, timeOrigin:2 }),
           );
           expect(card.text).toContain("09:00 bis 11:00");
           await tap(card);

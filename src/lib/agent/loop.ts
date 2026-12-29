@@ -43,6 +43,14 @@ const calendarRevision = calendarProposal.pick({ title: true, day: true, start: 
     repeat: calendarProposal.shape.repeat.optional() })
   .refine(patch => Object.values(patch).some(value => value != null));
 
+// Only the tool planner sees these references. They never enter a stored
+// calendar command and cannot grant write authority.
+const timeOrigin = z.number().int().min(1).max(6).nullish().describe(
+  "Count user messages back to the still-active time for this exact event. 1 is the last user message before current. Only when continuing it without a new time, including after a clarification. Null for a new subject, current time, replacement, cancellation, all-day or uncertain time. Never use public opening hours."
+);
+const proposalInput = calendarProposal.extend({ timeOrigin });
+const revisionInput = calendarRevision.safeExtend({ timeOrigin });
+
 export type CalendarProposal = z.infer<typeof calendarProposal>;
 export const proactiveSetting = z.strictObject({
   kind: z.enum(["morning", "weekly", "nudges", "status"]),
@@ -89,7 +97,7 @@ export type LoopInput = {
   allowProactive?: boolean;
   reads: Record<string, ReadTool>;
 };
-export type Decision = (HouseholdTool | {kind:"privateTimeline";query:EpisodeQuery} | {kind:"firstStep"} | {kind:"recallPrivate";query:PrivateQuery} | {kind:"memorySource"} | {kind:"personalDetail";query:DetailRead} | { kind: "familyReference"; query: z.infer<typeof familyReference> } | { kind: "familySummary"; query: z.infer<typeof familySummary> } | { kind: "familyDocument"; query: z.infer<typeof familyDocument> } | { kind: "familyPath"; query: z.infer<typeof familyPath> } | { kind: "familyFollowUp"; field: z.infer<typeof followFamily>["field"]; selectors?: FamilyIntent["selectors"] } | { kind: "family"; intent: FamilyIntent } | { kind: "answer"; text: string; draft?: true; offer?:boolean; acknowledge?:boolean; reaction?:boolean; keepDialogue?:boolean; language?:string; retention?:"once"|"conversation"|"eligible"|"shared" } | { kind: "reminderStatus" } | { kind: "tasks"; access?: TaskAccess } | { kind: "holidayProposal" } | { kind: "calendarRevision"; patch: z.infer<typeof calendarRevision> } | { kind: "calendarProposal"; proposal: CalendarProposal } | { kind: "proactiveSetting"; setting: ProactiveSetting; language?: string } | { kind: "reminder"; reminder: z.infer<typeof reminder> }) & { language?: string };
+export type Decision = (HouseholdTool | {kind:"privateTimeline";query:EpisodeQuery} | {kind:"firstStep"} | {kind:"recallPrivate";query:PrivateQuery} | {kind:"memorySource"} | {kind:"personalDetail";query:DetailRead} | { kind: "familyReference"; query: z.infer<typeof familyReference> } | { kind: "familySummary"; query: z.infer<typeof familySummary> } | { kind: "familyDocument"; query: z.infer<typeof familyDocument> } | { kind: "familyPath"; query: z.infer<typeof familyPath> } | { kind: "familyFollowUp"; field: z.infer<typeof followFamily>["field"]; selectors?: FamilyIntent["selectors"] } | { kind: "family"; intent: FamilyIntent } | { kind: "answer"; text: string; draft?: true; offer?:boolean; acknowledge?:boolean; reaction?:boolean; keepDialogue?:boolean; language?:string; retention?:"once"|"conversation"|"eligible"|"shared" } | { kind: "reminderStatus" } | { kind: "tasks"; access?: TaskAccess } | { kind: "holidayProposal" } | { kind: "calendarRevision"; timeOrigin?: number; patch: z.infer<typeof calendarRevision> } | { kind: "calendarProposal"; timeOrigin?: number; proposal: CalendarProposal } | { kind: "proactiveSetting"; setting: ProactiveSetting; language?: string } | { kind: "reminder"; reminder: z.infer<typeof reminder> }) & { language?: string };
 
 // Only trusted server code registers tools. No user or model input selects
 // credentials, an actor, a channel, or a destination for a write.
@@ -229,11 +237,11 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
       }) } : {}),
       ...(input.allowCalendarRevision && input.allowCalendarProposal && !input.researchOnly ? { calendarRevision: tool({
         description: "First step only. Revise the pending calendar preview only for an explicit edit in current, including a request to use newly looked-up venue details and the time supplied by the user. Set all unchanged fields to null. Never confirm, change the target or create another event. Resolve relative shifts from the draft, named weekdays in its week unless past, and relative days against the local receipt date. Resolve a spoken half-day only when the corresponding endpoint makes it unambiguous. Ask if uncertain. A new start alone keeps the duration. If only the beginning changes and the end stays, also set end to its current value. Set repeat to none to make a series a single event. Put a newly named responsible family member in assignee, copied from current. For move only change destination day or times.",
-        inputSchema: calendarRevision,
+        inputSchema: revisionInput,
       }) } : {}),
       ...(input.allowCalendarProposal && !input.researchOnly ? { calendarProposal: tool({
         description: "First step only, any language. Propose adding, moving, or deleting a family calendar appointment for 1-tap confirmation. Use both on explicit requests and when the user naturally shares a concrete upcoming appointment with clear title, date, and start time (e.g. 'Donnerstag 14 Uhr Zahnarzt mit Mia', 'Freitag 16:30 Elternabend'). Resolve short replies from the whole active request, including earlier user messages before a lookup. Include a separate requested task in task. A title and date suffice for create. When no reliable start is known, use null for both start and end for an all-day event. Never invent dates or times or require a location. Only set newDay on move, only set repeat on create. If a family member is named as responsible, put their name in assignee; otherwise null.",
-        inputSchema: calendarProposal,
+        inputSchema: proposalInput,
       }) } : {}),
       ...(input.allowProactive && !input.researchOnly ? { proactiveSetting: tool({
         description: "First step only, any language. Configure or inspect automatic recurring WhatsApp briefings or daily hints: kind morning (daily morning briefing, optional HH:MM time), weekly (weekly overview, optional day 0=Sunday..6=Saturday and HH:MM time), nudges (proactive daily family hints), or status (show current settings). Use whenever the user naturally asks to enable, disable, pause, reschedule, or check recurring briefings/nudges. Never use for a one-off request to see today's or this week's briefing right now.",
@@ -319,10 +327,13 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
     return { kind: "holidayProposal" };
   }
   if (call.toolName === "calendarRevision" && input.allowCalendarRevision && input.allowCalendarProposal && !input.researchOnly && result.steps.length === 1) {
-    return { kind: "calendarRevision", patch: calendarRevision.parse(call.input) };
+    const { timeOrigin, ...patch } = revisionInput.parse(call.input);
+    return { kind: "calendarRevision", patch: calendarRevision.parse(patch), ...(timeOrigin && { timeOrigin }) };
   }
   if (call.toolName === "calendarProposal" && input.allowCalendarProposal && !input.researchOnly && result.steps.length === 1) {
-    return { kind: "calendarProposal", proposal: calendarProposal.parse(call.input) };
+    const { timeOrigin, ...proposal } = proposalInput.parse(call.input);
+    return { kind: "calendarProposal", proposal: calendarProposal.parse(proposal),
+      ...(timeOrigin && { timeOrigin }) };
   }
   if (call.toolName === "proactiveSetting" && input.allowProactive && !input.researchOnly && result.steps.length === 1) {
     const setting = proactiveSetting.parse(call.input);

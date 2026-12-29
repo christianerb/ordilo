@@ -4,9 +4,6 @@ const range = /(?<![\p{L}\d.:])(?:(von|um) )?([01]?\d|2[0-3])(?::([0-5]\d))?\s*(
 const clock = /(?<![\d.:])\b([01]?\d|2[0-3])(?::([0-5]\d)\b| *Uhr\b)/giu;
 const cancelled = /\b(?:ganztägig|ohne uhrzeit|(?:uhr)?zeit (?:ist )?(?:noch )?(?:offen|egal|unklar)|vergiss|abgesagt|abbrechen|anderes thema|doch nicht)\b/iu;
 const time = (hour: string, minute?: string) => hour.padStart(2, "0") + ":" + (minute ?? "00");
-const dateOnly = /^(?:am )?\d{1,2}\.\d{1,2}(?:\.\d{4}|\.)?$/iu;
-export const calendarConfirmation = /^(?:(?:ja|ok(?:ay)?|genau|bitte|passt)[, ]*)*(?:trag(?:e)? (?:das|es) (?:bitte )?ein|(?:bitte )?eintragen)?[.!]?$/iu;
-
 function singleRange(text: string) {
   if (cancelled.test(text)) return;
   const pairs = [...text.matchAll(range)];
@@ -20,60 +17,55 @@ function singleRange(text: string) {
   if (start < end) return { start, end };
 }
 
-// Only validate a proposed time against earlier user messages. Never fill
-// a missing time from a different turn without the echo check below.
-function userTimes(current: string, window: ReturnType<typeof conversationWindow>) {
-  const followUp = calendarConfirmation.test(current.trim()) || dateOnly.test(current.trim());
-  const turns = followUp && window.previous ? window.recent.map(turn => turn.text).reverse() : [current];
-  for (const text of turns) {
-    // A replacement or cancellation cuts off all earlier times. Do not mix
-    // endpoints from different user turns or read the assistant's web prose.
-    if (cancelled.test(text)) break;
-    const supplied = singleRange(text);
-    if (supplied) return [supplied.start, supplied.end];
-    const times = [...text.matchAll(clock)].map(([, hour, minute]) => time(hour, minute));
-    if (times.length || text.match(range)) return times;
-    const hour = /\b(?:um|ab) ([01]?\d|2[0-3])\b(?![.:]\d)/iu.exec(text);
-    if (hour) return [time(hour[1])];
-    if (/\b(?:stattdessen|korrektur|lieber|doch|nein)\b/iu.test(text)) break;
-  }
-  return [];
+// Only the model links turns. Code checks the cited position, time evidence
+// and contradictions. Negative evidence can veto a range but cannot select one.
+function userTimes(text: string) {
+  const supplied = singleRange(text);
+  if (supplied) return [supplied.start, supplied.end];
+  const times = [...text.matchAll(clock)].map(([, hour, minute]) => time(hour, minute));
+  if (times.length || text.match(range)) return times;
+  const hour = /\b(?:um|ab) ([01]?\d|2[0-3])\b(?![.:]\d)/iu.exec(text);
+  return hour ? [time(hour[1])] : [];
 }
 
-// Repair missing endpoints only for a new event or its draft. Require the exact
-// same range in a user message and the reply, never just in a web result.
-export function calendarRange<T extends { start: string | null; end: string | null }>(
-  proposal: T, current: string, window: ReturnType<typeof conversationWindow>, afterLookup = false,
-) {
-  if (afterLookup && (proposal.start || proposal.end)) {
-    // Even a complete model range can be opening hours from the public result.
-    // Null leaves an existing draft unchanged and a new event all-day.
-    const times = userTimes(current, window);
-    if (proposal.start && !times.includes(proposal.start)) proposal = { ...proposal, start: null, end: null };
-    else if (proposal.end && !times.includes(proposal.end)) proposal = { ...proposal, end: null };
-  }
-  if ((proposal.start && proposal.end) || !window.previous) return proposal;
-  const date = dateOnly.test(current.trim());
-  if (!date && !calendarConfirmation.test(current.trim())) return proposal;
+type Window = ReturnType<typeof conversationWindow>;
 
-  let index = window.recent.length - 1;
-  let reply = window.previous.answer;
-  // Step back through consecutive date questions only. A new subject,
-  // another time or a correction breaks the link to the original range.
-  if (date) {
-    if (!/\b(?:Datum|welche[mnr]? Tag)\b/iu.test(reply)) return proposal;
-    while (index >= 0 && calendarConfirmation.test(window.recent[index].text.trim())) {
-      const earlier = window.dialogue?.[index]?.answer;
-      index--;
-      if (earlier && singleRange(earlier)) {
-        reply = earlier;
-        break;
-      }
-    }
+function citedTurn(current: string, window: Window, origin?: number) {
+  if (!origin || !Number.isInteger(origin) || origin < 1 || origin > window.recent.length ||
+      !window.previous || cancelled.test(current) || userTimes(current).length || current.match(range)) return;
+  const index = window.recent.length - origin;
+  const source = window.recent[index];
+  if (cancelled.test(source.text)) return;
+  for (const turn of window.recent.slice(index + 1)) {
+    if (cancelled.test(turn.text) || userTimes(turn.text).length || turn.text.match(range)) return;
   }
-  const supplied = singleRange(window.recent[index]?.text ?? "");
-  const echoed = singleRange(reply);
-  if (!supplied || supplied.start !== echoed?.start || supplied.end !== echoed.end ||
-      (proposal.start && proposal.start !== supplied.start) || (proposal.end && proposal.end !== supplied.end)) return proposal;
-  return { ...proposal, ...supplied };
+  // Dialogue may retain an older correction in place of another turn.
+  // Align it to recent by provenance rather than trusting a parallel index.
+  const start = window.dialogue?.findIndex(t => t.at === source.at && t.text === source.text);
+  if (start === -1) return;
+  const linked = window.dialogue?.slice(start);
+  if (linked?.some((t,i) => t.state === "withdrawal" || (i > 0 && t.state === "correction"))) return;
+  return { text:source.text, replies: [window.previous.answer, ...(linked ?? []).map(t => t.answer ?? "")] };
+}
+
+export function calendarRange<T extends { start: string | null; end: string | null }>(
+  proposal: T, current: string, window: Window, afterLookup = false, timeOrigin?: number,
+) {
+  const cited = citedTurn(current, window, timeOrigin);
+  if (afterLookup && (proposal.start || proposal.end)) {
+    // A public search result is never evidence for an appointment time.
+    const times = cancelled.test(current) ? [] : userTimes(cited?.text ?? current);
+    if (proposal.start && !times.includes(proposal.start)) proposal = { ...proposal, start:null, end:null };
+    else if (proposal.end && !times.includes(proposal.end)) proposal = { ...proposal, end:null };
+  }
+  if (!cited || (proposal.start && proposal.end)) return proposal;
+  const supplied = singleRange(cited.text);
+  if (!supplied || (proposal.start && proposal.start !== supplied.start) ||
+      (proposal.end && proposal.end !== supplied.end)) return proposal;
+  // Missing values require both a user source and an independent echo.
+  const echoed = cited.replies.some(reply => {
+    const pair = singleRange(reply);
+    return pair?.start === supplied.start && pair.end === supplied.end;
+  });
+  return echoed ? { ...proposal, ...supplied } : proposal;
 }

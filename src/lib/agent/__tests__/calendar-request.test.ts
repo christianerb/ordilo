@@ -39,7 +39,7 @@ it.each(["von 9 bis 11 Uhr", "9–11 Uhr", "9 Uhr - 11 Uhr", "von 09:00 bis 11"]
       "Adresse der Halle? Wir feiern " + period,
       "Die Feier ist von 09:00 bis 11:00 Uhr.",
     );
-    expect(calendarRange({ start: null, end: null }, "ja, trag das ein", previous, true)).toEqual(proposed);
+    expect(calendarRange({ start: null, end: null }, "ja, trag das ein", previous, true, 1)).toEqual(proposed);
   },
 );
 
@@ -68,7 +68,7 @@ it("validates the original user range across another venue lookup", () => {
       received,
     );
   const check = (turns: (typeof first)[]) =>
-    calendarRange(proposal, "Ja, trag das ein", previous(turns), true);
+    calendarRange(proposal, "Ja, trag das ein", previous(turns), true, turns.length+1);
   expect(check([first])).toEqual(proposal);
   const empty = { start: null, end: null };
   expect(check([{ ...first, at: "2026-12-16T11:29:00Z" }])).toEqual(empty);
@@ -88,5 +88,25 @@ it("retains a single explicit start and ignores a guessed end after a lookup", (
 it("does not restore a discarded range just because the reply repeats it", () => {
   const previous = lookup("Doch nicht von 9 bis 11 Uhr", "Nicht von 09:00 bis 11:00.");
   const empty = { start: null, end: null };
-  expect(calendarRange({ start: "09:00", end: "11:00" }, "Ja", previous, true)).toEqual(empty);
+  expect(calendarRange({ start: "09:00", end: "11:00" }, "Ja", previous, true, 1)).toEqual(empty);
+});
+
+it.each(["Perfecto, apúntalo", "Oui, pour demain", "すみません、登録して"])(
+  "requires the same time citation independently of the reply language: %s", current => {
+    const source = lookup("Samedi 14:30–16:30", "14:30–16:30");
+    const empty = { start:null, end:null };
+    expect(calendarRange(empty,current,source,true,1)).toEqual({start:"14:30",end:"16:30"});
+    expect(calendarRange(empty,current,source,true)).toEqual(empty);
+    expect(calendarRange(empty,current,source,true,2)).toEqual(empty);
+    expect(calendarRange(empty,current+" 17:00",source,true,1)).toEqual(empty);
+    expect(calendarRange(empty,current,lookup("14:30–16:30"),true,1)).toEqual(empty);
+  });
+
+it("does not revive a cited time across a withdrawal in any language", () => {
+  const prior = conversationWindow({
+    question:"Annule ça", answer:"14:30–16:30", state:"withdrawal", received, revision:null,
+    earlier:[{text:"14:30–16:30",at:received}],
+  },null,received);
+  const empty = {start:null,end:null};
+  expect(calendarRange(empty,"OK",prior,true,2)).toEqual(empty);
 });

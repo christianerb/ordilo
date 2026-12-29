@@ -25,7 +25,6 @@ const reviewed: Record<string, string[]> = {
     "/^(?:bitte )?(?:rückgängig|mach das rückgängig|undo)[.!]?$/iu.test(msg.text)",
     // Verbatim excerpt and venue checks bind a tool output to its source.
     "msg.text.includes(excerpt)", "msg.text.toLowerCase()", "query.includes(venue)",
-    "calendarConfirmation.test(msg.text.trim())",
   ],
   "whatsapp/family-planner": [
     // Explicit guest-link protocol and privacy veto.
@@ -112,7 +111,7 @@ it("detects aliases, imported patterns, word lists and literal comparisons in se
 });
 
 it("keeps retired entry points out of runtime modules", () => {
-  const retired = /\b(?:ORDILO_SEMANTIC_TURNS|localFamilyRead|routineContinuation|namedRoutineTime|routineTimeRequest|uncertainProfile|aboutName|profileQuestion|familyQuestion|quickRequest|stepRequest|locationAnchor|collectivePlacement|acceptsOffer|briefingRequest)\b/;
+  const retired = /\b(?:ORDILO_SEMANTIC_TURNS|localFamilyRead|routineContinuation|namedRoutineTime|routineTimeRequest|uncertainProfile|aboutName|profileQuestion|familyQuestion|quickRequest|stepRequest|locationAnchor|collectivePlacement|acceptsOffer|briefingRequest|calendarConfirmation|birthdayAside)\b/;
   for (const tree of ["src/lib/agent","src/lib/whatsapp","src/lib/week","src/app/api/whatsapp"]) {
     for (const name of readdirSync(tree,{recursive:true,encoding:"utf8"})) {
       if (!name.endsWith(".ts") || name.includes("__tests__") || name.endsWith(".test.ts")) continue;

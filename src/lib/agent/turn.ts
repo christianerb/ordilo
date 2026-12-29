@@ -99,6 +99,12 @@ const familyTurn = z.strictObject({
 });
 // Only advertise routes which are meaningful for this turn. Still parse
 // the full contract and check grants again before invoking any reader.
+const calendarThread = z.boolean().describe(
+  "Keep the pending calendar preview in scope only when this message continues the same event, including incidental context or a clarification. False on a change of topic, rejection, withdrawal or uncertainty. This cannot confirm or edit anything."
+);
+function hasCalendar(input: ConversationInput) {
+  return input.pending && (input.pendingKind === "calendar" || input.pendingKind === "both");
+}
 function scopedSchema(input: ConversationInput) {
   const [content, timing, agenda, comparison, style, profile, handoff, inline] = wireTurn.shape.action.options;
   const task = input.pending && input.pendingKind === "task";
@@ -109,6 +115,7 @@ function scopedSchema(input: ConversationInput) {
     (mode !== "offer" || (!input.firstStepOffered && !input.pending)) &&
     (mode !== "react" || !!input.previous?.answer));
   return z.toJSONSchema((input.familyTools ? familyTurn : wireTurn).extend({
+    ...(hasCalendar(input) && { calendarThread }),
     action: z.union([
       ...(input.familyTools ? [profile.describe("Read one directory fact, including a named person's date of birth, school, or usual weekly activity. A directory read does not require the record in this prompt.")] : []),
       ...(input.canBrief ? [agenda] : []),
@@ -125,7 +132,7 @@ function scopedSchema(input: ConversationInput) {
 const directoryPolicy = "\nFor directory questions, use the most specific authorized action. A single person plus one requested attribute goes directly to profile even with no previous conversation. Resolve the subject and field independently. A new named subject replaces the prior person entirely. If only the person changes, reuse the field through lookup. If only the field changes and hasProfileSubject is true, use profile with an implicit subject and both person and relative null. Supply the institution category for school, and the activity and ISO weekday for routines when specified. Use null for absent constraints. Use lookup for comparisons, summaries, chains and a change of person without an explicit field. Staff and course details belong to household.";
 
 export type ProfileForm = "brief" | "verify";
-export type Interpretation = z.infer<typeof interpretation> & { briefing?: BriefingRequest; draftContent?: { subject: string | null }; draftTiming?: DraftTiming; profile?: FamilyIntent; referenceBasis?: z.infer<typeof referenceBasis>; profileForm?: ProfileForm; responseStyle?: ResponseStyle; overview?: z.infer<typeof overview> };
+export type Interpretation = z.infer<typeof interpretation> & { calendarThread?:true; briefing?: BriefingRequest; draftContent?: { subject: string | null }; draftTiming?: DraftTiming; profile?: FamilyIntent; referenceBasis?: z.infer<typeof referenceBasis>; profileForm?: ProfileForm; responseStyle?: ResponseStyle; overview?: z.infer<typeof overview> };
 export type ConversationInput = {
   style: string;
   canSetStyle?: boolean;
@@ -252,8 +259,12 @@ export async function interpret(input: ConversationInput, signal: AbortSignal): 
     signal.throwIfAborted();
     if (response.status !== "completed") throw Error("Incomplete interpretation");
     const raw: unknown = JSON.parse(response.output_text);
+    const calendar = hasCalendar(input)
+      ? z.looseObject({ calendarThread: calendarThread.optional() }).parse(raw) : undefined;
+    const { calendarThread: related, ...rest } = calendar ?? {};
+    const payload = calendar ? rest : raw;
     const { action, profileForm, referenceBasis: basis, ...common } = input.familyTools
-      ? familyTurn.parse(raw) : { ...wireTurn.parse(raw), profileForm: "normal" as const, referenceBasis: undefined };
+      ? familyTurn.parse(payload) : { ...wireTurn.parse(payload), profileForm: "normal" as const, referenceBasis: undefined };
     const form = profileForm === "normal" ? undefined : profileForm;
     if (action.mode === "briefing") {
       const turn = parseTurn({ ...common, mode:"lookup", reply:null });
@@ -306,7 +317,13 @@ export async function interpret(input: ConversationInput, signal: AbortSignal): 
       return { ...turn, referenceBasis: basis, profile: { person, field, relative, ...(action.selectors && { selectors: action.selectors }) }, profileForm: form };
     }
     const turn = parseTurn({ ...common, reply: null, ...action });
-    return basis ? { ...turn, referenceBasis: basis, ...(form && turn.mode === "lookup" && { profileForm: form }) } : turn;
+    return {
+      ...turn,
+      ...(basis && { referenceBasis: basis }),
+      ...(form && turn.mode === "lookup" && { profileForm: form }),
+      ...(related && turn.certainty === "clear" && turn.stance !== "withdrawal" &&
+        turn.retention !== "once" && turn.reply && { calendarThread: true as const }),
+    };
   }
   // Choose the interpreter from the authorized context before any disclosure.
   const primary = dialogueModel(input);
@@ -395,7 +412,7 @@ export function readOnly(d: Decision) {
 type ReplyDecision = Extract<Decision, { kind: "answer" }>;
 // Set for a lookup the speaker asked not to remember. The channel must not
 // store any context from its result.
-export type TurnDecision = (Decision | { kind: "briefing"; request: BriefingRequest; language: string } | { kind: "draftTiming"; timing: DraftTiming; language: string } | { kind: "draftStatus"; language: string } | { kind: "draftContent"; subject: string | null; language: string } | { kind: "responseStyle"; changes: ResponseStyle; language: string }) & { once?: true; threadState?: ThreadState; profileForm?: ProfileForm };
+export type TurnDecision = (Decision | { kind: "briefing"; request: BriefingRequest; language: string } | { kind: "draftTiming"; timing: DraftTiming; language: string } | { kind: "draftStatus"; language: string } | { kind: "draftContent"; subject: string | null; language: string } | { kind: "responseStyle"; changes: ResponseStyle; language: string }) & { calendarThread?: true; once?: true; threadState?: ThreadState; profileForm?: ProfileForm };
 
 // A scoped archive read shares the conversation interpreter, but can never
 // acquire tools via its classification. The interpreter sees no file contents.
@@ -554,6 +571,7 @@ export async function resolveTurn(
         turn.certainty === "clear" && (turn.stance === "reported" || turn.stance === "tentative" ||
           turn.stance === "commitment" || turn.stance === "correction" || turn.stance === "withdrawal")
         && { threadState: turn.stance }),
+      ...(turn.calendarThread && { calendarThread: true as const }),
       reaction: turn.mode === "react" || undefined,
     };
   if (turn.mode === "reason") {

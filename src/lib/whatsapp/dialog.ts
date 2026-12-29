@@ -36,8 +36,7 @@ import { memoryStore } from "./memory";
 import { missingTaskTime } from "@/lib/agent/replies";
 import { briefingDay, briefingWeek, dailyBriefing, weeklyBriefing } from "@/lib/agent/briefing";
 import { singleClockTime } from "@/lib/agent/task-clock";
-import { calendarConfirmation } from "@/lib/agent/calendar-range";
-import { birthdayAside, splitCalendarTask } from "@/lib/agent/calendar-request";
+import { splitCalendarTask } from "@/lib/agent/calendar-request";
 import type { CalendarProposal } from "@/lib/agent/loop";
 import { calendarPrefix, calendarWrites } from "./permissions";
 import { ordinaryReminder, planTurn } from "@/lib/agent/plan";
@@ -595,8 +594,9 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         }
         if (editingCalendar && msg.context && !pending) return stale;
         let courtesy = false;
+        let calendarThread = false;
         const answer = await converse({
-          onTurn: turn => { once = turn.once; courtesy = turn.courtesy; },
+          onTurn: turn => { once = turn.once; courtesy = turn.courtesy; calendarThread = !!turn.calendarThread; },
           requestCounts: aggregateReads && profilesAllowed(job.binding, msg.to)
             ? () => memoryStore(client,config,job,auth).requestCounts(msg.to) : undefined,
           shoppingOverview: aggregateReads ? () => shoppingOverview(client,job,auth.family,auth.actor) : undefined,
@@ -637,7 +637,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           allowFamilyFollowUp: !!focus && focusMatch,
           allowFamily: !job.research_parent && !msg.forwarded && !msg.afterFile && !msg.part && !msg.run &&
             (!msg.context || !!focus) && profilesAllowed(job.binding, msg.to),
-          actor: auth.actor, received: job.received_at, text: steps[done.length], reads, voiceNote: transcribed, fragmentCount:msg.fragmentCount,
+          actor: auth.actor, received: job.received_at, text: steps[done.length], reads, voiceNote: transcribed, fragmentCount:msg.fragmentCount, contextTail:msg.contextTail,
           researchOnly: !!job.research_parent, originalRequest: job.research_parent ? msg.text : undefined, pendingTasks: sources.length, listedTasks: context?.countedTasks ?? (context?.visible.length || undefined),
           calendar: calendarReadEnabled(job.binding)
             ? (from, through) => busyDays(client, auth.family, from, through) : undefined,
@@ -845,7 +845,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           const query = msg.text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
           const related = answer.refs.exchange.webLookup
             ? venue.length >= 4 && query.includes(venue)
-            : calendarConfirmation.test(msg.text.trim()) || birthdayAside(title, msg.text);
+            : calendarThread;
           if (related) return { ...answer, refs: { ...answer.refs,
             calendarSource: pending.ref.source_key, calendarTask: pending.command.taskSource } };
         }
