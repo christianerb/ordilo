@@ -517,3 +517,62 @@ it("cannot accept an old preview after the actual pickup time or a superseding c
     expect(sealed).toBeNull();
   }finally{mock.mockRestore();vi.useRealTimers()}
 });
+it("reads a ride after its time and on an earlier day but never changes it",async()=>{
+  const {mock,data}=await withRide();
+  try{
+    data.members.push({id:randomUUID(),name:"Sam"});
+    const plan=emptyPlan();
+    plan.rides=[{event,day:tomorrow,bring:null,collect:data.members[2].id,travel:0,pack:[]}];
+    revision=randomUUID();sealed=encode(family,plan);
+    const before=sealed;
+    const ask=(stance:"status"|"conditional"|"reported"|"negated"|"self_commit"|"self_withdraw",received:string)=>
+      familyPlannerReply(db,cfg,{...job,received_at:received},auth,text("Mia mañana"),false,{kind:"ridePlan",input:{...pickup,stance}});
+    for(const received of ["2026-03-24T12:05:00Z","2026-03-25T09:00:00Z"]){
+      vi.setSystemTime(new Date(received));
+      for(const stance of ["status","conditional","reported","negated"] as const){
+        const reply=await ask(stance,received);
+        expect(reply?.text).toContain("Turnen");
+        expect(reply?.text).toContain("Sam");
+        expect(reply?.buttons).toBeUndefined();
+      }
+    }
+    for(const [stance,driver] of [["self_commit",null],["self_withdraw",me]] as const){
+      plan.rides[0].collect=driver;
+      revision=randomUUID();sealed=encode(family,plan);
+      for(const received of ["2026-03-24T12:00:00Z","2026-03-25T09:00:00Z"]){
+        vi.setSystemTime(new Date(received));
+        const reply=await ask(stance,received);
+        expect(reply?.text).toContain("nichts geändert");
+        expect(reply?.buttons).toBeUndefined();
+      }
+    }
+    expect(sealed).not.toBe(before);
+    expect(rpc.mock.calls.some(([,args])=>args.p_sealed)).toBe(false);
+  }finally{mock.mockRestore();vi.useRealTimers()}
+});
+it("says when no event matches instead of asking which one",async()=>{
+  const {mock,data}=await withRide();
+  try{
+    data.events=[];
+    const reply=await familyPlannerReply(db,cfg,job,auth,text("Recojo a Mia mañana"),false,{kind:"ridePlan",input:pickup});
+    expect(reply?.text).toBe("An dem Tag finde ich dafür keinen passenden Termin.");
+    expect(reply?.refs?.week?.rideQuestion).toBeUndefined();
+    expect(reply?.buttons).toBeUndefined();
+    data.events=[1,2].map(()=>({id:randomUUID(),day:tomorrow,title:"Turnen",attendees:[mia],start:"12:00",end:"13:00",
+      owner:null,location:null,document:null}));
+    const which=await familyPlannerReply(db,cfg,job,auth,text("Recojo a Mia mañana"),false,{kind:"ridePlan",input:pickup});
+    expect(which?.text).toBe("Zu welchem Termin?");
+    expect(which?.refs?.week?.rideQuestion?.missing).toBe("event");
+  }finally{mock.mockRestore();vi.useRealTimers()}
+});
+it("keeps exact shopping commands on the shared week list while a ride question is open",async()=>{
+  const {mock}=await withRide();
+  try{
+    const ask=await familyPlannerReply(db,cfg,job,auth,text("Recojo a Mia"),false,{kind:"ridePlan",input:{...pickup,when:null,day:null}});
+    prior={source:job.event_key,sealed:storeContext(cfg,job.binding,job.event_key,auth,ask!.refs!)};
+    expect((await turn(text("Familieneinkauf: Milch")))?.text).toContain("Milch");
+    expect(decode(family,{sealed,revision}).plan.manual.map(item=>item.name)).toEqual(["Milch"]);
+    expect((await turn(text("Einkaufsliste")))?.text).toContain("Milch");
+    for(const free of ["Zum Einkaufen am Freitag","morgen"])expect(await turn(text(free))).toBeUndefined();
+  }finally{mock.mockRestore();vi.useRealTimers()}
+});

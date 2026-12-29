@@ -60,7 +60,7 @@ export function parseGermanCalendarDate(value: string, now: string): string {
 
 const clock = (s: string) => (s.includes(":") ? s : s + ":00").padStart(5,"0");
 const minutes = (time: string) => Number(time.slice(0,2))*60 + Number(time.slice(3));
-function shiftedEnd(start: string, previous?: z.infer<typeof existing>) {
+function shiftedEnd(start: string, previous?: { start: string; end: string }) {
   const duration = previous ? minutes(previous.end) - minutes(previous.start) : 60;
   const end = minutes(start) + duration;
   return clock(Math.floor(end/60)+":"+String(end%60).padStart(2,"0"));
@@ -136,6 +136,10 @@ export async function proposeCalendarAction(
 type Draft = z.infer<typeof draft>;
 type Reference = { source_key: string; reply_to?: string };
 type Pending = { ref: Reference; command: Draft };
+type Revision = CalendarChange & {
+  repeat?: (typeof repeats)[number] | null; assignee?: string | null;
+  responsible?: { id: string; name: string };
+};
 
 async function previewCalendar(
   client: ReturnType<typeof createClient>, config: Config, job: Job, family: string,
@@ -186,14 +190,21 @@ export async function pendingCalendar(
 
 export async function reviseCalendar(
   client: ReturnType<typeof createClient>, config: Config, job: Job, family: string,
-  pending: Pending, patch: CalendarChange,
+  pending: Pending, patch: Revision,
 ): Promise<Reply> {
   const { command, ref } = pending;
-  if (command.action === "delete" || (command.action === "move" && patch.title && patch.title !== command.title))
+  if (command.action === "delete" || (command.action === "move" && ((patch.title && patch.title !== command.title) ||
+      (patch.repeat && patch.repeat !== command.repeat) || patch.assignee)))
     return calendarReply("Beim Verschieben kann ich nur Datum und Uhrzeit ändern.");
+  const { responsible } = patch;
+  if (patch.assignee && !responsible)
+    return calendarReply("Wen genau meinst du? Bitte nenne den vollen Namen aus eurer Familie. Antworte dafür direkt auf den Vorschlag.");
   const next = draft.safeParse({
     ...command, title: patch.title ?? command.title, day: patch.day ?? command.day,
-    start: patch.start ?? command.start, end: patch.end ?? command.end,
+    start: patch.start ?? command.start,
+    end: patch.end ?? (patch.start ? shiftedEnd(patch.start, command) : command.end),
+    repeat: patch.repeat ?? command.repeat,
+    ...(responsible && { responsibleMemberId: responsible.id, responsibleName: responsible.name }),
   });
   if (!next.success || next.data.end <= next.data.start)
     return calendarReply("Welche Uhrzeiten meinst du für „" + command.title + "“? Antworte bitte direkt auf den Vorschlag mit Start und Ende, zum Beispiel „von 11:30 bis 14:30 Uhr“.");

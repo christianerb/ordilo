@@ -1,5 +1,6 @@
-import { shoppingOverview, completedCount, matchingDays } from "./household-reads";
+import { shoppingOverview, completedCount } from "./household-reads";
 import { latestUpload, latestDescription } from "@/lib/agent/latest-upload";
+import { calendarTopic, matchingDescription } from "@/lib/agent/matching-days";
 import { mentionsName } from "@/lib/agent/family-names";
 import { locationAnchor, reportedFact } from "@/lib/agent/household-location";
 import { localFamilyRead, routineContinuation } from "@/lib/agent/family-local";
@@ -38,7 +39,7 @@ import { calendarWrites } from "./permissions";
 import { draftDay, quickRequest } from "@/lib/agent/quick";
 import { ordinaryReminder, planTurn } from "@/lib/agent/plan";
 import { readContext, readWeekContext } from "./context";
-import { briefingCalendar, busyDays, dayCalendarSlots, weeklyCalendarEntries } from "@/lib/agent/availability";
+import { briefingCalendar, busyDays, dayCalendarSlots, matchingDays, weeklyCalendarEntries } from "@/lib/agent/availability";
 import { holidays } from "./holidays";
 import { pointTime } from "@/lib/agent/initiative";
 import { pendingReminders, watchesEnabled, offerReminder, offerSeries, scheduledBriefing } from "./reminders";
@@ -249,7 +250,6 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       let searched = false;
       let calendarRead = false;
       const matched = new Set<string>();
-      const calendarTopic = z.strictObject({term:z.string().trim().min(4).max(100),from:z.iso.date(),through:z.iso.date()});
       const docQuerySchema = z.strictObject({ query: z.string().trim().min(2).max(160) });
       const decision = await runLoop(auth.actor, {
         allowDraft: !isolated,
@@ -258,7 +258,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         reads: {
           ...(!isolated && auth.scopes.includes("tasks.read") && calendarReadEnabled(job.binding) && {
             matchingDays: {
-              description: "For a combined document and calendar question also check matching dates using an exact literal title fragment from current. Maximum 56 days inclusive. Give the bounds and clarify ambiguous dates.",
+              description: matchingDescription,
               input: calendarTopic,
               async read(args: unknown) {
                 const {term,from,through} = calendarTopic.parse(args);
@@ -618,7 +618,11 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         if (answer?.calendarRevision) {
           if (!pending) return stale;
           const { reviseCalendar } = await import("./calendar-actions");
-          return reviseCalendar(client, config, job, auth.family, pending, answer.calendarRevision);
+          const { assignee } = answer.calendarRevision;
+          const resolved = assignee && pending.command.action === "create" ? await resolveAssignee(assignee) : null;
+          return reviseCalendar(client, config, job, auth.family, pending, {
+            ...answer.calendarRevision, responsible: resolved && resolved !== "ambiguous" ? resolved : undefined,
+          });
         }
         if (answer?.calendarOffer) {
           if (!calendarWrites(job.binding, msg.to, auth.scopes)) return stale;

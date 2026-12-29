@@ -349,6 +349,10 @@ it("only accepts field corrections for a live preview, never a target or executi
   for (const invalid of [{ title: null }, { end: "27:30" }, { id: crypto.randomUUID() }, { action: "delete" }])
     await expect(revise({}, invalid)).rejects.toThrow();
   await expect(revise({}, {}, true)).rejects.toThrow();
+  for (const change of [{ repeat: "weekly" }, { assignee: "Papa" }])
+    await expect(revise({}, { title: null, ...change })).resolves.toMatchObject({ kind: "calendarRevision", patch: change });
+  for (const invalid of [{ repeat: null, assignee: null }, { repeat: "daily" }])
+    await expect(revise({}, { title: null, ...invalid })).rejects.toThrow();
 });
 
 it.each(["deadlines", "busyDays", "dayAvailability", "futurePrivateTool"])(

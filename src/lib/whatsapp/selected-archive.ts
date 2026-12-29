@@ -94,7 +94,8 @@ async function eligibleRows(client: Client, job: Job, owner: Owner, candidateIds
   }
 
   const consent = await client.rpc("wa_memory_read", { job: job.id, claim: job.lease });
-  if (consent.error || !consent.data) return [];
+  if (consent.error) throw Error("Consent unavailable");
+  if (!consent.data) return [];
 
   const projection = latest === "summary"
     ? client.from("documents").select("title,created_at,summary")
@@ -128,6 +129,7 @@ async function eligible(client: Client, job: Job, owner: Owner, candidateIds?: s
   }));
 }
 
+const unavailable = "Ich konnte eure Dokumente gerade nicht prüfen. Versuch es bitte gleich noch einmal.";
 const quote = (text: string) => "„" + text + "“";
 
 export async function archiveAllowed(client: Client, job: Job, owner: Owner, id: string, text: string, member?: string) {
@@ -253,10 +255,31 @@ function relevantPassages(body: string, query: string, terms: string[]) {
   return lines.filter((_, index) => selected.has(index)).map(line => line.text);
 }
 
+const DATE_OR_NUMBER = /(?<![\p{L}\p{Nd}]|\p{Nd}[./-])(?:0?[1-9]|[12]\d|3[01])\.\s?(?:0?[1-9]|1[0-2])\.\s?(?:19|20)\d{2}(?![\p{L}\p{Nd}]|[./-]\p{Nd})|\p{Nd}{4,}/gu;
+const YEAR_LABEL = new RegExp("(?<!\\p{L})(?:" + [
+  "\\p{L}*(?:bescheid|steuererklärung|rechnung|vertr[aä]g|zeugnis|police|bescheinigung)(?:e[sn]?|s|se)?(?: (?:für|aus|von|vom))?",
+  "\\p{L}*jahr(?:e?s)?",
+  "januar|februar|märz|april|mai|juni|juli|august|september|oktober|november|dezember",
+  "(?:gültig|befristet|läuft|laufzeit) (?:ab|bis)(?: ende)?",
+].join("|") + ") $", "iu");
+const IDENTIFIER_LABEL = /(?<!\p{L})(?:pin|puk|tan|nr|id)(?!\p{L})|code|kennwort|passwort|token|nummer|kennung|zugang|geburt|(?<!\p{L})geb(?:oren)?(?!\p{L})/iu;
+// The dot of an abbreviation or an ordinal does not end a sentence.
+const SENTENCE_END = /[!?;]|(?<!\p{Nd}|(?<!\p{L})(?:geb|nr|st))\.\s/iu;
+
 // Upload previews are for topic identification. Suppress numeric identifiers
-// even when OCR omitted their label, including four-digit access values.
+// even when OCR omitted their label, including four-digit access values. Only
+// a date or a year named as such stays readable.
 function previewField(value: string) {
-  return mask(value).replace(/\p{Nd}{4,}/gu, "[Zahl]");
+  return mask(value).replace(DATE_OR_NUMBER, (number: string, offset: number, text: string) => {
+    const before = text.slice(0, offset);
+    const after = text.slice(offset + number.length);
+    const sentence = (before.split(SENTENCE_END).at(-1) ?? "") + after.split(SENTENCE_END)[0];
+    const hidden = number.includes(".") ? number.replace(/\d{4}$/u, "[Zahl]") : "[Zahl]";
+    if (IDENTIFIER_LABEL.test(sentence)) return hidden;
+    if (number.includes(".")) return number;
+    return /^(?:19|20)\d{2}$/u.test(number) && YEAR_LABEL.test(before) &&
+      !/^(?:\p{L}|\s?\p{Nd}|[-/_:]\s?[\p{L}\p{Nd}]|\.(?:\p{L}|\s?\p{Nd}))/u.test(after) ? number : hidden;
+  });
 }
 
 export async function latestFamilyDocument(client: Client, job: Job, owner: Owner, includeSummary = false) {
@@ -360,10 +383,12 @@ export async function archiveSearch(client: Client, job: Job, owner: Owner, inpu
   const inPeriod = (id: string) => !period || period.includes(id);
   const lexScores = await lexicalCandidates(client, owner.family, query);
   const lexIds = [...lexScores.keys()].filter(inPeriod);
-  const [lexDocs, recentDocs] = await Promise.all([
+  const found = await Promise.all([
     lexIds.length ? eligible(client, job, owner, lexIds) : Promise.resolve([]),
     eligible(client, job, owner, period?.slice(0, 50)),
-  ]);
+  ]).catch(() => undefined);
+  if (!found) return reply(unavailable);
+  const [lexDocs, recentDocs] = found;
   const merged = new Map<string, EligibleDoc>();
   for (const doc of [...lexDocs, ...recentDocs]) merged.set(doc.id, doc);
 
@@ -380,7 +405,8 @@ export async function archiveSearch(client: Client, job: Job, owner: Owner, inpu
   }
   const similar = await archiveVectors(client, job, owner, query, period);
   if (similar.length) {
-    const docs = await eligible(client, job, owner, similar.flatMap(hit => hit.document_id ?? []));
+    const docs = await eligible(client, job, owner, similar.flatMap(hit => hit.document_id ?? [])).catch(() => undefined);
+    if (!docs) return reply(unavailable);
     for (const hit of similar) {
       const doc = docs.find(item => item.id === hit.document_id);
       if (!doc || !inPeriod(doc.id)) continue;
@@ -425,12 +451,14 @@ export async function memberSearch(client: Client, config: Config, job: Job, own
   if (!archiveEnabled(job.binding) || !calendarReadEnabled(job.binding) ||
       !owner.scopes.includes("tasks.read") || !containsTerms(current, query.terms)) return missing;
   const consent = await client.rpc("wa_memory_read", { job: job.id, claim: job.lease });
-  if (consent.error || !consent.data) return missing;
+  if (consent.error) return { private: true, text: unavailable };
+  if (!consent.data) return missing;
   const family = await loadFamily(client, config, job.binding, to, owner);
   const member = family && resolveSubject(family.graph, query, current);
   if (!family || !member) return { private: true, text: "Für wen soll ich in den Unterlagen nachsehen?" };
   const links = await linkedDocuments(client, owner, member.id, allow.restricted ? allow.ids : undefined);
-  const docs = await eligible(client, job, owner, [...links]);
+  const docs = await eligible(client, job, owner, [...links]).catch(() => undefined);
+  if (!docs) return { private: true, text: unavailable };
   const hit = uniqueDocumentLine(docs.map(d => ({ id: d.id, ocr_text: docBody(d) })), query.terms);
   if (!hit || hit.text.length > 550) return missing;
   const lines = passages([{ page_number: null, ocr_markdown: hit.text }], query.terms.join(" "));
