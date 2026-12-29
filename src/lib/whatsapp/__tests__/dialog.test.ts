@@ -1527,3 +1527,28 @@ it.each([true, false])("verifies the live quote before revising a multilingual t
     expect(calls()).not.toContain("wa_decide");
   } finally { run.mockRestore(); }
 });
+
+it("returns a quoted clarification in the speaker's language without preparing an edit", async () => {
+  enableConversationPilot();
+  const sealed = storeContext(config, job.binding, "draft", auth, {
+    draftTitle: "Billets", visible: [], more: false, filter: { match: null, from: null, through: null },
+  });
+  rpc.mockImplementation(async name => {
+    if (name === "wa_reserve") return { data: {} };
+    if (name === "wa_agent_context") return { data: { source: "draft", sealed } };
+    if (name === "wa_revision_sources") return { data: ["draft"] };
+    throw Error(name);
+  });
+  const loop = await import("@/lib/agent/loop");
+  const clarification = "Tu préfères quinze ou seize heures ?";
+  const run = vi.spyOn(loop, "runLoop").mockResolvedValue({ kind: "answer", retention: "conversation",
+    language: "fr", text: clarification, keepDialogue: true });
+  try {
+    const answer = await dialog(client, config, job, auth, { command: "text", to: config.number,
+      text: "Plutôt quinze ou seize heures", context: "quote" });
+    expect(answer).toEqual({ private: true, text: clarification });
+    expect(run.mock.calls[0][1].reads).toEqual({});
+    expect(calls()).not.toContain("wa_revise");
+    expect(calls()).not.toContain("wa_decide");
+  } finally { run.mockRestore(); }
+});

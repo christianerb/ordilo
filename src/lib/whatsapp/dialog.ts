@@ -573,7 +573,11 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       }).catch(() => { throw new PlanningError("Draft unavailable"); });
       once = !!result.once || (result.kind === "answer" && result.retention === "once");
       if (result.kind === "draftTiming") return reschedule(result.timing, result.language);
-      if (result.kind === "answer" && result.retention === "once") return reply(result.text);
+      // A clarification about the proposed edit is safe inline. It carries
+      // no previous draft, tools, confirmation or new conversational state.
+      if (result.kind === "answer" && !result.offer && !result.draft &&
+          (result.retention === "once" || (result.retention === "conversation" && !result.acknowledge)))
+        return reply(result.text);
       if (result.kind !== "tasks" || !result.access) return reply(buttonHint);
       taskAccess = result.access;
     }
