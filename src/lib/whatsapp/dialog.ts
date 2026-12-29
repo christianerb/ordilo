@@ -78,7 +78,7 @@ function briefingDelivery(snapshot: Pick<BriefingSnapshot,
 export async function dialog(client: ReturnType<typeof createClient>, config: Config, job: Job,
   auth: { actor: string; family: string; scopes: string[] }, msg: Inbound,
   fileTask?: { title: string; due_date: string }, unlinkedFileQuestion = false, transcribed = false,
-  refresh?: () => Promise<{pause?:string} | undefined>): Promise<Reply | null> {
+  refresh?: () => Promise<{pause?:string; once?:boolean} | undefined>): Promise<Reply | null> {
   const reads = channelTaskReads(client, { provider: "whatsapp", binding: job.binding, digest: job.subject });
   const enabled = whatsappPilot(job.binding);
   const conversational = conversationalPilot(job.binding, msg.to) && auth.scopes.includes("tasks.read");
@@ -209,6 +209,25 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
   if (control && (!conversational || !enabled || msg.part || msg.context ||
       (control === "start" && !webSearchEnabled()))) {
     return reply("Die Hintergrundrecherche ist für diese Nachricht nicht verfügbar.");
+  }
+  // A withheld request stays an earlier remark, like a turn before a lookup.
+  // It is never the exchange a following "yes" could refer to.
+  async function paused(text: string, once?: boolean): Promise<Reply> {
+    const answer = { ...reply(text), personalLookup: true };
+    if (once) return answer;
+    try {
+      const { remember, recentTurns } = await import("@/lib/agent/conversation");
+      const { resumeAfterLookup } = await import("./context");
+      const [history, { contextRevision }] = await Promise.all([
+        client.rpc("wa_agent_context", lease), memoryStore(client, config, job, auth).profile(),
+      ]);
+      const data = history.data ?? undefined;
+      const prior = data && resumeAfterLookup(config, job.binding, auth, data, job.received_at);
+      const refs = remember(msg.text, "", contextRevision);
+      Object.assign(refs.exchange, { earlierOnly: true, received: job.received_at,
+        earlier: recentTurns(prior, contextRevision, job.received_at) });
+      return { ...answer, refs: { ...refs, calendarDraft: data && readContext(config, job.binding, auth, data)?.calendarDraft } };
+    } catch { return answer; }
   }
   let uncertainProfile: "birthday" | "school" | undefined;
   // The speaker asked not to remember this exchange.
@@ -473,10 +492,12 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         }
         const focusMatch = focus?.memory === currentProfile.contextRevision;
         const aggregateReads = canUseList && !msg.context && auth.scopes.includes("tasks.read");
+        // Only a pause carries the draft next to an exchange of its own.
+        const carried = !!context?.exchange;
         const pending = editingCalendar
-          ? await (await import("./calendar-actions")).pendingCalendar(client, config, job, msg, history?.data?.source)
+          ? await (await import("./calendar-actions")).pendingCalendar(client, config, job, msg, history?.data?.source, carried)
           : undefined;
-        if (editingCalendar && msg.context && !pending) return stale;
+        if (editingCalendar && msg.context && !pending && !carried) return stale;
         const answer = await converse({
           onTurn: turn => { once = turn.once; },
           requestCounts: aggregateReads && profilesAllowed(job.binding, msg.to)
@@ -547,7 +568,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         });
         if (refresh && !replanned && canUseList && !msg.context && !transcribed) {
           const arrived=await refresh();
-          if(arrived?.pause)return {...reply(arrived.pause),personalLookup:true};
+          if(arrived?.pause)return paused(arrived.pause,arrived.once);
           if(arrived)return pilot(true);
         }
         if (job.research_parent) {
@@ -868,7 +889,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       try {
         if(refresh && conversational && !msg.context && !msg.forwarded && !msg.afterFile && !msg.run && !transcribed && !control && !uncertainProfile){
           const arrived=await refresh().catch(()=>{throw new PlanningError("Sequence unavailable")});
-          if(arrived?.pause)return {...reply(arrived.pause),personalLookup:true};
+          if(arrived?.pause)return await paused(arrived.pause,arrived.once);
         }
         const answer = await pilot();
         return answer && once ? { ...answer, refs: undefined, buttons: undefined, personalLookup: true } : answer;

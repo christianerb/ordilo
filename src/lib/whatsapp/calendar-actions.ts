@@ -176,10 +176,19 @@ async function previewCalendar(
 
 // Keep IDs, the old event snapshot and the signed button reference server-side.
 export async function pendingCalendar(
-  client: ReturnType<typeof createClient>, config: Config, job: Job, msg: Inbound, source?: string,
+  client: ReturnType<typeof createClient>, config: Config, job: Job & { binding?: string }, msg: Inbound, source?: string, carried = false,
 ): Promise<Pending | undefined> {
   if (msg.command !== "text" || msg.part || msg.afterFile || msg.forwarded || msg.run) return;
-  const reply_to = msg.context ? digest(config, "sent", msg.context) : undefined;
+  let reply_to = msg.context ? digest(config, "sent", msg.context) : undefined;
+  // The latest reply was a pause, so point at the preview before it. The
+  // follow-up below still checks chat, grants and age for that message.
+  if (carried && !reply_to && job.binding) {
+    const sent = await client.from("wa_jobs").select("event_key,sent_digest").eq("binding", job.binding)
+      .eq("phase", "sent").not("calendar_cipher", "is", null).order("id", { ascending: false }).limit(1).maybeSingle();
+    if (!sent.data?.sent_digest) return;
+    source = sent.data.event_key;
+    reply_to = sent.data.sent_digest;
+  }
   const value = await calendarRpc(client, job, "followup", { source_key: source, reply_to });
   if (!value) return;
   const saved = z.object({ source: z.string(), cipher: z.string() }).parse(JSON.parse(value));
@@ -211,6 +220,18 @@ export async function reviseCalendar(
   return previewCalendar(client, config, job, family, next.data, ref);
 }
 
+// The exact preview an earlier attempt prepared. Never parses the message.
+export async function resumeCalendar(
+  client: ReturnType<typeof createClient>, config: Config, job: Job, family: string,
+): Promise<Reply | undefined> {
+  if ((job.attempts ?? 1) < 2) return;
+  const saved = await calendarRpc(client, job, "resume", {});
+  if (saved === "expired") return calendarReply(stale);
+  if (!saved) return;
+  const command = draft.parse(open(config, "calendar:" + job.event_key, saved));
+  return previewCalendar(client, config, job, family, command, "resume");
+}
+
 export async function calendarAction(client: ReturnType<typeof createClient>, config: Config, job: Job, msg: Inbound, family: string): Promise<Reply | undefined> {
   if (msg.command === "button" && msg.button?.startsWith("cal:")) {
     const [,op,key,sig] = msg.button.split(":");
@@ -226,14 +247,8 @@ export async function calendarAction(client: ReturnType<typeof createClient>, co
   if (msg.command !== "text" || msg.part || msg.afterFile) return;
   // Recover the exact replacement before either the local parser or the
   // general dialog can apply the request a second time.
-  if ((job.attempts ?? 1) > 1) {
-    const saved = await calendarRpc(client, job, "resume", {});
-    if (saved === "expired") return calendarReply(stale);
-    if (saved) {
-      const command = draft.parse(open(config, "calendar:" + job.event_key, saved));
-      return previewCalendar(client, config, job, family, command, "resume");
-    }
-  }
+  const resumed = await resumeCalendar(client, config, job, family);
+  if (resumed) return resumed;
   const prefix = calendarPrefix.exec(msg.text);
   if (!prefix) {
     const followUp = calendarFollowUp(msg.text, job.received_at);
