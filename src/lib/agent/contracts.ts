@@ -67,7 +67,10 @@ const userTurn = z.strictObject({ text: z.string().max(1500), at: z.iso.datetime
 const dialogueTurn = userTurn.extend({ answer: z.string().max(replyLimit).optional() });
 
 export const exchange = z.strictObject({
+  // Never retain private results. A search term must originate in masked user text.
+  lookup: z.enum(["latestDocument", "searchDocuments", "calendar"]).optional(),
   language: languageTag.optional(),
+  calendarTerm: z.string().min(4).max(100).optional(),
   calendarDay: z.iso.date().optional(),
   webLookup: z.literal(true).optional(),
   earlierOnly: z.literal(true).optional(),
@@ -84,6 +87,7 @@ export type Exchange = z.infer<typeof exchange>;
 
 export const references = z.strictObject({
   selectedTaskIds: z.array(z.uuid()).max(8).optional(),
+  productTopic: z.literal(true).optional(),
   interrupted: exchange.pick({question:true,revision:true,language:true}).extend({
     earlier: z.array(userTurn).max(6).optional(),
     earlierOnly:z.literal(true), answer:z.literal(""), received:z.iso.datetime({offset:true}),

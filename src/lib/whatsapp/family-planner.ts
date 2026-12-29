@@ -71,6 +71,7 @@ export async function familyPlannerReply(
   msg: Inbound,
   voice = false,
   tool?: WeekTool | RideTool,
+  previousProduct?: string,
 ): Promise<Reply | undefined> {
   if (tool && (msg.command !== "text" || (msg.context && tool.kind !== "groceries"))) return stale;
   const button = msg.command === "button" && msg.button?.startsWith("fw:");
@@ -292,7 +293,7 @@ export async function familyPlannerReply(
     const rideResult = ride ? await resolveRide(snapshot.plan,context,ride,
       confirmRide?.language ?? tool?.language,confirmRide) : undefined;
     if(rideResult)intent=rideResult;
-    else if (tool && tool.kind!=="ridePlan") intent = toolIntent(snapshot.plan, context, tool, msg.text);
+    else if (tool && tool.kind!=="ridePlan") intent = toolIntent(snapshot.plan, context, tool, msg.text, previousProduct);
     const scheduleVersion = calendar ? digest(config, "week-schedule", JSON.stringify(events)) : null;
     if (offer) {
       if (offer.schedule !== scheduleVersion) return stale;

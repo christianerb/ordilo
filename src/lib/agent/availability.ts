@@ -51,12 +51,12 @@ export async function busyDays(client: ReturnType<typeof createClient>, family: 
 }
 
 // Do not expose calendar titles to the model. Only filter by a literal
-// substring supplied by this user on the current turn.
+// substring supplied now or the exact filter previously checked for this user.
 export async function matchingDays(client: ReturnType<typeof createClient>, family: string, current: string,
-  term: string, from: string, through: string) {
+  term: string, from: string, through: string, previousTerm?: string) {
   const normalize = (text: string) => text.normalize("NFC").toLocaleLowerCase("de");
   const needle = normalize(term.trim());
-  if (needle.length < 4 || !normalize(current).includes(needle)) throw Error("Missing calendar topic");
+  if (needle.length < 4 || (!normalize(current).includes(needle) && normalize(previousTerm ?? "") !== needle)) throw Error("Missing calendar topic");
   const rows = z.array(event.extend({ title: z.string().nullable() })).max(maxEvents)
     .parse(await calendarDays(client, family, from, through, "title,"));
   return occupied(rows.filter(row => row.title && normalize(row.title).includes(needle)), from, through);
