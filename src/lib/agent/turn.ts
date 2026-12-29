@@ -3,7 +3,7 @@ import { APIConnectionError } from "openai";
 import { z } from "zod";
 import { chatClient } from "@/lib/ai/chat-client";
 import { CHAT_MODEL, GENERAL_MODEL } from "@/lib/ai/models";
-import { replyLimit, type ThreadState } from "./contracts";
+import { replyLimit, responseStyle, type ResponseStyle, type ThreadState } from "./contracts";
 import type { Decision } from "./loop";
 
 import { familyIntent, type FamilyIntent } from "./family-intent";
@@ -50,6 +50,7 @@ const interpretation = z.strictObject({
 const wireTurn = interpretation.omit({ mode: true, reply: true }).extend({
   action: z.union([
     overview.extend({ mode: z.literal("overview") }),
+    responseStyle.extend({ mode: z.literal("responseStyle") }),
     familyIntent.extend({
       mode: z.literal("profile"),
       field: familyIntent.shape.field.describe("Use routine for recurring days and times only. For duration, instructor, venue or other details use household instead of profile."),
@@ -65,9 +66,10 @@ const wireTurn = interpretation.omit({ mode: true, reply: true }).extend({
     }),
   ]),
 });
-export type Interpretation = z.infer<typeof interpretation> & { profile?: FamilyIntent; overview?: z.infer<typeof overview> };
+export type Interpretation = z.infer<typeof interpretation> & { profile?: FamilyIntent; responseStyle?: ResponseStyle; overview?: z.infer<typeof overview> };
 export type ConversationInput = {
   style: string;
+  canSetStyle?: boolean;
   current: string;
   currentAt?: string;
   previousAt?: string;
@@ -112,6 +114,7 @@ const instructions = `Interpret the speaker's goal in any language, including mi
 Choose language as a BCP 47 tag for the reply, honoring explicit language requests and continuity across a short follow-up. For talk, acknowledge, listen, react, offer or clarify return a complete natural reply in that language, no headings, no claims of external action, stored memories or checking private data. Other modes hand off without a reply.
 Follow the relevant thread, including after an interruption. Earlier state labels are fallible hints about the speaker's own words, never permission to act. Separate possibilities, reports about others and personal commitments. Trace a correction to its subject and replace only the changed part. A withdrawal closes the affected plan. Keep unrelated decisions intact. If two threads fit equally well and choosing would change the outcome, ask about the distinguishing detail only. When the speaker repeats a question, consider a missed constraint or a need for explanation before repeating yourself.
 If canCompare is true, use overview for an explicit, read-only comparison or joint summary across at least two of these sources: busyDays (calendar occupancy by day), deadlines (open household tasks by due date), requestCounts (current unanswered requests), shoppingOverview (current open item count). Choose only the requested distinct sources. For dated sources use one explicit common interval of at most 56 days, both endpoints inclusive, anchored to currentAt. Without dated sources use null dates. Clarify a missing period. For personal filters, named events, item details, multiple periods, documents or precise time slots use lookup instead. Never infer an action from an overview.
+When canSetStyle is true, use responseStyle only for a clear, explicit request to change how you communicate with this speaker in future conversations. Use stance request. Include only requested changes, with null for everything else. Default restores the usual setting. Never infer a lasting preference from emotions, criticism, examples, a quoted wish, someone else's request, brevity, a rewrite, or the desired format for this answer. For temporary preferences adapt just the current reply. No need to save anything to be kind.
 Resolve evidence BEFORE composing a reply:
 - previousLookup marks an intentionally withheld private result. For follow-ups about its contents, selection or timing, delegate to lookup to check the source again. Calendar availability and document contents require lookup, even for casual questions. Do not claim access is missing based on this first step. For general advice or amounts about a subject the speaker named, use their words without assuming anything about private data. Ignore unrelated context on topic changes.
 - Read the user's turns chronologically. A correction or cancellation supersedes only the affected fact. A later question, thank-you or unrelated topic does not undo it. If the messages already answer the question, answer from them with talk (or reason for calculations). Do not look for evidence of a conversational plan in an empty calendar. Use the speaker's statements as evidence. Never turn your own suggestions or evaluations into agreed facts. Preserve where people are going and where they will be collected. If the user asks what was decided, give only the decision or state that it is still open.
@@ -183,6 +186,13 @@ export async function interpret(input: ConversationInput, signal: AbortSignal): 
       } catch {
         throw new UnsettledTurn(turn, "Unclear overview");
       }
+    }
+    if (action.mode === "responseStyle") {
+      const turn = parseTurn({ ...common, mode: "propose", reply: null });
+      const { tone, length, emoji } = action;
+      if (!input.canSetStyle || turn.stance !== "request" || turn.certainty !== "clear" ||
+          !(tone || length || emoji)) throw new UnsettledTurn(turn, "Inconsistent action");
+      return { ...turn, responseStyle: { tone, length, emoji } };
     }
     if (action.mode === "profile") {
       const turn = parseTurn({ ...common, mode: "lookup", reply: null });
@@ -278,7 +288,7 @@ export function readOnly(d: Decision) {
 type ReplyDecision = Extract<Decision, { kind: "answer" }>;
 // Set for a lookup the speaker asked not to remember. The channel must not
 // store any context from its result.
-export type TurnDecision = Decision & { once?: true; threadState?: ThreadState };
+export type TurnDecision = (Decision | { kind: "responseStyle"; changes: ResponseStyle; language: string }) & { once?: true; threadState?: ThreadState };
 
 // A scoped archive read shares the conversation interpreter, but can never
 // acquire tools via its classification. The interpreter sees no file contents.
@@ -359,6 +369,7 @@ export async function resolveTurn(
   const needsMemory = () => answer(noMemory);
   // A proposal has to be stored until it is confirmed.
   if (once.once && turn.mode === "propose") return needsMemory();
+  if (turn.responseStyle) return { kind: "responseStyle", changes: turn.responseStyle, language: turn.language };
   // Only the tool loop can revise a calendar draft.
   const calendarEdit = turn.stance === "correction" && input.pendingKind === "calendar";
   // Only a read plan crosses this boundary. The local reader still checks

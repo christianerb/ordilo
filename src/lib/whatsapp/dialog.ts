@@ -661,6 +661,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           allowFamilyDocuments: archiveEnabled(job.binding) && calendarReadEnabled(job.binding),
           firstStepOffered: !!offered && !msg.context && !msg.forwarded && !msg.part && !msg.afterFile &&
             !msg.run && !job.research_parent && !sources.length && offered===berlinDay(new Date(job.received_at)),
+          allowStyle: canUseList && !msg.context && !msg.fragmentCount && !transcribed && auth.scopes.includes("tasks.propose"),
           allowTimeline:canUseList && !msg.context && !msg.fragmentCount && !transcribed,
           allowRecall:currentProfile.allowRecall,
           previousPlan:!!quotedPlan || !!context && !msg.context && (context.planFocus
@@ -744,6 +745,10 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         }
         if(answer?.offerStep && answer.refs && !msg.context && !sources.length){
           return {...answer, refs:{...answer.refs,social:{turn:"overwhelmed" as const,depth:1,firstStepDay:berlinDay(new Date(job.received_at))}}};
+        }
+        if (answer?.stylePreview) {
+          const { proposeStyle } = await import("./preferences");
+          return proposeStyle(client, config, job, auth, msg, answer.stylePreview, answer.cardLanguage);
         }
         if (answer?.timeline) {
           const { timeline } = await import("./preferences");
@@ -958,7 +963,9 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       }
     }
     const memory = enabled && !unlinkedFileQuestion && memoryCommand(msg.text);
-    if (memory) {
+    const semanticStyle = conversational && semanticTurnsEnabled() && memory &&
+      (memory.kind === "length" || memory.kind === "tone" || memory.kind === "style");
+    if (memory && !semanticStyle) {
       if (memory.kind === "familyRequest" && (!conversational || !profilesAllowed(job.binding, msg.to) ||
           !msg.messageId || msg.context || msg.part || msg.forwarded || msg.run || msg.afterFile || job.research_parent))
         return reply("Bitte schick Familienanfragen direkt als Text im verbundenen Chat mit freigegebenen Familienprofilen.");

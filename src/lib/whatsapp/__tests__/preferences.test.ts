@@ -13,7 +13,7 @@ import {
 import { decodePersonalBlob, memoryKey } from "../memory";
 import { digest, open, seal } from "../config";
 import { storeContext, readContext } from "../context";
-import { decidePreference, timeline, proposeSchedule } from "../preferences";
+import { decidePreference, timeline, proposeSchedule, proposeStyle } from "../preferences";
 import { scheduleDefaults } from "../proactive";
 import { transcribeNote } from "../voice";
 import { drainWhatsApp } from "../worker";
@@ -552,4 +552,60 @@ describe("numbers in a private entry", () => {
     "49, 176, 1998, 2001",
     "151, 234, 1988, 2001, 55",
   ])("refuses %s", (text) => expect(check(text)).toBe(false));
+});
+
+describe("personal response style", () => {
+  const change = { length: "short", tone: "warm", emoji: "avoid" } as const;
+  const direct = { ...msg, text: "Désormais, réponds-moi brièvement, avec chaleur et sans émojis." };
+  async function offer(changes: Parameters<typeof proposeStyle>[5] = change) {
+    const result = await proposeStyle(client, config, job, auth, direct, changes, "de");
+    record = { source: job.event_key, sealed: storeContext(config, job.binding, job.event_key, auth, result.refs!) };
+    expect(result.memoryRevision).toBe(row.revision);
+    expect(result.refs?.preference?.action).toEqual({ kind: "style", changes, expected: row.revision });
+    expect(JSON.stringify(result)).not.toContain("Désormais");
+    return { result, tap: { command: "button" as const, text: "", to: msg.to, context: "sent", button: result.buttons![0].id } };
+  }
+  it("uses the same personal snapshot for delivery and confirmation, including the first preview", async () => {
+    const { result } = await offer();
+    expect(result.conversational).toBe(true);
+    expect(result.memoryRevision).toBe(base.revision);
+    row.revision = randomUUID();
+    expect(result.memoryRevision).not.toBe(row.revision);
+    rpc.mockResolvedValueOnce({ data: { revision: null } });
+    const first = await proposeStyle(client, config, job, auth, direct, change, "de");
+    expect(first.memoryRevision).toBeUndefined();
+    expect(first.refs?.preference?.action.expected).toBeNull();
+  });
+  it("shows all changes and saves only the speaker's settings on a matching tap", async () => {
+    const { result, tap } = await offer();
+    expect(result.text).toContain("Ohne Emojis");
+    expect(result.text).toContain("Kurz");
+    expect(result.text).toContain("Locker");
+    expect(cipher).toBeUndefined();
+    await expect(decidePreference(client, config, job, auth, tap)).resolves.toBeNull();
+    expect(decodePersonalBlob(config, key, cipher!)).toMatchObject({ ...previous, tone: "warm", short: true, emojis: false });
+    const restore = await offer({ tone: "default", length: null, emoji: "default" });
+    await expect(decidePreference(client, config, job, auth, restore.tap)).resolves.toBeNull();
+    expect(decodePersonalBlob(config, key, cipher!)).toEqual({ ...previous, short: true });
+    expect(rpc.mock.calls.every(([, args]) => !args.update_family)).toBe(true);
+  });
+  it.each(["changed", "cancel", "forged", "expired"])("rejects a %s style decision", async mode => {
+    const { result, tap } = await offer();
+    if (mode === "changed") row.revision = randomUUID();
+    if (mode === "cancel") tap.button = result.buttons![1].id;
+    if (mode === "forged") tap.button += "x";
+    if (mode === "expired") vi.advanceTimersByTime(600001);
+    await decidePreference(client, config, job, auth, tap);
+    expect(cipher).toBeUndefined();
+  });
+  it("denies forwarded, quoted and read-only messages before memory access", async () => {
+    for (const [candidate, scope] of [
+      [{ ...direct, forwarded: true }, auth],
+      [{ ...direct, context: "sent" }, auth],
+      [direct, { ...auth, scopes: ["tasks.read"] }],
+    ] satisfies [Inbound, typeof auth][]) {
+      expect((await proposeStyle(client, config, job, scope, candidate, change, "de")).buttons).toBeUndefined();
+    }
+    expect(rpc).not.toHaveBeenCalled();
+  });
 });

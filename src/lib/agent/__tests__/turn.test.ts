@@ -420,3 +420,19 @@ it("decides document privacy before reading and ignores the reader's retention p
   create.mockResolvedValueOnce(ok(inline));
   await expect(documentTurn({ current }, signal, async () => ({ kind: "tasks" }))).rejects.toThrow("Unexpected");
 });
+
+it("previews only a clear lasting style request in scope, never a transient or reported preference", async () => {
+  const turn = { language: "ja", stance: "request", certainty: "clear", retention: "conversation",
+    action: { mode: "responseStyle", length: "short", emoji: "avoid", tone: null } };
+  const ask = { ...input, current: "今後は短く、絵文字なしで答えてください。", canSetStyle: true };
+  const tools = vi.fn();
+  for (const value of [turn, { ...turn, retention: "once" }, { ...turn, stance: "reported" }, turn])
+    create.mockResolvedValueOnce(ok(value));
+  expect(await resolveTurn(ask, signal, tools)).toEqual({
+    kind: "responseStyle", changes: { length: "short", emoji: "avoid", tone: null }, language: "ja",
+  });
+  expect(await resolveTurn(ask, signal, tools)).toMatchObject({ kind: "answer", retention: "once" });
+  await expect(resolveTurn(ask, signal, tools)).rejects.toThrow("Inconsistent action");
+  await expect(resolveTurn(input, signal, tools)).rejects.toThrow("Inconsistent action");
+  expect(tools).not.toHaveBeenCalled();
+});
