@@ -184,6 +184,22 @@ it("translates only step controls and keeps one-off change requests out of the t
   expect(create.mock.calls[2][0].input).not.toContain(actor);
 });
 
+it("keeps verified school dates and the identity local and reuses the button language", async () => {
+  translation({
+    dates:"Hambourg · {name} du {start} au {end} inclus.",
+    Herbstferien:"vacances d’automne", confirm:"Inscrire", cancel:"Annuler", saved:"Les vacances sont inscrites.",
+  });
+  const { labels,locale } = await cardCopy("holidays","fr",actor);
+  const values = {name:labels.Herbstferien, start:"11 octobre 2027",end:"22 octobre 2027"};
+  expect(fillCopy(labels.dates,values)).toBe("Hambourg · vacances d’automne du 11 octobre 2027 au 22 octobre 2027 inclus.");
+  expect((await cardCopy("holidays",locale)).labels.saved).toBe("Les vacances sont inscrites.");
+  expect(create).toHaveBeenCalledTimes(2);
+  for (const [request] of create.mock.calls) {
+    expect(request.input).not.toContain(actor);
+    expect(request.input).not.toContain("2027");
+  }
+});
+
 it("translates a subject clarification without the name, previous reply or household record", async () => {
   translation({ clarify:"De qui parles-tu exactement ?" });
   const result = await cardCopy("subject","fr-CA",actor);

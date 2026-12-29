@@ -92,12 +92,11 @@ export type LoopInput = {
   allowReminder?: boolean;
   allowCalendarProposal?: boolean;
   allowCalendarRevision?: boolean;
-  allowHolidayProposal?: boolean;
   allowHousehold?: boolean | "shopping";
   allowProactive?: boolean;
   reads: Record<string, ReadTool>;
 };
-export type Decision = (HouseholdTool | {kind:"privateTimeline";query:EpisodeQuery} | {kind:"firstStep"} | {kind:"recallPrivate";query:PrivateQuery} | {kind:"memorySource"} | {kind:"personalDetail";query:DetailRead} | { kind: "familyReference"; query: z.infer<typeof familyReference> } | { kind: "familySummary"; query: z.infer<typeof familySummary> } | { kind: "familyDocument"; query: z.infer<typeof familyDocument> } | { kind: "familyPath"; query: z.infer<typeof familyPath> } | { kind: "familyFollowUp"; field: z.infer<typeof followFamily>["field"]; selectors?: FamilyIntent["selectors"] } | { kind: "family"; intent: FamilyIntent } | { kind: "answer"; text: string; draft?: true; offer?:boolean; acknowledge?:boolean; reaction?:boolean; keepDialogue?:boolean; language?:string; retention?:"once"|"conversation"|"eligible"|"shared" } | { kind: "reminderStatus" } | { kind: "tasks"; access?: TaskAccess } | { kind: "holidayProposal" } | { kind: "calendarRevision"; timeOrigin?: number; patch: z.infer<typeof calendarRevision> } | { kind: "calendarProposal"; timeOrigin?: number; proposal: CalendarProposal } | { kind: "proactiveSetting"; setting: ProactiveSetting; language?: string } | { kind: "reminder"; reminder: z.infer<typeof reminder> }) & { language?: string };
+export type Decision = (HouseholdTool | {kind:"privateTimeline";query:EpisodeQuery} | {kind:"firstStep"} | {kind:"recallPrivate";query:PrivateQuery} | {kind:"memorySource"} | {kind:"personalDetail";query:DetailRead} | { kind: "familyReference"; query: z.infer<typeof familyReference> } | { kind: "familySummary"; query: z.infer<typeof familySummary> } | { kind: "familyDocument"; query: z.infer<typeof familyDocument> } | { kind: "familyPath"; query: z.infer<typeof familyPath> } | { kind: "familyFollowUp"; field: z.infer<typeof followFamily>["field"]; selectors?: FamilyIntent["selectors"] } | { kind: "family"; intent: FamilyIntent } | { kind: "answer"; text: string; draft?: true; offer?:boolean; acknowledge?:boolean; reaction?:boolean; keepDialogue?:boolean; language?:string; retention?:"once"|"conversation"|"eligible"|"shared" } | { kind: "reminderStatus" } | { kind: "tasks"; access?: TaskAccess } | { kind: "calendarRevision"; timeOrigin?: number; patch: z.infer<typeof calendarRevision> } | { kind: "calendarProposal"; timeOrigin?: number; proposal: CalendarProposal } | { kind: "proactiveSetting"; setting: ProactiveSetting; language?: string } | { kind: "reminder"; reminder: z.infer<typeof reminder> }) & { language?: string };
 
 // Only trusted server code registers tools. No user or model input selects
 // credentials, an actor, a channel, or a destination for a write.
@@ -123,7 +122,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
         if (name === "searchWeb" || name === "openSource") publicData = true;
         // A newly registered read must be private by default. Even a date
         // or a count from the family calendar must stay out of web search.
-        if (!publicData && name !== "hamburgSchoolBreak") privateData = true;
+        if (!publicData) privateData = true;
         try {
           const budget = publicData
             ? AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, deadline - Date.now()))]) : signal;
@@ -235,10 +234,6 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
         description: "First step only, any language. Only one direct relationship. A pronoun is never a name. For an implicit subject use familyFollowUp when available. For nested possessives or relatives of relatives always call familyPath with every step. Hand off a direct question about the user's own family to the local reader. Use age for the current age in years, birthday for the date of birth and names for names of relatives. Use relationship for how a named person relates to the speaker. Extract the base name without a grammatical case ending. For a relative set person to null. Counts and comparisons always use familySummary. Use previous only for a named switch with the field omitted. Never infer a name from prior context. Ask for clarification if ambiguous. Do not combine with other tools.",
         inputSchema: familyRead,
       }) } : {}),
-      ...(input.allowHolidayProposal ? { holidayProposal: tool({
-        description: "Den zuletzt recherchierten Hamburger Ferienzeitraum zum Eintragen vorschlagen. Nur auf ausdrücklichen Wunsch.",
-        inputSchema: handoff,
-      }) } : {}),
       ...(input.allowCalendarRevision && input.allowCalendarProposal && !input.researchOnly ? { calendarRevision: tool({
         description: "First step only. Revise the pending calendar preview only for an explicit edit in current, including a request to use newly looked-up venue details and the time supplied by the user. Set all unchanged fields to null. Never confirm, change the target or create another event. Resolve relative shifts from the draft, named weekdays in its week unless past, and relative days against the local receipt date. Resolve a spoken half-day only when the corresponding endpoint makes it unambiguous. Ask if uncertain. A new start alone keeps the duration. If only the beginning changes and the end stays, also set end to its current value. Set repeat to none to make a series a single event. Put a newly named responsible family member in assignee, copied from current. For move only change destination day or times.",
         inputSchema: revisionInput,
@@ -327,10 +322,6 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
     }
     return { kind: "family", intent: familyIntent.parse(intent) };
   }
-  if (call.toolName === "holidayProposal" && input.allowHolidayProposal && result.steps.length === 1) {
-    handoff.parse(call.input);
-    return { kind: "holidayProposal" };
-  }
   if (call.toolName === "calendarRevision" && input.allowCalendarRevision && input.allowCalendarProposal && !input.researchOnly && result.steps.length === 1) {
     const { timeOrigin, ...patch } = revisionInput.parse(call.input);
     return { kind: "calendarRevision", patch: calendarRevision.parse(patch), ...(timeOrigin && { timeOrigin }) };
@@ -406,7 +397,6 @@ export function runLoop(actor: string, input: LoopInput): Promise<TurnDecision> 
         instructions: input.instructions + "\nReply in " + turn.language + ". Current stance: " + turn.stance +
           (writable ? ". Only propose the explicit change." : ". Read only. No changes, requests, subscriptions or offers."),
         allowReminder: writable && input.allowReminder,
-        allowHolidayProposal: writable && input.allowHolidayProposal,
         allowCalendarProposal: writable && input.allowCalendarProposal,
         allowCalendarRevision: writable && input.allowCalendarRevision,
       });

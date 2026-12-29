@@ -48,6 +48,31 @@ it.each([
   expect(tools).not.toHaveBeenCalled();
 });
 
+it.each([
+  ["¿Cuándo son las vacaciones de otoño en Hamburgo?", "es", "dates", "question"],
+  ["Ajoute les vacances d’automne à Hambourg au calendrier", "fr", "preview", "request"],
+  ["Plan our autumn school break in Hamburg", "en", "plan", "request"],
+] as const)("separates school break dates, planning and previews · %s", async (current,language,purpose,stance) => {
+  const request = {purpose,name:"Herbstferien",year:null,region:"hamburg"};
+  const decision = {action:{mode:"schoolBreak", ...request},language,stance,certainty:"clear",retention:"conversation"};
+  const source = {...input,current,canCheckBreaks:true};
+  const tools = vi.fn();
+  create.mockResolvedValue(ok(decision));
+  expect(await resolveTurn(source,signal,tools)).toEqual({kind:"schoolBreak",language,request});
+  await expect(resolveTurn({...source,canCheckBreaks:false},signal,tools)).rejects.toThrow("Inconsistent action");
+  for (const change of [{stance:"reported"},{stance:"withdrawal"},{certainty:"ambiguous"},{action:{...decision.action,name:null}}]) {
+    create.mockResolvedValueOnce(ok({...decision,...change}));
+    await expect(resolveTurn(source,signal,tools)).rejects.toThrow("Inconsistent action");
+  }
+  if (purpose === "preview") {
+    create.mockResolvedValueOnce(ok({...decision,stance:"question"}));
+    await expect(resolveTurn(source,signal,tools)).rejects.toThrow("Inconsistent action");
+    create.mockResolvedValueOnce(ok({...decision,retention:"once",language:"en"}));
+    expect(await resolveTurn(source,signal,tools)).toMatchObject({kind:"answer",retention:"once"});
+  }
+  expect(tools).not.toHaveBeenCalled();
+});
+
 it("listens in one request without showing tools or learning the disclosure", async () => {
   create.mockResolvedValueOnce(ok({ ...inline, retention: "eligible" }));
   const tools = vi.fn();

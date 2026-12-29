@@ -79,10 +79,15 @@ it("reserves time for the answer when web search starts late", async () => {
   const now = vi.spyOn(Date, "now").mockReturnValue(1000);
   const timeout = vi.spyOn(AbortSignal, "timeout");
   try {
-    const count = { ...input.reads.count, read: async () => { now.mockReturnValue(52000); return {}; } };
     const searchWeb = { ...input.reads.count, read: vi.fn(async () => ({})) };
-    const model = new MockLanguageModelV3({ doGenerate: [call("hamburgSchoolBreak"), call("searchWeb"), call("finish", { text: "OK" })] });
-    await decide(model, { ...input, reads: { hamburgSchoolBreak: count, searchWeb, openSource: count } }, new AbortController().signal);
+    let first = true;
+    const model = new MockLanguageModelV3({ doGenerate: async () => {
+      if (!first) return call("finish", {text:"OK"});
+      first = false;
+      now.mockReturnValue(52000);
+      return call("searchWeb");
+    } });
+    await decide(model, { ...input, reads: { searchWeb, openSource:input.reads.count } }, new AbortController().signal);
     expect(searchWeb.read).toHaveBeenCalledOnce();
     expect(timeout).toHaveBeenCalledWith(2000);
   } finally { now.mockRestore(); timeout.mockRestore(); }

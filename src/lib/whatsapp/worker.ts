@@ -291,8 +291,8 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
     const response = await fileDialog(client, config, { ...job, binding: job.binding }, auth, msg);
     if (response !== undefined) return response;
   }
-  const holiday = await holidays(client, config, { ...job, binding: job.binding }, auth, msg);
-  if (holiday) return holiday;
+  if (msg.command === "button" && msg.button?.startsWith("holiday:"))
+    return await holidays(client, config, { ...job, binding: job.binding }, auth, msg) ?? null;
   if (!/^offene aufgaben[?!.]?$/i.test(msg.text)) {
     const { dialog } = await import("./dialog");
     const { sequenceReader } = await import("./fragments");
