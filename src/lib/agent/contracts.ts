@@ -24,6 +24,25 @@ export const pendingPreference = z.strictObject({
 export const taskAccess = z.strictObject({ language: languageTag, propose: z.boolean() });
 export type TaskAccess = z.infer<typeof taskAccess>;
 
+export const calendarLocation = z.string().trim().min(1).max(200).regex(/^[^\p{Cc}\p{Cf}]+$/u);
+export const calendarTask = z.strictObject({
+  title: z.string().trim().min(1).max(200).regex(/^[^\p{Cc}\p{Cf}]+$/u),
+  due: z.iso.date().nullable(),
+  request: z.string().trim().min(4).max(500).describe("Verbatim excerpt of the user's explicit task request, including the task itself."),
+});
+export const calendarEvent = z.strictObject({
+  action: z.enum(["create", "move", "delete"]),
+  title: z.string().trim().min(1).max(160).regex(/^[^\p{Cc}\p{Cf}]+$/u),
+  day: z.iso.date(),
+  start: clockTime.nullable(),
+  end: clockTime.nullable(),
+  newDay: z.iso.date().nullable(),
+  repeat: z.enum(["none", "weekly", "biweekly", "monthly", "yearly"]).nullable(),
+  location: calendarLocation.nullish()
+    .describe("For create only. The stated venue or the address found for it. Never required."),
+  assignee: z.string().trim().min(1).max(80).nullable().optional(),
+});
+
 export const taskIntent = z.strictObject({
   action: z.enum(["list", "create", "update", "complete", "clarify"]),
   match: z.string().nullable(), title: z.string().nullable(),
@@ -36,6 +55,7 @@ export const plannedIntent = taskIntent.extend({
   ownership, dueFilter,
   position: z.number().int().min(0).max(8).nullable().optional(),
   inherit: z.boolean().optional(),
+  subset: z.boolean().optional(),
   tone: z.enum(["compact", "agenda", "count"]).optional(),
   purpose: z.enum(["task", "revision", "thanks", "hello", "priority", "why", "clock", "unsupported"]).optional(),
   assignee: z.string().nullable().optional(),
@@ -49,6 +69,7 @@ const dialogueTurn = userTurn.extend({ answer: z.string().max(replyLimit).option
 export const exchange = z.strictObject({
   language: languageTag.optional(),
   calendarDay: z.iso.date().optional(),
+  webLookup: z.literal(true).optional(),
   earlierOnly: z.literal(true).optional(),
   // Read encrypted snapshots from before answers were paired with their turns.
   replyToEarlier: z.number().int().min(0).max(5).optional(),
@@ -62,6 +83,7 @@ export const exchange = z.strictObject({
 export type Exchange = z.infer<typeof exchange>;
 
 export const references = z.strictObject({
+  selectedTaskIds: z.array(z.uuid()).max(8).optional(),
   interrupted: exchange.pick({question:true,revision:true,language:true}).extend({
     earlier: z.array(userTurn).max(6).optional(),
     earlierOnly:z.literal(true), answer:z.literal(""), received:z.iso.datetime({offset:true}),
@@ -88,6 +110,7 @@ export const references = z.strictObject({
   welcome:z.strictObject({graph:z.string().regex(/^[a-f0-9]{64}$/),memory:z.uuid().nullable(),
     members:z.array(z.uuid()).min(1).max(2)}).optional(),
   familyFocus: z.strictObject({
+    language: languageTag.optional(),
     display:z.string().min(1).max(100).optional(),
     evidence:z.strictObject({
       member:z.uuid(),kind:z.enum(["school","role","routine","preference","event","friend","hobby"]),
@@ -101,13 +124,15 @@ export const references = z.strictObject({
     day: z.string().min(1).max(32).optional(),
     activity: z.string().min(1).max(64).optional(),
     institution: z.enum(["schule","kita"]).optional(),
-    field: z.enum(["birthday","school","routine","relationship"]).optional(),
+    field: z.enum(["birthday","age","school","routine","relationship"]).optional(),
     person: z.string().min(1).max(100),
     graph: z.string().regex(/^[a-f0-9]{64}$/),
     memory: z.uuid().nullable(),
   }).optional(),
   undo: z.strictObject({ title: z.string().min(1).max(200).optional(), due_date: z.iso.date().nullable().optional() }).optional(),
   calendarDraft: z.literal(true).optional(),
+  calendarTask: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  calendarSource: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   draftTitle: z.string().min(1).max(200).optional(),
   suggestedPastime:z.literal(true).optional(),
   planFocus: z.strictObject({
@@ -117,7 +142,7 @@ export const references = z.strictObject({
   question: z.enum(["priority", "select"]).optional(),
   pending: plannedIntent.optional(),
   visible: z.array(taskSummarySchema).max(8), more: z.boolean(),
-  filter: taskIntent.pick({ from: true, through: true, match: true }).extend({ ownership, dueFilter }),
+  filter: taskIntent.pick({ from: true, through: true, match: true }).extend({ ownership, dueFilter, priorMatches: z.array(z.string()).max(8).optional() }),
 });
 
 export const revisionPatch = z.strictObject({

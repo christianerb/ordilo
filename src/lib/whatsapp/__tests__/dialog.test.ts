@@ -140,6 +140,28 @@ function enableConversationPilot() {
   vi.stubEnv("ORDILO_AGENT_LOOP", "1");
 }
 
+it("groups repeated prompts on resuming research without changing evidence positions or revision checks", async () => {
+  enableConversationPilot();
+  vi.stubEnv("ORDILO_AGENT_WEB", "1");
+  const { keywordPrompt } = await import("@/lib/agent/research-plan");
+  const assistant = await import("@/lib/agent/assistant");
+  const run = vi.spyOn(assistant, "converse").mockResolvedValueOnce({ private: true, text: keywordPrompt });
+  const revision = randomUUID(), context = randomUUID();
+  rpc.mockResolvedValueOnce({ data: { revision, context_revision: context, sealed: null } });
+  try {
+    const reply = await dialog(client, config, { ...job, research_parent: 2 }, auth, {
+      command: "text", to: config.number,
+      text: "Recherchiere im Hintergrund: Turm am Markt; Turm am Hafen; Turm am Park",
+      run: { revision, results: [keywordPrompt, "110 Meter"] },
+    });
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ text: "Turm am Park", researchOnly: true }));
+    expect(reply).toMatchObject({
+      private: true, memoryRevision: revision, contextRevision: context,
+      text: "2. 110 Meter\n\nZu den Punkten 1 und 3 – " + keywordPrompt,
+    });
+  } finally { run.mockRestore(); }
+});
+
 it("keeps local greetings available in rollback mode", async () => {
   vi.stubEnv("ORDILO_SEMANTIC_TURNS","0");
   enableConversationPilot();
@@ -639,6 +661,35 @@ it("keeps a casual plan across thanks and an unrelated exchange without an expli
     expect(JSON.parse(run.mock.calls.at(-1)![1].message).earlier).toEqual([{text:"Zum Treffen nehmen wir den Zug, die Uhrzeit ist offen.",at:new Date(received).toISOString()}]);
     expect(calls()).not.toContain("wa_memory_save");
   } finally { run.mockRestore(); }
+});
+
+it.each([5, 31])("keeps only eligible user turns across a birthday lookup and thanks (%i minutes old)", async minutes => {
+  enableConversationPilot();
+  vi.stubEnv("ORDILO_SEMANTIC_TURNS", "1");
+  vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", job.binding);
+  const revision = randomUUID();
+  const at = new Date(Date.parse(received) - minutes * 60_000).toISOString();
+  const familyFocus = { person: "romy", field: "birthday" as const, memory: revision, graph: "a".repeat(64),
+    recent: [{ key: "b".repeat(64), depth: 0, at: Date.parse(received) - 60_000 }] };
+  const question = "Wir fahren mit dem Zug, die Uhrzeit ist noch offen.";
+  const source = digest(config, "inbound", "birthday");
+  let sealed = storeContext(config, job.binding, source, auth, {
+    visible: [], more: false, filter: { match: null, from: null, through: null }, familyFocus,
+    exchange: { question, answer: "", received: at, revision, earlierOnly: true },
+  });
+  const base = rpc.getMockImplementation()!;
+  rpc.mockImplementation((name, args) => {
+    if (name === "wa_agent_context") return { data: { source, sealed } };
+    if (name === "wa_memory_read") return { data: { revision, context_revision: revision, sealed: null } };
+    return base(name, args);
+  });
+  for (const thanks of ["Danke dir!", "Vielen Dank"]) {
+    const reply = await text(thanks);
+    expect(reply?.refs?.familyFocus).toEqual(familyFocus);
+    if (minutes < 30) expect(reply?.refs?.exchange).toMatchObject({ question, received: at, earlierOnly: true, answer: "", revision });
+    else expect(reply?.refs?.exchange).toBeUndefined();
+    sealed = storeContext(config, job.binding, source, auth, reply!.refs!);
+  }
 });
 
 it("keeps the conversation window alive when background learning rotates revision without changing context_revision", async () => {
@@ -1183,7 +1234,7 @@ it("answers a pause without context after a request not to remember or a failed 
   expect(await pause(false)).toEqual({private:true,personalLookup:true,text:"Okay."});
 });
 
-it("still revises an open calendar preview after a pause in between", async()=>{
+it.each(["preview","venue lookup"])("still revises an open calendar card when a pause follows its %s", async latest=>{
   enableConversationPilot();
   const loop=await import("@/lib/agent/loop");
   const run=vi.spyOn(loop,"runLoop").mockResolvedValue({kind:"calendarRevision",
@@ -1209,7 +1260,9 @@ it("still revises an open calendar preview after a pause in between", async()=>{
   try {
     const preview=await proposeCalendarAction(client,config,draft,auth.family,
       {action:"create",title:"Mia abholen",day:"2027-04-12",start:"08:00",end:"09:00"});
-    saved={source:draft.event_key,sealed:storeContext(config,job.binding,draft.event_key,auth,preview.refs!)};
+    const [source,refs]=latest==="preview" ? [draft.event_key,preview.refs!]
+      : [digest(config,"inbound","lookup"),{visible:[],more:false,filter:{match:null,from:null,through:null},calendarSource:draft.event_key}];
+    saved={source,sealed:storeContext(config,job.binding,source,auth,refs)};
     const paused=await dialog(db,config,job,auth,{command:"text",to:config.number,messageId:"a",text:"doch lieber\nwarte kurz"},
       undefined,false,false,async()=>({pause:"Klar.",once:false}));
     expect(paused?.buttons).toBeUndefined();
@@ -1221,4 +1274,99 @@ it("still revises an open calendar preview after a pause in between", async()=>{
     expect(answer?.buttons).toHaveLength(2);
     expect(revised).toEqual([expect.objectContaining({source_key:draft.event_key,reply_to:"draft-sent"})]);
   } finally { run.mockRestore(); }
+});
+
+it.each([
+  ["14:30", "16:30", "10.01.2027 von 14:30 bis 16:30 Uhr"],
+  [null, null, "10.01.2027 ganztägig"],
+])("splits a combined request into independent previews with start %s", async (start, end, when) => {
+  enableConversationPilot();
+  const loop = await import("@/lib/agent/loop");
+  const { inbound } = await import("../messages");
+  const { open } = await import("../config");
+  const location = "Hüpfpark, Wolkenweg 5";
+  const request = "mach eine Aufgabe für zwei Kuchen am 09.01";
+  const task = { title: "Zwei Kuchen backen", due: "2027-01-09", request };
+  const proposal = { action: "create" as const, title: "Kindergeburtstag", day: "2027-01-10", location,
+    start, end, newDay: null, repeat: null, task };
+  const run = vi.spyOn(loop, "runLoop").mockResolvedValueOnce({ kind: "calendarProposal", proposal, language: "de" });
+  try {
+    expect(await text("Trag die Feier am 10.01 " + (start ? "von 14:30 bis 16:30 " : "") + "im Hüpfpark ein und " + request)).toBeNull();
+    const parts: { key: string; payload: string }[] = rpc.mock.calls.find(([name]) => name === "wa_split")![1].parts;
+    expect(parts).toHaveLength(2);
+    expect(JSON.stringify(parts)).not.toMatch(/Kuchen|Hüpfpark/);
+    const process = (index: number, access = auth) => {
+      const { key, payload } = parts[index];
+      const message = inbound.parse(open(config, "inbox:" + key, payload));
+      return dialog(client, config, { ...job, id: job.id + 1 + index, event_key: key }, access, message);
+    };
+    expect((await process(1, { ...auth, scopes: ["tasks.read"] }))?.buttons).toBeUndefined();
+    expect(calls()).not.toContain("wa_calendar");
+    const first = await process(0);
+    expect(first?.text).toContain(task.title);
+    expect(first?.buttons?.[0].id).toContain("confirm:" + parts[0].key);
+    expect(rpc.mock.calls.find(([name]) => name === "wa_prepare")?.[1].command)
+      .toEqual({ action: "tasks.create", values: { title: task.title, due_date: task.due } });
+    rpc.mockResolvedValueOnce({ data: "prepared" });
+    const second = await process(1);
+    expect(second?.text).toContain(when);
+    expect(second?.text).toContain(location);
+    expect(second?.buttons?.[0].id).toContain("cal:apply:" + parts[1].key);
+    expect(open(config, "calendar:" + parts[1].key, rpc.mock.calls.at(-1)![1].cipher))
+      .toMatchObject({ location, start, end, day: proposal.day });
+    expect(run).toHaveBeenCalledOnce();
+    expect(calls()).not.toContain("wa_decide");
+  } finally { run.mockRestore(); }
+});
+
+it("revises the same day-only preview after its venue lookup and a new explicit request", async () => {
+  enableConversationPilot();
+  const loop = await import("@/lib/agent/loop");
+  const web = await import("@/lib/ai/web-search");
+  const location = "Wolkenweg 5, Hamburg";
+  const sent = digest(config, "sent", "card");
+  const search = vi.spyOn(web, "searchPublicWeb").mockResolvedValue({
+    query: "hüpfpark hamburg", summary: location,
+    sources: [{ document_id: "web", title: "Hüpfpark", excerpt: location, score: 1, url: "https://example.org/" }],
+  });
+  const run = vi.spyOn(loop, "runLoop")
+    .mockResolvedValueOnce({ kind: "calendarProposal", proposal: { action: "create", title: "Feier", day: "2027-01-10",
+      start: null, end: null, location: "Hüpf.Park Hamburg", repeat: null, newDay: null } })
+    .mockImplementationOnce(async (_, input) => {
+      await input.reads.searchWeb.read({ keywords: ["Hüpfpark", "Hamburg"] }, new AbortController().signal);
+      return { kind: "answer", text: location + ". Die Feier ist von 14:30 bis 16:30 Uhr." };
+    })
+    .mockResolvedValueOnce({kind: "calendarRevision", patch: {title: null, day: null, location, start: "14:30", end: "16:30"}});
+  const base = rpc.getMockImplementation()!;
+  let history: { source: string; sealed: string } | undefined;
+  let cipher: string;
+  rpc.mockImplementation((name, args) => {
+    if (name === "wa_agent_context") return {data: history};
+    if (name !== "wa_calendar") return base(name, args);
+    if (args.operation === "followup") return {data: JSON.stringify({source: job.event_key, cipher})};
+    if (args.operation === "prepare") cipher = args.cipher;
+    return { data: "prepared" };
+  });
+  const db = {rpc, from: (table: string) => ({
+    select: () => ({ eq: () => table === "family_members" ? {data:[{name:"Mara", linked_user_id:auth.actor}]} :
+      {eq: () => ({eq: () => ({maybeSingle: () => ({data: {sent_digest: sent}})})})} }),
+  })} as unknown as typeof client;
+  const ask = async (id: number, text: string) => {
+    const source = id === 1 ? job.event_key : digest(config, "inbound", String(id));
+    const reply = await dialog(db, config, { ...job, id, event_key: source }, auth, { command:"text", text, to:config.number });
+    history = reply?.refs && { source, sealed: storeContext(config, job.binding, source, auth, reply.refs) };
+    return reply;
+  };
+  try {
+    expect((await ask(1, "Trag die Feier am 10.01 im Hüpfpark Hamburg ein"))?.text).toContain("ganztägig");
+    const lookup = await ask(2, "Check die Adresse vom Hüpfpark Hamburg. Zeit ist 14:30 Uhr - 16:30 Uhr");
+    expect(lookup?.refs?.calendarSource).toBe(job.event_key);
+    expect(lookup?.buttons).toBeUndefined();
+    const revised = await ask(3, "Ja, trag das ein");
+    expect(run.mock.calls[2][1].conversation?.calendarLookup).toBe(true);
+    expect(JSON.parse(run.mock.calls[2][1].message).calendarDraft).toMatchObject({ day: "2027-01-10", start: null });
+    expect(revised?.text).toContain("10.01.2027 von 14:30 bis 16:30 Uhr");
+    expect(revised?.text).toContain(location);
+    expect(rpc.mock.calls.at(-1)?.[1]).toMatchObject({operation:"revise",source_key:job.event_key,reply_to:sent});
+  } finally { run.mockRestore(); search.mockRestore(); }
 });

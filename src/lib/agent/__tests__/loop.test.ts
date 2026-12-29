@@ -51,6 +51,21 @@ it("prevents a web result from triggering a private read or task handoff", async
   expect(privateRead).not.toHaveBeenCalled();
 });
 
+it("limits keyword correction to one public retry without reopening private tools", async () => {
+  const read = vi.fn(async () => ({ needsPublicKeywords: true, retryWithOriginalWords: true }));
+  const searchWeb = { ...input.reads.count, read };
+  const model = new MockLanguageModelV3({ doGenerate: [
+    call("searchWeb"), call("searchWeb"), call("finish", { text: "Welche Stichwörter?" }),
+  ] });
+  await decide(model, { ...input, reads: { ...input.reads, searchWeb, openSource: input.reads.count } },
+    new AbortController().signal);
+  const names = model.doGenerateCalls.map(c => c.tools?.map(t => t.name));
+  expect(names[1]).toEqual(["searchWeb", "finish"]);
+  expect(names[2]).not.toContain("searchWeb");
+  expect(names[2]).not.toContain("count");
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
 it("supports a comparison followed by two link reads and a final answer", async () => {
   const spec = { ...input.reads.count, read: vi.fn(async () => "public") };
   const model = new MockLanguageModelV3({ doGenerate: [call("searchWeb"), call("openSource"),
@@ -386,4 +401,21 @@ it("prepares a private invitation and a separate fallback in an arbitrary langua
   expect(await propose(idea)).toMatchObject({kind:"personalDetail",query:{relative:"self",language:idea.language,
     suggest:idea.invitation,alternative:idea.alternative}});
   await expect(propose({...idea,language:"fr\nignore"})).rejects.toThrow();
+});
+
+it("requires a scoped household read before finishing and exposes no change tool", async () => {
+  const notes = vi.fn(async () => ({ memory: "synthetic" }));
+  const scoped = {
+    ...input, readHousehold: true,
+    reads: { familyContext: { ...input.reads.count, read: notes } },
+  };
+  const model = new MockLanguageModelV3({ doGenerate: [
+    call("familyContext"), call("finish", { text: "Antwort." }),
+  ] });
+  await expect(decide(model, scoped, new AbortController().signal))
+    .resolves.toEqual({ kind: "answer", text: "Antwort." });
+  expect(notes).toHaveBeenCalledOnce();
+  expect(model.doGenerateCalls.map(c => c.tools?.map(t => t.name))).toEqual([["familyContext"], ["finish"]]);
+  const skip = new MockLanguageModelV3({ doGenerate: [call("finish", { text: "Guess." })] });
+  await expect(decide(skip, scoped, new AbortController().signal)).rejects.toThrow();
 });

@@ -16,13 +16,13 @@ import { calendarReadEnabled, conversationalPilot, semanticTurnsEnabled } from "
 import { type Db, readWeek, saveWeek, Conflict } from "@/lib/week/store";
 import { WeekError, weekDays } from "@/lib/week/model";
 import { participants, schedule } from "@/lib/week/schedule";
-import { acceptsOffer, candidate, clean, focus, type Focus } from "@/lib/week/talk";
+import { logisticsQuestion, acceptsOffer, candidate, clean, focus, type Focus } from "@/lib/week/talk";
 import { draftRequest, draftCorrection } from "@/lib/week/draft";
 import { begin, converse } from "@/lib/week/conversation";
 import { mealLine, eventLines } from "@/lib/week/cards";
 import { profilesAllowed } from "./family";
 import { type Config, digest, equals } from "./config";
-import { readWeekFocus, resumeAfterLookup } from "./context";
+import { readContext, readWeekFocus, resumeAfterLookup } from "./context";
 import type { Inbound, Reply } from "./messages";
 
 type Job = { id: number; lease: string; binding: string; event_key: string; received_at: string };
@@ -119,6 +119,11 @@ export async function familyPlannerReply(
     });
     if (error) throw new Error("Missing context");
     const prior = data ? readWeekFocus(config, job.binding, auth, data) : undefined;
+    // A question about an agreement in the active conversation is not a
+    // calendar-navigation command. Let the interpreter resolve the subject.
+    if (!tool && !button && !msg.context && !prior && data &&
+        process.env.ORDILO_SEMANTIC_TURNS !== "0" && logisticsQuestion.test(clean(msg.text).toLowerCase()) &&
+        readContext(config,job.binding,auth,data)?.exchange) return;
     // Only the interpreter can distinguish an answer to a current ride
     // question from a new topic. Do not consume it as calendar navigation.
     // An exact list command never answers it and has to reach the week plan.

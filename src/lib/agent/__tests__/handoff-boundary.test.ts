@@ -101,12 +101,11 @@ it("applies the same action boundary to every language, stance and degree of cer
         for (const mode of ["lookup", "propose"] as const) {
           const expected =
             mode === "propose" && certainty === "clear" && willingness[stance];
-          const turn: Interpretation = {
-            mode,
+          const turn = {
+            action: { mode },
             certainty,
             language,
             stance,
-            reply: null,
             retention: "conversation",
           };
           create.mockResolvedValue({ status: "completed", output_text: JSON.stringify(turn) });

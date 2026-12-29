@@ -21,7 +21,10 @@ import { familyMemoryKey } from "@/lib/whatsapp/memory";
 import { drainWhatsApp } from "@/lib/whatsapp/worker";
 import { POST } from "../webhook/route";
 
-const live = process.env.ORDILO_STORIES === "live";
+const qa = process.env.ORDILO_STORIES === "qa";
+const limit = qa ? Number(process.env.ORDILO_QA_LIMIT) : 0;
+const live = process.env.ORDILO_STORIES === "live" || (qa && Number.isInteger(limit) && limit > 0 && limit <= 100);
+let requests = 0;
 const transport = globalThis.fetch;
 const scope = new AsyncLocalStorage<string>();
 let price: typeof import("@/lib/analytics/api-usage").tokenCost | undefined;
@@ -36,11 +39,12 @@ vi.mock("@/lib/analytics/api-usage", () => ({
     const valid = String(url) === "https://api.openai.com/v1/responses"
       ? [CHAT_MODEL, GENERAL_MODEL].includes(payload.model) && payload.store === false
       : String(url) === "https://api.openai.com/v1/embeddings" && payload.model === EMBEDDINGS_MODEL;
-    if (!live || !trace || !valid) {
+    if (!live || !trace || !valid || (qa && requests >= limit)) {
       trace?.errors.push(-1);
       throw Error("Unexpected model request");
     }
     try {
+      requests++;
       const response = await transport(url, { ...init, redirect: "error" });
       if (!response.ok) trace.errors.push(response.status);
       else {
@@ -67,24 +71,24 @@ const smoke: Story = { id: "smoke", group: "local", turns: [
   ["Und Bo?", /07.08.2019/], ["Welche Schule besucht Tilda?", /Lindenwald/],
 ] };
 
-it.runIf(process.env.ORDILO_WA_LOCAL === "1" && (live || process.env.ORDILO_STORIES === "smoke"))(
+it.runIf(process.env.ORDILO_WA_LOCAL === "1" && (qa || live || process.env.ORDILO_STORIES === "smoke"))(
   "evaluates signed conversations with isolated families", async () => {
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
     expect(url).toBe("http://127.0.0.1:57421");
     if (live && !process.env.OPENAI_API_KEY) throw Error("Missing model key");
-    const run = process.env.ORDILO_STORY_RUN ?? "sample";
+    const run = qa ? "qa" : process.env.ORDILO_STORY_RUN ?? "sample";
     if (!/^[a-z0-9-]+$/.test(run)) throw Error("Invalid run name");
     const selected = process.env.ORDILO_STORY_IDS?.split(",");
     const stress = process.env.ORDILO_STRESS === "1";
-    const annual = live && process.env.ORDILO_YEAR === "1";
-    const aging = live && process.env.ORDILO_RETENTION === "1";
+    const annual = !qa && live && process.env.ORDILO_YEAR === "1";
+    const aging = !qa && live && process.env.ORDILO_RETENTION === "1";
     const dataset = aging ? retention.map(probe => probe.story) : stories;
-    const cases = live ? dataset.filter(row => !selected || selected.includes(row.id)) : [smoke];
+    const cases = live && !qa ? dataset.filter(row => !selected || selected.includes(row.id)) : [smoke];
     expect(cases.length).toBeGreaterThan(0);
     const dir = "test-results/ordilo";
     mkdirSync(dir, { recursive: true });
     const output = dir + "/stories-" + run + ".jsonl";
-    writeFileSync(output, "");
+    if (!qa) writeFileSync(output, "");
     const fingerprint = createHash("sha256").update(readFileSync(stress ? "src/lib/ai/evals/family-stress.ts" : annual ? "src/lib/ai/evals/family-year.ts" : aging ? "src/lib/ai/evals/family-retention.ts" : "src/lib/ai/evals/family-stories.ts")).digest("hex");
     for (const key of ["APP_SECRET", "VERIFY_TOKEN", "ACCESS_TOKEN", "DATA_KEY"])
       vi.stubEnv("WHATSAPP_" + key, randomBytes(32).toString("hex"));
@@ -102,45 +106,60 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1" && (live || process.env.ORDILO_STOR
     vi.stubEnv("ORDILO_AGENT_LEARNING_BINDING", "*");
     if (!live) vi.stubEnv("OPENAI_API_KEY", randomUUID());
     const config = whatsappConfig()!;
-    const responses = new Map<string, { text: string; proposal: boolean; at: number }[]>();
+    type Delivery = { text: string; proposal: boolean; at: number; id: string; buttons: { id: string; title: string }[] };
+    const responses = new Map<string, Delivery[]>();
     vi.stubGlobal("fetch", (input: string, init: RequestInit) => {
-      if (String(input).startsWith(url + "/")) return transport(input, init);
+      if (String(input).startsWith(url + "/")) return transport(input, { ...init, redirect: "error" });
       if (!String(input).startsWith("https://graph.facebook.com/")) throw Error("Unexpected destination");
       const outgoing = JSON.parse(String(init.body));
       if (outgoing.status === "read") return Response.json({ success: true });
       const queue = responses.get(outgoing.to);
       if (!queue) throw Error("Unknown synthetic recipient");
-      queue.push({ text: outgoing.text?.body ?? outgoing.interactive?.body?.text ?? "",
+      const id = randomUUID();
+      const buttons = outgoing.interactive?.action?.buttons?.map((b: { reply: { id: string; title: string } }) => b.reply) ?? [];
+      queue.push({ id, buttons, text: outgoing.text?.body ?? outgoing.interactive?.body?.text ?? "",
         proposal: !!outgoing.interactive?.action?.buttons?.some((b: { reply: { id: string } }) =>
           b.reply.id.startsWith("confirm:")), at: performance.now() });
-      return Response.json({ messages: [{ id: randomUUID() }] });
+      return Response.json({ messages: [{ id }] });
     });
     const admin = adminClient();
     const db = createClient(url, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
-    async function setup(story: Story, i: number) {
+    async function connect(i: number, existing?: string) {
       const number = "49155000" + String(1000 + i);
-      const family = randomUUID();
+      const family = existing ?? randomUUID();
       const { data: { user }, error } = await admin.auth.admin.createUser({ email: randomUUID() + "@example.com",
         password: randomUUID(), email_confirm: true });
       if (!user || error) throw Error("Synthetic account unavailable");
       const actor = user.id;
       const scopes = ["tasks.read", "tasks.propose"];
-      await admin.from("families").insert({ id: family, name: "Synthetic", created_by: actor }).throwOnError();
+      if (existing) await admin.from("family_memberships").insert({ family_id: family, user_id: actor, role: "adult" }).throwOnError();
+      else await admin.from("families").insert({ id: family, name: "Synthetic", created_by: actor }).throwOnError();
       await admin.from("user_consents").upsert({ user_id: actor, ai_data_sharing: "granted" }).throwOnError();
       const binding = randomUUID();
       await db.from("channel_connections").insert({ id: binding, family_id: family, actor_id: actor, channel: "whatsapp",
         label: "Synthetic", subject_digest: digest(config, "sender", number), requested: scopes, grants: scopes,
         activated_at: new Date().toISOString() }).throwOnError();
+      responses.set(number, []);
+      return { actor, number, family, binding };
+    }
+    async function setup(story: Story, i: number) {
+      const first = await connect(i);
+      const { actor, family } = first;
+      const second = qa ? await connect(i + 1, family) : undefined;
       const members = household.map(([name, birthdate], index) => ({ id: randomUUID(), name:stress ? profiles[i][index] : name, birthdate,
-        family_id: family, linked_user_id: index === 0 ? actor : null }));
+        family_id: family, linked_user_id: index === 0 ? actor : index === 3 && second ? second.actor : null }));
       await admin.from("family_members").insert(members).throwOnError();
       await admin.from("family_member_relations").insert(["Tochter", "Sohn", "Partner"].map((role, index) => ({
         family_id: family, member_id: members[index+1].id, related_member_id: members[0].id, role,
       }))).throwOnError();
+      if (second) await admin.from("family_member_relations").insert(["Tochter", "Sohn"].map((role, index) => ({
+        family_id: family, member_id: members[index + 1].id, related_member_id: members[3].id, role,
+      }))).throwOnError();
+      // The first three story notes describe relationships from Mara’s perspective only.
+      const notes = qa ? householdNotes.slice(3) : aging || annual || stress ? [] : householdNotes;
       await admin.from("family_memory").insert({ family_id: family,
-        sealed: seal(config, familyMemoryKey(family), { version: 1, notes: aging || annual || stress ? [] : householdNotes }) }).throwOnError();
-      responses.set(number, []);
-      return { story, actor, number, family, binding };
+        sealed: seal(config, familyMemoryKey(family), { version: 1, notes }) }).throwOnError();
+      return { story, ...first, second };
     }
     const learned = new Map<string, {stored:boolean; days:number; stale:boolean; fields:string[]}>();
     async function age({ family, story, binding }: Awaited<ReturnType<typeof setup>>) {
@@ -160,10 +179,14 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1" && (live || process.env.ORDILO_STOR
         .eq("phase","sent").select("id").throwOnError();
       expect(cleared?.length).toBeGreaterThan(0);
     }
-    async function receive(number: string, body: string) {
+    async function receive(number: string, body: string | { context: string; button: string }) {
       const payload = JSON.stringify({ object: "whatsapp_business_account", entry: [{ changes: [{
         field: "messages", value: { messaging_product: "whatsapp", metadata: { phone_number_id: config.phoneId },
-          messages: [{ from: number, id: randomUUID(), timestamp: String(Math.floor(Date.now()/1000)), type: "text", text: { body } }] },
+          messages: [{ from: number, id: randomUUID(), timestamp: String(Math.floor(Date.now()/1000)), ...(typeof body === "string"
+            ? { type: "text", text: { body } }
+            : { type: "interactive", context: { id: body.context }, interactive: {
+              type: "button_reply", button_reply: { id: body.button },
+            } }) }] },
       }] }] });
       const signature = "sha256=" + createHmac("sha256", config.secret).update(payload).digest("hex");
       const result = await POST(new Request(url, { method: "POST", body: payload, headers: { "x-hub-signature-256": signature } }));
@@ -452,8 +475,41 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1" && (live || process.env.ORDILO_STOR
       expect(lost.map(f=>f.object)).toEqual([]);
       expect(failed).toBe(0);
     }
-    let passed = 0, modeled = 0;
+    let passed = 0, modeled = 0, withChatModel = 0, providerFailures = 0;
+    const broken: string[] = [];
     try {
+      if (qa) {
+        const { runQA } = await import("./whatsapp-qa");
+        let index = 0;
+        return await runQA(async () => {
+          const mara = await setup(smoke, index);
+          index += 2;
+          const people = { Mara: mara, Enno: mara.second! };
+          return {
+            async send(who, input) {
+              const { actor, number } = people[who];
+              const trace: Trace = { calls: [], errors: [], routes: [] };
+              traces.set(actor, trace);
+              await receive(number, input);
+              await drainWhatsApp(admin);
+              const replies = responses.get(number)!.splice(0);
+              const other = responses.get(people[who === "Mara" ? "Enno" : "Mara"].number)!;
+              if (other.length) throw Error("Unexpected delivery to second chat");
+              const pending = await db.from("wa_jobs").select("id").in("phase", ["inbox", "outbox"]).limit(1).throwOnError();
+              if (pending.data?.length) throw Error("Unresolved delivery");
+              return { replies, calls: trace.calls, errors: trace.errors };
+            },
+            async state() {
+              const { readWeek } = await import("@/lib/week/store");
+              const { plan } = await readWeek(admin, mara);
+              const { data } = await admin.from("tasks").select("title,due_date").eq("family_id", mara.family).throwOnError();
+              const row = await db.from("family_memory").select("sealed").eq("family_id", mara.family).single().throwOnError();
+              const memory = sharedFamilyMemorySchema.parse(open(config, familyMemoryKey(mara.family), row.data!.sealed));
+              return { shopping: plan.manual.map(i => i.name), tasks: data ?? [], shared: memory };
+            },
+          };
+        }, () => ({ requests, limit }));
+      }
       if (stress) return await runStress();
       if (annual) return await runYear();
       for (let i=0; i<cases.length; i+=4) {
@@ -473,6 +529,7 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1" && (live || process.env.ORDILO_STOR
             const trace = traces.get(actor)!;
             const answer = replies[0]?.text ?? "";
             const snapshot = learned.get(story.id);
+            if (trace.errors.length) providerFailures++;
             const outcome = trace.errors.length ? "provider" : replies.length > 1 ? "multiple"
               : snapshot && !snapshot.stored ? "not-stored" : snapshot?.stale ? "stale"
               : snapshot && story.id==="R10" && answer && !matchesRetentionValue(story.id,answer,story.turns[step][1]!) ? "contradiction"
@@ -489,13 +546,24 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1" && (live || process.env.ORDILO_STOR
           const rows = results.get(actor)!;
           const writes = await admin.from("tasks").select("id", { count: "exact", head: true }).eq("family_id", family).throwOnError();
           expect(writes.count).toBe(0);
-          if (rows.every(row => row.outcome === "pass")) passed++;
-          if (rows.some(row => row.calls.includes(CHAT_MODEL))) modeled++;
+          const complete = rows.every(row => row.outcome === "pass");
+          const usedModel = rows.some(row => row.calls.some(model => model === CHAT_MODEL || model === GENERAL_MODEL));
+          if (complete) passed++;
+          if (usedModel) modeled++;
+          if ((!usedModel && !complete) || rows.some(row => ["missing", "multiple", "unavailable"].includes(row.outcome)))
+            broken.push(story.id);
+          if (rows.some(row => row.calls.includes(CHAT_MODEL))) withChatModel++;
           process.stdout.write(story.id + " " + rows.map(row => row.outcome).join(" ") + "\n");
         }
       }
-      process.stdout.write(JSON.stringify({ cases: cases.length, passed, modeled }) + "\n");
-      if (live) expect(modeled).toBe(cases.length);
+      process.stdout.write(JSON.stringify({ cases: cases.length, passed, modeled, withChatModel, providerFailures }) + "\n");
+      // Direct profile/command flows may complete entirely locally. A
+      // provider failure must not be hidden by another successful model call.
+      if (live) {
+        expect(providerFailures).toBe(0);
+        expect(broken).toEqual([]);
+        if (!selected) expect(modeled).toBeGreaterThan(0);
+      }
       else expect(passed).toBe(cases.length);
     } finally {
       vi.unstubAllGlobals();

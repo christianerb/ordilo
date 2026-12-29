@@ -15,6 +15,7 @@ it("uses exact people and distinguishes family facts locally", () => {
   expect(routinesForDay(state.notes,"2026-12-17")).toEqual([state.notes[3]]);
   expect(routinesForDay(state.notes,"2026-12-18")).toEqual([]);
   expect(ask("Wann hat Hanna Tennis?").text).toContain("weiß ich nicht");
+  expect(ask("Wann hat Hanna Tennis?").text).toContain("Ob und wann Tennis für Hanna");
   expect(ask("Wann hat Hanna Schwimmen?").next).toBeUndefined();
   expect(memoryCommand("Wer ist Mozart?")).toBeUndefined();
   expect(JSON.stringify(publicProfile(state))).not.toMatch(/Hanna|Grundschule|Schwimmen/);

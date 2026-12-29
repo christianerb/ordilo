@@ -12,7 +12,7 @@ export function focusFor(command: MemoryCommand, notes: string[], family: Snapsh
   const facts = familyFacts(notes);
   let name: string | undefined;
   if (command.kind === "lookup" && !command.includeTopic) name = command.topic;
-  if (command.kind === "profiles" && command.query.type === "birthday") name = command.query.name;
+  if (command.kind === "profiles" && (command.query.type === "birthday" || command.query.type === "age")) name = command.query.name;
   if (command.kind === "family") {
     name = command.person;
     if (command.relation) {
@@ -44,9 +44,9 @@ export function focusFor(command: MemoryCommand, notes: string[], family: Snapsh
     if (command.field !== "routine" && hits.length > 1) return;
   }
   if (command.kind === "profiles" && !profiles.length) return;
-  const field = command.kind === "profiles" ? "birthday" :
+  const field = command.kind === "profiles" ? (command.query.type === "age" ? "age" : "birthday") :
     command.kind === "family"
-      ? command.field === "role" ? "relationship" :
+      ? command.field === "role" || command.field === "relative" ? "relationship" :
         command.field === "school" || command.field === "routine" ? command.field : undefined
       : undefined;
   const evidence=schoolMember && field==="school" && profiles[0]?.id===schoolMember

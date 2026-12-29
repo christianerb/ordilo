@@ -23,7 +23,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(hasAiDataSharingConsent).mockResolvedValue(true);
   vi.mocked(downloadMedia).mockResolvedValue(Buffer.from("photo"));
-  rpc.mockResolvedValue({ data: true });
+  rpc.mockImplementation(async (name, args) => ({ data: name === "wa_commit_upload" ? args.doc : true }));
   upload.mockResolvedValue({ error: null });
 });
 
@@ -36,8 +36,15 @@ it("stores an authorized image with one OCR checkpoint and no decision button", 
   expect(upload).toHaveBeenCalledOnce();
   const path = upload.mock.calls[0][0];
   expect(path).toContain(auth.family + "/" + result?.fileRef + "/");
-  expect(rpc.mock.calls.slice(1).map(([, args]) => args.kind)).toEqual(["direct_stage", expect.stringMatching(/^direct_save(_metered)?$/)]);
-  expect(rpc.mock.calls[2][1]).toMatchObject({ source_key: job.event_key, reply_to: null, path, doc: result?.fileRef });
+  expect(rpc.mock.calls[1][1].kind).toBe("direct_stage");
+  const [name, commit] = rpc.mock.calls[2];
+  expect(name).toBe("wa_commit_upload");
+  expect(commit).toMatchObject({ source_key: job.event_key, reply_to: null, path, doc: result?.fileRef,
+    fingerprint: expect.stringMatching(/^[a-f0-9]{64}$/), failure_key: expect.any(String) });
+  expect(commit.failure_body).not.toContain(msg.to);
+  const { open } = await import("../config");
+  expect(open(config, "inbox:" + commit.failure_key, commit.failure_body))
+    .toMatchObject({ afterFile: result?.fileRef, failureOnly: true, to: msg.to, text: "" });
 });
 
 it("reuses the committed receipt after a worker crash", async () => {
@@ -67,6 +74,7 @@ it("queues the caption as an encrypted file-only question on the upload itself",
   const question = "Was muss ich mitbringen?";
   const result = await fileDialog(client, config, job, auth, { ...msg, caption: { question } });
   expect(result).toBeNull();
+  expect(rpc.mock.calls[2][1]).toMatchObject({ failure_key: null, failure_body: null });
   const [name, args] = rpc.mock.calls.at(-1)!;
   expect(name).toBe("wa_wait_for_file");
   expect(JSON.stringify(args)).not.toContain(question);
@@ -114,4 +122,20 @@ it("does not revive an expired action or forwarded quote", async () => {
   await fileDialog(client, config, job, auth, { ...quoted, command: "text", forwarded: true });
   await fileDialog(client, config, job, auth, { ...quoted, command: "button", button: "store:expired" });
   expect(rpc.mock.calls.map(([name]) => name)).not.toContain("wa_quoted_upload");
+});
+
+it("defers unclear captions until an authenticated storage decision", async () => {
+  const result = await fileDialog(client, config, job, auth, { ...msg, confirmUpload: true });
+  expect(result?.buttons?.map(b => b.title)).toEqual(["Ja, ablegen", "Abbrechen"]);
+  expect(rpc.mock.calls[0][1].kind).toBe("offer");
+  expect(downloadMedia).not.toHaveBeenCalled();
+  expect(upload).not.toHaveBeenCalled();
+});
+
+it("warns about repeated bytes and uses the existing reference", async () => {
+  const previous = randomUUID();
+  rpc.mockResolvedValueOnce({ data: null }).mockResolvedValueOnce({ data: true }).mockResolvedValueOnce({ data: previous });
+  const result = await fileDialog(client, config, job, auth, msg);
+  expect(result?.fileRef).toBe(previous);
+  expect(result?.text).toContain("schon");
 });

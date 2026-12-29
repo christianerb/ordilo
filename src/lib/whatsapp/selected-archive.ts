@@ -10,7 +10,7 @@ import type { Config } from "./config";
 import "server-only";
 import { z } from "zod";
 import type { createClient } from "@/lib/supabase/admin";
-import { passages } from "@/lib/agent/document-answer";
+import { passages, sentenceBreak } from "@/lib/agent/document-answer";
 import type { Reply } from "./messages";
 
 type Client = ReturnType<typeof createClient>;
@@ -222,8 +222,25 @@ async function archiveVectors(client: Client, job: Job, owner: Owner, query: str
 function verifiedExcerpt(doc: EligibleDoc, excerpt: string | null | undefined) {
   // Corrections supersede stale OCR evidence from the vector index.
   const source = doc.corrections_text?.trim() || doc.ocr_text;
+  excerpt = excerpt?.trim();
   if (!excerpt || !source) return;
-  if (source.includes(excerpt)) return excerpt;
+  const start = source.indexOf(excerpt);
+  if (start >= 0) {
+    // Restore clipped boundaries only within a uniquely anchored source sentence.
+    if (source.indexOf(excerpt, start + 1) >= 0) return excerpt;
+    const end = start + excerpt.length;
+    let left = 0;
+    let right = source.length;
+    for (const boundary of source.matchAll(new RegExp(sentenceBreak, sentenceBreak.flags + "g"))) {
+      const after = boundary.index + boundary[0].length;
+      if (after <= start) left = after;
+      if (boundary.index >= end) {
+        right = boundary.index;
+        break;
+      }
+    }
+    return start - left <= 160 && right - end <= 160 ? source.slice(left, right) : excerpt;
+  }
   if (!cleanOcrForEmbedding(source).includes(excerpt)) return;
   // Only return unchanged source lines, never join text across a removed image.
   return excerpt.split("\n").filter(line => source.includes(line)).join("\n");

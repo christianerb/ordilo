@@ -1,15 +1,15 @@
 import { draftDay } from "@/lib/agent/quick";
 import { berlinDay, weekdays } from "@/lib/berlin-date";
 
-type Preview = { title: string; day: string; start: string; end: string };
+type Preview = { location?: string; title: string; day: string; start: string | null; end: string | null };
 export type CalendarChange = { [K in keyof Preview]?: string | null };
 
 const hours = ["eins", "zwei", "drei", "vier", "fünf", "sechs", "sieben", "acht", "neun", "zehn", "elf", "zwölf"];
 
 // Resolve spoken twelve-hour times only close to the corresponding endpoint.
 // Explicit numeric times always use the 24-hour clock.
-function spokenTime(hour: number, half: boolean, reference: string) {
-  if (hour < 1 || hour > 12) return "";
+function spokenTime(hour: number, half: boolean, reference: string | null) {
+  if (!reference || hour < 1 || hour > 12) return "";
   const [h, m] = reference.split(":").map(Number);
   const base = (hour - Number(half)) % 12;
   const minute = half ? 30 : 0;
@@ -49,7 +49,7 @@ export function calendarFollowUp(text: string, received: string):
     date.setUTCDate(date.getUTCDate() + (offset[1] === "später" ? 1 : -1));
     return { day: date.toISOString().slice(0, 10) };
   };
-  const range = /^(?:doch |lieber )?(?:von )?(\d{1,2})(?::(\d{2}))?(?: uhr)? bis (\d{1,2})(?::(\d{2}))?(?: uhr)?(?: oder so| bitte)?$/u.exec(input);
+  const range = /^(?:doch |lieber )?(?:von )?(\d{1,2})(?::(\d{2}))?(?: uhr)?\s*(?:bis|[-–—])\s*(\d{1,2})(?::(\d{2}))?(?: uhr)?(?: oder so| bitte)?$/u.exec(input);
   if (range) return () => ({
     start: range[1].padStart(2, "0") + ":" + (range[2] ?? "00"),
     end: range[3].padStart(2, "0") + ":" + (range[4] ?? "00"),
@@ -66,7 +66,7 @@ export function calendarFollowUp(text: string, received: string):
       ? spokenTime(word || Number(token), !!half, preview[key])
       : token.padStart(2, "0") + ":" + (minutes ?? "00");
     // "erst" and "ab" say that it begins later, not that the end moves too.
-    const keepsEnd = key === "start" && (prefix === "ab" || wording === "erst ") && value < preview.end;
+    const keepsEnd = key === "start" && (prefix === "ab" || wording === "erst ") && !!preview.end && value < preview.end;
     return { [key]: value, ...(keepsEnd && { end: preview.end }) };
   };
 }

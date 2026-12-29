@@ -31,7 +31,10 @@
     "lint:mobile": "npm run lint --workspace @ordilo/mobile",
     "typecheck:mobile": "npm run typecheck --workspace @ordilo/mobile",
     "test:mobile": "npm run test --workspace @ordilo/mobile",
-    "eval:chat:model": "node --experimental-strip-types scripts/model-chat-eval.ts"
+    "eval:chat:model": "node --experimental-strip-types scripts/model-chat-eval.ts",
+    "qa:whatsapp:setup": "python3 scripts/setup-whatsapp-qa.py",
+    "qa:whatsapp": "node scripts/whatsapp-qa.mjs",
+    "qa:whatsapp:quick": "vitest run --testTimeout=20000 src/lib/whatsapp/ src/app/api/whatsapp/__tests__/webhook.test.ts src/app/api/whatsapp/__tests__/whatsapp-qa.test.ts src/lib/week/household.test.ts src/lib/agent/__tests__/family-benchmark.test.ts src/lib/agent/__tests__/dialogue-lab.test.ts"
   },
   "dependencies": {
     "@ai-sdk/openai": "4.0.7",

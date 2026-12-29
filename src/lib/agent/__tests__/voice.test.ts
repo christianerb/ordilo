@@ -33,3 +33,8 @@ it("uses the same constraints on familiarity and humor in plan and chat replies"
     expect(instructions(prefs)).toContain(character(prefs));
   }
 });
+
+it("anchors both weeks around Berlin midnight across New Year", () => {
+  expect(voice("2026-12-27T22:59:00Z")).toContain("Nächste Woche: 2026-12-28 bis 2027-01-03");
+  expect(voice("2026-12-27T23:00:00Z")).toContain("Nächste Woche: 2027-01-04 bis 2027-01-10");
+});
