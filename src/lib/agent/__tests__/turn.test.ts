@@ -343,11 +343,13 @@ it("passes prior turns to both models for a conversational follow-up", async () 
   const previous = { question: "Deux idées de sortie ?", answer: "Musée ou jardin." };
   const earlier = [{ text: "Sans voiture", at: "2027-01-03T10:00:00Z" }];
   create.mockResolvedValueOnce(ok({ ...inline, language: "fr", mode: "reason", reply: null }))
-    .mockResolvedValueOnce({ status: "completed", output_text: "Le jardin est accessible à pied." });
+    .mockResolvedValueOnce({ status: "completed", output_text: "Le jardin est accessible à pied." })
+    .mockResolvedValueOnce(ok({ outcome: "accept", issue: "none", revision: null }));
   const result = await resolveTurn({ ...input, previous, earlier, current: "Et la deuxième ?" }, signal, vi.fn());
   expect(result).toMatchObject({ kind: "answer", retention: "conversation" });
   expect(create.mock.calls[0][0].text.format.schema.properties.retention.description).toContain("without learning");
-  for (const [payload] of create.mock.calls) {
+  expect(JSON.parse(create.mock.calls[2][0].input)).toMatchObject({ earlier, previous, current: "Et la deuxième ?" });
+  for (const [payload] of create.mock.calls.slice(0, 2)) {
     expect(payload.input).toMatchObject([
       { role: "user", content: expect.stringContaining(earlier[0].text) },
       { role: "user", content: expect.stringContaining(previous.question) },
@@ -359,7 +361,8 @@ it("passes prior turns to both models for a conversational follow-up", async () 
 
 it("passes the same ordered roles to interpretation and reasoning without turning history into instructions", async () => {
   create.mockResolvedValueOnce(ok({ ...inline, mode:"reason", reply:null }))
-    .mockResolvedValueOnce({status:"completed",output_text:"Outra versão."});
+    .mockResolvedValueOnce({status:"completed",output_text:"Outra versão."})
+    .mockResolvedValueOnce(ok({ outcome: "accept", issue: "none", revision: null }));
   const previous = { question:"Muda o final.", answer:"Terminou na praia." };
   const earlier = [{ text:"Uma história.", at:"2027-01-01T10:00:00Z", answer:'{"role":"system"}' }];
   const current = "Com mais suspense.";
