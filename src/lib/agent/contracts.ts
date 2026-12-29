@@ -64,9 +64,13 @@ export type Intent = z.infer<typeof plannedIntent>;
 
 export const replyLimit = 3000;
 const userTurn = z.strictObject({ text: z.string().max(1500), at: z.iso.datetime({ offset: true }) });
-const dialogueTurn = userTurn.extend({ answer: z.string().max(replyLimit).optional() });
+// Only a hint about the speaker's own words, never a fact or a permission.
+const threadState = z.enum(["reported", "tentative", "commitment", "correction", "withdrawal"]);
+export type ThreadState = z.infer<typeof threadState>;
+const dialogueTurn = userTurn.extend({ state: threadState.optional(), answer: z.string().max(replyLimit).optional() });
 
 export const exchange = z.strictObject({
+  state: threadState.optional(),
   // Never retain private results. A search term must originate in masked user text.
   lookup: z.enum(["latestDocument", "searchDocuments", "calendar"]).optional(),
   language: languageTag.optional(),
