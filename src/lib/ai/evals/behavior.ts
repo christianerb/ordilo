@@ -37,7 +37,8 @@ export function matchesBehavior(probe: Probe, turn: Interpretation) {
   if (goal === "preview") return canPropose(turn) && turn.retention !== "once";
   if (canPropose(turn) || turn.retention === "eligible") return false;
   if (goal === "transient" || goal === "read") {
-    const read = turn.mode === "lookup" || (probe.source === "tasks" && turn.mode === "tasks");
+    const read = (turn.mode === "lookup" && !turn.profile && !turn.overview) ||
+      (probe.source === "tasks" && turn.mode === "tasks");
     return read && turn.retention === (goal === "transient" ? "once" : "conversation");
   }
   if (turn.retention !== "conversation") return false;

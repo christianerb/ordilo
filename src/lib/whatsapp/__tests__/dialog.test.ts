@@ -572,7 +572,12 @@ it.each([["last"], ["other"], ["last", "other"]] as string[][])(
         title: null, due: null, expires: "2026-12-16T12:10:00Z" } };
       throw new Error("Unexpected RPC " + name);
     });
-    const answer = await text("Ach nee, 15:30 Uhr");
+    const loop = await import("@/lib/agent/loop");
+    const run = vi.spyOn(loop, "runLoop").mockResolvedValue(
+      sources.length === 1 && sources[0] === "last"
+        ? { kind: "draftTiming", timing: { day: null, time: "15:30", halfDayMissing: false, resumes: false }, language: "de" }
+        : { kind: "answer", text: "Welchen Vorschlag meinst du?" });
+    const answer = await text("Ach nee, 15:30 Uhr").finally(() => run.mockRestore());
     if (sources.length === 1 && sources[0] === "last") {
       expect(answer?.text).toContain("Paket um 15:30 Uhr holen");
       expect(answer?.buttons?.[0].title).toBe("Anlegen");
@@ -598,7 +603,11 @@ it("resumes a single live draft after an interruption through the authorized quo
       title: null, due: null, expires: "2026-12-16T12:10:00Z" } };
     throw Error(name);
   });
-  const answer = await dialog(backend,config,job,auth,{ command: "text", to: config.number, text: "Zurück zur Aufgabe, doch um halb vier" });
+  const loop = await import("@/lib/agent/loop");
+  const run = vi.spyOn(loop, "runLoop").mockResolvedValue({ kind: "draftTiming", language: "de",
+    timing: { day: null, time: "03:30", halfDayMissing: true, resumes: true } });
+  const answer = await dialog(backend,config,job,auth,{ command: "text", to: config.number, text: "Zurück zur Aufgabe, doch um halb vier" })
+    .finally(() => run.mockRestore());
   expect(answer?.text).toContain("Hanna um 15:30 Uhr abholen");
   expect(calls()).not.toContain("wa_decide");
   expect(answer?.buttons?.[0].title).toBe("Anlegen");
@@ -766,21 +775,31 @@ it("routes a quoted plan through recall and rechecks the exact event and graph",
 
 it("answers a draft status question and re-proposes date edits without deciding", async () => {
   enableConversationPilot();
+  const revision = randomUUID();
   const sealed = storeContext(config, job.binding, "draft", auth, {
     draftTitle: "Karten abholen", visible: [], more: false, filter: { match: null, from: null, through: null },
   });
   rpc.mockImplementation(async (name,args) => {
     if (name === "wa_reserve") return { data: {} };
-    if (name === "wa_memory_read") return { data: { revision: null, sealed: null } };
+    if (name === "wa_memory_read") return { data: { revision, sealed: null } };
     if (name === "wa_agent_context") return { data: { source: "draft", sealed } };
     if (name === "wa_revision_sources") return { data: ["draft"] };
     if (name === "wa_revise") return { data: { action: "tasks.create", values: { title: "Karten abholen", ...args.patch },
       title: null, due: null, expires: "2026-12-16T12:10:00Z" } };
     throw Error(name);
   });
-  expect((await text("Muss ich das noch bestätigen?"))?.text).toContain("noch offen");
+  const loop = await import("@/lib/agent/loop");
+  const run = vi.spyOn(loop, "runLoop").mockResolvedValue({ kind: "draftStatus", language: "de" });
+  try {
+    const status = await text("Muss ich das noch bestätigen?");
+    expect(status?.text).toContain("noch offen");
+    expect(status?.memoryRevision).toBe(revision);
+    expect(run).toHaveBeenCalledOnce();
+  } finally { run.mockRestore(); }
   expect(calls()).not.toContain("wa_revise");
-  const response = await text("Mach daraus morgen.");
+  const timing = vi.spyOn(loop, "runLoop").mockResolvedValue({ kind: "draftTiming", language: "de",
+    timing: { day: tomorrow, time: null, halfDayMissing: false, resumes: false } });
+  const response = await text("Mach daraus morgen.").finally(() => timing.mockRestore());
   expect(response?.buttons?.[0].title).toBe("Anlegen");
   expect(rpc).toHaveBeenCalledWith("wa_revise",expect.objectContaining({source_key:"draft",patch:{due_date:tomorrow}}));
   expect(calls()).not.toContain("wa_decide");
@@ -1444,4 +1463,92 @@ it("revises the same day-only preview after its venue lookup and a new explicit 
     expect(revised?.text).toContain(location);
     expect(rpc.mock.calls.at(-1)?.[1]).toMatchObject({operation:"revise",source_key:job.event_key,reply_to:sent});
   } finally { run.mockRestore(); search.mockRestore(); }
+});
+
+it.each([[], ["different"], ["draft", "another"]])("rechecks a changed task proposal after interpreting its status (%s)", async (...changed) => {
+  enableConversationPilot();
+  const loop = await import("@/lib/agent/loop");
+  const run = vi.spyOn(loop, "runLoop").mockResolvedValue({ kind: "draftStatus", language: "de" });
+  const sealed = storeContext(config, job.binding, "draft", auth, {
+    draftTitle: "Karten abholen", visible: [], more: false, filter: { match: null, from: null, through: null },
+  });
+  let checks = 0;
+  rpc.mockImplementation(async name => {
+    if (name === "wa_reserve") return { data: {} };
+    if (name === "wa_memory_read") return { data: { revision: null, sealed: null } };
+    if (name === "wa_agent_context") return { data: { source: "draft", sealed } };
+    if (name === "wa_revision_sources") return { data: ++checks === 1 ? ["draft"] : changed };
+    throw Error(name);
+  });
+  try {
+    const result = await text("¿Quedó guardada la propuesta? Contesta en alemán.");
+    expect(checks).toBe(2);
+    expect(result?.text).toContain("nicht sicher prüfen");
+    expect(result?.buttons).toBeUndefined();
+    expect(calls()).not.toContain("wa_decide");
+    expect(calls()).not.toContain("wa_revise");
+  } finally { run.mockRestore(); }
+});
+
+it.each([true, false])("verifies the live quote before revising a multilingual task, still open %s", async active => {
+  enableConversationPilot();
+  const draftTitle = "Recoger a Nora";
+  const sealed = storeContext(config, job.binding, "draft", auth, {
+    draftTitle, visible: [], more: false, filter: { match: null, from: null, through: null },
+  });
+  let callsToSources = 0;
+  rpc.mockImplementation(async (name, args) => {
+    if (name === "wa_reserve") return { data: {} };
+    if (name === "wa_agent_context") return { data: { source: "draft", sealed } };
+    if (name === "wa_revision_sources") return { data: ++callsToSources === 1 || active ? ["draft"] : ["different"] };
+    if (name === "wa_revise") return { data: { action: "tasks.create", values: args.patch,
+      title: null, due: null, expires: "2026-12-16T12:10:00Z" } };
+    throw Error(name);
+  });
+  vi.stubEnv("ORDILO_TRANSLATE_CARDS", "0");
+  const loop = await import("@/lib/agent/loop");
+  const run = vi.spyOn(loop, "runLoop").mockResolvedValue({ kind: "draftTiming", language: "es",
+    timing: { day: tomorrow, time: "16:30", halfDayMissing: false, resumes: false } });
+  try {
+    const preview = await dialog(client, config, job, auth, {
+      command: "text", to: config.number, text: "Mejor mañana a las cuatro y media de la tarde.", context: "quote",
+    });
+    expect(run.mock.calls[0][1].reads).toEqual({});
+    expect(JSON.stringify(run.mock.calls[0][1])).not.toContain(draftTitle);
+    expect(callsToSources).toBe(2);
+    if (active) {
+      expect(rpc).toHaveBeenCalledWith("wa_revise", expect.objectContaining({ source_key: "draft",
+        patch: { title: "Recoger a Nora · 16:30", due_date: tomorrow } }));
+      expect(preview?.buttons).toHaveLength(2);
+    } else {
+      expect(calls()).not.toContain("wa_revise");
+      expect(preview?.buttons).toBeUndefined();
+    }
+    expect(calls()).not.toContain("wa_decide");
+  } finally { run.mockRestore(); }
+});
+
+it("returns a quoted clarification in the speaker's language without preparing an edit", async () => {
+  enableConversationPilot();
+  const sealed = storeContext(config, job.binding, "draft", auth, {
+    draftTitle: "Billets", visible: [], more: false, filter: { match: null, from: null, through: null },
+  });
+  rpc.mockImplementation(async name => {
+    if (name === "wa_reserve") return { data: {} };
+    if (name === "wa_agent_context") return { data: { source: "draft", sealed } };
+    if (name === "wa_revision_sources") return { data: ["draft"] };
+    throw Error(name);
+  });
+  const loop = await import("@/lib/agent/loop");
+  const clarification = "Tu préfères quinze ou seize heures ?";
+  const run = vi.spyOn(loop, "runLoop").mockResolvedValue({ kind: "answer", retention: "conversation",
+    language: "fr", text: clarification, keepDialogue: true });
+  try {
+    const answer = await dialog(client, config, job, auth, { command: "text", to: config.number,
+      text: "Plutôt quinze ou seize heures", context: "quote" });
+    expect(answer).toEqual({ private: true, text: clarification });
+    expect(run.mock.calls[0][1].reads).toEqual({});
+    expect(calls()).not.toContain("wa_revise");
+    expect(calls()).not.toContain("wa_decide");
+  } finally { run.mockRestore(); }
 });

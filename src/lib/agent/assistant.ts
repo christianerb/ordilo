@@ -27,6 +27,10 @@ export type DaySlots = {
   hasAllDay: boolean;
   busyIntervals: { start: string; end: string }[];
   routineTimes: string[];
+  routinesUnavailable?: boolean;
+  familyRevision?: string;
+  familyMemoryRevision?: string;
+  contextRevision?: string | null;
 };
 export type DocumentSearchHit = {
   title: string;
@@ -47,6 +51,8 @@ export type ProactiveCommandDecision =
   | { kind: "nudges"; enabled: boolean }
   | { kind: "status" };
 type Input = {
+  taskDraft?: "current" | "earlier";
+  draftLanguage?: string;
   fragmentCount?: number;
   voiceNote?: boolean;
   firstStepOffered?: boolean;
@@ -176,6 +182,8 @@ export async function converse(input: Input) {
         tasks.search({ from: day, through: day, match: null }),
       ]);
       trace.calendar();
+      if (slots.contextRevision !== undefined && slots.contextRevision !== windowRevision) inconsistent = true;
+      if (slots.familyRevision) bindFamily({ familyRevision: slots.familyRevision, familyMemoryRevision: slots.familyMemoryRevision });
       queriedDays.add(day);
       if (++calendarCalls === 2 && range && day >= range.from && day <= range.through) focusDay = day;
       const taskTimes = dayTasks
@@ -186,6 +194,7 @@ export async function converse(input: Input) {
         hasAllDay: slots.hasAllDay,
         busyIntervals: slots.busyIntervals,
         routineTimes: slots.routineTimes,
+        ...(slots.routinesUnavailable && { routinesUnavailable: true }),
         taskTimes,
         openTaskCount: dayTasks ? dayTasks.visible.length : null,
         incomplete: dayTasks ? dayTasks.more : true,
@@ -342,17 +351,20 @@ export async function converse(input: Input) {
       // The immediately preceding exchange is already in previous.
       earlier: earlier && (dialogue?.slice(0, -1) ?? earlier),
       previousState: dialogue?.at(-1)?.state,
-      language,
+      language: input.taskDraft === "current" ? input.draftLanguage ?? language : language,
       familyTools: !!input.allowFamily,
       canSetStyle: !!input.allowStyle,
       profileTopic: hasSubject ? input.profileTopic : undefined,
       sharedNotes: !!reads.familyContext, lookupSources,
+      canPlanDay: aggregate && !!daySlots,
+      ...(preferences.short && { compact: true }),
       canCompare: aggregate && !!(reads.busyDays || reads.shoppingOverview || reads.requestCounts),
       rideQuestion, previousLookup, hasPrivateContext: !!(previousLookup || rideQuestion || hasSubject || previousCalendarDay || input.previousPlan || input.previousList ||
         input.previousMealDay || input.birthdayTopic || input.briefingTopic || input.listedTasks != null ||
         // A traced source counts through previousLookup, and only while it is still readable.
         (previous && history && !history.lookup && withheldAnswer(history))),
       calendarLookup: calendarDraft && previous && history?.webLookup,
+      taskDraft: input.taskDraft,
       pending: !!(calendarDraft || input.pendingTasks),
       pendingKind: calendarDraft ? input.pendingTasks ? "both" : "calendar" : input.pendingTasks ? "task" : undefined,
       firstStepOffered:input.firstStepOffered,
@@ -437,7 +449,16 @@ Wenn die letzte Ferienauskunft in den Kalender soll, nutze direkt holidayProposa
   if (decision.kind==="firstStep") {
     if(!input.firstStepOffered || input.isolated || input.researchOnly || input.pendingTasks)
       throw Error("Unexpected first step");
-    return { firstStep:true as const };
+    return { firstStep:true as const, cardLanguage:decision.language };
+  }
+  if (decision.kind === "draftTiming") {
+    if (!input.taskDraft || input.pendingTasks !== 1 || input.isolated || input.researchOnly || calendarDraft)
+      throw Error("Unexpected draft timing");
+    return { draftTiming: decision.timing, cardLanguage: decision.language };
+  }
+  if (decision.kind === "draftStatus") {
+    if (input.isolated || input.researchOnly) throw Error("Unexpected draft question");
+    return { draftStatus: true as const, cardLanguage: decision.language };
   }
   if (decision.kind === "responseStyle") {
     if (!input.allowStyle || input.isolated || input.researchOnly) throw Error("Unexpected style preview");
@@ -461,11 +482,11 @@ Wenn die letzte Ferienauskunft in den Kalender soll, nutze direkt holidayProposa
     return { private: true, text: "Aus dem Schulnamen kann ich die Lehrkraft nicht bestimmen." };
   if (decision.kind === "familyFollowUp") {
     if (!input.allowFamilyFollowUp || !input.allowFamily || input.researchOnly) throw Error("Unexpected family reference");
-    return { familyFollowUp: decision.field, familyLanguage: decision.language };
+    return { familyFollowUp: decision.field, familyLanguage: decision.language, profileForm: decision.profileForm };
   }
   if (decision.kind === "familyPath") {
     if (!(input.allowFamily && !input.researchOnly)) throw Error("Unexpected family query");
-    return { familyPath: decision.query, familyLanguage: decision.language };
+    return { familyPath: decision.query, familyLanguage: decision.language, profileForm: decision.profileForm };
   }
   if (decision.kind === "familyDocument") {
     if (!(input.allowFamily && input.allowFamilyDocuments && !input.researchOnly)) throw Error("Unexpected family query");
@@ -477,11 +498,11 @@ Wenn die letzte Ferienauskunft in den Kalender soll, nutze direkt holidayProposa
   }
   if (decision.kind === "familyReference") {
     if (!(input.allowFamily && !input.researchOnly)) throw Error("Unexpected family query");
-    return { familyReference: decision.query, familyLanguage: decision.language };
+    return { familyReference: decision.query, familyLanguage: decision.language, profileForm: decision.profileForm };
   }
   if (decision.kind === "family") {
     if (!input.allowFamily || input.researchOnly) throw Error("Unexpected family read");
-    return { familyIntent: decision.intent, familyLanguage: decision.language };
+    return { familyIntent: decision.intent, familyLanguage: decision.language, profileForm: decision.profileForm };
   }
   if(decision.kind==="ridePlan") {
     if(!allowRide) throw Error("Unexpected ride");

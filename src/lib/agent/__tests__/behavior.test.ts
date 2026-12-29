@@ -28,6 +28,8 @@ it("requires the intended action ceiling, retention and language independently o
   const calendar = behaviorCases.find(p => p.id === "lookup")!;
   expect(matchesBehavior(calendar, { ...turn, language: "pt", mode: "tasks" })).toBe(false);
   expect(matchesBehavior(calendar, { ...turn, language: "pt", mode: "lookup" })).toBe(true);
+  expect(matchesBehavior(calendar, { ...turn, language: "pt", mode: "lookup",
+    profile: { field: "routine", person: "Nina", relative: null } })).toBe(false);
   expect(matchesBehavior(lookup, { ...turn, stance: "request" })).toBe(false);
   expect(matchesBehavior(lookup, { ...turn, language: "es" })).toBe(false);
   expect(matchesBehavior(transient, turn)).toBe(false);

@@ -36,6 +36,7 @@ let eligibleFact = false;
 let conversationalStep: "offer" | "accept" | undefined;
 let scriptedReply: { mode: "talk" | "clarify"; reply: string; language: string; input?: unknown } | undefined;
 let weekCall: [string, object] | undefined;
+let quotedTime: string | undefined;
 let taskPlan: { title: string; due: string } | undefined;
 let followUp = false;
 let recallTool:"memorySource"|"personalDetail"|undefined;
@@ -106,9 +107,12 @@ vi.mock("@/lib/analytics/api-usage", () => ({
         : {language:"de",mode:taskPlan ? "tasks" : conversationalStep??"propose",stance:"request",certainty:"clear",
         retention:"conversation",reply:conversationalStep==="offer"?"Soll ich dir eine Sache von der Liste für heute raussuchen?":null};
       const {mode,reply,...common}=answer;
-      const action=reply==null?{mode}:{mode,reply};
+      const action=quotedTime
+        ? {mode:"draftTiming",day:null,time:quotedTime,halfDayMissing:false,resumes:false}
+        : reply==null?{mode}:{mode,reply};
+      const presentation = request.text.format.schema?.properties?.profileForm ? {profileForm:"normal"} : {};
       return Response.json({object:"response",status:"completed",output:[{type:"message",
-        content:[{type:"output_text",text:JSON.stringify({...common,action})}]}]});
+        content:[{type:"output_text",text:JSON.stringify({...common,...presentation,action})}]}]});
     }
     if (request.text?.format?.name === "plan_observation" && /Pilze|Schwimmkarten/.test(request.input)) {
       const answer={intent:"ignore",speaker:false,subject:"",topic:"",anchor:null,evidence:"",previous:null};
@@ -1252,11 +1256,13 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
     taskPlan={title:"das Paket holen",due:slotDay};
     try { await ask("Aufgabe für morgen, das Paket holen."); } finally { taskPlan=undefined; }
     const original = replies.length;
-    await ask("15 Uhr", "sent-" + original);
+    quotedTime="15:00";
+    try { await ask("15 Uhr", "sent-" + original); } finally { quotedTime=undefined; }
     expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("Paket holen um 15 Uhr");
     expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("Privater Titel um 15 Uhr");
     const updated = replies.length;
-    await ask("Ach nee, 15:30 Uhr", "sent-" + updated);
+    quotedTime="15:30";
+    try { await ask("Ach nee, 15:30 Uhr", "sent-" + updated); } finally { quotedTime=undefined; }
     expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("Paket holen um 15:30 Uhr");
     expect(replies.at(-1)?.interactive?.action.buttons[0].reply).toMatchObject({ title: "Anlegen" });
     expect(JSON.stringify(replies.at(-1)?.interactive)).not.toContain("Privater Titel");

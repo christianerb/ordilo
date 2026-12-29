@@ -40,5 +40,9 @@ it.runIf(process.env.ORDILO_SOURCE_MODEL === "1")("distinguishes notes from live
       sharedNotes: true, lookupSources: ["documents", "shopping", "pantry", "calendar"],
     }, AbortSignal.timeout(18000));
     expect(turn.mode).toBe(expected);
+    if (expected === "lookup") {
+      expect(turn.profile).toBeUndefined();
+      expect(turn.overview).toBeUndefined();
+    }
   }
 }, 115000);

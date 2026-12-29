@@ -84,3 +84,9 @@ Absicht als gemeinsame Trefferquote. Beim Wunsch, nichts zu behalten, muss die
 Entscheidung auch diese Einschränkung tragen. Drei technische Fehler in Folge
 brechen den Test ab. Die Stichprobe misst weder die tatsächliche Speicherung
 noch den Sprachstil. Dafür die signierten Tests und den Blindvergleich nutzen.
+
+## Längere Gespräche und Sprachwechsel
+
+Der reguläre Testlauf prüft 1.024 synthetische Verläufe in 32 Ausgangssprachen mit 20 bis 50 Nachrichten. Die insgesamt 35.616 Nachrichten durchlaufen die Auswahl des Gesprächskontexts. An der späten Rückfrage prüft der Test die Übergabe an den Assistenten, das Auslassen privater Antworten, Zeitablauf und geänderte Rechte. Die Entscheidungen sind simuliert. Der Test misst keine sprachliche Qualität.
+
+Für die getrennte, verblindete Bewertung kann die bestehende [Gesprächsprüfung](dialogue-review.md) mit `ORDILO_DIALOGUE_SUITE=endurance` laufen. Jeder Fall hat mehrere Themen und Sprachen. Die Variante mit Modell braucht mindestens zwei Anfragen je Nachricht. Nur mit bewusst gewähltem Kostenlimit ausführen. Unvollständige Verläufe bleiben als Fehler sichtbar.

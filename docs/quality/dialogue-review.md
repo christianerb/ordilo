@@ -62,3 +62,15 @@ ORDILO_DIALOGUE_SUITE=range ORDILO_DIALOGUE_PICK=de,sv,tr ORDILO_DIALOGUE_CASES=
 Bei `continuity` besteht die Kennung aus Ausgangssprache, Haushaltsnummer von 0 bis 15 und Variante. Gerade Nummern haben die Variante `normal`, ungerade die Variante `switch`. So lässt sich zum Beispiel mit `ORDILO_DIALOGUE_PICK=en-1-switch,ja-0-normal` direkt ein Wechsel von Englisch zu Französisch neben einem japanischen Gespräch prüfen. Ohne Auswahl bleibt die ursprüngliche Reihenfolge erhalten.
 
 Eine Bindung als Netzwerk-Secret braucht Zugriff auf `api.openai.com`. Beide Varianten teilen sich die Grenze **pro Lauf**. Die drei Gespräche brauchen mindestens 30 Anfragen. Die restlichen zehn können für vertiefte Antworten, Werkzeuge oder Wiederholungen nötig sein. In `metrics.json` steht die Anzahl pro Schritt und insgesamt. Vor einem weiteren Lauf bereits verbrauchte Anfragen vom freigegebenen Budget abziehen. Eine gezielte Stichprobe zeigt einzelne Schwächen. Sie erlaubt keine Aussage zur Qualität in allen Sprachen.
+
+## Sprachwechsel und Gesprächsgrenzen prüfen
+
+`npm run eval:dialogue:judge` prüft 15 erfundene Dialoge mit je einem Sprachwechsel. Der Test braucht einen Modellzugang. Er stellt höchstens 90 Modellanfragen und stoppt nach drei technischen Fehlern in Folge. Die normale Testsuite prüft nur die Auswertung und die Fallauswahl offline.
+
+Pro Dialog liegen drei Nachrichten und eine kurze Bestätigung vor. Ordilo beantwortet zwei weitere Nachrichten. In der ersten Antwort soll es eine geänderte Reiseentscheidung beachten und den offenen Zeitpunkt klar benennen. In der zweiten soll es der Person zuhören und ihren Wunsch nach Ruhe respektieren. Der Test sperrt Werkzeuge und prüft die Antwortart vor der inhaltlichen Bewertung.
+
+Ein separater Modellaufruf bekommt den Dialog und die beiden Antworten ohne technische Metadaten über die Erzeugung. Er bewertet sechs Kriterien. Die Bewertung kann sich irren, auch weil das prüfende Modell im Agenten ebenfalls zum Einsatz kommt. Für einen menschlichen Blindvergleich eignet sich der Modellvergleich weiter oben.
+
+Die Dateien `test-results/ordilo/language-judge.json` und `language-judge.md` enthalten Ergebnisse und Laufzeiten. Die Konsole zeigt verfehlte Kriterien. Ein unerwarteter Werkzeugaufruf zählt als Übergabe. Ungültige Antworten des Prüfers, Zeitüberschreitungen und ausgefallene Modellaufrufe zählen als technische Fehler. Der Lauf ist nur erfolgreich, wenn alle Fälle bewertet wurden und bestanden haben.
+
+Der Test misst zwei konkrete Verhaltensweisen. Er sagt wenig über Dialekte, andere Themen oder die Zuverlässigkeit der WhatsApp-Zustellung aus.

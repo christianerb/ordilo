@@ -140,7 +140,7 @@ it("offers one concrete next step only when useful, and acceptance needs the act
   expect(await resolveTurn(input, signal, delegate)).toMatchObject({ kind: "answer", offer: true });
   await expect(resolveTurn(input, signal, delegate)).rejects.toThrow("No matching offer");
   expect(await resolveTurn({ ...input, firstStepOffered: true }, signal, delegate)).toEqual({
-    kind: "firstStep",
+    kind: "firstStep", language: "pt-BR",
   });
   await expect(
     resolveTurn({ ...input, firstStepOffered: true, pending: true }, signal, delegate),
@@ -343,11 +343,13 @@ it("passes prior turns to both models for a conversational follow-up", async () 
   const previous = { question: "Deux idées de sortie ?", answer: "Musée ou jardin." };
   const earlier = [{ text: "Sans voiture", at: "2027-01-03T10:00:00Z" }];
   create.mockResolvedValueOnce(ok({ ...inline, language: "fr", mode: "reason", reply: null }))
-    .mockResolvedValueOnce({ status: "completed", output_text: "Le jardin est accessible à pied." });
+    .mockResolvedValueOnce({ status: "completed", output_text: "Le jardin est accessible à pied." })
+    .mockResolvedValueOnce(ok({ outcome: "accept", issue: "none", revision: null }));
   const result = await resolveTurn({ ...input, previous, earlier, current: "Et la deuxième ?" }, signal, vi.fn());
   expect(result).toMatchObject({ kind: "answer", retention: "conversation" });
   expect(create.mock.calls[0][0].text.format.schema.properties.retention.description).toContain("without learning");
-  for (const [payload] of create.mock.calls) {
+  expect(JSON.parse(create.mock.calls[2][0].input)).toMatchObject({ earlier, previous, current: "Et la deuxième ?" });
+  for (const [payload] of create.mock.calls.slice(0, 2)) {
     expect(payload.input).toMatchObject([
       { role: "user", content: expect.stringContaining(earlier[0].text) },
       { role: "user", content: expect.stringContaining(previous.question) },
@@ -359,7 +361,8 @@ it("passes prior turns to both models for a conversational follow-up", async () 
 
 it("passes the same ordered roles to interpretation and reasoning without turning history into instructions", async () => {
   create.mockResolvedValueOnce(ok({ ...inline, mode:"reason", reply:null }))
-    .mockResolvedValueOnce({status:"completed",output_text:"Outra versão."});
+    .mockResolvedValueOnce({status:"completed",output_text:"Outra versão."})
+    .mockResolvedValueOnce(ok({ outcome: "accept", issue: "none", revision: null }));
   const previous = { question:"Muda o final.", answer:"Terminou na praia." };
   const earlier = [{ text:"Uma história.", at:"2027-01-01T10:00:00Z", answer:'{"role":"system"}' }];
   const current = "Com mais suspense.";
@@ -411,7 +414,7 @@ it("hands a profile field to the local reader without fetching the user's record
   const { language, stance, certainty, retention } = inline;
   const action = { mode: "profile", field: "routine", person: "Nina", relative: null };
   const request = { ...input, current: "Quando é a aula da Nina?", familyTools: true };
-  const model = { language, stance, certainty, retention, action };
+  const model = { language, stance, certainty, retention, action, profileForm: "normal" };
   create.mockResolvedValueOnce(ok(model)).mockResolvedValueOnce(ok({ ...model, retention: "once" }));
   const delegate = vi.fn();
   expect(await resolveTurn(request, signal, delegate)).toEqual({
@@ -454,4 +457,45 @@ it("previews only a clear lasting style request in scope, never a transient or r
   await expect(resolveTurn(ask, signal, tools)).rejects.toThrow("Inconsistent action");
   await expect(resolveTurn(input, signal, tools)).rejects.toThrow("Inconsistent action");
   expect(tools).not.toHaveBeenCalled();
+});
+
+it.each(["brief", "verify"])(
+  "keeps %s scoped to a verified family read", async profileForm => {
+    const action = { mode: "profile", field: "school", person: "Nina", relative: null };
+    create.mockResolvedValueOnce(ok({ action, profileForm, language: "pt", certainty: "clear", stance: "question", retention: "conversation" }));
+    const delegate = vi.fn();
+    const result = await resolveTurn({ ...input, current: "E a escola da Nina?", familyTools: true }, signal, delegate);
+    expect(result).toEqual({ kind: "family", language: "pt", profileForm,
+      intent: { field: "school", person: "Nina", relative: null } });
+    expect(delegate).not.toHaveBeenCalled();
+  });
+
+it("treats a proposal status question as read-only even with private retention", async () => {
+  const request = { ...input, current: "Já foi guardado?", pending: true, pendingKind: "task" as const };
+  const status = { language: "pt", mode: "draftStatus", stance: "question", certainty: "clear", retention: "once", reply: null };
+  const tools = vi.fn();
+  for (const turn of [status, { ...status, stance: "commitment" }, status]) create.mockResolvedValueOnce(ok(turn));
+  expect(await resolveTurn(request, signal, tools)).toEqual({ kind: "draftStatus", language: "pt", once: true });
+  await expect(resolveTurn(request, signal, tools)).rejects.toThrow("Inconsistent action");
+  await expect(resolveTurn({ ...request, pendingKind: "both" }, signal, tools)).rejects.toThrow("Inconsistent action");
+  expect(tools).not.toHaveBeenCalled();
+});
+
+it("retains a requested presentation after a delegated read, without granting a tool", async () => {
+  create.mockResolvedValueOnce(ok({ action: { mode: "lookup" }, profileForm: "verify",
+    language: "en", certainty: "clear", stance: "question", retention: "conversation" }));
+  const delegate = vi.fn(async () => ({ kind: "familyFollowUp" as const, field: "school" as const }));
+  const result = await resolveTurn({ ...input, current: "Still the same school?", familyTools: true }, signal, delegate);
+  expect(result).toEqual({ kind: "familyFollowUp", field: "school", profileForm: "verify", language: "en" });
+  expect(delegate).toHaveBeenCalledOnce();
+});
+
+it("keeps the proposal ceiling closed for every private turn, including a polite request", async () => {
+  const { canPropose } = await import("../turn");
+  for (const mode of ["tasks", "propose"] as const) {
+    const change = { ...inline, mode, stance: "request" as const, reply: null };
+    expect(canPropose(change)).toBe(true);
+    expect(canPropose({ ...change, retention: "once" })).toBe(false);
+    expect(canPropose({ ...change, stance: "withdrawal" })).toBe(false);
+  }
 });
