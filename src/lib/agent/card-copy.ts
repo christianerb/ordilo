@@ -33,6 +33,13 @@ const timeline = {
   full: "Dein persönlicher Speicher ist voll. Lösche zuerst einen alten Eintrag.",
   duplicate: "Das steht schon in deinem Verlauf.",
 };
+const step = {
+  missing: "Ich komme gerade nicht an deine Aufgaben ran.",
+  partial: "Ich konnte deine Aufgaben gerade nicht alle lesen.",
+  empty: "Für heute steht nichts mehr auf der Aufgabenliste.",
+  past: "„{title}“ steht noch auf der Liste. Die Uhrzeit ist schon vorbei.",
+  withoutMemory: "Wenn ich mir nichts merken soll, kann ich nichts eintragen oder ändern. Schick mir deinen Wunsch bitte noch einmal ohne diesen Hinweis.",
+};
 const style = {
   preview: "Soll ich dir künftig so antworten? Das gilt nur für dich.",
   direct: "Direkt zum Punkt", warm: "Locker und zugewandt", usual: "Gewohnter Ton",
@@ -94,6 +101,9 @@ const ride = {
   cancel:"Verwerfen", cancelled:"Ich habe nichts geändert.", saved:"Gespeichert.",
 };
 const task = {
+  calendarConflict: "Um {time} Uhr steht schon ein Termin im Kalender.",
+  taskConflict: "Für {time} Uhr steht schon eine Aufgabe auf der Liste.",
+  routineConflict: "Für {time} Uhr ist schon eine Routine geplant.",
   pending: "Der Aufgabenvorschlag ist noch offen. Du kannst ihn über die Knöpfe am Vorschlag bestätigen oder verwerfen.",
   unknown: "Ich kann gerade nicht sicher prüfen, ob der Vorschlag noch offen ist. Ich habe nichts geändert.",
   emptySelection: "In der vorherigen Auswahl gab es keine offenen Aufgaben.",
@@ -152,13 +162,14 @@ const overview = {
   missing: "Konnte ich nicht prüfen",
   minimum: "mindestens {count}",
 };
-const catalog = { overview, reminder, timeline, style, schedule, shopping, partner, ride, task, family };
+const catalog = { overview, reminder, timeline, style, schedule, shopping, partner, ride, task, step, family };
 type Card = keyof typeof catalog;
 const buttons: Record<Card, string[]> = {
   overview: [],
   reminder: ["confirm", "cancel"],
   family: [],
   timeline: ["save", "replace", "remove", "cancel"],
+  step: [],
   style: ["save", "cancel"],
   schedule: ["enable", "disable", "cancel"],
   shopping: ["plan", "claim", "release", "buy", "add", "cancel"],

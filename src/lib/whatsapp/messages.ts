@@ -1,4 +1,5 @@
 import { calendarEvent, plannedIntent, taskAccess } from "@/lib/agent/contracts";
+import { languageTag } from "@/lib/agent/locale";
 import { clockTime } from "@/lib/schemas/clock";
 import { z } from "zod";
 import { digest, seal, type Config } from "./config";
@@ -76,7 +77,7 @@ export const replySchema = z.object({
   activityRead: z.boolean().optional(),
   personalLookup: z.boolean().optional(),
   sourceRead: z.strictObject({ source: sourceId.or(z.literal("apple-calendar")), revision: z.uuid() }).optional(),
-  proposedSlot:z.strictObject({day:z.iso.date(),at:clockTime}).optional(),
+  proposedSlot:z.strictObject({day:z.iso.date(),at:clockTime,language:languageTag.optional()}).optional(),
   watch: z.boolean().optional(),
   learnedPlan: z.boolean().optional(),
   briefing: z.iso.date().optional(),

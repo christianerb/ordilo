@@ -197,7 +197,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     const at=p.action==="tasks.create" && p.values.title && p.values.due_date && conversational &&
       !msg.forwarded && !msg.part && !msg.afterFile && !job.research_parent && watchesEnabled(job.binding,msg.to)
       ? pointTime(p.values.title) : undefined;
-    const proposedSlot=at && p.values.due_date ? {at,day:p.values.due_date} : undefined;
+    const proposedSlot=at && p.values.due_date ? {at,day:p.values.due_date,language:translated?.locale} : undefined;
     return { proposedSlot,...reply(corrected ? correction(text) : text), refs, expires: p.expires, buttons: [
       { id: button("confirm", job.event_key, translated?.locale), title: translated?.label ?? label },
       { id: button("reject", job.event_key, translated?.locale), title: translated?.cancel ?? "Abbrechen" },
@@ -739,7 +739,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           return { private:true, conversational:true, personalLookup:true,
             memoryRevision:currentProfile.personalRevision ?? undefined,
             contextRevision:currentProfile.contextRevision ?? undefined,
-            ...await firstStep(reads, new Date(job.received_at)) };
+            ...await firstStep(reads, new Date(job.received_at), answer.cardLanguage, auth.actor) };
         }
         if(answer?.offerStep && answer.refs && !msg.context && !sources.length){
           return {...answer, refs:{...answer.refs,social:{turn:"overwhelmed" as const,depth:1,firstStepDay:berlinDay(new Date(job.received_at))}}};

@@ -394,6 +394,6 @@ export function runLoop(actor: string, input: LoopInput): Promise<TurnDecision> 
         allowCalendarProposal: writable && input.allowCalendarProposal,
         allowCalendarRevision: writable && input.allowCalendarRevision,
       });
-    });
+    }, actor);
   });
 }
