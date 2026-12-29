@@ -6,7 +6,7 @@ import { privateNoteCommand } from "@/lib/agent/private-notes";
 import { caseCommand } from "@/lib/agent/cases";
 import { memoryCommand } from "@/lib/agent/memory";
 import { temporaryRequest } from "@/lib/agent/temporary";
-import { messageFragmentsEnabled, semanticTurnsEnabled } from "@/lib/agent/capabilities";
+import { messageFragmentsEnabled } from "@/lib/agent/capabilities";
 import { masked } from "@/lib/agent/conversation";
 import { chatClient } from "@/lib/ai/chat-client";
 import { GENERAL_MODEL } from "@/lib/ai/models";
@@ -103,7 +103,6 @@ export function sequenceReader(
     const size = msg.fragmentCount ?? 1;
     if (
       !messageFragmentsEnabled() ||
-      !semanticTurnsEnabled() ||
       !Number.isFinite(queued) ||
       Date.now() - queued > 24000 ||
       head.research_parent ||

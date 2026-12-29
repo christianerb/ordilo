@@ -2,7 +2,7 @@ import "server-only";
 import { latestUpload, latestDescription } from "./latest-upload";
 import { calendarTopic, matchingDescription } from "./matching-days";
 import { z } from "zod";
-import { semanticTurnsEnabled, webSearchEnabled } from "./capabilities";
+import { webSearchEnabled } from "./capabilities";
 import { masked, conversationWindow, lookupTrace, remember, retainReplies, withheldAnswer, type publicProfile } from "./conversation";
 import { runLoop, type ReadTool } from "./loop";
 import { splitCalendarTask } from "./calendar-request";
@@ -13,7 +13,6 @@ import { browserTool } from "./browser";
 import { webTool } from "./research";
 import { holidayIntent, holidayRequest, researchHamburg } from "./school-holidays";
 import { keywordPrompt, researchEvidence, supportedFigures } from "./research-plan";
-import { travelTime } from "./travel-time";
 import { conversationalVoice, messageTime, voice } from "./voice";
 import type { Exchange } from "./contracts";
 
@@ -321,10 +320,6 @@ export async function converse(input: Input) {
   const hasSubject = !!(input.allowFamily && input.allowFamilyFollowUp && !input.researchOnly);
   const allowPastime = !!(input.allowFamily && input.allowPastime && revision &&
     !input.previousPastimeIdea && !input.isolated && !input.researchOnly);
-  // A local sentence match cannot see the requested answer language,
-  // user corrections or a reference to a different subject.
-  const timing = !semanticTurnsEnabled() && !input.researchOnly && !input.isolated &&
-    travelTime(text, previous && !prior ? recent : [], received);
   const draft = input.allowCalendarProposal && !input.isolated && !input.researchOnly ? input.calendarDraft : undefined;
   const calendarDraft = draft && {
     action: draft.action, title: masked(draft.title), day: draft.day, start: draft.start, end: draft.end,
@@ -344,7 +339,7 @@ export async function converse(input: Input) {
   if (reads.searchDocuments || reads.latestDocument) lookupSources.push("documents");
   if (allowHousehold) lookupSources.push("shopping", "pantry");
   if (reads.busyDays || reads.dayAvailability) lookupSources.push("calendar");
-  const decision = timing ? { kind: "answer" as const, text: timing } : await runLoop(actor, {
+  const decision = await runLoop(actor, {
     conversation: input.researchOnly || input.isolated ? undefined : {
       style: conversationalVoice(received, preferences, input.voiceNote),
       current: masked(text), previous, voice: input.voiceNote, fragments: input.fragmentCount,

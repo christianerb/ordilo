@@ -12,6 +12,8 @@ Für die Sprachqualität vergleichen Menschen zwei Antworten auf denselben Verla
 
 ## Modellvergleich mit Kostenlimit nach Anzahl der Anfragen
 
+Die Vergleichsgruppe verwendet im Test den allgemeinen Werkzeugaufruf ohne vorgeschaltete Gesprächsinterpretation. Sie simuliert keine historischen Satzregeln. In der Anwendung bleibt die Interpretation aktiv.
+
 Für einen echten Lauf müssen `OPENAI_API_KEY` (ersatzweise `OpenAIKey`) und die beiden Grenzen bewusst gesetzt sein. Jeder Haushalt braucht mindestens zehn Antworten. Weitere Aufrufe für Werkzeuge, eine vertiefte Antwort oder eine Wiederholung zählen einzeln. Der Test begrenzt die Zahl der Anfragen, keinen Geldbetrag. Vorab Modellpreise und Budget prüfen.
 
 ```sh

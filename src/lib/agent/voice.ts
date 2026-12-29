@@ -131,28 +131,8 @@ export function socialTurn(input: string) {
   if (/^ich habe? (?:gerade |grad )?(?:echt |total )?(?:den überblick verloren|zu viel im kopf)$/u.test(text)) return "overwhelmed";
 }
 
-type Social=NonNullable<ReturnType<typeof socialTurn>>;
-export function socialDepth(turn:Social,prior?:{turn:Social;depth:number}) {
-  if (prior?.turn!==turn) return 1;
-  return prior.depth>=5 ? 2 : prior.depth+1;
-}
-
-export function socialReply(turn: NonNullable<ReturnType<typeof socialTurn>>, prefs: Preferences = {}, depth=1) {
+export function socialReply(turn: NonNullable<ReturnType<typeof socialTurn>>, prefs: Preferences = {}) {
   const style=replyStyle(prefs);
-  if (depth>=5) {
-    if (turn==="overwhelmed") return "Was geht dir gerade am meisten durch den Kopf?";
-    return turn==="hello"?"Schreib mir einfach, was du brauchst.":"Gerne wieder.";
-  }
-  if (depth>=3) {
-    if (turn==="overwhelmed") return depth===3?"Schick mir einfach den ersten Gedanken. Er muss noch nicht sortiert sein.":"Eins nach dem anderen. Ich höre zu.";
-    if (turn==="thanks") return depth===3?"Sehr gern.":"Gern geschehen.";
-    return depth===3?"Ich höre zu.":"Ja, ich bin hier.";
-  }
-  if (depth===2) {
-    if (turn==="hello") return "Ich bin da. Worum geht’s?";
-    if (turn==="thanks") return "Jederzeit.";
-    return "Was beschäftigt dich gerade?";
-  }
   if (style.direct) return turn==="thanks"?"Gern.":turn==="hello"?"Was steht an?":"Was muss heute noch passieren?";
   if (style.warm && !style.compact && turn==="hello") return "Hey, schön von dir zu hören. Was liegt an?";
   switch (turn) {
@@ -160,8 +140,4 @@ export function socialReply(turn: NonNullable<ReturnType<typeof socialTurn>>, pr
     case "thanks": return prefs.emojis === true && !prefs.short ? "Gerne 🙌" : "Gerne!";
     case "overwhelmed": return "Erzähl einfach drauflos. Ich sortier das mit dir.";
   }
-}
-
-export function correction(text: string) {
-  return "Alles klar, dann so. " + text;
 }

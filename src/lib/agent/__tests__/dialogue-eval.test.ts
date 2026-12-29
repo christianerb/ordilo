@@ -11,6 +11,16 @@ import { converse } from "../assistant";
 import type { Exchange } from "../contracts";
 import { GENERAL_MODEL, CHAT_MODEL } from "@/lib/ai/models";
 
+// Compare with the generic tool loop in this harness only. A deployment
+// cannot switch off semantic interpretation or restore lexical shortcuts.
+const armState = vi.hoisted(() => ({ baseline: false }));
+vi.mock("../loop", async importOriginal => {
+  const real = await importOriginal<typeof import("../loop")>();
+  const runLoop: typeof real.runLoop = (actor, input) =>
+    real.runLoop(actor, armState.baseline ? { ...input, conversation: undefined } : input);
+  return { ...real, runLoop };
+});
+
 const mode = process.env.ORDILO_DIALOGUE_EVAL;
 const root = "test-results/dialogue";
 const budget = vi.hoisted(() => ({ remaining: 0, used: 0 }));
@@ -75,7 +85,7 @@ it.runIf(mode === "live" || mode === "demo")(
         for (const arm of i % 2
           ? (["candidate", "baseline"] as const)
           : (["baseline", "candidate"] as const)) {
-          vi.stubEnv("ORDILO_SEMANTIC_TURNS", arm === "candidate" ? "1" : "0");
+          armState.baseline = arm === "baseline";
           let previous: Exchange | undefined;
           for (const [step, text] of subject.questions.entries()) {
             const started = performance.now();
@@ -115,6 +125,7 @@ it.runIf(mode === "live" || mode === "demo")(
         results.push(session);
       }
     } finally {
+      armState.baseline = false;
       vi.unstubAllEnvs();
     }
     const { key, ballot } = hideArms(results);

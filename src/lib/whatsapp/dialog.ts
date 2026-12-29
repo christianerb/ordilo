@@ -17,7 +17,7 @@ import { DAILY_MESSAGE_LIMIT } from "@/lib/ai/rate-limit";
 import { channelTaskReads } from "@/lib/channels/tasks";
 import { digest, equals, open, seal, type Config } from "./config";
 import type { Inbound, Reply } from "./messages";
-import { calendarReadEnabled, conversationalPilot, learningFeatureEnabled, proactiveFeatureEnabled, semanticTurnsEnabled, webSearchEnabled, whatsappPilot } from "@/lib/agent/capabilities";
+import { calendarReadEnabled, conversationalPilot, learningFeatureEnabled, proactiveFeatureEnabled, webSearchEnabled, whatsappPilot } from "@/lib/agent/capabilities";
 import { researchReply } from "@/lib/agent/research-plan";
 import { protectedNames } from "@/lib/agent/research";
 import { conversationWindow } from "@/lib/agent/conversation";
@@ -34,17 +34,16 @@ import { memoryCommand } from "@/lib/agent/memory";
 import { onceWish } from "@/lib/agent/temporary";
 import { checkpoint, researchSteps, researchCommand, researchJob } from "./background";
 import { berlinDay } from "@/lib/berlin-date";
-import { firstStep, stepRequest } from "@/lib/agent/first-step";
-import { socialTurn, socialReply, socialDepth, correction } from "@/lib/agent/voice";
+import { firstStep } from "@/lib/agent/first-step";
+import { socialTurn, socialReply } from "@/lib/agent/voice";
 import { memoryStore } from "./memory";
-import { directReply, missingTaskTime, timedTaskRequest } from "@/lib/agent/replies";
+import { directReply, missingTaskTime } from "@/lib/agent/replies";
 import { briefingRequest, dailyBriefing, weeklyBriefing, weeklyBriefingRequest } from "@/lib/agent/briefing";
-import { draftFollowUp, resolveDraftClock, retimeTitle, singleClockTime } from "@/lib/agent/task-clock";
+import { singleClockTime } from "@/lib/agent/task-clock";
 import { calendarConfirmation } from "@/lib/agent/calendar-range";
 import { birthdayAside, splitCalendarTask } from "@/lib/agent/calendar-request";
 import type { CalendarProposal } from "@/lib/agent/loop";
 import { calendarPrefix, calendarWrites } from "./permissions";
-import { draftDay, quickRequest } from "@/lib/agent/quick";
 import { ordinaryReminder, planTurn } from "@/lib/agent/plan";
 import { readContext, readWeekContext } from "./context";
 import { briefingCalendar, busyDays, dayCalendarSlots, matchingDays, weeklyCalendarEntries } from "@/lib/agent/availability";
@@ -169,7 +168,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     if (!data) return stale;
     return renderProposal(data);
   }
-  async function renderProposal(data: unknown, corrected = false): Promise<Reply> {
+  async function renderProposal(data: unknown): Promise<Reply> {
     const p = preview.parse(data);
     // Revisions can retain an assignment even when the patch only changes
     // the date. Resolve from the actual preview on every rendering path.
@@ -199,7 +198,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       !msg.forwarded && !msg.part && !msg.afterFile && !job.research_parent && watchesEnabled(job.binding,msg.to)
       ? pointTime(p.values.title) : undefined;
     const proposedSlot=at && p.values.due_date ? {at,day:p.values.due_date,language:translated?.locale} : undefined;
-    return { proposedSlot,...reply(corrected ? correction(text) : text), refs, expires: p.expires, buttons: [
+    return { proposedSlot,...reply(text), refs, expires: p.expires, buttons: [
       { id: button("confirm", job.event_key, translated?.locale), title: translated?.label ?? label },
       { id: button("reject", job.event_key, translated?.locale), title: translated?.cancel ?? "Abbrechen" },
     ] };
@@ -214,14 +213,12 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
   }
   // A conversational reply never enters wa_decide. Only the legacy task
   // interface and isolated replies have a fixed button-only protocol.
-  const legacyButtons = !enabled || !conversational || !!msg.context ||
-    !semanticTurnsEnabled();
-  const shortAck = legacyButtons && /^(ja|ok|nein)[.!]?$/i.test(msg.text);
-  const buttonOnlyWord = legacyButtons && /^(abbrechen|bestätigen)[.!]?$/i.test(msg.text);
+  const buttonOnly = (!enabled || !conversational || !!msg.context) &&
+    /^(ja|ok|nein|abbrechen|bestätigen)[.!]?$/i.test(msg.text);
   const buttonHint = enabled
     ? "Tippe bitte direkt unter meinem Vorschlag auf den passenden Button. So weiß ich, welchen du meinst."
     : "Bitte tippe auf den Button unter dem Vorschlag.";
-  if (buttonOnlyWord || (shortAck && (!enabled || !conversational || !!msg.context))) return reply(buttonHint);
+  if (buttonOnly) return reply(buttonHint);
   async function clarify(text: string) {
     await client.rpc("wa_clarify", { ...lease, sealed: seal(config, "question:" + job.event_key, msg.part ? JSON.stringify(msg.part) : msg.text) });
     return reply(text);
@@ -450,45 +447,21 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       const series = await offerSeries(client, config, job, msg, request => ordinaryReminder(auth.actor, request));
       if (series !== undefined) return series;
     }
-    const legacyPlanner = !semanticTurnsEnabled();
-    const quick = legacyPlanner && !msg.fragmentCount && conversational && !msg.part && !msg.context
-      ? quickRequest(msg.text, job.received_at) : undefined;
-    if (quick?.kind === "reminder") {
-      const safe = await ordinaryReminder(auth.actor, msg.text).catch(() => { throw new PlanningError("Check failed"); });
-      if (!safe) return reply("Ich kann nur einfache Alltagserinnerungen übernehmen. Woran genau soll ich dich wann erinnern?");
-      return offerReminder(client, config, job, msg.to, { at: quick.at, text: quick.subject });
-    }
     const { day, planning } = !msg.fragmentCount && conversational && !msg.part && !msg.context
       ? briefingRequest(msg.text, job.received_at) : { day: undefined, planning: false };
     const week = !msg.fragmentCount && !day && conversational && !msg.part && !msg.context && !job.research_parent
       ? weeklyBriefingRequest(msg.text, job.received_at) : undefined;
-    const standalone = quick?.kind === "direct";
-    const clock = legacyPlanner && conversational && !msg.part && !job.research_parent ? draftFollowUp(msg.text, job.received_at) : undefined;
-    const chat = !!job.research_parent || conversational && !day && !week && !quick && !msg.part && (!legacyPlanner || !!msg.fragmentCount || msg.context || !timedTaskRequest(msg.text));
+    const chat = !!job.research_parent || conversational && !day && !week && !msg.part;
     const [history, pending, profile] = await Promise.all([
-      !job.research_parent && !day && !week && !standalone && auth.scopes.includes("tasks.read") ? client.rpc("wa_agent_context", source) : null,
-      !job.research_parent && !day && !week && !standalone && propose && !msg.part ? client.rpc("wa_revision_sources", source) : null,
+      !job.research_parent && !day && !week && auth.scopes.includes("tasks.read") ? client.rpc("wa_agent_context", source) : null,
+      !job.research_parent && !day && !week && propose && !msg.part ? client.rpc("wa_revision_sources", source) : null,
       chat && !msg.context ? memoryStore(client, config, job, auth).profile(!job.research_parent && !msg.forwarded && !msg.afterFile && !msg.run ? msg.text : undefined, getFamily)
         .catch(() => { throw new PlanningError("Profile unavailable"); }) : null,
     ]);
     const sources = pending?.data ?? [];
     if (history?.error || pending?.error) throw new PlanningError("Context unavailable");
     const context = history?.data ? readContext(config, job.binding, auth, history.data) : undefined;
-    const step = !semanticTurnsEnabled() && conversational && !msg.context && !msg.forwarded && !msg.run && !msg.part &&
-      !msg.afterFile && !job.research_parent && !unlinkedFileQuestion && stepRequest(msg.text);
     const offered = context?.social?.firstStepDay;
-    if (step && (step === "today" || offered)) {
-      const now = new Date(job.received_at);
-      if (step !== "today") {
-        if (sources.length) return reply(buttonHint);
-        if (step === "decline") return reply("Alles gut.");
-        if (offered !== berlinDay(now)) return reply("Das war noch die Liste von gestern.");
-      }
-      const currentProfile = profile ?? await memoryStore(client, config, job, auth).profile();
-      return { private: true, conversational: true, memoryRevision: currentProfile.personalRevision ?? undefined,
-        contextRevision: currentProfile.contextRevision ?? undefined, ...await firstStep(reads, now) };
-    }
-    if (shortAck && (sources.length > 0 || (!context?.exchange && !offered))) return reply(buttonHint);
     if (conversational && !msg.part && !job.research_parent && /^(?:bitte )?(?:rückgängig|mach das rückgängig|undo)[.!]?$/iu.test(msg.text)) {
       if (!source.reply_to) return reply("Antworte mit „Rückgängig“ direkt auf meinen ursprünglichen Änderungsvorschlag.");
       if (!propose || !context?.undo || !history?.data) return stale;
@@ -499,20 +472,18 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       const preview = await renderProposal(undo.data);
       return { ...preview, text: "Zurück zum vorherigen Stand? " + preview.text };
     }
-    async function revise(patch: z.infer<typeof revisionPatch>, corrected = false) {
+    async function revise(patch: z.infer<typeof revisionPatch>) {
       if (sources.length !== 1 || !propose) return stale;
       const { data, error } = await client.rpc("wa_revise", {
         ...source, source_key: sources[0], patch,
       });
       if (error) throw new Error("Revision failed");
-      return data ? renderProposal(data, corrected) : reply("Ich konnte den Vorschlag nicht ändern. Bitte prüfe ihn noch einmal.");
+      return data ? renderProposal(data) : reply("Ich konnte den Vorschlag nicht ändern. Bitte prüfe ihn noch einmal.");
     }
     if (!msg.fragmentCount && conversational && propose && !msg.part && !msg.forwarded && !msg.run && !msg.afterFile &&
         !job.research_parent && context?.draftTitle && sources.length === 1 && history?.data?.source === sources[0]) {
       const quantity = draftQuantity(msg.text, context.draftTitle);
       if (quantity) return reply(quantity);
-      const due = legacyPlanner && draftDay(msg.text, job.received_at);
-      if (due) return revise({ due_date: due });
     }
     async function resumeTaskDraft() {
       if (sources.length !== 1 || msg.context || !propose) return;
@@ -524,21 +495,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       if (prior.error || prior.data?.source !== sources[0]) return;
       return readContext(config, job.binding, auth, prior.data)?.draftTitle;
     }
-    if (clock && (context?.draftTitle || clock.resume)) {
-      if (sources.length > 1) return reply("Ich habe mehrere Vorschläge offen. Antworte direkt auf den, den du ändern möchtest.");
-      if (!sources.length) return stale;
-      let draft = context?.draftTitle;
-      if (clock.resume && !msg.context && history?.data?.source !== sources[0]) {
-        draft = await resumeTaskDraft();
-      } else if (history?.data?.source !== sources[0]) return stale;
-      if (!draft) return stale;
-      const time = resolveDraftClock(clock,draft);
-      if (!time) return reply("Welche Uhrzeit meinst du genau? Schreib sie mir bitte im 24-Stunden-Format.");
-      const title = retimeTitle(draft, time);
-      if (!title) return reply("Wie soll die Aufgabe mit der neuen Uhrzeit genau heißen?");
-      return revise(clock.due ? { title, due_date: clock.due } : { title }, true);
-    }
-    const taskDraft = !legacyPlanner && conversational && propose && !msg.fragmentCount &&
+    const taskDraft = conversational && propose && !msg.fragmentCount &&
       !msg.forwarded && !msg.run && !msg.afterFile && !msg.part && !job.research_parent && sources.length === 1
       ? context?.draftTitle && history?.data?.source === sources[0] ? "current" as const :
         !msg.context && !context?.draftTitle ? "earlier" as const : undefined
@@ -952,7 +909,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       actor: auth.actor, taskAccess, pendingCount: sources.length, text: msg.text, received: job.received_at,
       context: context?.familyFocus || context?.planFocus || context?.exchange || context?.draftTitle ? undefined : context, quoted: !!msg.context, part: taskPart, scopes: auth.scopes,
     }, {
-      plan: async input => standalone ? [quick.intent] : planTurn(auth.actor, input, quick?.kind === "planCreate"),
+      plan: input => planTurn(auth.actor, input),
       resolveAssignee,
       resolveTaskAssignees,
       async filterTasks(ids, scope) {
@@ -1030,7 +987,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       }
     }
     const memory = enabled && !unlinkedFileQuestion && memoryCommand(msg.text);
-    const semanticStyle = conversational && semanticTurnsEnabled() && memory &&
+    const semanticStyle = conversational && memory &&
       (memory.kind === "length" || memory.kind === "tone" || memory.kind === "style");
     if (memory && !semanticStyle) {
       if (memory.kind === "familyRequest" && (!conversational || !profilesAllowed(job.binding, msg.to) ||
@@ -1091,24 +1048,11 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       const known = await memoryStore(client, config, job, auth).about(name, msg.to);
       if (known) return known;
     }
-    const social = enabled && (!conversational || !semanticTurnsEnabled()) &&
+    const social = enabled && !conversational &&
       !msg.context && !job.research_parent && socialTurn(msg.text);
     if (social) {
       const prefs=await memoryStore(client,config,job,auth).preferences();
-      if (!conversational || !auth.scopes.includes("tasks.read") || msg.part || msg.forwarded || msg.afterFile || msg.run)
-        return reply(socialReply(social,prefs));
-      const history=await client.rpc("wa_agent_context",lease);
-      const prior=!history.error && history.data ? readContext(config,job.binding,auth,history.data) : undefined;
-      const exchange: import("@/lib/agent/contracts").Exchange | undefined = prior?.exchange ?? prior?.interrupted;
-      const age = exchange?.received ? Date.parse(job.received_at) - Date.parse(exchange.received) : Infinity;
-      const depth=socialDepth(social,prior?.social);
-      // Only a reserved follow-up can check live proposal state. Avoid a second question after a draft.
-      const offer = social === "overwhelmed" && depth === 1 && !unlinkedFileQuestion &&
-        !history.error && !prior?.draftTitle && !prior?.undo && !prior?.pending;
-      const firstStepDay = offer ? berlinDay(new Date(job.received_at)) : undefined;
-      const answer = offer ? "Soll ich dir eine Sache von der Liste für heute raussuchen?" : socialReply(social,prefs,depth);
-      return {...reply(answer),
-        refs:{...(age >= 0 && age < 30*60_000 && exchange && !exchange.holiday ? {exchange} : {}),social:{turn:social,depth,firstStepDay},visible:[],more:false,filter:{from:null,through:null,match:null}}};
+      return reply(socialReply(social, prefs));
     }
     const local = enabled && !conversational && directReply(msg.text);
     if (local) return reply(local);
