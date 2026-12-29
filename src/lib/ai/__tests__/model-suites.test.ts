@@ -2,7 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { affected, manual, shared, suiteKey, suites } from "../evals/model-suites";
+import { affected, manual, modelInputs, shared, suiteKey, suites } from "../evals/model-suites";
 
 const listed = new Set([...Object.values(suites).flatMap((suite) => suite.files), ...manual, ...shared]);
 // These only check for a key, record usage or compute retrieval vectors.
@@ -33,6 +33,18 @@ describe("live checks for model instructions", () => {
     expect(affected(["src/lib/agent/turn.ts"]).run).toEqual(expect.arrayContaining(["conversation", "retention"]));
     expect(affected(["src/lib/ai/models.ts"]).run).toEqual(Object.keys(suites));
     expect(affected(["src/lib/whatsapp/spoken.ts"])).toEqual({ run: [], manual: ["src/lib/whatsapp/spoken.ts"] });
+  });
+
+  it("follows a schema that is sent to the model but defined elsewhere", () => {
+    const schema = "src/lib/schemas/extraction.ts";
+    expect(affected([schema]).run).toEqual(expect.arrayContaining(["prompts", "app"]));
+    expect(affected(["src/lib/week/draft.ts"]).run).toContain("prompts");
+    expect(affected(["src/lib/agent/plan-search.ts"]).run).toContain("conversation");
+    expect(affected(["src/lib/agent/personal-details.ts"]).run).toContain("recall");
+    expect(affected(["src/lib/ai/dialogue.ts"]).manual).toContain("src/app/api/realtime/live/session/route.ts");
+    const read = (path: string) => readFileSync(path, "utf8");
+    expect(suiteKey("prompts", (path) => read(path) + (path === schema ? "\n" : ""))).not.toBe(suiteKey("prompts"));
+    expect(modelInputs(["src/lib/ai/extraction.ts"])).not.toContain("src/lib/analytics/api-usage.ts");
   });
 
   it("only reuses a result for identical instructions and cases", () => {

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path/posix";
 
 // Which live check covers which model instructions. A unit test fails when a
 // file calls a model without being listed here, so new prompts cannot slip by.
@@ -103,6 +104,7 @@ export const manual = [
   "src/lib/realtime/use-realtime-transcription.ts",
   "src/lib/whatsapp/spoken.ts",
   "src/lib/whatsapp/voice.ts",
+  "src/lib/agent/browser.ts",
   "src/lib/agent/research.ts",
   "src/lib/agent/research-plan.ts",
   "src/lib/ai/web-search.ts",
@@ -111,21 +113,43 @@ export const manual = [
 // A different model answers the same instructions differently.
 export const shared = ["src/lib/ai/models.ts", "src/lib/ai/chat-client.ts"];
 
+type Read = (path: string) => string;
+const fromDisk: Read = (path) => readFileSync(path, "utf8");
+const imports = /import\s+(?!type\b)\{([^}]*)\}\s*from\s*"((?:@\/|\.)[^"]+)"/gu;
+
+// Field names, descriptions and allowed values reach the model as well. They
+// are often defined in another file, so follow the imports to those files.
+export function modelInputs(files: readonly string[], read = fromDisk) {
+  const found = new Set(files);
+  for (const file of found) {
+    for (const [, names, from] of read(file).matchAll(imports)) {
+      const path = from.startsWith("@/") ? "src/" + from.slice(2) : join(dirname(file), from);
+      const target = [path + ".ts", path + ".tsx", path + "/index.ts"].find((name) => existsSync(name));
+      if (!target || found.has(target)) continue;
+      const source = read(target);
+      const sent = names.split(",").map((name) => name.trim().split(/\s+as\s+/u)[0]).filter((name) => /^[\w$]+$/u.test(name))
+        .some((name) => new RegExp(`export const ${name.replace("$", "\\$")}\\b[^=]*=\\s*(?:z\\b|tool\\(|[\\[{"'\`])`, "u").test(source));
+      if (sent) found.add(target);
+    }
+  }
+  return [...found];
+}
+
 export function affected(changed: readonly string[]) {
   const names = Object.keys(suites);
   const hit = new Set(changed);
   return {
     run: shared.some((file) => hit.has(file))
       ? names
-      : names.filter((name) => [...suites[name].files, ...suites[name].tests].some((file) => hit.has(file))),
-    manual: manual.filter((file) => hit.has(file)),
+      : names.filter((name) => [...modelInputs(suites[name].files), ...suites[name].tests].some((file) => hit.has(file))),
+    manual: manual.filter((file) => modelInputs([file]).some((input) => hit.has(input))),
   };
 }
 
 // Identical instructions and cases do not need to be paid for twice.
-export function suiteKey(name: string, read = (path: string) => readFileSync(path, "utf8")) {
+export function suiteKey(name: string, read = fromDisk) {
   const { files, tests: cases, env } = suites[name];
   const hash = createHash("sha256").update(JSON.stringify(env));
-  for (const file of [...files, ...cases, ...shared]) hash.update("\0" + file + "\0" + read(file));
+  for (const file of new Set([...modelInputs(files, read), ...cases, ...shared])) hash.update("\0" + file + "\0" + read(file));
   return `${name}-${hash.digest("hex").slice(0, 32)}`;
 }
