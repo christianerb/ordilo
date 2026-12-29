@@ -90,6 +90,11 @@ export function cutsPeriod(quote: string, after: string) {
 
 const clockWord = /(?:^|[^\p{L}])(?:uhr|o[’']clock|noon|midnight|midday|mittags?|mitternacht|midi|minuit|mediodía|medianoche|mezzogiorno|mezzanotte|meio-dia|meia-noite|halb|half past|quarter (?:to|past))(?!\p{L})/iu;
 const introducedClock = /(?:^|\s)(?:um|gegen|at|around|vers|a las|alle|às)\s+(?:\d{1,2}|eins?|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|huit|ocho|otto|oito)(?![\p{L}\d])/iu;
+const timeLabel = /(?<!\p{L})(?:uhrzeit|zeit|beginn|start|time|heure|horaire|début|hora|horario|inicio|orario|ora|inizio|horário|início|tijd|aanvang)(?!\p{L})[\s:|*–-]*(?:(?:um|ab|von|at|from|de|dalle|das|van)\s+)?(?=\d)(.{1,30})/giu;
+// "Uhrzeit: 14:30" belongs to the event wherever it stands in the letter.
+export function labelledClock(text: string) {
+  return [...clockText(text).matchAll(timeLabel)].some(match => mentionsClock(match[1]));
+}
 export function mentionsClock(text: string) {
   const rest = clockText(text);
   return clockWord.test(rest) || introducedClock.test(rest) || [...rest.matchAll(timeToken)].length > 0;

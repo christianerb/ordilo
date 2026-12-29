@@ -4,7 +4,7 @@ import { chatClient } from "@/lib/ai/chat-client";
 import { comparableEvidence } from "@/lib/ai/document-evidence";
 import { CHAT_MODEL } from "@/lib/ai/models";
 import { withUsageScope } from "@/lib/analytics/api-usage";
-import { cutsPeriod, quotedClocks, quotedDays, mentionsClock } from "./document-dates";
+import { cutsPeriod, labelledClock, quotedClocks, quotedDays, mentionsClock } from "./document-dates";
 import { documentState, type DocumentState } from "./document-state";
 
 // The model reads what a letter means. The code only accepts what is printed
@@ -76,7 +76,7 @@ const range = String.raw`(?:bis(?: zum)?|to|until|till|[-–—])`;
 // "12.01.2027 / 19:30 Uhr" is one date, "12.01.2027 / 13.01.2027" is not.
 const otherDay = new RegExp(String.raw`^\s*(?:${choice}|${range})\s*(?:\p{L}+,?\s+){0,2}\d{1,2}(?:\.\s?(?:\d{1,2}\.|\p{L}{3})|\s\p{L}{3,}\s\d{4})|^\s*(?:${choice}|${range})\s*\p{L}{3,}\s\d{1,2},?\s\d{4}`, "iu");
 const dateSlash = /\d{1,2}\.\s?\d{1,2}\.\s?\d{2,4}\s*\/\s*$/u;
-const otherTime = new RegExp(String.raw`^\s*(?:uhr|h)?\s*(?:${choice}\s*(?:\p{L}+\s+)?\d|(?:bis|until|till)\s|(?:to|[-–—])\s*\d)`, "iu");
+const otherTime = new RegExp(String.raw`^\s*(?:uhr|h)?\s*(?:${choice}\s*(?:\p{L}+\s+)?\d|(?:bis|until|till)\s|(?:to|[-–—])\s*\d|[,;]?\s*(?:ende|end|ends|fin|fine|fim|einde)\s*:?\s*\d)`, "iu");
 const choiceBefore = new RegExp(String.raw`\d\.?\s*(?:uhr|h)?\s*${choice}\s+(?:\p{L}+\s+)?$|\d\s*\/\s*$`, "iu");
 
 export function checkReading(value: DocumentReading | undefined, lines: DocumentLine[], calendar: boolean): CheckedReading {
@@ -115,9 +115,14 @@ export function checkReading(value: DocumentReading | undefined, lines: Document
   const found = { kind: "date" as const, day: row.day, caution: flagged[0]?.text };
   if (!calendar) return { ...found, start: null, end: null, quote: row.dayQuote };
   if (row.clock === "none") {
-    // Never turn a printed time next to the date into an all-day event.
-    const needle = comparableEvidence(row.dayQuote);
-    const printed = lines.some(line => mentionsClock(line.text) && comparableEvidence(line.text).includes(needle));
+    // Never turn a printed time into an all-day event. Fields such as date,
+    // place and time stand on separate lines, so look around the date too.
+    const needle = comparableEvidence(row.dayQuote.replace(/\n/gu, " "));
+    const shown = lines.filter(line => line.text);
+    const printed = pages.some(labelledClock) || shown.some((line, i) => {
+      const around = shown.slice(Math.max(0, i - 1), i + 2).filter(({ page }) => page === line.page).map(({ text }) => text).join(" ");
+      return mentionsClock(around) && comparableEvidence(around).includes(needle);
+    });
     return printed || row.start || row.end || mentionsClock(row.dayQuote) ? { kind: "ask", missing: "time" }
       : { ...found, start: null, end: null, quote: row.dayQuote };
   }

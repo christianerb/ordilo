@@ -61,6 +61,26 @@ describe("an appointment needs a matching quote", () => {
 });
 
 describe("a wrong claim never becomes a proposal", () => {
+  it.each([
+    ["Datum: 10.01.2027", "Uhrzeit: 14:30–16:30 Uhr"], ["Uhrzeit: 14.30 Uhr", "Datum: 10.01.2027"],
+    ["Datum: 10.01.2027", "Ort: Aula", "14:30 Uhr"], ["Schulfest am 10.01.2027", "um", "14 Uhr"],
+    ["Datum: 10.01.2027", "Ort: Aula", "Raum: 2", "Klasse: 3b", "Beginn: 14:30"],
+    ["Date: 10.01.2027", "Place: hall", "Room: 2", "Class: 3b", "Time: 2 pm"],
+    ["Datum:", "10.01.2027", "Uhrzeit:", "14:30"],
+  ])("does not drop a time printed on its own line: %s, %s", (...text) => {
+    expect(checkReading(valid(entry("2027-01-10", "10.01.2027")), lines(...text), true)).toEqual({ kind: "ask", missing: "time" });
+  });
+  it("keeps an all-day event despite office hours elsewhere", () => {
+    expect(checkReading(valid(entry("2027-01-10", "10.01.2027")),
+      lines("Schulfest am 10.01.2027", "Wir freuen uns auf Sie.", "Bitte Kuchen mitbringen.", "Das Sekretariat hilft gern.", "Bürozeiten: 8:00 bis 12:00 Uhr"), true))
+      .toMatchObject({ kind: "date", start: null });
+  });
+  it("asks when the quote leaves out an end printed on the next line", () => {
+    const source = lines("Datum: 10.01.2027", "Beginn: 14:30 Uhr", "Ende: 16:30 Uhr");
+    expect(checkReading(valid(entry("2027-01-10", "10.01.2027", "14:30", "14:30 Uhr")), source, true)).toEqual({ kind: "ask", missing: "time" });
+    expect(checkReading(valid(entry("2027-01-10", "10.01.2027", "14:30", "14:30 Uhr Ende: 16:30 Uhr", "16:30")), source, true))
+      .toMatchObject({ kind: "date", start: "14:30", end: "16:30" });
+  });
   it.each<[string, DocumentReading]>([
     ["invented quote", valid(entry("2027-01-13", "am 13.01.2027", "19:30", "um 19:30 Uhr"))],
     ["day differs from its quote", valid(entry("2027-01-13", "am 12.01.2027", "19:30", "um 19:30 Uhr"))],
