@@ -24,6 +24,8 @@ it.each(["übernehmen", "ablehnen"])("allows only the addressed account to %s, t
   const id = state.requests![0].id;
   expect(JSON.stringify(publicProfile(state))).not.toContain("Abholung");
   expect(send(1, "Familienanfragen", state).text).toContain("Abholung am Freitag?");
+  expect(send(1, "Familienanfragen", state).text).toContain("Von Kim · Sonntag, 1.3. · offen");
+  expect(send(0, "Familienanfragen", state, new Date("2026-03-04T10:00:00Z")).text).toContain("An Alex Müller · Sonntag, 1.3. · offen");
   expect(send(2, "Familienanfragen", state).text).not.toContain("Abholung am Freitag?");
   expect(send(0, ask, state).next).toBeUndefined();
   const decision = "Anfrage " + id + " " + op;

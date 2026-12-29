@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { hideArms, reviewPage, score, type Key, type Vote } from "@/lib/ai/evals/dialogue-blind";
+import { ballotFiles, hideArms, reviewPage, score, type Key, type Vote } from "@/lib/ai/evals/dialogue-blind";
 
 const sample = {
   language: "vi",
@@ -127,4 +127,11 @@ it("keeps a single perfect result inconclusive", () => {
   const report=score(key,ballots);
   expect(report.byLanguage[0].preferred.wilson95.low).toBeLessThan(0.21);
   expect(report.overall.meetsReviewCriteria).toBe(false);
+});
+
+it("scores renamed downloads and names every ballot file it cannot use", () => {
+  const files = ["votes-ann.json", "votes-ann (1).json", "votes-bob(2).json"];
+  expect(ballotFiles(["key.json", "metrics.json", "review.html", ...files, "report-1.json"])).toEqual(files);
+  for (const name of ["votes-ann copy.json", "votes.json", "Votes-ann.json", "votes-ann.json.txt"])
+    expect(() => ballotFiles(["votes-bob.json", name])).toThrow("Unexpected ballot file name: " + name);
 });

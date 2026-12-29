@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { day, received } from "@/lib/ai/evals/agent-dialog";
-import { calendarReadEnabled, calendarWriteFeatureEnabled, conversationalPilot, learningFeatureEnabled, webSearchEnabled, whatsappPilot } from "../capabilities";
+import { calendarReadEnabled, calendarWriteFeatureEnabled, cardTranslationEnabled, conversationalPilot, learningFeatureEnabled, messageFragmentsEnabled, semanticTurnsEnabled, webSearchEnabled, whatsappPilot } from "../capabilities";
 import { turnResult } from "../contracts";
 import { PlanningError, runAgentTurn } from "../run";
 
@@ -27,6 +27,19 @@ it("enables all WhatsApp agent features by default and respects kill-switches an
   vi.stubEnv("ORDILO_AGENT_CALENDAR_BINDING", "0");
   expect(calendarReadEnabled(day[0].id)).toBe(false);
   expect(calendarWriteFeatureEnabled(day[0].id)).toBe(false);
+});
+
+it.each([
+  ["ORDILO_SEMANTIC_TURNS", semanticTurnsEnabled],
+  ["ORDILO_TRANSLATE_CARDS", cardTranslationEnabled],
+  ["ORDILO_WHATSAPP_FRAGMENTS", messageFragmentsEnabled],
+] as const)("only turns off %s with 0", (name, enabled) => {
+  vi.stubEnv(name, undefined);
+  expect(enabled()).toBe(true);
+  vi.stubEnv(name, "");
+  expect(enabled()).toBe(true);
+  vi.stubEnv(name, "0");
+  expect(enabled()).toBe(false);
 });
 
 it.each(["confirm", "execute", "tasks.dismiss", "tasks.reopen"])("refuses model operation %s", async action => {

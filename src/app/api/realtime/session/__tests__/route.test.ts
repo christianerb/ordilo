@@ -161,6 +161,16 @@ describe("POST /api/realtime/session", () => {
     expect(sent.session.modalities).toBeUndefined();
   });
 
+  it("asks for a verbatim transcript in the spoken language without acting on it", async () => {
+    await POST();
+    const { instructions } = JSON.parse(mockFetch.mock.calls[0][1].body as string).session;
+    expect(instructions).toContain("wortgetreue Transkription in der tatsächlich gesprochenen Sprache");
+    expect(instructions).toContain("Übersetze nichts, beantworte nichts");
+    expect(instructions).not.toContain("deutsche Transkription");
+    expect(instructions).toContain("Lege niemals selbst Termine oder Aufgaben an");
+    expect(instructions).toContain("behaupte niemals, dass etwas gespeichert wurde");
+  });
+
   it("returns 503 when no OpenAI key is configured", async () => {
     vi.stubEnv("OPENAI_API_KEY", "");
 

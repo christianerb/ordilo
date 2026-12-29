@@ -161,6 +161,13 @@ export function isWithinQuietHours(now: Date, timezone: string, quietStart: stri
   return current >= start || current < end;
 }
 
+// Evaluate local time afresh across DST transitions. Recheck at least once
+// per hour in case the recipient changes their preferences in the meantime.
+export function nextAttempt(now: Date, current: string, end: string) {
+  const delay = Math.min(60, (toMinutes(end) - toMinutes(current) + 1440) % 1440 || 1);
+  return new Date(Math.floor(now.getTime() / 60000) * 60000 + delay * 60000).toISOString();
+}
+
 export function isSessionWindowOpen(lastInboundAt: string | null | undefined, now: Date): boolean {
   if (!lastInboundAt) return false;
   const ts = Date.parse(lastInboundAt);

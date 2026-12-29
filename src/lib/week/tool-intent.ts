@@ -10,7 +10,7 @@ import { shopping } from "./shopping";
 import { shoppingAnswer } from "./shopping-questions";
 import { claimIntent, plain, type Intent } from "./groceries";
 
-export function toolIntent(p: Planner, c: Context, tool: WeekTool, current: string): Intent {
+export function toolIntent(p: Planner, c: Context, tool: WeekTool, current: string, previousProduct?: string): Intent {
   if (tool.kind === "mealPlan") {
     const { action, slot, onlyStock, diet, minutes, exclude } = tool.input;
     if (action === "suggest") {
@@ -45,8 +45,10 @@ export function toolIntent(p: Planner, c: Context, tool: WeekTool, current: stri
   if (action === "mine" || action === "free" || action === "all")
     return shoppingAnswer(p, c, { kind: action }) ?? { view: "shopping" };
   const names = items.map(i => i.name);
+  const byReference = (action === "owner" || action === "pantry") &&
+    names.length === 1 && !!previousProduct && names[0] === previousProduct;
   if (!items.length || !shoppingList.safeParse(names).success ||
-      new Set(names.map(product)).size !== items.length || !groundedProducts(current, names))
+      new Set(names.map(product)).size !== items.length || (!byReference && !groundedProducts(current, names)))
     throw new WeekError("Welche Produkte meinst du genau? Ich habe die Liste so gelassen.");
   if (action === "owner" || action === "pantry") {
     if (names.length !== 1) throw new WeekError("Welches einzelne Produkt meinst du?");

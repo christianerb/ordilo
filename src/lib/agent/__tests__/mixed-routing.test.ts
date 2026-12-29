@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { correctRoute, householdCases, contrasts, measureRoutes } from "@/lib/ai/evals/mixed-routing";
-import { probes } from "@/lib/ai/evals/agent-routing";
+import { probes, received } from "@/lib/ai/evals/agent-routing";
 import { readBaseline } from "@/lib/ai/evals/family-baseline";
 import { fingerprint } from "@/lib/ai/evals/benchmark";
 import type { converse } from "../assistant";
@@ -31,6 +31,27 @@ it("rejects a wrong action or unsupported arguments even for an otherwise valid 
   expect(correctRoute({ ...test, expected: "groceries.add", text: "Hafermilch fehlt." }, {
     household: { kind: "groceries", input: { action: "add", items: [{ name: "Milch", unit: "Stück", amount: 1 }] } },
   })).toBe(false);
+});
+
+it("requires a writable task handoff and the requested reminder", () => {
+  const cases = (id: string) => contrasts.find(row => row.id === id)!;
+  const access = (propose: boolean) => ({ taskAccess: { language: "de", propose } });
+  expect(correctRoute(cases("food-task"), access(true))).toBe(true);
+  expect(correctRoute(cases("food-task"), access(false))).toBe(false);
+  expect(correctRoute(cases("food-reminder"), access(true))).toBe(false);
+
+  const reminders = [...householdCases, ...contrasts].filter(row => row.expected === "reminder");
+  expect(reminders.map(row => row.id)).toEqual(["food-reminder", "change-to-reminder"]);
+  const texts = ["Buy coffee", "Telefonat"];
+  for (const [i, test] of reminders.entries()) {
+    const offer = (minutes: number, text: string) => ({ reminderOffer: {
+      text, at: new Date(Date.parse(received) + minutes * 60_000).toISOString(),
+    } });
+    const minutes = [10, 15][i];
+    expect(correctRoute(test, offer(minutes, texts[i]))).toBe(true);
+    expect(correctRoute(test, offer(minutes + 1, texts[i]))).toBe(false);
+    expect(correctRoute(test, offer(minutes, texts[1 - i]))).toBe(false);
+  }
 });
 
 it("stops a broken provider run without disclosing response content", async () => {

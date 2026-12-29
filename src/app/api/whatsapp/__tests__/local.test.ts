@@ -89,11 +89,10 @@ vi.mock("@/lib/analytics/api-usage", () => ({
     if (measuring) {
       if (String(_url) !== "https://api.openai.com/v1/responses" || ![CHAT_MODEL, GENERAL_MODEL].includes(request.model))
         throw Error("Unexpected model request");
-      return measureFamilyCall(() => modelFetch(_url, { ...init, redirect: "error" }), decisions,
-        request.text?.format?.name === "conversation_turn");
+      return measureFamilyCall(() => modelFetch(_url, { ...init, redirect: "error" }), decisions, request);
     }
     if (request.text?.format?.name === "message_sequence") {
-      const result = {take:1,meaning:"pause",reply:"Vale, espero."};
+      const result = {take:1,meaning:"pause",reply:"Vale, espero.",once:false};
       return Response.json({object:"response",status:"completed",output:[{type:"message",
         content:[{type:"output_text",text:JSON.stringify(result)}]}]});
     }

@@ -41,6 +41,12 @@ export function previousExchange(previous: Exchange | undefined, revision: strin
   return { question: previous.question, answer: previous.replyToEarlier === undefined ? previous.answer : "" };
 }
 
+// A reply from private data is stored blank and without any earlier answers.
+// A blank after a reaction still carries the answer it refers to.
+export function withheldAnswer(history: Exchange) {
+  return !history.answer && history.replyToEarlier === undefined && !history.earlier?.some(turn => turn.answer);
+}
+
 type Dialogue = NonNullable<Exchange["earlier"]>;
 
 function eligibleTurns(previous: Exchange | undefined, revision: string | null, received: string): Dialogue {
@@ -70,6 +76,39 @@ export function recentTurns(previous: Exchange | undefined, revision: string | n
   return userTurns(eligibleTurns(previous, revision, received));
 }
 
+// Only retain an exact calendar filter while its source is still among
+// the masked user turns. A follow-up cannot extend that original lifetime.
+function hasTerm(turns: Dialogue, term: string) {
+  const normalize = (value: string) => value.normalize("NFC").toLocaleLowerCase("de");
+  return turns.some(turn => normalize(turn.text).includes(normalize(term)));
+}
+
+export function lookupTrace() {
+  let last: Exchange["lookup"];
+  let calendarTerm: string | undefined;
+  let calendarRead = false;
+  let documentRead = false;
+  return {
+    calendar(term?: string) {
+      last = "calendar";
+      calendarRead = true;
+      if (term) calendarTerm = term;
+    },
+    document(source: "latestDocument" | "searchDocuments") {
+      last = source;
+      documentRead = true;
+    },
+    get calendarRead() { return calendarRead; },
+    get documentRead() { return documentRead; },
+    attach(exchange: Exchange) {
+      if (last) exchange.lookup = last;
+      if (calendarTerm && exchange.received && hasTerm(
+        [...exchange.earlier ?? [], { text: exchange.question, at: exchange.received }], calendarTerm,
+      )) exchange.calendarTerm = calendarTerm;
+    },
+  };
+}
+
 export function conversationWindow(history: Exchange | undefined, revision: string | null, received: string) {
   const turns = eligibleTurns(history, revision, received);
   const recent = userTurns(turns);
@@ -77,7 +116,10 @@ export function conversationWindow(history: Exchange | undefined, revision: stri
   const previous = latest ? previousExchange(history, revision) : undefined;
   const earlier = previous ? recent.slice(0, -1) : recent;
   const language = latest && (previous || recent.length) ? history?.language : undefined;
-  const window = { recent, previous, earlier: earlier.length ? earlier : undefined, ...(language && { language }) };
+  const previousLookup = previous && history?.received ? history.lookup : undefined;
+  const previousTerm = previousLookup && history?.calendarTerm && hasTerm(recent, history.calendarTerm)
+    ? history.calendarTerm : undefined;
+  const window = { recent, previous, previousLookup, previousTerm, earlier: earlier.length ? earlier : undefined, ...(language && { language }) };
   if (!previous || !history?.received || history.holiday || history.calendarDay || history.webLookup) return { ...window, dialogue: undefined };
 
   // Match a legacy answer by identity before projecting the turns. Timestamps

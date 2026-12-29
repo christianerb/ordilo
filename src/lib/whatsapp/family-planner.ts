@@ -5,13 +5,14 @@ import { suggestedEdit } from "@/lib/week/actions";
 import { describeEdit } from "@/lib/week/edit-preview";
 import { toolIntent } from "@/lib/week/tool-intent";
 import { shoppingQuestion } from "@/lib/week/shopping-questions";
+import { shoppingCommand } from "@/lib/agent/shopping";
 import { linkedText } from "./week-presentation";
 import "server-only";
 import { z } from "zod";
 import { reminders } from "@/lib/week/tips";
 import { fingerprint, managePass } from "@/lib/week/links";
 import { berlinDay } from "@/lib/berlin-date";
-import { calendarReadEnabled, conversationalPilot } from "@/lib/agent/capabilities";
+import { calendarReadEnabled, conversationalPilot, semanticTurnsEnabled } from "@/lib/agent/capabilities";
 import { type Db, readWeek, saveWeek, Conflict } from "@/lib/week/store";
 import { WeekError, weekDays } from "@/lib/week/model";
 import { participants, schedule } from "@/lib/week/schedule";
@@ -70,6 +71,7 @@ export async function familyPlannerReply(
   msg: Inbound,
   voice = false,
   tool?: WeekTool | RideTool,
+  previousProduct?: string,
 ): Promise<Reply | undefined> {
   if (tool && (msg.command !== "text" || (msg.context && tool.kind !== "groceries"))) return stale;
   const button = msg.command === "button" && msg.button?.startsWith("fw:");
@@ -125,9 +127,11 @@ export async function familyPlannerReply(
         readContext(config,job.binding,auth,data)?.exchange) return;
     // Only the interpreter can distinguish an answer to a current ride
     // question from a new topic. Do not consume it as calendar navigation.
-    if (!tool && !button && !msg.context && !share && !importing && prior?.rideQuestion &&
+    // An exact list command never answers it and has to reach the week plan.
+    if (!shoppingCommand(clean(msg.text)) &&
+        !tool && !button && !msg.context && !share && !importing && prior?.rideQuestion &&
         prior.asOf === berlinDay(new Date(job.received_at)) && Date.parse(prior.rideQuestion.until) > Date.now() &&
-        process.env.ORDILO_SEMANTIC_TURNS !== "0") return;
+        semanticTurnsEnabled()) return;
     if (tool && msg.context && (prior?.view !== "shopping" || prior.asOf !== berlinDay(new Date(job.received_at))))
       return stale;
     if (correction && !prior?.draft) return;
@@ -289,7 +293,7 @@ export async function familyPlannerReply(
     const rideResult = ride ? await resolveRide(snapshot.plan,context,ride,
       confirmRide?.language ?? tool?.language,confirmRide) : undefined;
     if(rideResult)intent=rideResult;
-    else if (tool && tool.kind!=="ridePlan") intent = toolIntent(snapshot.plan, context, tool, msg.text);
+    else if (tool && tool.kind!=="ridePlan") intent = toolIntent(snapshot.plan, context, tool, msg.text, previousProduct);
     const scheduleVersion = calendar ? digest(config, "week-schedule", JSON.stringify(events)) : null;
     if (offer) {
       if (offer.schedule !== scheduleVersion) return stale;

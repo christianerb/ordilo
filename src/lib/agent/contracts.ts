@@ -1,27 +1,28 @@
 import { languageTag } from "./locale";
 import {episodeChange} from "./episodes";
 import { z } from "zod";
+import { clockTime } from "@/lib/schemas/clock";
 import { externalTaskWriteSchema, taskSummarySchema } from "@ordilo/action-contract";
 
-const wallClock = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/u);
 const weekday = z.number().int().min(0).max(6);
 export const scheduleSnapshot = z.strictObject({
-  morning_enabled:z.boolean(),morning_time:wallClock,weekly_enabled:z.boolean(),
-  weekly_day:weekday,weekly_time:wallClock,nudges_enabled:z.boolean(),timezone:z.string().min(1).max(64),
+  morning_enabled:z.boolean(),morning_time:clockTime,weekly_enabled:z.boolean(),
+  weekly_day:weekday,weekly_time:clockTime,nudges_enabled:z.boolean(),timezone:z.string().min(1).max(64),
 });
 export const pendingPreference = z.strictObject({
   language:languageTag.optional(),
   expires:z.iso.datetime(),
   action:z.discriminatedUnion("kind",[
     episodeChange,
-    z.strictObject({kind:z.literal("morning"),enabled:z.boolean(),time:wallClock,expected:scheduleSnapshot.nullable()}),
-    z.strictObject({kind:z.literal("weekly"),enabled:z.boolean(),time:wallClock,day:weekday,expected:scheduleSnapshot.nullable()}),
+    z.strictObject({kind:z.literal("morning"),enabled:z.boolean(),time:clockTime,expected:scheduleSnapshot.nullable()}),
+    z.strictObject({kind:z.literal("weekly"),enabled:z.boolean(),time:clockTime,day:weekday,expected:scheduleSnapshot.nullable()}),
     z.strictObject({kind:z.literal("nudges"),enabled:z.boolean(),expected:scheduleSnapshot.nullable()}),
   ])
 });
 
 // Server-derived ceiling for a second planner, never part of its output.
-export type TaskAccess = { language: string; propose: boolean };
+export const taskAccess = z.strictObject({ language: languageTag, propose: z.boolean() });
+export type TaskAccess = z.infer<typeof taskAccess>;
 
 export const calendarLocation = z.string().trim().min(1).max(200).regex(/^[^\p{Cc}\p{Cf}]+$/u);
 export const calendarTask = z.strictObject({
@@ -33,8 +34,8 @@ export const calendarEvent = z.strictObject({
   action: z.enum(["create", "move", "delete"]),
   title: z.string().trim().min(1).max(160).regex(/^[^\p{Cc}\p{Cf}]+$/u),
   day: z.iso.date(),
-  start: wallClock.nullable(),
-  end: wallClock.nullable(),
+  start: clockTime.nullable(),
+  end: clockTime.nullable(),
   newDay: z.iso.date().nullable(),
   repeat: z.enum(["none", "weekly", "biweekly", "monthly", "yearly"]).nullable(),
   location: calendarLocation.nullish()
@@ -66,7 +67,10 @@ const userTurn = z.strictObject({ text: z.string().max(1500), at: z.iso.datetime
 const dialogueTurn = userTurn.extend({ answer: z.string().max(replyLimit).optional() });
 
 export const exchange = z.strictObject({
-  language: z.string().regex(/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}$/u).optional(),
+  // Never retain private results. A search term must originate in masked user text.
+  lookup: z.enum(["latestDocument", "searchDocuments", "calendar"]).optional(),
+  language: languageTag.optional(),
+  calendarTerm: z.string().min(4).max(100).optional(),
   calendarDay: z.iso.date().optional(),
   webLookup: z.literal(true).optional(),
   earlierOnly: z.literal(true).optional(),
@@ -83,6 +87,7 @@ export type Exchange = z.infer<typeof exchange>;
 
 export const references = z.strictObject({
   selectedTaskIds: z.array(z.uuid()).max(8).optional(),
+  productTopic: z.literal(true).optional(),
   interrupted: exchange.pick({question:true,revision:true,language:true}).extend({
     earlier: z.array(userTurn).max(6).optional(),
     earlierOnly:z.literal(true), answer:z.literal(""), received:z.iso.datetime({offset:true}),

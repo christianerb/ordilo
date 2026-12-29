@@ -386,6 +386,43 @@ it.each(["Was haben wir zuletzt hochgeladen?", "Which file did we upload last?"]
   expect(latestDocument).toHaveBeenCalledWith(false);
 });
 
+it.each(["latestDocument", "searchDocuments", "calendar"] as const)(
+  "gives both model passes a fresh %s reference without its answer", async lookup => {
+    const base = {
+      actor: "actor", profile, reads, received, text: "Can you check this?",
+      latestDocument: async () => ({ document: null }),
+      searchDocuments: async () => ({ documents: [], totalMatches: 0 }),
+      calendar: async () => [],
+    };
+    vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+      if (lookup === "calendar")
+        await input.reads.busyDays.read({ from: "2027-01-03", through: "2027-01-09" }, signal);
+      else if (lookup === "latestDocument") await input.reads.latestDocument.read({ includeSummary: false }, signal);
+      else await input.reads.searchDocuments.read({ query: "sample" }, signal);
+      return { kind: "answer", text: "private result" };
+    });
+    const previous = (await converse(base))?.refs?.exchange;
+    expect(previous?.answer).toBe("");
+    for (const [change, expected] of [
+      [{}, lookup],
+      [{ calendar: undefined, latestDocument: undefined, searchDocuments: undefined }, undefined],
+      [{ profile: { ...profile, revision: crypto.randomUUID() } }, undefined],
+      [{ received: new Date(Date.parse(received) + 1800000).toISOString() }, undefined],
+      [{ isolated: true }, undefined],
+    ] as const) {
+      vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+        expect(input.conversation?.previousLookup).toBe(expected);
+        expect(!!input.conversation?.hasPrivateContext).toBe(!!expected);
+        expect(JSON.parse(input.message).previousLookup).toBe(expected);
+        expect(JSON.stringify(input)).not.toContain("private result");
+        return { kind: "answer", text: "Another topic." };
+      });
+      const next = await converse({ ...base, previous, text: "Et le premier ?", ...change });
+      expect(next?.refs?.exchange.lookup).toBeUndefined();
+    }
+  },
+);
+
 it("retains a single queried day only while fresh without carrying calendar results", async () => {
   const calendar = async () => [];
   const base = { actor:"actor",profile,reads,received,calendar,text:"Ist der Tag frei?" };
@@ -457,6 +494,28 @@ it("carries a calendar lookup date only for a unique match", async () => {
   }
 });
 
+it("retains a verified search term only while its original question remains in scope", async () => {
+  const request = { term: "Chorprobe", from: "2027-01-03", through: "2027-01-06" };
+  const matchingDays = vi.fn(async () => []);
+  const base = { actor: "actor", profile, reads, allowHousehold: true, calendar: async () => [], matchingDays,
+    searchDocuments: async () => ({ documents: [], totalMatches: 0 }) };
+  let previous;
+  for (const [seconds, text, expected] of [
+    [0, "Wann ist Chorprobe?", undefined], [1790, "Und nächste Woche?", "Chorprobe"], [1800, "Auch Freitag?", undefined],
+  ] as const) {
+    vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+      await input.reads.matchingDays.read(request, signal);
+      await input.reads.searchDocuments.read({ query: "Plan" }, signal);
+      return { kind: "answer", text: "Private details" };
+    });
+    const result = await converse({ ...base, previous, text,
+      received: new Date(Date.parse(received) + seconds * 1000).toISOString() });
+    expect(matchingDays).toHaveBeenLastCalledWith(request.term, request.from, request.through, expected);
+    previous = result?.refs?.exchange;
+    expect(previous?.lookup).toBe("searchDocuments");
+  }
+});
+
 it("keeps the day checked in detail after a broader calendar search", async () => {
   vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
     await input.reads.busyDays.read({ from: "2027-01-01", through: "2027-01-05" }, signal);
@@ -470,12 +529,12 @@ it("keeps the day checked in detail after a broader calendar search", async () =
 
 it("shares only a masked calendar preview for authorized corrections", async () => {
   const calendarDraft = { action: "create", title: "Bouldern test@example.org", day: "2027-04-12",
-    start: "11:30", end: "14:30", responsibleMemberId: "private-id", responsibleName: "Vertraulich" };
+    start: "11:30", end: "14:30", repeat: "weekly", responsibleMemberId: "private-id", responsibleName: "Vertraulich" };
   const input = { actor: "actor", profile, reads, received, text: "Nenn es einfach Geburtstagsbouldern", allowCalendarProposal: true, calendarDraft };
   const patch = { title: "Geburtstagsbouldern", start: null, end: null, day: null };
   vi.mocked(runLoop).mockImplementationOnce(async (_, turn) => {
     expect(turn.allowCalendarRevision).toBe(true);
-    expect(JSON.parse(turn.message).calendarDraft).toMatchObject({ day: "2027-04-12", end: "14:30" });
+    expect(JSON.parse(turn.message).calendarDraft).toMatchObject({ day: "2027-04-12", end: "14:30", repeat: "weekly", hasAssignee: true });
     expect(turn.message).not.toMatch(/private-id|Vertraulich|test@example/);
     return { kind: "calendarRevision", patch };
   });
@@ -531,6 +590,70 @@ it.each(["searchDocuments", "familyContext", "busyDays", "deadlines"])(
     await converse({ ...base, previous: result?.refs?.exchange, text: "¿Y qué ciudad era?" });
   },
 );
+
+it("tells the tool-free pass when the last answer was withheld as private", async () => {
+  const base = { actor: "actor", profile, reads, received,
+    searchDocuments: async () => ({ documents: [], totalMatches: 0 }) };
+  vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+    await input.reads.searchDocuments.read({ query: "Stromvertrag" }, signal);
+    return { kind: "answer", text: "Ihr seid bei den Stadtwerken." };
+  });
+  const lookup = await converse({ ...base, text: "Was steht in unserem Stromvertrag?" });
+  expect(JSON.stringify(lookup?.refs)).not.toContain("Stadtwerken");
+  vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+    expect(input.conversation?.hasPrivateContext).toBe(true);
+    expect(JSON.stringify(input.conversation)).not.toContain("Stadtwerken");
+    return { kind: "answer", text: "Das ist normal.", language: "de" };
+  });
+  const next = await converse({ ...base, text: "Und was kostet der?", previous: lookup?.refs?.exchange });
+  vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+    expect(input.conversation?.hasPrivateContext).toBe(false);
+    return { kind: "answer", text: "Schön!", reaction: true };
+  });
+  const reaction = await converse({ ...base, text: "Das freut mich", previous: next?.refs?.exchange });
+  expect(reaction?.refs?.exchange?.answer).toBe("");
+  vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+    expect(input.conversation?.hasPrivateContext).toBe(false);
+    return { kind: "answer", text: "Klar." };
+  });
+  await converse({ ...base, text: "Mach es kürzer", previous: reaction?.refs?.exchange });
+});
+
+it("marks a withheld answer from a source that is not traced", async () => {
+  vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+    expect(input.conversation?.previousLookup).toBeUndefined();
+    expect(input.conversation?.hasPrivateContext).toBe(true);
+    return { kind: "answer", text: "OK" };
+  });
+  await converse({ actor: "actor", profile, reads, received, text: "Und danach?",
+    previous: { question: "Welche Fristen haben wir?", answer: "", received, revision: profile.revision } });
+});
+
+it("names the kind of open proposal without its contents", async () => {
+  const calendarDraft = { action: "create", title: "Zahnarzt", day: "2027-04-12", start: "11:30", end: "12:00" };
+  for (const [draft, pendingTasks, pendingKind] of [
+    [undefined, 0, undefined], [undefined, 1, "task"], [calendarDraft, 0, "calendar"], [calendarDraft, 1, "both"],
+  ] as const) {
+    vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+      expect(input.conversation).toMatchObject({ pending: !!pendingKind });
+      expect(input.conversation?.pendingKind).toBe(pendingKind);
+      expect(JSON.stringify(input.conversation)).not.toContain("Zahnarzt");
+      return { kind: "answer", text: "Okay." };
+    });
+    await converse({ actor: "actor", profile, reads, received, text: "Doch später",
+      allowCalendarProposal: true, calendarDraft: draft, pendingTasks });
+  }
+});
+
+it("keeps nothing from a one-off lookup", async () => {
+  const onTurn = vi.fn();
+  const base = { actor: "actor", profile, reads, received, text: "Was steht an? Merk dir das nicht.", onTurn };
+  vi.mocked(runLoop).mockResolvedValueOnce({ kind: "answer", text: "Nichts.", retention: "once" });
+  expect(await converse(base)).toMatchObject({ refs: undefined, personalLookup: true });
+  vi.mocked(runLoop).mockResolvedValueOnce({ kind: "tasks", access: { language: "de", propose: false }, once: true });
+  await converse(base);
+  expect(onTurn.mock.calls).toEqual([[{ once: false }], [{ once: true }]]);
+});
 
 it("can revise the ending of a long creative response after a social aside without losing the language", async()=>{
   const text="أعد كتابة المشهد. "+"النص ".repeat(141)+"Keep the original ending.";

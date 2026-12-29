@@ -70,7 +70,7 @@ vi.mock("@/lib/analytics/api-usage", () => ({
             content: [
               {
                 type: "output_text",
-                text: JSON.stringify({ take: 1, meaning: "continuation", reply: null }),
+                text: JSON.stringify({ take: 1, meaning: "continuation", reply: null, once: false }),
               },
             ],
           },
