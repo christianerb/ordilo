@@ -223,6 +223,8 @@ it.each([
   ["rejected", 401, { error: { code: 190, error_subcode: 463, message: number } }, { code: 190, subcode: 463 }],
   ["rejected", 429, { error: { code: number, error_subcode: Number(number) } }, {}],
   ["rejected", 503, null, {}],
+  ["rejected", 408, null, {}],
+  ["rejected", 400, { error: { code: 131047 } }, { code: 131047 }],
   ["invalid_response", 200, { messages: [] }, {}],
   ["timeout", null, null, {}],
   ["network", null, null, {}],
@@ -245,7 +247,8 @@ it.each([
     });
     await drainWhatsApp({ rpc } as never);
     const sent = reason === "accepted";
-    expect(rpc.mock.calls[1][1].outcome).toBe(sent ? "sent" : "retry");
+    const retry = status === 401 || status === 429;
+    expect(rpc.mock.calls[1][1].outcome).toBe(sent ? "sent" : retry ? "retry" : "dead");
     expect(JSON.stringify(log.mock.calls)).not.toContain(number);
     expect(JSON.stringify(log.mock.calls)).not.toContain(secret);
     expect(log.mock.calls).toEqual(sent ? [] : [["whatsapp.delivery_failed", { reason, status, attempt: 2, ...codes }]]);
@@ -538,4 +541,24 @@ it.each([
   await drainWhatsApp({ rpc } as never);
   expect(rpc.mock.calls.find(([name]) => name === "wa_finish")?.[1].outcome).toBe(outcome);
   expect(send).not.toHaveBeenCalled();
+});
+
+it.each(["accepted", "uncertain"])("retries only the %s delivery checkpoint after a database outage", async mode => {
+  const config = whatsappConfig()!;
+  const send = vi.fn();
+  if (mode === "accepted") send.mockResolvedValue(Response.json({ messages: [{ id: "sent" }] }));
+  else send.mockRejectedValue(new DOMException("timeout", "TimeoutError"));
+  vi.stubGlobal("fetch", send);
+  rpc.mockResolvedValueOnce({ data: {
+    id: 1, subject: digest(config, "sender", number), binding: null, event_key: "e", lease: id,
+    received_at: new Date().toISOString(), phase: "outbox", attempts: 1,
+    payload: seal(config, "outbox:e", { to: number, text: "Test", private: false }),
+  } }).mockResolvedValueOnce({ error: { message: "offline" } })
+    .mockResolvedValueOnce({ data: true }).mockResolvedValueOnce({ data: null });
+  await drainWhatsApp({ rpc } as never);
+  expect(send).toHaveBeenCalledOnce();
+  const checkpoints = rpc.mock.calls.filter(([name]) => name === "wa_finish");
+  expect(checkpoints).toHaveLength(2);
+  expect(checkpoints[0]).toEqual(checkpoints[1]);
+  expect(checkpoints[0][1]).toMatchObject({ claim: id, outcome: mode === "accepted" ? "sent" : "dead" });
 });
