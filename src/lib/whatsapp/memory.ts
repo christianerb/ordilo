@@ -27,6 +27,7 @@ import {
   compactMemory,
   editMemory,
   hasSharedMemoryData,
+  learningChoices,
   memorySchema,
   mergeMemory,
   personalMemorySchema,
@@ -126,6 +127,15 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       }
     }
     return null;
+  }
+  function choicesToKeep(row: { sealed: string | null }): Memory {
+    const empty = { version: 1 as const, notes: [] };
+    try {
+      const personal = decodePersonalBlob(config, key, row.sealed);
+      return (personal && learningChoices(personal)) ?? empty;
+    } catch {
+      return empty;
+    }
   }
   async function load() {
     const { data, error } = await client.rpc("wa_memory_read", lease);
@@ -273,7 +283,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     if (command.kind === "shopping" && row.family_revision === undefined)
       return { private: true, text: "Die gemeinsame Einkaufsliste ist noch nicht verfügbar." };
     // Never persist the filtered read view when editing unrelated preferences.
-    const memory = command.kind === "clear" ? { version: 1 as const, notes: [] }
+    const memory: Memory = command.kind === "clear" ? choicesToKeep(row)
       : command.kind === "show" ? decode(row) : decodeMergedMemory(config, key, auth.family, row);
     if (offer && (family?.revision!==offer.graph || revision!==offer.memory))
       return {private:true,text:"Deine Angaben haben sich geändert. Mit „Gedächtnis einrichten“ kannst du neu wählen."};

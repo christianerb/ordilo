@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { languages, wishes } from "@/lib/ai/evals/family-note-cases";
-import { matchingNotes, prepareFamilyNote, type FamilyNoteQuery } from "../family-notes";
+import { familyNoteQuery, matchingNotes, prepareFamilyNote, type FamilyNoteQuery } from "../family-notes";
 import { editMemory, markedNote, memoryCommand, type Memory } from "../memory";
 
 const query = (patch: Partial<FamilyNoteQuery>): FamilyNoteQuery =>
@@ -42,9 +42,18 @@ describe("what a wish may change", () => {
   ])("refuses %s", (_, current, text) => {
     expect(prepareFamilyNote(query({ text }), current, memory)).toEqual({ error: "unsafe" });
   });
-  it.each(["unclear", "sensitive"] as const)("refuses an %s wish", (permission) => {
-    for (const action of ["clear", "stopLearning", "remove"] as const)
-      expect(prepareFamilyNote(query({ action, permission, keywords: ["Oma"] }), "Oma", memory)).toEqual({ error: "unsafe" });
+  it("refuses an unclear wish, but never the removal of a secret", () => {
+    const secret = { ...memory, notes: ["Schlüssel unter der Matte"] };
+    for (const action of ["clear", "stopLearning", "remove"] as const) {
+      const wish = { action, keywords: ["Schlüssel"] };
+      expect(prepareFamilyNote(query({ ...wish, permission: "unclear" }), "Schlüssel", secret)).toEqual({ error: "unsafe" });
+      expect(prepareFamilyNote(query({ ...wish, permission: "sensitive" }), "Schlüssel", secret)).toHaveProperty("change.action", action);
+    }
+    expect(prepareFamilyNote(query({ text: "Oma mag Tee", permission: "sensitive" }), "Oma mag Tee", memory)).toEqual({ error: "unsafe" });
+  });
+  it("explains a note that is too long instead of failing the turn", () => {
+    const text = "Oma mag Tee ".repeat(20).trim();
+    expect(prepareFamilyNote(familyNoteQuery.parse(query({ text })), text, memory)).toEqual({ error: "unsafe" });
   });
   it("finds one note across case endings and never guesses between two", () => {
     expect(matchingNotes(memory.notes, "Das mit Oma und den Nüssen", ["Oma", "Nüssen"])).toEqual(["Oma mag keine Nüsse"]);
@@ -62,7 +71,7 @@ describe("what a wish may change", () => {
     const current = "Change grandma: Oma mag keine Nüsse → Oma mag keine Mandeln";
     expect(prepareFamilyNote(query({ action: "replace", text: "Oma mag keine Mandeln", keywords: ["Nüsse"] }), current, memory))
       .toEqual({ change: { action: "replace", text: "Oma mag keine Mandeln" }, prior: "Oma mag keine Nüsse" });
-    expect(prepareFamilyNote(query({ text: "oma mag keine nüsse" }), "Remember oma mag keine nüsse", memory)).toEqual({ error: "duplicate" });
+    expect(prepareFamilyNote(query({ text: "oma mag keine nüsse." }), "Remember oma mag keine nüsse.", memory)).toEqual({ error: "duplicate" });
     const full = { ...memory, notes: Array.from({ length: 200 }, (_, i) => "Notiz Nummer " + i) };
     expect(prepareFamilyNote(query({ text: "Oma mag Tee" }), "Remember Oma mag Tee", full)).toEqual({ error: "full" });
   });

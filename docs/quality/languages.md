@@ -26,6 +26,8 @@ Deshalb kommt das Familiengedächtnis mit dem Antwortstil zuerst: acht der zwöl
 2. Der Code prüft den Wortlaut, sucht die passende Notiz und lehnt Zugangsdaten und Nummern ab. Passt mehr als eine Notiz, fragt er nach.
 3. Die Vorschau zeigt den genauen Text. Erst ein Tipp speichert oder löscht. Nur der Antwortstil ändert sich sofort.
 
+Wer das automatische Lernen ausgeschaltet hat, behält diese Wahl auch nach „Vergiss alles“.
+
 „Merk dir: …“ mit Doppelpunkt und „Vergiss“ mit dem genauen Text einer Notiz gehen weiter ohne Modell. Ohne Doppelpunkt entscheidet das Modell, was gemeint ist. Das zählt zum KI-Limit und braucht einen Tipp.
 
 Noch nicht dabei: Sprachnachrichten, zitierte und weitergeleitete Nachrichten. Einzelne Angaben zu Personen, die Ordilo selbst gelernt hat, löscht man weiter in der App oder mit dem deutschen Befehl.

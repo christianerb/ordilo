@@ -46,7 +46,7 @@ export async function familyNote(
   msg: Inbound,
   request: FamilyNoteQuery,
 ): Promise<Reply | null> {
-  if (!allowed(job, auth, msg) || !msg.messageId || msg.command !== "text" || msg.context) return stale;
+  if (!allowed(job, auth, msg) || !msg.messageId || msg.command !== "text" || msg.context || msg.fragmentCount) return stale;
   const store = memoryStore(client, config, job, auth);
   if (request.action === "show") {
     const { labels: l, locale } = await noteCopy(request.language, auth.actor);

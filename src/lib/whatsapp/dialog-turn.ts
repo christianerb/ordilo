@@ -68,7 +68,7 @@ export function dialogTurn(client: ReturnType<typeof createClient>, config: Conf
   // themselves, and the pass that tells a request from a story.
   const canEditNotes = conversational && semanticTurnsEnabled() && propose && msg.command === "text" &&
     !!msg.messageId && !options.transcribed && !options.unlinkedFileQuestion && !msg.context && !msg.forwarded &&
-    !msg.afterFile && !msg.part && !msg.run && !msg.fragmentCount && !job.research_parent;
+    !msg.afterFile && !msg.part && !msg.run && !job.research_parent;
   return {
     canEditNotes,
     client, config, job, auth, msg, ...options, reads, enabled, conversational, lease, propose, button,

@@ -141,8 +141,24 @@ describe("family notes in any wording", () => {
     expect(notes()).toHaveLength(2);
     understood({ action: "clear" });
     await decide(tap(await send("Forget everything about us")));
+    // Forgetting everything keeps the opt-out and nothing else.
+    expect(open(config, memoryKey(job.binding, auth), row.sealed!)).toEqual({ version: 1, learningOff: true });
+    expect(row.family_sealed).toBeNull();
+    expect(sent?.text).toContain("Alles Gemerkte ist gelöscht.");
+    store({ notes: ["Oma mag keine Nüsse"] });
+    await send("Vergiss alles");
     expect(row).toMatchObject({ sealed: null, family_sealed: null });
-    expect(sent?.text).toBe("Alles Gemerkte ist gelöscht.");
+  });
+
+  it("withdraws the tool when a second message joins while the turn is being prepared", async () => {
+    converse.mockResolvedValue({ private: true, text: "ok" });
+    const first = message("From now on");
+    await dialog(client, config, job, auth, first, undefined, false, false, async () => {
+      Object.assign(first, { text: "From now on\nanswer shorter please", fragmentCount: 2 });
+      return undefined;
+    });
+    expect(converse).toHaveBeenCalled();
+    expect(converse.mock.calls[0][0].allowFamilyNotes).toBe(false);
   });
 
   it("changes the reply style at once and says so", async () => {

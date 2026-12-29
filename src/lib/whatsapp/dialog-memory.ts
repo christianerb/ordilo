@@ -46,7 +46,7 @@ export async function memoryRequest(turn: DialogTurn):
   const store = memoryStore(client,config,job,auth);
   // Without a colon the same words can mean the opposite. An exact note is
   // still removed right away, everything else is for the model to understand.
-  if (turn.canEditNotes && !markedNote(msg.text) && (memory.kind === "add" ||
+  if (turn.canEditNotes && !msg.fragmentCount && !markedNote(msg.text) && (memory.kind === "add" ||
       (memory.kind === "remove" && !await store.hasNote(memory.note)))) return;
   // A greedy shortcut may have captured additional words. Keep real compound names local.
   if (conversational && !msg.context && !msg.part && !job.research_parent && profilesAllowed(job.binding,msg.to)) {

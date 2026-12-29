@@ -5,7 +5,7 @@ import type { FamilyNoteChange } from "./contracts";
 import { mentions, safe } from "./episodes";
 import { languageTag } from "./locale";
 import type { Memory, MemoryCommand } from "./memory";
-import { editMemory } from "./memory";
+import { editMemory, noteExists } from "./memory";
 
 // The model reads the wish in any language. It only ever points at words of
 // the current message. Which stored note is meant is decided here, so no
@@ -15,14 +15,15 @@ export const familyNoteQuery = z.strictObject({
   permission: z
     .enum(["explicit", "unclear", "sensitive"])
     .describe(
-      "explicit only for the speaker's own direct request. sensitive for passwords, codes, account or identity numbers and anything the speaker wants to keep from the family. Otherwise unclear.",
+      "explicit only for the speaker's own direct request. sensitive only for adding or changing a note with passwords, codes, account or identity numbers or anything the speaker wants to keep from the family. Forgetting such a note is explicit. Otherwise unclear.",
     ),
   language: languageTag,
   text: z
     .string()
     .trim()
     .min(2)
-    .max(160)
+    // Longer text is refused with an explanation, not with a failed turn.
+    .max(1500)
     .nullable()
     .describe(
       "For add and replace the new note, copied verbatim from current as one continuous excerpt without the command. Keep the language, negation and names. Never summarize or complete it. Otherwise null.",
@@ -78,8 +79,10 @@ export type PreparedNote =
 
 export function prepareFamilyNote(query: FamilyNoteQuery, current: string, memory: Memory): PreparedNote {
   const { action, text, keywords, style } = query;
-  if (query.permission !== "explicit" || action === "show") return { error: "unsafe" };
   const needsText = action === "add" || action === "replace";
+  const deletes = action === "remove" || action === "clear" || action === "stopLearning";
+  if (action === "show" || (query.permission !== "explicit" && !(deletes && query.permission === "sensitive")))
+    return { error: "unsafe" };
   if (needsText !== (text !== null) || (action === "style") !== (style !== null)) return { error: "unsafe" };
   if (action === "style") {
     const command: NoteStyle = {
@@ -100,7 +103,7 @@ export function prepareFamilyNote(query: FamilyNoteQuery, current: string, memor
   }
   if (text !== null) {
     if (!mentions(current, text) || !current.includes(text) || !safe(text)) return { error: "unsafe" };
-    if (memory.notes.some((note) => fold(note) === fold(text))) return { error: "duplicate" };
+    if (noteExists(memory, text)) return { error: "duplicate" };
     if (!prior && memory.notes.length >= maxNotes) return { error: "full" };
     // The same local rules as for a typed command, including credentials.
     if (!editMemory(memory, noteCommand(action, text, prior)).next) return { error: "unsafe" };

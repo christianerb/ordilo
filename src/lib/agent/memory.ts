@@ -219,6 +219,17 @@ export type MemoryCommand = NonNullable<ReturnType<typeof memoryCommand>> |
 
 export const noteExists = ({ notes }: Memory, note: string) => notes.some(n => noteKey(n) === noteKey(note));
 
+// Forgetting everything must not switch learning back on after an opt-out.
+export function learningChoices({ learningOff, disabledPlans, disabledEducation, disabledEveryday }: PersonalMemory): Memory | null {
+  const kept = {
+    ...(learningOff && { learningOff }),
+    ...(disabledPlans?.length && { disabledPlans }),
+    ...(disabledEducation?.length && { disabledEducation }),
+    ...(disabledEveryday?.length && { disabledEveryday }),
+  };
+  return Object.keys(kept).length ? { version: 1, notes: [], ...kept } : null;
+}
+
 export type ListCopy = { title: string; empty: string; more: string };
 export function editMemory(current: Memory, command: MemoryCommand, now: Date = new Date(), graph?: FamilyGraph, copy?: ListCopy): { text: string; schoolMember?:string; gap?: KnowledgeGap; next?: Memory | null } {
   const { notes, short, emojis } = current;
@@ -367,7 +378,8 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
       return { text:"Das habe ich mir gemerkt" + (pages.length > 1 ? " (" + page + "/" + pages.length + ")" : "") +
         pages[page-1] + next + "\n\nMit „Vergiss“ und dem genauen Text löschst du eine Notiz. „Vergiss alles“ löscht die ganze Liste." };
     }
-    case "clear": return { text: "Deine Notizen, Themen, gelernten Angaben und Antwortwünsche sind gelöscht. Wenn ich mir künftig nichts mehr automatisch merken soll, schreib „Lernen aus“.", next: null };
+    case "clear": return { text: "Deine Notizen, Themen, gelernten Angaben und Antwortwünsche sind gelöscht. " + (current.learningOff ? "Automatisches Lernen bleibt aus." :
+      "Wenn ich mir künftig nichts mehr automatisch merken soll, schreib „Lernen aus“."), next: learningChoices(current) };
     case "planHints": return {text:command.enabled?
       "Wenn du direkt zu einem Plan für morgen nachfragst, sage ich dir auch, was noch offen ist. Mit „Planhinweise aus“ stoppst du das.":
       "Ich lasse die Zusatzhinweise zu Plänen weg.", next:{...current,planHints:command.enabled}};
