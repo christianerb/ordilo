@@ -1,4 +1,5 @@
 import { languageTag } from "./locale";
+import { planOverview } from "./overview";
 import { episodeQuery, type EpisodeQuery } from "./episodes";
 import { calendarEvent, calendarTask, type TaskAccess } from "./contracts";
 import { clockTime } from "@/lib/schemas/clock";
@@ -354,6 +355,7 @@ export function runLoop(actor: string, input: LoopInput): Promise<TurnDecision> 
   return withUsageScope({ userId: actor, operation: "chat" }, () => {
     if (!conversation) return generate(input);
     return conversationalTurn(conversation, signal, turn => {
+      if (turn.overview) return planOverview(actor, conversation.current, turn.language, turn.overview, input.reads, signal, conversation.currentAt);
       const writable = canPropose(turn);
       if (turn.mode === "household" && input.reads.familyContext) {
         // This is a closed read. The only tools are the scoped snapshot

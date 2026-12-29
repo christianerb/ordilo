@@ -129,9 +129,19 @@ const reminder = {
   pending: "Geplante Erinnerungen in diesem Chat (bei Serien jeweils der nächste Termin)",
   more: "Es gibt weitere Erinnerungen.",
 };
-const catalog = { reminder, timeline, schedule, shopping, partner, ride, task, family };
+const overview = {
+  busyDays: "Belegte Kalendertage",
+  deadlines: "Fällige offene Aufgaben",
+  shoppingOverview: "Offene Einkäufe",
+  requestCounts: "Offene Familienanfragen",
+  requests: "Offene Familienanfragen · {incoming} an dich, {outgoing} von dir",
+  missing: "Konnte ich nicht prüfen",
+  minimum: "mindestens {count}",
+};
+const catalog = { overview, reminder, timeline, schedule, shopping, partner, ride, task, family };
 type Card = keyof typeof catalog;
 const buttons: Record<Card, string[]> = {
+  overview: [],
   reminder: ["confirm", "cancel"],
   family: [],
   timeline: ["save", "replace", "remove", "cancel"],
