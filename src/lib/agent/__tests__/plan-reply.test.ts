@@ -46,7 +46,10 @@ it("allows plan hints after intermediate messages while respecting expiry and co
 
 it("drops an unsupported hint independently of the answer",()=>{
   const selected={...choice,when:"morgen",day:"2026-03-30",evidence:active.statement,hint:"Die Plätze sind noch offen."};
-  const verified={...check,dateSupported:true,open:true,repeatsAnswer:false};
+  const verified={...check,timeConsistent:true,dateSupported:true,open:true,repeatsAnswer:false};
+  expect(checkedReply(active,selected,{...verified,timeConsistent:false})).toBeUndefined();
+  expect(checkedReply(active,{...selected,evidence:"Wir gehen"},verified)).toBeUndefined();
+  expect(checkedReply(active,selected,verified,undefined,new Date(active.expires))).toBeUndefined();
   const deadline=hintDeadline(active,active.event,{},now);
   expect(checkedReply(active,selected,verified,deadline)).toEqual({
     text:choice.answer+" "+selected.hint,watch:true,expires:deadline});
