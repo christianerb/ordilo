@@ -110,6 +110,29 @@ it("resumes only a server-bound period on a location answer and retains the lang
   });
 });
 
+it("carries planning constraints through a region answer only for the resumed request", async () => {
+  const original = { text:"Busca dos días laborables libres consecutivos.", at:received };
+  const pendingBreak = { purpose:"plan",name:"Herbstferien",year:2027,language:"es",original } as const;
+  for (const resume of [true,false]) {
+    const current = resume ? "Hamburgo" : "Compare our summer plans with the autumn break in Hamburg";
+    const request = resume ? {purpose:"region",region:"hamburg"} as const :
+      {purpose:"plan",region:"hamburg",name:"Herbstferien",year:2027} as const;
+    vi.mocked(runLoop).mockImplementationOnce(async (_,input) => {
+      expect(JSON.stringify(input.conversation)).not.toContain(original.text);
+      return {kind:"schoolBreak",language:"es",request};
+    });
+    vi.mocked(runLoop).mockImplementationOnce(async (_,input) => {
+      const plan = JSON.parse(input.message);
+      expect(plan.current).toBe(current);
+      expect(plan.originalPlan).toEqual(resume ? original : undefined);
+      expect(plan.verifiedBreak).toContain("2027-10-11");
+      expect(input.researchOnly).toBe(true);
+      return {kind:"answer",text:"Entendido."};
+    });
+    await converse({actor:"actor",received,text:current,reads,profile,canCheckBreaks:true,pendingBreak});
+  }
+});
+
 it("asks for keywords instead of inventing consent or prices after a blocked search", async () => {
   vi.stubEnv("ORDILO_AGENT_WEB", "1");
   try {

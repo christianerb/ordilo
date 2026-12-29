@@ -154,7 +154,10 @@ export const references = z.strictObject({
     memory: z.uuid().nullable(),
   }).optional(),
   undo: z.strictObject({ title: z.string().min(1).max(200).optional(), due_date: z.iso.date().nullable().optional() }).optional(),
-  holidayPlace: languageTag.optional(),
+  holidayPlace: z.strictObject({
+    language: languageTag,
+    plan: userTurn.extend({revision:exchange.shape.revision}).optional(),
+  }).optional(),
   calendarDraft: z.literal(true).optional(),
   calendarTask: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   calendarSource: z.string().regex(/^[a-f0-9]{64}$/).optional(),

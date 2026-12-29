@@ -27,7 +27,7 @@ Ausgangsstand ist `fa4cc0d`. Die Tabelle benennt auch zurückgebaute Ausweichweg
 - Bei mehreren zusammenhängenden Nachrichten bestimmt das Modell, ob eine Ergänzung nur Hintergrund ist. Der Server verwendet dafür die tatsächlichen Nachrichtengrenzen. Ein Zeilenumbruch in einer Nachricht reicht nicht.
 - Die Freigabe zur Speicherung eines Familienhinweises bleibt enger als die Fähigkeit, eine Aussage zu verstehen. Fehlende Freigaben dürfen auch durch eine Umformulierung nicht umgangen werden.
 
-Die automatische Ferienauskunft hat derzeit eine geprüfte Quelle für Hamburg. Für andere Regionen nennt Ordilo diese Grenze. Ein aufgelöster Ferienzeitraum bleibt für Rückfragen verfügbar. Bei einer offenen Ortsfrage prüft der Server die ursprüngliche Anfrage erneut. Er übernimmt die gewünschte Aktion und das Jahr nur aus einer gültigen Anfrage. Die Lesefreigabe reicht für einen Kalendereintrag nicht aus.
+Die automatische Ferienauskunft hat derzeit eine geprüfte Quelle für Hamburg. Für andere Regionen nennt Ordilo diese Grenze. Ein aufgelöster Ferienzeitraum bleibt für Rückfragen verfügbar. Bei einer offenen Ortsfrage prüft der Server die ursprüngliche Anfrage erneut. Er übernimmt die gewünschte Aktion und das Jahr nur aus einer gültigen Anfrage. Bedingungen wie die Anzahl aufeinanderfolgender freier Tage verbleiben dabei in der verschlüsselten, maskierten Anfrage. Sie erreichen die Planung nur bei einer passenden Ortsantwort und unverändertem Datenstand. Die Lesefreigabe reicht für einen Kalendereintrag nicht aus.
 
 ## Neue Fehler beheben
 

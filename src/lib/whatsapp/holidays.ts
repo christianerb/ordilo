@@ -1,5 +1,6 @@
 import "server-only";
 import { cardCopy, fillCopy } from "@/lib/agent/card-copy";
+import type { Context } from "@/lib/agent/context";
 import { remember } from "@/lib/agent/conversation";
 import { type BreakRequest, type BreakPeriod, holidayRequest, researchHamburg } from "@/lib/agent/school-holidays";
 import { calendarWrites } from "./permissions";
@@ -11,14 +12,19 @@ import type { Inbound, Reply } from "./messages";
 
 const reply = (text: string): Reply => ({ private: true, text });
 const stale = reply("Der Vorschlag ist abgelaufen. Frag mich bitte noch mal nach den Ferien.");
-// An encrypted reference only signals an open question. The job still has
-// to match the sender, grants, quote and time window in the database.
+// Keep the masked request only in encrypted context. The open question
+// must still match sender, grants, quote and time window in the database.
 export async function pendingBreak(client:ReturnType<typeof createClient>,
-  source:{job:number;claim:string;reply_to?:string},language:string) {
+  source:{job:number;claim:string;reply_to?:string},
+  {language,plan}:NonNullable<Context["holidayPlace"]>, revision:string|null) {
   const { data, error } = await client.rpc("wa_holiday", { ...source, operation:"place" });
   if (error || data?.kind !== "place") return;
   const {name,year,write} = holidayRequest.parse({name:data.name,year:data.year,write:data.write});
   const purpose:BreakPeriod["purpose"] = write ? "preview" : data.plan === true ? "plan" : "dates";
+  if (purpose === "plan") {
+    if (!plan || plan.revision !== revision) return;
+    return {name,year,purpose,language,original:{text:plan.text,at:plan.at}};
+  }
   return {name,year,purpose,language};
 }
 
@@ -65,7 +71,12 @@ export async function holidays(client: ReturnType<typeof createClient>, config: 
     const question = reply(fillCopy(labels.area,{name}));
     if (once) return question;
     if (!await prepare({ ...request, kind:"place", plan:query.purpose === "plan" })) return stale;
-    return { ...question, refs:{visible:[], more:false, filter:{match:null,from:null,through:null}, holidayPlace:language} };
+    const plan = query.purpose === "plan" ? {
+      text: remember(msg.text,"",lookup.revision).exchange.question,
+      at: new Date(job.received_at).toISOString(),
+      revision: lookup.revision,
+    } : undefined;
+    return { ...question, refs:{visible:[], more:false, filter:{match:null,from:null,through:null}, holidayPlace:{language,plan}} };
   }
   const range = lookup.unavailable ? undefined : await researchHamburg(request, job.received_at).catch(() => undefined);
   if (!range) return reply(fillCopy(labels.unavailable,{name}));

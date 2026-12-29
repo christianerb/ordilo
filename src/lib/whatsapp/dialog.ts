@@ -594,7 +594,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         }
         if (editingCalendar && msg.context && !pending) return stale;
         const schoolQuestion = canUseList && context?.holidayPlace
-          ? await pendingBreak(client,source,context.holidayPlace) : undefined;
+          ? await pendingBreak(client,source,context.holidayPlace,currentProfile.contextRevision) : undefined;
         if (msg.context && context?.holidayPlace && !schoolQuestion) return stale;
         let courtesy = false;
         let calendarThread = false;
