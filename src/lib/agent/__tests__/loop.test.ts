@@ -185,6 +185,10 @@ it("allows calendarProposal only on the first step when explicitly enabled and n
     decide(new MockLanguageModelV3({ doGenerate: [...(prior ? [call("count")] : []), step] }),
       { ...input, allowCalendarProposal, researchOnly }, new AbortController().signal);
   await expect(direct(true)).resolves.toEqual({ kind: "calendarProposal", proposal });
+  const evidence = call("calendarProposal", { ...proposal, timeOrigin:2 });
+  await expect(decide(new MockLanguageModelV3({doGenerate:[evidence]}),
+    {...input,allowCalendarProposal:true}, new AbortController().signal))
+    .resolves.toEqual({ kind:"calendarProposal", proposal, timeOrigin:2 });
   await expect(direct(false)).rejects.toThrow();
   await expect(direct(true, true)).rejects.toThrow();
   await expect(direct(true, false, true)).rejects.toThrow();
@@ -367,6 +371,9 @@ it("only accepts field corrections for a live preview, never a target or executi
     new MockLanguageModelV3({ doGenerate: [...(prior ? [call("count")] : []), call("calendarRevision", { ...patch, ...changes })] }),
     { ...input, allowCalendarProposal: true, allowCalendarRevision: true, ...flags }, new AbortController().signal);
   await expect(revise()).resolves.toEqual({ kind: "calendarRevision", patch });
+  await expect(revise({}, {timeOrigin:1})).resolves.toEqual({kind:"calendarRevision",timeOrigin:1,patch});
+  for (const invalid of [{timeOrigin:7},{timeOrigin:0},{timeOrigin:1,title:null},{contextTail:1}])
+    await expect(revise({},invalid)).rejects.toThrow();
   for (const flags of [{ allowCalendarRevision: false }, { allowCalendarProposal: false }, { researchOnly: true }])
     await expect(revise(flags)).rejects.toThrow();
   for (const invalid of [{ title: null }, { end: "27:30" }, { id: crypto.randomUUID() }, { action: "delete" }])

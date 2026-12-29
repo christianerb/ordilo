@@ -514,7 +514,7 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
         scriptedReply = { mode: "talk", reply: location + ". Die Feier ist von 14:30–16:30 Uhr.", language: "de" };
         await ask("Schau nach der Adresse vom Hüpfpark Hamburg. Uhrzeit ist 14:30 Uhr - 16:30 Uhr.");
         scriptedReply = undefined;
-        weekCall = ["calendarProposal", proposal];
+        weekCall = ["calendarProposal", { ...proposal, timeOrigin:1 }];
         const start = replies.length;
         await send({type:"text", text:{body:"Ja, trag das bitte ein"}});
         weekCall = undefined;

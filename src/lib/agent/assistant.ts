@@ -52,6 +52,7 @@ type Input = {
   taskDraft?: "current" | "earlier";
   draftLanguage?: string;
   fragmentCount?: number;
+  contextTail?: number;
   voiceNote?: boolean;
   firstStepOffered?: boolean;
   rideQuestion?:import("./household-tools").RideHint;
@@ -71,7 +72,7 @@ type Input = {
   birthdayTopic?: boolean;
   allowReminderStatus?: boolean;
   previousMealDay?: string;
-  onTurn?: (turn: { once: boolean; courtesy: boolean }) => void;
+  onTurn?: (turn: { once: boolean; courtesy: boolean; calendarThread?:true }) => void;
   previousList?: "shopping";
   previousProduct?: string;
   allowProactive?: boolean;
@@ -435,6 +436,7 @@ Wenn die letzte Ferienauskunft in den Kalender soll, nutze direkt holidayProposa
   });
   input.onTurn?.({
     once: !!decision.once || (decision.kind === "answer" && decision.retention === "once"),
+    ...(decision.kind === "answer" && "calendarThread" in decision && decision.calendarThread && {calendarThread:true}),
     courtesy: decision.kind === "answer" && !!decision.acknowledge && !decision.keepDialogue,
   });
   // Tool errors are recoverable inside the loop. Never release a mixed snapshot.
@@ -524,17 +526,22 @@ Wenn die letzte Ferienauskunft in den Kalender soll, nutze direkt holidayProposa
   if (decision.kind === "calendarRevision") {
     if (!calendarDraft) throw Error("Unexpected calendar revision");
     const patch = history?.webLookup && calendarDraft.action === "create"
-      ? calendarRange(decision.patch, text, window, true) : decision.patch;
+      ? calendarRange(decision.patch, text, window, true, decision.timeOrigin) : decision.patch;
     return { calendarRevision: patch };
   }
   if (decision.kind === "calendarProposal") {
     if (!input.allowCalendarProposal || input.researchOnly) throw Error("Unexpected calendar proposal");
     let proposal = decision.proposal.action === "create"
-      ? calendarRange(decision.proposal, text, window, !!history?.webLookup) : decision.proposal;
+      ? calendarRange(decision.proposal, text, window, !!history?.webLookup, decision.timeOrigin) : decision.proposal;
     // Only the current, explicit two-part request can restore an omitted
     // action. A previous order may have been cancelled or superseded.
+    const lines = text.split("\n");
+    const tail = input.contextTail;
+    // A user-entered newline is not a trusted message boundary.
+    const scoped = tail && input.fragmentCount === lines.length && tail < lines.length
+      ? lines.slice(0, -tail).join("\n") : text;
     const combined = !input.isolated && proposal.action === "create" && !calendarDraft
-      ? splitCalendarTask(masked(text), received) : undefined;
+      ? splitCalendarTask(masked(scoped), received) : undefined;
     if (combined?.day && combined.task) {
       const explicit = combined.task;
       proposal = { ...proposal, day: combined.day, task: proposal.task
