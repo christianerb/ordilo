@@ -2,7 +2,7 @@ import "server-only";
 import { cardCopy, fillCopy } from "@/lib/agent/card-copy";
 import { watchWindow, watchTime } from "@/lib/agent/watch";
 import { conversationalPilot, proactiveFeatureEnabled } from "@/lib/agent/capabilities";
-import { reminderTime } from "@/lib/agent/quick";
+import { reminderTime } from "@/lib/agent/date-math";
 import { briefingDay } from "@/lib/agent/briefing";
 import type { createClient } from "@/lib/supabase/admin";
 import { digest, equals, seal, type Config } from "./config";

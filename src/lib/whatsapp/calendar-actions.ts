@@ -1,6 +1,5 @@
 import "server-only";
 import { z } from "zod";
-import { calendarFollowUp, type CalendarChange } from "./calendar-followup";
 import { calendarPrefix } from "./permissions";
 import { calendarLocation } from "@/lib/agent/contracts";
 import { checkSlot } from "@/lib/agent/availability";
@@ -123,7 +122,9 @@ export async function proposeCalendarAction(
 type Draft = z.infer<typeof draft>;
 type Reference = { source_key: string; reply_to?: string };
 type Pending = { ref: Reference; command: Draft };
-type Revision = CalendarChange & {
+type Revision = {
+  title?: string | null; location?: string | null;
+  day?: string | null; start?: string | null; end?: string | null;
   repeat?: (typeof repeats)[number] | null; assignee?: string | null;
   responsible?: { id: string; name: string };
 };
@@ -173,6 +174,7 @@ export async function pendingCalendar(
   const value = await calendarRpc(client, job, "followup", { source_key: source, reply_to });
   if (!value) return;
   const saved = z.object({ source: z.string(), cipher: z.string() }).parse(JSON.parse(value));
+  if (source && saved.source !== source) return;
   const command = draft.parse(open(config, "calendar:" + saved.source, saved.cipher));
   if (command.action === "delete") return;
   return { ref: { source_key: saved.source, reply_to }, command };
@@ -233,23 +235,12 @@ export async function calendarAction(client: ReturnType<typeof createClient>, co
   // general dialog can apply the request a second time.
   const resumed = await resumeCalendar(client, config, job, family);
   if (resumed) return resumed;
-  if (!calendarPrefix.test(msg.text)) {
-    const followUp = calendarCorrection(msg.text, job.received_at);
-    if (!followUp) return;
-    const pending = await pendingCalendar(client, config, job, msg);
-    if (!pending) return;
-    const patch = followUp(pending.command);
-    if (patch) return reviseCalendar(client, config, job, family, pending, patch);
-    return;
-  }
+  // Only the explicit command form lives here. Free text must first
+  // be interpreted with the authorized open preview in the dialog.
+  if (!calendarPrefix.test(msg.text)) return;
   if (hasCalendarTask(msg.text)) return;
   const command = parseCalendarCommand(msg.text, job.received_at);
   if (command) return proposeCalendarAction(client, config, job, family, command);
-}
-
-export function calendarCorrection(text: string, received: string) {
-  const day = /^\d{1,2}\.\d{1,2}(?:\.\d{4}|\.)?$/.test(text.trim()) && parseGermanCalendarDate(text, received);
-  return day ? () => ({ day }) : calendarFollowUp(text, received);
 }
 
 export function parseCalendarCommand(text: string, received: string) {

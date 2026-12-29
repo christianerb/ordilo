@@ -633,11 +633,6 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
               .eq("event_key", context.calendarSource).eq("binding", job.binding).eq("phase", "sent").maybeSingle();
             if (sent.data?.sent_digest) pending = await pendingCalendar(
               client, config, job, msg, context.calendarSource, sent.data.sent_digest);
-            if (pending) {
-              const { calendarCorrection, reviseCalendar } = await import("./calendar-actions");
-              const patch = calendarCorrection(msg.text, job.received_at)?.(pending.command);
-              if (patch && Object.keys(patch).length) return reviseCalendar(client, config, job, auth.family, pending, patch);
-            }
           }
         }
         if (editingCalendar && msg.context && !pending) return stale;
