@@ -50,13 +50,26 @@ const cases: Sample[] = [
 ];
 
 const live = process.env.ORDILO_ROUTING_CHECK === "1";
+const checkBreaks = process.env.ORDILO_BREAK_CHECK === "1";
+const autumn = {name:"Herbstferien",year:2027} as const;
+const breakCases = [
+  ["Wann sind in Hamburg die Herbstferien 2027?", "de", {...autumn,purpose:"dates",region:"hamburg"}],
+  ["¿Cuándo son las vacaciones escolares de otoño de 2027 en Hamburgo?", "es", {...autumn,purpose:"dates",region:"hamburg"}],
+  ["Put the entire Hamburg autumn school break for 2027 on our calendar.", "en", {...autumn,purpose:"preview",region:"hamburg"}],
+  ["Ajoute toutes les vacances scolaires d’automne 2027 à Hambourg au calendrier.", "fr", {...autumn,purpose:"preview",region:"hamburg"}],
+  ["Can we compare Hamburg’s 2027 autumn school holidays against our family calendar?", "en", {...autumn,purpose:"plan",region:"hamburg"}],
+  ["Wann sind die Herbstferien 2027 in Bayern?", "de", {...autumn,purpose:"dates",region:"other"}],
+  ["Trag genau diese Ferien ein, aber für 2028.", "de", {...autumn,year:2028,purpose:"preview",region:"hamburg"}, {previousBreak:autumn}],
+  ["À Hambourg.", "fr", {purpose:"region",region:"hamburg"}, {awaitingRegion:true,language:"fr"}],
+  ["No añadas las vacaciones de otoño al calendario.", "es", null],
+] as const;
 let requests = 0;
 vi.mock("@/lib/analytics/api-usage", () => ({
   meteredOpenAIFetch: (url:string, init:RequestInit) => {
     const body = JSON.parse(String(init.body));
-    if (!live || String(url) !== "https://api.openai.com/v1/responses" || body.store !== false ||
+    if ((!live && !checkBreaks) || String(url) !== "https://api.openai.com/v1/responses" || body.store !== false ||
         ![CHAT_MODEL, GENERAL_MODEL].includes(body.model) || body.tools ||
-        body.text?.format?.name !== "conversation_turn" || ++requests > cases.length * 2)
+        body.text?.format?.name !== "conversation_turn" || ++requests > (live ? cases.length * 2 : 0) + (checkBreaks ? breakCases.length * 2 : 0))
       throw Error("Blocked");
     return fetch(url, { ...init, redirect:"error" });
   },
@@ -71,6 +84,26 @@ it("keeps historical hits and unhandled variants in the same comparison", () => 
   }
 });
 
+it.runIf(checkBreaks)("checks school break intent without a calendar, web or messaging access", async () => {
+  const key = process.env.OPENAI_API_KEY?.trim() || process.env.OpenAIKey?.trim();
+  if (!key || key === "placeholder-openai-key") throw Error("Missing model key");
+  const received = "2026-03-23T06:09:00Z";
+  vi.stubEnv("OPENAI_API_KEY",key);
+  try {
+    for (const [current,language,expected,context] of breakCases) {
+      const turn = await interpret({
+        pending:false, hasPrivateContext:false, canCheckBreaks:true, canBrief:true, familyTools:true,
+        style:conversationalVoice(received,{}),currentAt:messageTime(received),current,...context,
+      },AbortSignal.timeout(18000));
+      console.log(current,turn.language,turn.stance,turn.schoolBreak ?? turn.mode);
+      expect.soft(turn.language.split("-")[0],current).toBe(language);
+      expect.soft(canPropose(turn),current).toBe(expected?.purpose === "preview");
+      if (expected) expect.soft(turn.schoolBreak,current).toEqual(expected);
+      else expect.soft(turn.schoolBreak,current).toBeUndefined();
+    }
+  } finally { vi.unstubAllEnvs(); }
+},240_000);
+
 it.runIf(live)("compares synthetic turns at the interpretation boundary without tools or WhatsApp", async () => {
   const key = process.env.OPENAI_API_KEY?.trim() || process.env.OpenAIKey?.trim();
   if (!key || key === "placeholder-openai-key") throw Error("Missing model key");
@@ -83,7 +116,7 @@ it.runIf(live)("compares synthetic turns at the interpretation boundary without 
     for (const [index, { before, allowed, language, readOnly, basis, ...sample }] of cases.entries()) {
       try {
         const turn = await interpret({
-          pending:false, hasPrivateContext:false, canBrief:true, canPlanDay:true, canCompare:true,
+          pending:false, hasPrivateContext:false, canBrief:true, canPlanDay:true, canCompare:true, canCheckBreaks:true,
           style:conversationalVoice(received, {}), currentAt:messageTime(received), ...sample,
         }, AbortSignal.timeout(18000));
         const field = turn.profile;

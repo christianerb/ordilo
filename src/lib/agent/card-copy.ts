@@ -204,7 +204,21 @@ export const briefingLabels = {
   emptyTasks: "Keine offenen Aufgaben oder Routinen in diesem Zeitraum.",
 };
 const subject = { clarify: "Welche Person meinst du genau?" };
-const catalog = { subject, briefing: briefingLabels, overview, reminder, timeline, style, schedule, shopping, partner, ride, task, step, family };
+const holidays = {
+  Herbstferien:"Herbstferien", Sommerferien:"Sommerferien", Frühjahrsferien:"Frühjahrsferien",
+  Maiferien:"Maiferien", Weihnachtsferien:"Weihnachtsferien",
+  area:"Für welches Bundesland soll ich die {name} nachschauen?",
+  other:"Für diesen Ort habe ich noch keine geprüfte Ferienquelle. Für Hamburg kann ich direkt nachschauen.",
+  unavailable:"Ich konnte die {name} für diesen Zeitraum gerade nicht sicher bestätigen. Der Kalender bleibt unverändert.",
+  denied:"Für einen Kalendereintrag fehlt die Freigabe. Ich habe nichts geändert.",
+  dates:"In Hamburg sind die {name} vom {start} bis einschließlich {end}.",
+  question:"Soll ich den ganzen Zeitraum in euren Familienkalender eintragen?",
+  confirm:"Eintragen", cancel:"Abbrechen",
+  saved:"Die Ferien stehen jetzt als ganztägiger Zeitraum im Familienkalender.",
+  exists:"Die Ferien stehen schon in eurem Kalender. Ich habe nichts doppelt eingetragen.",
+  cancelled:"Ich lasse den Kalender unverändert.",
+};
+const catalog = { holidays, subject, briefing: briefingLabels, overview, reminder, timeline, style, schedule, shopping, partner, ride, task, step, family };
 type Card = keyof typeof catalog;
 const buttons: Record<Card, string[]> = {
   briefing: [],
@@ -212,6 +226,7 @@ const buttons: Record<Card, string[]> = {
   reminder: ["confirm", "cancel"],
   family: [],
   subject: [],
+  holidays: ["confirm", "cancel"],
   timeline: ["save", "replace", "remove", "cancel"],
   step: [],
   style: ["save", "cancel"],

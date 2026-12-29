@@ -42,7 +42,7 @@ import { calendarPrefix, calendarWrites } from "./permissions";
 import { ordinaryReminder, planTurn } from "@/lib/agent/plan";
 import { readContext, readWeekContext } from "./context";
 import { briefingCalendar, busyDays, dayCalendarSlots, matchingDays, weeklyCalendarEntries } from "@/lib/agent/availability";
-import { holidays } from "./holidays";
+import { holidays, pendingBreak } from "./holidays";
 import { pointTime } from "@/lib/agent/initiative";
 import { pendingReminders, watchesEnabled, offerReminder, offerSeries, scheduledBriefing } from "./reminders";
 import { understand } from "./intent";
@@ -560,7 +560,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     const shoppingCard = lastWeek?.view === "shopping" && lastWeek.asOf === berlinDay(new Date(job.received_at));
     const editingCalendar = (context?.calendarDraft || (!msg.context && context?.calendarSource)) &&
       canProposeCalendar && !msg.forwarded && !msg.run;
-    if (chat && (!msg.context || context?.exchange || focus || quotedPlan || shoppingCard || editingCalendar)) {
+    if (chat && (!msg.context || context?.exchange || context?.holidayPlace || focus || quotedPlan || shoppingCard || editingCalendar)) {
       try {
         const { converse } = await import("@/lib/agent/assistant");
         const currentProfile = profile ?? await memoryStore(client, config, job, auth).profile(quotedPlan ? msg.text : undefined);
@@ -593,6 +593,9 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           }
         }
         if (editingCalendar && msg.context && !pending) return stale;
+        const schoolQuestion = canUseList && context?.holidayPlace
+          ? await pendingBreak(client,source,context.holidayPlace) : undefined;
+        if (msg.context && context?.holidayPlace && !schoolQuestion) return stale;
         let courtesy = false;
         let calendarThread = false;
         const answer = await converse({
@@ -625,6 +628,8 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           previousPastimeIdea:!!context?.suggestedPastime && !!focus && !msg.context && focusMatch,
           allowPastime:currentProfile.hasPastime && !msg.context && !msg.voice && !msg.part &&
             learningFeatureEnabled(job.binding) && !job.research_parent && !msg.afterFile,
+          canCheckBreaks: canUseList && (!msg.context || !!context?.holidayPlace || !!context?.exchange?.holiday),
+          pendingBreak: schoolQuestion,
           canBrief, allowCalendarProposal: canProposeCalendar,
           calendarDraft: pending?.command,
           taskDraft: pending ? undefined : taskDraft,
@@ -776,8 +781,11 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           if (!command) return reply(await clarifySubject("Wen genau meinst du?"));
           return familyReply(memoryStore(client, config, job, auth).handle(command, msg.to,undefined,msg.text));
         }
-        if (answer?.holidayOffer) {
-          return await holidays(client, config, { ...job, binding: job.binding }, auth, msg, answer.holidayOffer) ?? stale;
+        if (answer?.schoolBreak) {
+          return await holidays(client,config,job,auth,msg,{
+            request:answer.schoolBreak,language:answer.cardLanguage,once,unavailable:answer.unavailable,
+            home:currentProfile.preferences.home,revision:currentProfile.contextRevision,
+          }) ?? stale;
         }
         if (answer?.calendarRevision) {
           if (!pending) return stale;

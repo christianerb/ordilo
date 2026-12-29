@@ -21,7 +21,6 @@ import { birthdaysOnDay, routinesForDay, type BriefingBirthday, type BriefingPla
 import { learningFeatureEnabled } from "@/lib/agent/capabilities";
 import { publicProfile, remember } from "@/lib/agent/conversation";
 import { activeEpisodes } from "@/lib/agent/episodes";
-import { knownHamburg } from "@/lib/agent/school-holidays";
 import {
   compactMemory,
   editMemory,
@@ -376,10 +375,6 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     if (error || !data) throw new Error("Memory checkpoint failed");
     return null;
   }
-  async function hamburg() {
-    try { return knownHamburg(decode(await load()).notes); }
-    catch { return false; }
-  }
   async function retrieve(query:PrivateQuery,text:string,to:string,expected:string|null,turn?:{
     previous?:string;focus?:{event:string;memory:string|null;graph:string};hints:boolean
   }):Promise<Reply> {
@@ -583,5 +578,5 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       familyMemoryRevision: row.family_revision ?? undefined,
     };
   }
-  return { retrieve, planningRoutines, recall, reference, summary, path, preferences, handle, hamburg, profile, routines, weekContext, sharedContext, requestCounts };
+  return { retrieve, planningRoutines, recall, reference, summary, path, preferences, handle, profile, routines, weekContext, sharedContext, requestCounts };
 }

@@ -1,4 +1,5 @@
 import "server-only";
+import { schoolBreak, resolveBreak, type BreakRequest, type Period } from "./school-holidays";
 import { draftTiming, type DraftTiming } from "./draft-timing";
 import { APIConnectionError } from "openai";
 import { z } from "zod";
@@ -66,6 +67,7 @@ const wireTurn = interpretation.omit({ mode: true, reply: true }).extend({
         .describe("Explicit object copied verbatim from current, or null for a reference to the draft as a whole."),
     }),
     draftTiming.extend({ mode: z.literal("draftTiming") }),
+    schoolBreak.extend({ mode: z.literal("schoolBreak") }),
     briefing.extend({ mode: z.literal("briefing") }),
     overview.extend({ mode: z.literal("overview") }),
     responseStyle.extend({ mode: z.literal("responseStyle") }),
@@ -106,7 +108,7 @@ function hasCalendar(input: ConversationInput) {
   return input.pending && (input.pendingKind === "calendar" || input.pendingKind === "both");
 }
 function scopedSchema(input: ConversationInput) {
-  const [content, timing, agenda, comparison, style, profile, handoff, inline] = wireTurn.shape.action.options;
+  const [content, timing, holidays, agenda, comparison, style, profile, handoff, inline] = wireTurn.shape.action.options;
   const task = input.pending && input.pendingKind === "task";
   const canAccept = input.firstStepOffered && !input.pending;
   const modes = handoff.shape.mode.options.filter(mode =>
@@ -118,6 +120,7 @@ function scopedSchema(input: ConversationInput) {
     ...(hasCalendar(input) && { calendarThread }),
     action: z.union([
       ...(input.familyTools ? [profile.describe("Read one directory fact, including a named person's date of birth, school, or usual weekly activity. A directory read does not require the record in this prompt.")] : []),
+      ...(input.canCheckBreaks ? [holidays] : []),
       ...(input.canBrief ? [agenda] : []),
       ...(task && input.taskDraft === "current" ? [content] : []),
       ...(task && input.taskDraft ? [timing] : []),
@@ -129,10 +132,11 @@ function scopedSchema(input: ConversationInput) {
   }));
 }
 
+const breakPolicy = "\nFor a single school vacation period use schoolBreak. Choose dates to look it up, plan to compare it with availability, preview only on an explicit request to add the entire break to the calendar. Do not use a generic calendar proposal for school breaks. Use region only for an answer supplying the missing location when awaitingRegion is true, leaving name and year null. To refer to previousBreak omit the name, overriding only the year when requested. A withdrawal, quote or question never requests a preview. Clarify unclear seasons, multiple periods and conflicting locations.";
 const directoryPolicy = "\nFor directory questions, use the most specific authorized action. A single person plus one requested attribute goes directly to profile even with no previous conversation. Resolve the subject and field independently. A new named subject replaces the prior person entirely. If only the person changes, reuse the field through lookup. If only the field changes and hasProfileSubject is true, use profile with an implicit subject and both person and relative null. Supply the institution category for school, and the activity and ISO weekday for routines when specified. Use null for absent constraints. Use lookup for comparisons, summaries, chains and a change of person without an explicit field. Staff and course details belong to household.";
 
 export type ProfileForm = "brief" | "verify";
-export type Interpretation = z.infer<typeof interpretation> & { calendarThread?:true; briefing?: BriefingRequest; draftContent?: { subject: string | null }; draftTiming?: DraftTiming; profile?: FamilyIntent; referenceBasis?: z.infer<typeof referenceBasis>; profileForm?: ProfileForm; responseStyle?: ResponseStyle; overview?: z.infer<typeof overview> };
+export type Interpretation = z.infer<typeof interpretation> & { calendarThread?:true; schoolBreak?: BreakRequest; briefing?: BriefingRequest; draftContent?: { subject: string | null }; draftTiming?: DraftTiming; profile?: FamilyIntent; referenceBasis?: z.infer<typeof referenceBasis>; profileForm?: ProfileForm; responseStyle?: ResponseStyle; overview?: z.infer<typeof overview> };
 export type ConversationInput = {
   style: string;
   canSetStyle?: boolean;
@@ -153,6 +157,9 @@ export type ConversationInput = {
   canCompare?: boolean;
   canPlanDay?: boolean;
   canBrief?: boolean;
+  canCheckBreaks?: boolean;
+  previousBreak?: Period;
+  awaitingRegion?: boolean;
   compact?: boolean;
   calendarLookup?: boolean;
   pending: boolean;
@@ -244,7 +251,7 @@ export async function interpret(input: ConversationInput, signal: AbortSignal): 
         store: false,
         reasoning: { effort: model === CHAT_MODEL && !input.pending && (input.canBrief || input.firstStepOffered) ? "low" : "none" },
         max_output_tokens: 950,
-        instructions: style + "\n" + instructions + (input.familyTools ? directoryPolicy : ""),
+        instructions: style + "\n" + instructions + (input.familyTools ? directoryPolicy : "") + (input.canCheckBreaks ? breakPolicy : ""),
         input: messages(context),
         text: {
           format: {
@@ -267,6 +274,15 @@ export async function interpret(input: ConversationInput, signal: AbortSignal): 
     const { action, profileForm, referenceBasis: basis, ...common } = input.familyTools
       ? familyTurn.parse(payload) : { ...wireTurn.parse(payload), profileForm: "normal" as const, referenceBasis: undefined };
     const form = profileForm === "normal" ? undefined : profileForm;
+    if (action.mode === "schoolBreak") {
+      const request = resolveBreak(action,input.previousBreak,input.awaitingRegion);
+      const turn = parseTurn({ ...common, mode:action.purpose === "preview" ? "propose" : "lookup", reply:null });
+      const allowed = action.purpose === "preview" ? ["request","correction"] :
+        action.purpose === "region" ? ["request","statement","correction","other"] : ["request","question"];
+      if (!input.canCheckBreaks || !request || turn.certainty !== "clear" || !allowed.includes(turn.stance))
+        throw new UnsettledTurn(turn, "Inconsistent action");
+      return { ...turn, schoolBreak: request };
+    }
     if (action.mode === "briefing") {
       const turn = parseTurn({ ...common, mode:"lookup", reply:null });
       const { period, planning } = action;
@@ -361,7 +377,6 @@ export function needsTap(d: Decision) {
     case "reminder":
     case "calendarProposal":
     case "calendarRevision":
-    case "holidayProposal":
     case "proactiveSetting":
     case "privateTimeline":
     case "groceries":
@@ -416,7 +431,7 @@ export function readOnly(d: Decision) {
 type ReplyDecision = Extract<Decision, { kind: "answer" }>;
 // Set for a lookup the speaker asked not to remember. The channel must not
 // store any context from its result.
-export type TurnDecision = (Decision | { kind: "briefing"; request: BriefingRequest; language: string } | { kind: "draftTiming"; timing: DraftTiming; language: string } | { kind: "draftStatus"; language: string } | { kind: "draftContent"; subject: string | null; language: string } | { kind: "responseStyle"; changes: ResponseStyle; language: string }) & { calendarThread?: true; once?: true; threadState?: ThreadState; profileForm?: ProfileForm };
+export type TurnDecision = (Decision | { kind: "schoolBreak"; request: BreakRequest; language: string } | { kind: "briefing"; request: BriefingRequest; language: string } | { kind: "draftTiming"; timing: DraftTiming; language: string } | { kind: "draftStatus"; language: string } | { kind: "draftContent"; subject: string | null; language: string } | { kind: "responseStyle"; changes: ResponseStyle; language: string }) & { calendarThread?: true; once?: true; threadState?: ThreadState; profileForm?: ProfileForm };
 
 // A scoped archive read shares the conversation interpreter, but can never
 // acquire tools via its classification. The interpreter sees no file contents.
@@ -518,6 +533,7 @@ export async function resolveTurn(
   };
   // A proposal has to be stored until it is confirmed.
   if (once.once && turn.mode === "propose") return needsMemory();
+  if (turn.schoolBreak) return { kind:"schoolBreak", request:turn.schoolBreak, language:turn.language, ...once };
   if (turn.briefing) return { kind:"briefing", request:turn.briefing, language:turn.language, ...once };
   if (turn.draftContent)
     return { kind: "draftContent", subject: turn.draftContent.subject, language: turn.language, ...once };
