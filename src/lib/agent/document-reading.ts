@@ -4,7 +4,7 @@ import { chatClient } from "@/lib/ai/chat-client";
 import { comparableEvidence } from "@/lib/ai/document-evidence";
 import { CHAT_MODEL } from "@/lib/ai/models";
 import { withUsageScope } from "@/lib/analytics/api-usage";
-import { quotedClocks, quotedDays, mentionsClock } from "./document-dates";
+import { cutsPeriod, quotedClocks, quotedDays, mentionsClock } from "./document-dates";
 import { documentState, type DocumentState } from "./document-state";
 
 // The model reads what a letter means. The code only accepts what is printed
@@ -91,7 +91,7 @@ export function checkReading(value: DocumentReading | undefined, lines: Document
         const before = text.slice(0, at), after = text.slice(at + needle.length);
         // "12.01.20" is not a quote from "12.01.2027".
         if (/\d$/u.test(before) && /^\d/u.test(needle) || /\d$/u.test(needle) && /^\d/u.test(after)) continue;
-        cut ||= Boolean(other?.test(after)) || choiceBefore.test(other === otherTime ? before.replace(dateSlash, "") : before);
+        cut ||= Boolean(other?.test(after)) || (other === otherTime && cutsPeriod(needle, after)) || choiceBefore.test(other === otherTime ? before.replace(dateSlash, "") : before);
       }
     return cut === undefined ? undefined : { cut };
   };

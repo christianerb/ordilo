@@ -23,7 +23,6 @@ export function numericDates(text: string) {
 
 const datePattern = /\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b/gu;
 const due = /(?:^|\s)(?:bis(?: zum)?|spätestens am|(?:zahlungs)?frist|fällig(?: am)?|zahlbar bis|(?:due|payable)(?: date| by| on)?|deadline|by|no later than|hasta el|antes del|a más tardar el|vencimiento|au plus tard le|avant le|échéance|entro il|scadenza|até(?: o dia)?|vencimento|uiterlijk)\s*:?\s*$/iu;
-const alternatives = /\b(?:oder|alternativ|wahlweise|bzw|stattdessen|or|alternatively|instead|ou|soit|o|oppure|ofwel)\b|\//iu;
 
 function iso(m: RegExpMatchArray) {
   return z.iso.date().safeParse([m[3], m[2].padStart(2, "0"), m[1].padStart(2, "0")].join("-")).data;
@@ -64,7 +63,10 @@ function clockText(text: string) {
     .replace(/(?<![\d.])(\d{1,2})\.(\d{2})(?![\d.])/gu, "$1:$2");
 }
 
-// One start or one range, exactly as printed. Undefined for alternatives,
+// Two printed times are only one event when the words between them say so.
+const rangeSeparator = /^\s*(?:(?:bis(?: um)?|to|until|till|[-–—]|a(?: las)?|al|à|às|alle|tot)|[,;]?\s*(?:ende|ends?|fin|fine|fim|einde)\s*:?)\s*$/iu;
+
+// One start or one range, exactly as printed. Undefined for unrelated times,
 // a third time, an impossible time or an end without a readable unit.
 export function quotedClocks(quote: string) {
   const text = clockText(quote);
@@ -75,8 +77,15 @@ export function quotedClocks(quote: string) {
   const start = clock(first, second);
   if (!second) return start && [start];
   const end = clock(second, first);
-  if (!start || !end || end <= start || alternatives.test(text.slice(first.index + first[0].length, second.index))) return;
+  if (!start || !end || end <= start || !rangeSeparator.test(text.slice(first.index + first[0].length, second.index))) return;
   return [start, end];
+}
+
+// A quote that stops before "pm", or before the "am" of 12 am, reads as another
+// hour. Any other "am" changes nothing and is also a German word.
+export function cutsPeriod(quote: string, after: string) {
+  const tail = /\d{1,2}(?:[:.h]\d{2})?\s*(?:[ap]\.?)?\s*$/iu.exec(quote);
+  return !!tail && /^(?:12(?:[:.h]\d{2})?\s*a|(?!12)\d{1,2}(?:[:.h]\d{2})?\s*p)\.?\s?m(?!\p{L})/iu.test(tail[0] + after);
 }
 
 const clockWord = /(?:^|[^\p{L}])(?:uhr|o[’']clock|noon|midnight|midday|mittags?|mitternacht|midi|minuit|mediodía|medianoche|mezzogiorno|mezzanotte|meio-dia|meia-noite|halb|half past|quarter (?:to|past))(?!\p{L})/iu;

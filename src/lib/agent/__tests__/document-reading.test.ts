@@ -37,6 +37,7 @@ describe("an appointment needs a matching quote", () => {
     ["de 14h30 à 16h30", "14:30", "16:30"], ["from 2:30 pm to 4:30 pm", "14:30", "16:30"],
     ["from 2:30 p.m. to 4:30", "14:30", "16:30"], ["2:30–4:30 PM", "14:30", "16:30"], ["14.30–16.30 Uhr", "14:30", "16:30"],
     ["dalle 14:30 alle 16:30", "14:30", "16:30"], ["12:15 to 1:15 a.m.", "00:15", "01:15"], ["2 to 4 pm", "14:00", "16:00"],
+    ["Beginn: 14:30 Uhr, Ende: 16:30 Uhr", "14:30", "16:30"],
   ])("checks both ends of a range: %s", (range, start, end) => {
     const source = lines("Fest 10.01.2027 " + range);
     expect(checkReading(valid(entry("2027-01-10", "10.01.2027", start, range, end)), source, true)).toMatchObject({ kind: "date", start, end });
@@ -89,9 +90,19 @@ describe("a wrong claim never becomes a proposal", () => {
     ["am 10.01.2027 von 18:30 bis 16:00 Uhr", "18:30", "18:30"], ["am 10.01.2027 um 9 Uhr bis Mittag", "um 9 Uhr", "09:00"],
     ["am 10.01.2027 um 9 Uhr bis Mittag", "um 9 Uhr bis Mittag", "09:00"], ["am 10.01.2027 von 09:00 bis 14", "von 09:00 bis 14", "09:00"],
     ["am 10.01.2027 at 2 pm or 3 pm", "at 2 pm or 3 pm", "14:00"], ["am 10.01.2027 um 16:309", "um 16:30", "16:30"],
+    ["10.01.2027 at 7:30 pm", "7:30", "07:30"], ["10.01.2027 at 7:30 p.m.", "at 7:30 p", "07:30"], ["10.01.2027 at 12:15 am", "12:15", "12:15"],
   ])("sees an alternative or an end the quote left out: %s as %s", (text, quote, start) => {
     expect(checkReading(valid(entry("2027-01-10", "10.01.2027", start, quote)), lines(text), true)).toEqual({ kind: "ask", missing: "time" });
   });
+  it("keeps a time before the German word am", () => {
+    expect(checkReading(valid(entry("2027-01-10", "10.01.2027", "09:30", "um 9:30")), lines("Fest um 9:30 am 10.01.2027"), true))
+      .toMatchObject({ kind: "date", start: "09:30" });
+  });
+  it.each(["Einlass 18:00 Uhr, Beginn 19:00 Uhr", "18:00 Uhr Einlass 19:00 Uhr", "18:00 Uhr und 19:00 Uhr"])(
+    "never makes one event out of two separate times: %s", times => {
+      expect(checkReading(valid(entry("2027-01-10", "10.01.2027", "18:00", times, "19:00")), lines("Konzert 10.01.2027 " + times), true))
+        .toEqual({ kind: "ask", missing: "time" });
+    });
   it.each(["bis 01.02.2027 oder 02.02.2027", "bis 01.02.2027 oder bis 02.02.2027", "bis 01.02.2027 / 02.02.2027", "31.01.2027 oder 01.02.2027",
     "31. oder 01.02.2027", "vom 01.02.2027 bis zum 03.02.2027", "01.02.2027 or February 3, 2027"])(
     "sees another day next to the quote: %s", text => {
