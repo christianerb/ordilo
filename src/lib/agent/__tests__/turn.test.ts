@@ -28,6 +28,26 @@ function ok(turn: object) {
   return { status: "completed", output_text: JSON.stringify({ ...rest, action }) };
 }
 const signal = new AbortController().signal;
+it.each([
+  ["Was steht heute an?", "today", false],
+  ["Planifie ma journée de demain", "tomorrow", true],
+  ["¿Qué tenemos pasado mañana?", "dayAfterTomorrow", false],
+  ["What does next week look like?", "nextWeek", false],
+] as const)("limits a general briefing to an authorized read · %s", async (current, period, planning) => {
+  const action = { mode:"briefing", period, planning };
+  const lookup = { action, language:"fr", stance:"question", certainty:"clear", retention:"once" };
+  const tools = vi.fn();
+  const request = { ...input, current, canBrief:true };
+  create.mockResolvedValue(ok(lookup));
+  expect(await resolveTurn(request, signal, tools)).toEqual({kind:"briefing",request:{period,planning},language:"fr",once:true});
+  await expect(resolveTurn({...request, canBrief:false}, signal, tools)).rejects.toThrow("Unclear overview");
+  for (const change of [{stance:"reported"}, {certainty:"unknown"}, {action:{...action, period:"week", planning:true}}]) {
+    create.mockResolvedValueOnce(ok({...lookup,...change}));
+    await expect(resolveTurn(request, signal, tools)).rejects.toThrow("Unclear overview");
+  }
+  expect(tools).not.toHaveBeenCalled();
+});
+
 it("listens in one request without showing tools or learning the disclosure", async () => {
   create.mockResolvedValueOnce(ok({ ...inline, retention: "eligible" }));
   const tools = vi.fn();

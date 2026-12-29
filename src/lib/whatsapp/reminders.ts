@@ -51,7 +51,7 @@ export function scheduledBriefing(text: string, received: string, watch=false) {
   if (!match) return;
   const at = watch && match[5] ? watchTime(received,match[4],match[5],match[6]) : reminderTime(Date.parse(received),match[2],match[3],match[4],match[5],match[6]);
   if (!at) return null;
-  const day = briefingDay(match[1], at);
+  const day = briefingDay(match[1].toLowerCase() === "abendbriefing" ? "tomorrow" : "today", at);
   if (!day) return null;
   return { at, text: match[1], briefing: day };
 }
