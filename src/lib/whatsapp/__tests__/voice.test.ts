@@ -97,3 +97,17 @@ it.each([
   expect(transcribe.mock.calls[0][1].body.get("include[]")).toBe("logprobs");
   expect(result).toEqual(retry ? { error: expect.stringContaining("unsicher") } : { text });
 });
+
+it("never routes an aligned uncertain transcript as a command", async () => {
+  vi.stubEnv("OPENAI_API_KEY", crypto.randomUUID());
+  consent.mockResolvedValue("granted");
+  reserve.mockResolvedValue({ allowed: true });
+  download.mockResolvedValue(silence);
+  const tokens = ["Llama a", " Nuria", " mañana"];
+  transcribe.mockResolvedValue(Response.json({
+    text: tokens.join(""), logprobs: tokens.map((token, i) => ({ token, logprob: i === 1 ? -5 : 0 })),
+  }));
+  const media = voiceNote.parse({ id: "123", mime_type: "audio/ogg; codecs=opus", sha256: "a".repeat(64) });
+  const result = await transcribeNote({} as never, {} as never, { actor: "actor", family: "family" }, media, async () => true);
+  expect(result).toEqual({ gaps: "Llama a […] mañana" });
+});
