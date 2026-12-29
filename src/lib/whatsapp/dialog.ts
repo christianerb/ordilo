@@ -633,6 +633,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           allowFamilyDetails:currentProfile.hasDetails,
           allowFamilySource:!!focus?.evidence && focusMatch,
           profileTopic: focusMatch ? focus?.field : undefined,
+          profileLanguage: focusMatch ? focus?.language : undefined,
           canRepeatField: !!focus?.field && focusMatch,
           allowFamilyFollowUp: !!focus && focusMatch,
           allowFamily: !job.research_parent && !msg.forwarded && !msg.afterFile && !msg.part && !msg.run &&

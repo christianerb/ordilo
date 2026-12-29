@@ -81,6 +81,7 @@ type Input = {
   allowFamilySource?:boolean;
   allowFamilyDocuments?: boolean;
   profileTopic?: import("./family-focus").Focus["field"];
+  profileLanguage?: string;
   allowFamilyFollowUp?: boolean; allowFamily?: boolean; researchOnly?: boolean; originalRequest?: string; pendingTasks?: number; listedTasks?: number;
   requestCounts?: () => Promise<{incoming:number;outgoing:number;familyRevision:string;familyMemoryRevision?:string}>;
   shoppingOverview?: () => Promise<{open:number;weekVersion:{revision:string|null;legacy:string|null;profiles:boolean}}>;
@@ -341,7 +342,8 @@ export async function converse(input: Input) {
       // The immediately preceding exchange is already in previous.
       earlier: earlier && (dialogue?.slice(0, -1) ?? earlier),
       previousState: dialogue?.at(-1)?.state,
-      language: input.taskDraft === "current" ? input.draftLanguage ?? language : language,
+      language: input.taskDraft === "current" ? input.draftLanguage ?? language :
+        hasSubject ? input.profileLanguage ?? language : language,
       familyTools: !!input.allowFamily,
       canSetStyle: !!input.allowStyle,
       hasProfileSubject: hasSubject || undefined,
