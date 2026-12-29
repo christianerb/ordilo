@@ -508,8 +508,6 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     }
     if (!msg.fragmentCount && conversational && propose && !msg.part && !msg.forwarded && !msg.run && !msg.afterFile &&
         !job.research_parent && context?.draftTitle && sources.length === 1 && history?.data?.source === sources[0]) {
-      if (/^(?:(?:ist (?:das|es) )?schon gespeichert(?: oder muss ich (?:das |es )?noch bestätigen)?|muss ich (?:das |es )?noch bestätigen)\?$/iu.test(msg.text.trim()))
-        return reply("Der Vorschlag ist noch offen. Tippe auf den Button unter dem Vorschlag, um ihn zu bestätigen.");
       const quantity = draftQuantity(msg.text, context.draftTitle);
       if (quantity) return reply(quantity);
       const due = draftDay(msg.text, job.received_at);
@@ -745,6 +743,20 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         }
         if(answer?.offerStep && answer.refs && !msg.context && !sources.length){
           return {...answer, refs:{...answer.refs,social:{turn:"overwhelmed" as const,depth:1,firstStepDay:berlinDay(new Date(job.received_at))}}};
+        }
+        if (answer?.draftStatus) {
+          const { labels } = await cardCopy("task", answer.cardLanguage, auth.actor);
+          const status = (text: string): Reply => ({
+            private: true, personalLookup: true, conversational: true, text,
+            memoryRevision: currentProfile.personalRevision ?? undefined,
+          });
+          if (!propose || msg.forwarded || msg.run || msg.afterFile || msg.part || msg.fragmentCount ||
+              !context?.draftTitle || sources.length !== 1 || history?.data?.source !== sources[0])
+            return status(labels.unknown);
+          // The proposal may have expired or been decided during interpretation.
+          const check = await client.rpc("wa_revision_sources", source);
+          return status(!check.error && check.data?.length === 1 && check.data[0] === sources[0]
+            ? labels.pending : labels.unknown);
         }
         if (answer?.stylePreview) {
           const { proposeStyle } = await import("./preferences");

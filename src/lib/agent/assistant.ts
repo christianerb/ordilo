@@ -433,6 +433,10 @@ Wenn die letzte Ferienauskunft in den Kalender soll, nutze direkt holidayProposa
       throw Error("Unexpected first step");
     return { firstStep:true as const };
   }
+  if (decision.kind === "draftStatus") {
+    if (input.isolated || input.researchOnly) throw Error("Unexpected draft question");
+    return { draftStatus: true as const, cardLanguage: decision.language };
+  }
   if (decision.kind === "responseStyle") {
     if (!input.allowStyle || input.isolated || input.researchOnly) throw Error("Unexpected style preview");
     return { stylePreview: decision.changes, cardLanguage: decision.language };
