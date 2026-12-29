@@ -1,12 +1,9 @@
-import { socialReply, socialTurn } from "./voice";
 import { berlinDay } from "@/lib/berlin-date";
 import { displayTitle, displayDate } from "./tasks";
 import type { Intent, references } from "./contracts";
 import type { z } from "zod";
 
-export const smallTalk = {
-  thanks: socialReply("thanks"),
-  hello: socialReply("hello"),
+export const taskHelp = {
   priority: "Ich weiß nicht, welche Fristen fest sind. Was würdest du gern verschieben?",
   why: "Ich sehe Titel, Status und Datum. Warum die Aufgabe eingetragen wurde, weiß ich nicht.",
   clock: "Meinst du eine Aufgabe mit Uhrzeit im Titel oder eine eigene Erinnerung?",
@@ -23,14 +20,6 @@ export function missingTaskTime(text: string, title: string) {
   if (!requested.length || !/\baufgabe\b/iu.test(text)) return false;
   const proposed = clockTimes(title);
   return requested.length !== proposed.length || requested.some((time, index) => time !== proposed[index]);
-}
-
-export function directReply(text: string) {
-  const social = socialTurn(text);
-  if (social) return socialReply(social);
-  if (!/(?:\b(?:und|auch|außerdem|sowie|dann)\b|[,;.!?\n])\s*\S/iu.test(text) &&
-    /erinner|weck|benachrichtig/i.test(text) &&
-    /\b(uhr|mittags|abends|morgens)\b|\d+:\d\d|\bum\s+(?:\d|halb|viertel|eins|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf)/i.test(text)) return smallTalk.clock;
 }
 
 export function renderList(

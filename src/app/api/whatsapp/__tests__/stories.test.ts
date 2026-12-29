@@ -5,7 +5,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { createClient } from "@supabase/supabase-js";
 import { expect, it, vi } from "vitest";
 import { CHAT_MODEL, GENERAL_MODEL, EMBEDDINGS_MODEL } from "@/lib/ai/models";
-import { reportedFact } from "@/lib/agent/household-location";
+import { reportedFact } from "@/lib/ai/evals/location-baseline";
 import { profiles, stressYear } from "@/lib/ai/evals/family-stress";
 import { familyYear, yearEvidence } from "@/lib/ai/evals/family-year";
 import { householdObservation, observeHouseholdNote, applyHouseholdNote } from "@/lib/agent/observe-household";

@@ -123,21 +123,3 @@ export function evidenceText(match?: { text: string }) {
   if (!match) return "Dazu finde ich im Dokument keine eindeutige Antwort.";
   return "„" + match.text + "“";
 }
-
-export function socialTurn(input: string) {
-  const text = input.trim().replace(/[.!? ]+$/u, "").toLowerCase();
-  if (/^(?:danke(?: dir| schön|schön)?|vielen dank|lieben dank)(?:,? ordilo)?$/u.test(text)) return "thanks";
-  if (/^(?:hi|hallo|hey|moin|guten morgen|guten abend)(?:,? ordilo)?$/u.test(text)) return "hello";
-  if (/^ich habe? (?:gerade |grad )?(?:echt |total )?(?:den überblick verloren|zu viel im kopf)$/u.test(text)) return "overwhelmed";
-}
-
-export function socialReply(turn: NonNullable<ReturnType<typeof socialTurn>>, prefs: Preferences = {}) {
-  const style=replyStyle(prefs);
-  if (style.direct) return turn==="thanks"?"Gern.":turn==="hello"?"Was steht an?":"Was muss heute noch passieren?";
-  if (style.warm && !style.compact && turn==="hello") return "Hey, schön von dir zu hören. Was liegt an?";
-  switch (turn) {
-    case "hello": return prefs.short ? "Hey! Was steht an?" : "Hey! Was kann ich dir heute abnehmen?";
-    case "thanks": return prefs.emojis === true && !prefs.short ? "Gerne 🙌" : "Gerne!";
-    case "overwhelmed": return "Erzähl einfach drauflos. Ich sortier das mit dir.";
-  }
-}

@@ -652,7 +652,7 @@ it("keeps nothing from a one-off lookup", async () => {
   expect(await converse(base)).toMatchObject({ refs: undefined, personalLookup: true });
   vi.mocked(runLoop).mockResolvedValueOnce({ kind: "tasks", access: { language: "de", propose: false }, once: true });
   await converse(base);
-  expect(onTurn.mock.calls).toEqual([[{ once: false }], [{ once: true }]]);
+  expect(onTurn.mock.calls).toEqual([[{ once: true, courtesy: false }], [{ once: true, courtesy: false }]]);
 });
 
 it("can revise the ending of a long creative response after a social aside without losing the language", async()=>{

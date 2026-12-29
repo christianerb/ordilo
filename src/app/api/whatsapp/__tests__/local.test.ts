@@ -229,7 +229,7 @@ vi.mock("@/lib/analytics/api-usage", () => ({
         tone: "compact", purpose: priority ? "priority" : "task", position: priority ? null : 2,
         inherit: false, due: priority ? null : "2027-01-08", assignee: null, ownership: null, dueFilter: null, subset:false }];
     }
-    const text = JSON.stringify(request.text.format.name === "passage" ? { passage: 0 } : { requests });
+    const text = JSON.stringify(request.text.format.name === "passage" ? { passage: 0 } : request.text.format.name === "ordilo_plan" ? { requests, courtesy:null } : { requests });
     return Response.json({ object: "response", output: [{ type: "message", content: [{ type: "output_text", text }] }] });
   },
 }));

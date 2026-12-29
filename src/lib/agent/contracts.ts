@@ -72,6 +72,12 @@ export const plannedIntent = taskIntent.extend({
 });
 export type Intent = z.infer<typeof plannedIntent>;
 
+// A courtesy in the task-only interface cannot carry a plan or control.
+export const taskCourtesy = z.strictObject({
+  kind: z.literal("courtesy"),
+  text: z.string().trim().min(1).max(240).refine(t => !/https?:|www\./iu.test(t)),
+});
+
 export const replyLimit = 3000;
 const userTurn = z.strictObject({ text: z.string().max(1500), at: z.iso.datetime({ offset: true }) });
 // Only a hint about the speaker's own words, never a fact or a permission.

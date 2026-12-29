@@ -1,5 +1,6 @@
+import { reportedFact } from "@/lib/ai/evals/location-baseline";
 import { expect, it } from "vitest";
-import { collectivePlacement, locationAnchor, reportedFact } from "../household-location";
+import { collectivePlacement, locationAnchor } from "../household-location";
 
 it("routes clear shared placement to the household classifier", () => {
   for (const text of [

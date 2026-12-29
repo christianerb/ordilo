@@ -70,7 +70,7 @@ type Input = {
   birthdayTopic?: boolean;
   allowReminderStatus?: boolean;
   previousMealDay?: string;
-  onTurn?: (turn: { once: boolean }) => void;
+  onTurn?: (turn: { once: boolean; courtesy: boolean }) => void;
   previousList?: "shopping";
   previousProduct?: string;
   allowProactive?: boolean;
@@ -429,7 +429,10 @@ Wenn die letzte Ferienauskunft in den Kalender soll, nutze direkt holidayProposa
     message: JSON.stringify({ current: masked(text), profileTopic: hasSubject ? input.profileTopic : undefined, fragments: input.fragmentCount, rideQuestion, previous, ...times, earlier, previousLookup, previousCalendarDay, calendarDraft, briefingTopic: allowProactive && input.briefingTopic || undefined, birthdayTopic: allowHousehold && input.birthdayTopic || undefined, previousMealDay: allowHousehold === true ? input.previousMealDay : undefined, previousProduct: allowHousehold === true ? input.previousProduct : undefined, previousList: allowHousehold ? input.previousList : undefined, home: preferences.home, pendingTasks: input.pendingTasks, listedTasks: input.listedTasks }),
     reads,
   });
-  input.onTurn?.({ once: "once" in decision && !!decision.once });
+  input.onTurn?.({
+    once: !!decision.once || (decision.kind === "answer" && decision.retention === "once"),
+    courtesy: decision.kind === "answer" && !!decision.acknowledge && !decision.keepDialogue,
+  });
   // Tool errors are recoverable inside the loop. Never release a mixed snapshot.
   if (inconsistent) return {private:true,text:"Der Stand hat sich gerade geändert. Frag mich bitte noch einmal."};
   if (input.researchOnly && (!sources.size || decision.kind !== "answer")) {

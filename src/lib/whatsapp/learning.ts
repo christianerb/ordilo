@@ -1,6 +1,5 @@
 import { collectivePlacement } from "@/lib/agent/household-location";
 import { maxFamilyCipher } from "@/lib/family-memory/limits";
-import { socialTurn } from "@/lib/agent/voice";
 import {observePlan,planSubject} from "@/lib/agent/observe-plan";
 import "server-only";
 import { z } from "zod";
@@ -59,7 +58,7 @@ function eligibleEnvelope(msg: Inbound) {
   const isPureQuestion = msg.text.includes("?") && !/[.!]\s+\S/u.test(msg.text);
   return msg.command==="text" && !!msg.messageId && !msg.context && !msg.forwarded &&
     !msg.part && !msg.media && !msg.afterFile && !msg.voice && !msg.run && !!msg.text &&
-    msg.text.length<=600 && !memoryCommand(msg.text) && !socialTurn(msg.text) &&
+    msg.text.length<=600 && !memoryCommand(msg.text) &&
     !parseProactiveCommand(msg.text) && !isPureQuestion;
 }
 

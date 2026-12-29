@@ -1,7 +1,7 @@
 import {it,expect,vi} from "vitest";
 import {editMemory,memoryCommand,memorySchema,type Memory} from "../memory";
 import {publicProfile} from "../conversation";
-import {socialReply,voice} from "../voice";
+import {voice} from "../voice";
 import {savedText} from "../task-copy";
 import {dailyBriefing} from "../briefing";
 import {fixtureTask} from "@/lib/ai/evals/agent-dialog";
@@ -16,7 +16,6 @@ it("carries explicit style across chat, tasks and day plans without sharing note
   expect(voice(received,profile)).toContain("gleich zum Ergebnis");
   expect(voice(received,profile,{answer:"privat"})).not.toContain("privat");
   expect(voice(received,profile,{answer:"privat"})).toContain("Fortsetzung");
-  expect(socialReply("hello",direct)).toBe("Was steht an?");
   const task=fixtureTask(1,"Brot holen");
   expect(savedText(task,received,direct)).toContain("Eingetragen");
   const warm=set("Antwortstil locker",direct);

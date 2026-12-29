@@ -16,12 +16,3 @@ export function locationAnchor(text:string) {
   if (stored) return stored[1];
   return /^(?:wo (?:finde?|fnde) ich (?:nochmal )?|wo ist |wo sind |sag mir bitte kurz den ablageort für |wo muss ich nach )(?:das |die |den |unsere? )?([\p{L}-]{4,60})(?: bei uns| suchen)?[.!?]*$/iu.exec(text.trim())?.[1];
 }
-
-// A model can mistake a statement for a lookup. Acknowledge receipt without
-// promising persistence: consent checks and the learning write happen separately.
-export function reportedFact(text:string) {
-  const clean=text.trim();
-  return collectivePlacement(clean) ||
-    /^(?:die|das|der) [\p{L}-]+ (?:liegen|liegt|hängen|hängt|stehen|steht) (?:im|in der|auf dem|auf der) [\p{L}-]+[.!]?$/iu.test(clean) ||
-    /^[\p{Lu}][\p{L}-]+ (?:geht|hat) (?:montags|dienstags|mittwochs|donnerstags|freitags|samstags|sonntags) um (?:[01]?\d|2[0-3])(?::[0-5]\d)? Uhr (?:zum |zur )?[\p{L}-]+[.!]?$/u.test(clean);
-}

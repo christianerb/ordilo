@@ -480,3 +480,13 @@ it("keeps the proposal ceiling closed for every private turn, including a polite
     expect(canPropose({ ...change, stance: "withdrawal" })).toBe(false);
   }
 });
+
+it.each(["statement", "reported", "tentative", "question", "request"] as const)(
+  "guards a private retrieval against the interpreted stance · %s", async stance => {
+    const current = "Las llaves están en la cocina.";
+    create.mockResolvedValueOnce(ok({ ...inline, language:"es", stance, mode:"lookup", reply:null }));
+    const recall = {kind:"recallPrivate", query:{subject:"self",name:null,history:false,anchor:"llaves"}} as const;
+    const result = resolveTurn({ ...input, current, hasPrivateContext:true }, signal, async () => recall);
+    if (stance === "question" || stance === "request") await expect(result).resolves.toMatchObject(recall);
+    else await expect(result).rejects.toThrow("Inconsistent action");
+  });
