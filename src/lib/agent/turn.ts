@@ -521,6 +521,11 @@ export async function resolveTurn(
   }
   const decision = await delegate(turn);
   signal.throwIfAborted();
+  // A report is not consent to retrieve a personal record. Ask for
+  // clarification in the speaker's language on conflicting interpretations.
+  if ((decision.kind === "recallPrivate" || decision.kind === "personalDetail") &&
+      !["request", "question"].includes(turn.stance))
+    throw new UnsettledTurn(turn, "Inconsistent action");
   if (!readOnly(decision)) {
     if (once.once) return needsMemory();
     if (!canPropose(turn) || (turn.stance === "statement" && !needsTap(decision)))

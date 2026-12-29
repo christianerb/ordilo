@@ -3,7 +3,7 @@ import { shoppingOverview, completedCount } from "./household-reads";
 import { latestUpload, latestDescription } from "@/lib/agent/latest-upload";
 import { calendarTopic, matchingDescription } from "@/lib/agent/matching-days";
 import { mentionsName } from "@/lib/agent/family-names";
-import { locationAnchor, reportedFact } from "@/lib/agent/household-location";
+import { locationAnchor } from "@/lib/agent/household-location";
 import { localFamilyRead, routineContinuation } from "@/lib/agent/family-local";
 import { interruptedExchange } from "@/lib/agent/conversation";
 import { archiveEnabled, latestFamilyDocument, memberSearch, searchFamilyArchive } from "./selected-archive";
@@ -35,9 +35,8 @@ import { onceWish } from "@/lib/agent/temporary";
 import { checkpoint, researchSteps, researchCommand, researchJob } from "./background";
 import { berlinDay } from "@/lib/berlin-date";
 import { firstStep } from "@/lib/agent/first-step";
-import { socialTurn, socialReply } from "@/lib/agent/voice";
 import { memoryStore } from "./memory";
-import { directReply, missingTaskTime } from "@/lib/agent/replies";
+import { missingTaskTime } from "@/lib/agent/replies";
 import { briefingRequest, dailyBriefing, weeklyBriefing, weeklyBriefingRequest } from "@/lib/agent/briefing";
 import { singleClockTime } from "@/lib/agent/task-clock";
 import { calendarConfirmation } from "@/lib/agent/calendar-range";
@@ -572,17 +571,6 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     }
     const focus = profilesAllowed(job.binding, msg.to) && !job.research_parent && !msg.part
       ? context?.familyFocus : undefined;
-    // Carry the profile reference and eligible masked user turns through
-    // thanks, without retaining profile answers or extending any timestamps.
-    const lastRead = focus?.recent?.[0]?.at;
-    const age = Date.parse(job.received_at) - (lastRead ?? NaN);
-    if (chat && !msg.context && !msg.forwarded && !msg.afterFile && !msg.run &&
-        !msg.fragmentCount && !sources.length && focus && age >= 0 && age < 30 * 60_000 &&
-        focus.memory === profile?.contextRevision && socialTurn(msg.text) === "thanks") {
-      const exchange = interruptedExchange(context?.exchange ?? context?.interrupted, focus, job.received_at);
-      return { private: true, text: socialReply("thanks", profile.preferences),
-        refs: { visible: [], more: false, filter: { match: null, from: null, through: null }, familyFocus: focus, exchange } };
-    }
     const quotedPlan = msg.context && !msg.forwarded && !msg.afterFile && !msg.run && !job.research_parent
       ? context?.planFocus : undefined;
     if (chat && !msg.context && !msg.fragmentCount && !msg.part && !msg.forwarded && !msg.afterFile &&
@@ -653,8 +641,9 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           }
         }
         if (editingCalendar && msg.context && !pending) return stale;
+        let courtesy = false;
         const answer = await converse({
-          onTurn: turn => { once = turn.once; },
+          onTurn: turn => { once = turn.once; courtesy = turn.courtesy; },
           requestCounts: aggregateReads && profilesAllowed(job.binding, msg.to)
             ? () => memoryStore(client,config,job,auth).requestCounts(msg.to) : undefined,
           shoppingOverview: aggregateReads ? () => shoppingOverview(client,job,auth.family,auth.actor) : undefined,
@@ -749,10 +738,18 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           return { private: true, text: "Zu deiner Recherche\n" + answer.text, conversational: true,
             memoryRevision: currentProfile.personalRevision ?? undefined, contextRevision: currentProfile.contextRevision ?? undefined };
         }
-        if ((answer?.privateQuery || answer?.personalDetail) && !msg.context && !msg.forwarded &&
-            !msg.run && !msg.afterFile && !msg.part && !job.research_parent && reportedFact(msg.text))
-          return { private:true, conversational:true, text:"Danke für die Info!",
-            memoryRevision:currentProfile.personalRevision ?? undefined, contextRevision:currentProfile.contextRevision ?? undefined };
+        // A passing acknowledgement can bridge a scoped read. Never
+        // replay a profile answer or refresh the lifetime of the old turn.
+        if (courtesy && !once && answer?.refs && answer.text && focus && focusMatch &&
+            !msg.context && !msg.forwarded && !msg.afterFile && !msg.run &&
+            !msg.fragmentCount && !sources.length && !pending) {
+          const age = Date.parse(job.received_at) - (focus.recent?.[0]?.at ?? NaN);
+          if (age >= 0 && age < 30 * 60_000) {
+            const exchange = interruptedExchange(context?.exchange ?? context?.interrupted, focus, job.received_at);
+            return { ...answer, personalLookup: true,
+              refs: { visible: [], more: false, filter: { match: null, from: null, through: null }, familyFocus: focus, exchange } };
+          }
+        }
         if (answer?.firstStep) {
           if (!offered || sources.length || msg.context || msg.forwarded || msg.part || msg.afterFile ||
               msg.run || job.research_parent || offered!==berlinDay(new Date(job.received_at))) return stale;
@@ -931,7 +928,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         if (once) return reply("Bitte frag mich nacheinander, wenn ich mir nichts merken soll.");
         return splitRequests(result.requests);
       case "clarify":
-      case "answer": return { ...reply(result.text), refs: result.refs };
+      case "answer": return { ...reply(result.text), personalLookup: !result.refs || undefined, refs: result.refs };
       case "propose":
         if (result.command.action === "tasks.create" && missingTaskTime(msg.text, result.command.values.title)) {
           return reply("Bei der Uhrzeit bin ich unsicher. Wie soll die Aufgabe mit Uhrzeit genau heißen?");
@@ -1046,14 +1043,6 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       const known = await memoryStore(client, config, job, auth).about(name, msg.to);
       if (known) return known;
     }
-    const social = enabled && !conversational &&
-      !msg.context && !job.research_parent && socialTurn(msg.text);
-    if (social) {
-      const prefs=await memoryStore(client,config,job,auth).preferences();
-      return reply(socialReply(social, prefs));
-    }
-    const local = enabled && !conversational && directReply(msg.text);
-    if (local) return reply(local);
     const { data, error } = await client.rpc("wa_reserve", { ...lease, budget: DAILY_MESSAGE_LIMIT,
       reply_to: msg.context ? digest(config, "sent", msg.context) : undefined,
     });
