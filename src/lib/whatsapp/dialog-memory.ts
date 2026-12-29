@@ -1,7 +1,7 @@
 import "server-only";
 import { learningFeatureEnabled } from "@/lib/agent/capabilities";
 import { resolveFollowUp } from "@/lib/agent/family-intent";
-import { memoryCommand } from "@/lib/agent/memory";
+import { markedNote, memoryCommand } from "@/lib/agent/memory";
 import { readContext } from "./context";
 import type { UncertainProfile } from "./dialog-profile";
 import { reply, type DialogTurn } from "./dialog-turn";
@@ -44,6 +44,10 @@ export async function memoryRequest(turn: DialogTurn):
     return { reply: reply("Bitte schick mir das selbst per Text im verbundenen Familienchat.") };
   if (!auth.scopes.includes("tasks.read")) return { reply: reply("Bitte prüfe zuerst die Lesefreigabe in Ordilo.") };
   const store = memoryStore(client,config,job,auth);
+  // Without a colon the same words can mean the opposite. An exact note is
+  // still removed right away, everything else is for the model to understand.
+  if (turn.canEditNotes && !markedNote(msg.text) && (memory.kind === "add" ||
+      (memory.kind === "remove" && !await store.hasNote(memory.note)))) return;
   // A greedy shortcut may have captured additional words. Keep real compound names local.
   if (conversational && !msg.context && !msg.part && !job.research_parent && profilesAllowed(job.binding,msg.to)) {
     if (memory.kind === "profiles" && memory.query.type === "birthday" && memory.query.name.includes(" ") &&

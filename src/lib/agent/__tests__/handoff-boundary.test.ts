@@ -55,6 +55,12 @@ const actions: Decision[] = [
       text: null,
     },
   },
+  {
+    kind: "familyNote",
+    query: {
+      language: "en", action: "remove", permission: "explicit", text: null, keywords: ["Ari"], style: null,
+    },
+  },
   { kind: "reminder", reminder: { at: "2027-01-02T10:00:00Z", text: "Test" } },
   {
     kind: "calendarProposal",
@@ -154,6 +160,7 @@ it("does not grant read access to future actions on familiar tools", () => {
     "ridePlan",
     "partnerRequest",
     "privateTimeline",
+    "familyNote",
     "proactiveSetting",
     "unknown",
   ]) {

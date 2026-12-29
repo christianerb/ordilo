@@ -45,10 +45,12 @@ live("answers with the real model", () => {
     expect(await answerFromFile(actor, "Wer leitet die Kita?", choices)).toContain("keine eindeutige Antwort");
   }, 40_000);
 
-  it.each(["en", "tr"])("translates the buttons to %s", async (language) => {
-    const { locale, labels } = await cardCopy("timeline", language, actor);
+  it.each(["en", "tr"].flatMap((language) => (["timeline", "notes", "noteReplies", "style"] as const)
+    .map((group) => [language, group] as const)))("translates to %s: %s", async (language, group) => {
+    const german = (await cardCopy(group, "de")).labels;
+    const { locale, labels } = await cardCopy(group, language, actor);
     expect(locale).toBe(language);
-    expect(labels.remove).not.toBe("Löschen");
+    expect(labels).not.toEqual(german);
   }, 40_000);
 
   it.each([

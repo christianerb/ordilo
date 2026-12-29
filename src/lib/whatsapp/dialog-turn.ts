@@ -64,7 +64,13 @@ export function dialogTurn(client: ReturnType<typeof createClient>, config: Conf
   const buttonHint = enabled
     ? "Tippe bitte direkt unter meinem Vorschlag auf den passenden Button. So weiß ich, welchen du meinst."
     : "Bitte tippe auf den Button unter dem Vorschlag.";
+  // Notes are copied word for word. That needs one message the speaker typed
+  // themselves, and the pass that tells a request from a story.
+  const canEditNotes = conversational && semanticTurnsEnabled() && propose && msg.command === "text" &&
+    !!msg.messageId && !options.transcribed && !options.unlinkedFileQuestion && !msg.context && !msg.forwarded &&
+    !msg.afterFile && !msg.part && !msg.run && !msg.fragmentCount && !job.research_parent;
   return {
+    canEditNotes,
     client, config, job, auth, msg, ...options, reads, enabled, conversational, lease, propose, button,
     getFamily, resolveAssignee, resolveTaskAssignees, legacyButtons, shortAck, buttonHint,
     control: researchCommand(msg.text),

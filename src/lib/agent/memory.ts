@@ -209,10 +209,18 @@ export function memoryCommand(input: string) {
   const note = /^(?:antworte? bitte kurz[.!] +(?=merke? dir:))?(merk(?:e)? dir(?: bitte(?=:))?|vergiss)\b[\s:,]*([\s\S]*)$/i.exec(text);
   if (note) return { kind: /^v/i.test(text) ? "remove" : "add", note: note[2].trim() } as const;
 }
+// Only a colon separates a typed command from its content. "Vergiss nicht, dass"
+// or "Merk dir nichts davon" start the same way and mean the opposite.
+export const markedNote = (text: string) =>
+  /^\s*(?:bitte +)?(?:antworte? bitte kurz[.!] +)?(?:merke? dir(?: bitte)?|vergiss)\s*:/iu.test(text);
 export type MemoryCommand = NonNullable<ReturnType<typeof memoryCommand>> |
+  { kind: "answerStyle"; short?: boolean; emojis?: boolean; tone?: "direct" | "warm" | "standard" } |
   { kind: "cases"; action: "selection"; titles: string[] };
 
-export function editMemory(current: Memory, command: MemoryCommand, now: Date = new Date(), graph?: FamilyGraph): { text: string; schoolMember?:string; gap?: KnowledgeGap; next?: Memory | null } {
+export const noteExists = ({ notes }: Memory, note: string) => notes.some(n => noteKey(n) === noteKey(note));
+
+export type ListCopy = { title: string; empty: string; more: string };
+export function editMemory(current: Memory, command: MemoryCommand, now: Date = new Date(), graph?: FamilyGraph, copy?: ListCopy): { text: string; schoolMember?:string; gap?: KnowledgeGap; next?: Memory | null } {
   const { notes, short, emojis } = current;
   switch (command.kind) {
     case "cases": {
@@ -326,6 +334,17 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
     }
     case "show": {
       const items = [...notes];
+      if (copy) {
+        // Only what the family wrote. The rest of this list is German product text.
+        if (graph) items.push(...decisionsAt(current,graph,now).map(v=>v.name+" · "+v.statement),
+          ...graph.members.flatMap(m=>currentDetails(current.details ?? [],graph,m.name,now).map(d=>m.name+" · "+d.value)));
+        let text = copy.title;
+        for (const item of items) {
+          if (text.length + item.length > 3500) { text += "\n\n" + copy.more; break; }
+          text += "\n• " + item;
+        }
+        return { text: items.length ? text : copy.empty };
+      }
       if (graph) items.push(...decisionsAt(current,graph,now).map(v=>v.name+" · "+v.statement));
       if (current.details?.length && graph) items.push(...showDetails(current.details,graph,now));
       if (current.learning?.length) items.push("Mit „Automatisches Lernen“ siehst du deine Freigaben und was ich gelernt habe.");
@@ -358,6 +377,10 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
       next:{...current,initiative:command.enabled}};
     case "tone": return {text:command.tone==="direct"?"Ich komme direkt zum Punkt.":command.tone==="warm"?"Klar, machen wir’s ein bisschen lockerer.":"Ich antworte wieder wie gewohnt.",
       next:{...current,tone:command.tone}};
+    case "answerStyle": return { text: "Deine Antwortwünsche sind gespeichert.", next: { ...current,
+      ...(command.short !== undefined && { short: command.short }),
+      ...(command.emojis !== undefined && { emojis: command.emojis }),
+      ...(command.tone && { tone: command.tone === "standard" ? undefined : command.tone }) } };
     case "length": return { text: command.short ? "Klar, ich halte Bestätigungen kurz." : "Klar, ich bestätige wieder wie gewohnt.",
       next: { ...current, short: command.short } };
     case "style": return { text: command.emojis ? "Gerne, ab und zu mit Emoji." : "Alles klar, ich lasse Emojis weg.",

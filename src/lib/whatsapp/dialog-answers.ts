@@ -75,6 +75,10 @@ export async function routeAnswer(turn: DialogTurn, cards: Proposals, thread: Th
     const { timeline } = await import("./preferences");
     return () => timeline(client,config,job,auth,msg,answer.timeline);
   }
+  if (answer.familyNote) {
+    const { familyNote } = await import("./family-notes");
+    return () => familyNote(client, config, job, auth, msg, answer.familyNote);
+  }
   if (answer.privateQuery) return () => memoryStore(client,config,job,auth).retrieve(
     answer.privateQuery,msg.text,msg.to,currentProfile.revision,
     quotedPlan ? { focus: quotedPlan, hints: false } :

@@ -19,25 +19,25 @@ import { readPreference } from "./context";
 import { decodePersonalBlob, memoryKey } from "./memory";
 import type { Inbound, Reply } from "./messages";
 
-type Client = ReturnType<typeof createClient>;
-type Job = {
+export type Client = ReturnType<typeof createClient>;
+export type Job = {
   id: number;
   lease: string;
   binding: string;
   event_key: string;
   received_at: string;
 };
-type Auth = { actor: string; family: string; scopes: string[] };
+export type Auth = { actor: string; family: string; scopes: string[] };
 type Action = z.infer<typeof pendingPreference>["action"];
-const message = (text: string): Reply => ({
+export const message = (text: string): Reply => ({
   private: true,
   personalLookup: true,
   text,
 });
-const stale = message("Diese Auswahl ist nicht mehr aktuell. Ich habe nichts geändert.");
+export const stale = message("Diese Auswahl ist nicht mehr aktuell. Ich habe nichts geändert.");
 const token = (config: Config, event: string, yes: boolean) =>
   "preference:" + digest(config, "private-preference", JSON.stringify([event, yes]));
-function allowed(job: Job, auth: Auth, msg: Inbound) {
+export function allowed(job: Job, auth: Auth, msg: Inbound) {
   return (
     !msg.afterFile &&
     !msg.part &&
@@ -49,7 +49,7 @@ function allowed(job: Job, auth: Auth, msg: Inbound) {
     conversationalPilot(job.binding, msg.to)
   );
 }
-function preview(
+export function preview(
   config: Config,
   job: Job,
   action: Action,
@@ -182,11 +182,17 @@ export async function decidePreference(
     const ui =
       action.kind === "episode"
         ? await cardCopy("timeline", action.language)
+        : action.kind === "familyNote"
+          ? await cardCopy("notes", action.language)
         : await cardCopy("schedule", pending.language);
     return message(ui.labels.cancelled);
   }
   if (!equals(msg.button, token(config, quoted.data.source, true))) return stale;
   const { action } = pending;
+  if (action.kind === "familyNote") {
+    const { confirmFamilyNote } = await import("./family-notes");
+    return confirmFamilyNote(client, config, job, auth, msg, action, pending.expires);
+  }
   const { data, error } = await client.rpc("wa_memory_read", lease);
   if (error || !data) return stale;
   if (action.kind !== "episode") {

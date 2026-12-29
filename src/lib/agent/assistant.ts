@@ -53,6 +53,7 @@ type Input = {
   actor: string; received: string; text: string; profile: Profile;
   canRepeatField?: boolean;
   allowTimeline?:boolean;
+  allowFamilyNotes?: boolean;
   allowRecall?:boolean;
   previousPlan?:boolean;
   isolated?: boolean;
@@ -351,6 +352,7 @@ export async function converse(input: Input) {
       previousPastimeIdea:input.previousPastimeIdea,
     },
     allowTimeline: !!input.allowTimeline && !input.researchOnly && !input.isolated,
+    allowFamilyNotes: !!input.allowFamilyNotes && !input.researchOnly && !input.isolated,
     allowRecall,
     allowPastime,
     allowFamilyDetails:input.allowFamilyDetails,allowFamilySource:input.allowFamilySource,
@@ -432,6 +434,10 @@ Wenn die letzte Ferienauskunft in den Kalender soll, nutze direkt holidayProposa
   if (decision.kind==="privateTimeline") {
     if(!input.allowTimeline || input.isolated || input.researchOnly) throw Error("Unexpected timeline");
     return {timeline: decision.query};
+  }
+  if (decision.kind === "familyNote") {
+    if (!input.allowFamilyNotes || input.isolated || input.researchOnly) throw Error("Unexpected family note");
+    return { familyNote: decision.query };
   }
   if (decision.kind==="recallPrivate") {
     if (!allowRecall) throw Error("Unexpected recall");

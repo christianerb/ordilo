@@ -60,6 +60,11 @@ export const suites: Record<string, Suite> = {
     env: { ORDILO_QUESTION_MODEL: "1" },
     files: agent("file-question profile-question latest-upload loop"),
   },
+  notes: {
+    tests: tests("family-notes-model"),
+    env: { ORDILO_NOTES_MODEL: "1" },
+    files: agent("family-notes turn loop assistant voice"),
+  },
   documents: {
     tests: tests("document-reading-model"),
     env: { ORDILO_DOCUMENT_MODEL: "1" },

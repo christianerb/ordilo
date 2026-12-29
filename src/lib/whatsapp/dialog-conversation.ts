@@ -112,6 +112,7 @@ export async function conversation(turn: DialogTurn, cards: Proposals, thread: T
       firstStepOffered: !!offered && !msg.context && !msg.forwarded && !msg.part && !msg.afterFile &&
         !msg.run && !job.research_parent && !sources.length && offered===berlinDay(new Date(job.received_at)),
       allowTimeline:canUseList && !msg.context && !msg.fragmentCount && !transcribed,
+      allowFamilyNotes: turn.canEditNotes,
       allowRecall:currentProfile.allowRecall,
       previousPlan:!!quotedPlan || !!context && !msg.context && (context.planFocus
         ? context.planFocus.memory===currentProfile.contextRevision && !!currentProfile.activePlanEvents?.includes(context.planFocus.event)

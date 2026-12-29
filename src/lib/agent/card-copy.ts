@@ -33,6 +33,50 @@ const timeline = {
   full: "Dein persönlicher Speicher ist voll. Lösche zuerst einen alten Eintrag.",
   duplicate: "Das steht schon in deinem Verlauf.",
 };
+const notes = {
+  list: "Das habe ich mir für euch gemerkt",
+  empty: "Ich habe mir noch nichts gemerkt.",
+  more: "Das ist nicht alles. Den Rest siehst du in der App.",
+  askAdd: "Soll ich mir das merken? Deine Familie kann es sehen.",
+  askReplace: "Soll ich diese Notiz für euch alle ändern?",
+  askRemove: "Soll ich diese Notiz für euch alle löschen?",
+  askClear:
+    "Soll ich wirklich alles löschen? Weg sind dann für die ganze Familie Notizen, Themen, Anfragen, Einkaufsliste und Gelerntes, dazu deine privaten Einträge und Antwortwünsche.",
+  askStop: "Soll ich nichts mehr von allein lernen und alles automatisch Gelernte löschen? Eure Notizen bleiben.",
+  before: "Bisher",
+  after: "Neu",
+  add: "Merken",
+  replace: "Ändern",
+  remove: "Löschen",
+  clear: "Alles löschen",
+  stopLearning: "Lernen beenden",
+  cancel: "Verwerfen",
+  cancelled: "Ich habe nichts geändert.",
+};
+// Two groups that load side by side. One large group could run out of time.
+const noteReplies = {
+  saved: "Ich habe es mir gemerkt.",
+  changed: "Ich habe die Notiz geändert.",
+  removed: "Die Notiz ist gelöscht.",
+  cleared: "Alles Gemerkte ist gelöscht.",
+  stopped: "Ich lerne nichts mehr von allein. Das automatisch Gelernte ist gelöscht.",
+  stale: "Eure Notizen haben sich inzwischen geändert. Ich habe nichts geändert.",
+  missing: "Dazu finde ich keine Notiz.",
+  ambiguous: "Da passt mehr als eine Notiz.",
+  exact: "Schreib mir bitte den genauen Text der Notiz, die du meinst.",
+  unsafe: "Schick mir bitte eine kurze Notiz als ganzen Satz, ohne Zugangsdaten, Nummern oder Geheimnisse.",
+  duplicate: "Das habe ich mir schon gemerkt.",
+  full: "Euer Platz für Notizen ist voll. Lösche zuerst eine alte Notiz.",
+};
+const style = {
+  short: "Ich fasse mich ab jetzt kürzer.",
+  normal: "Ich antworte wieder in normaler Länge.",
+  emojis: "Ich benutze ab und zu Emojis.",
+  plain: "Ich lasse Emojis weg.",
+  direct: "Ich komme direkt zum Punkt.",
+  warm: "Ich schreibe ein bisschen lockerer.",
+  standard: "Ich schreibe wieder im gewohnten Ton.",
+};
 const schedule = {
   weekly: "Soll ich dir den Wochenüberblick jeden {day} um {time} Uhr ({zone}) schicken?",
   morning: "Soll ich dir jeden Morgen um {time} Uhr ({zone}) dein Morgenbriefing schicken?",
@@ -113,10 +157,13 @@ const family = {
   years: "{name} ist {age} Jahre alt.",
   routine: "{name} · {activity} jeden {day} um {time}.",
 };
-const catalog = { timeline, schedule, shopping, partner, ride, task, family };
+const catalog = { timeline, notes, noteReplies, style, schedule, shopping, partner, ride, task, family };
 type Card = keyof typeof catalog;
 const buttons: Record<Card, string[]> = {
   family: [],
+  style: [],
+  noteReplies: [],
+  notes: ["add", "replace", "remove", "clear", "stopLearning", "cancel"],
   timeline: ["save", "replace", "remove", "cancel"],
   schedule: ["enable", "disable", "cancel"],
   shopping: ["plan", "claim", "release", "buy", "add", "cancel"],
@@ -164,7 +211,8 @@ async function translate(group: Card, target: string) {
         model,
         instructions,
         store: false,
-        max_output_tokens: 1000,
+        // Long enough for the largest group in scripts that need several tokens per word.
+        max_output_tokens: 1800,
         reasoning: { effort: "none" },
         input: JSON.stringify(data),
         text: {
