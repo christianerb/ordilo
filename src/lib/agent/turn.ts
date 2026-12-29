@@ -237,7 +237,7 @@ type ReplyDecision = Extract<Decision, { kind: "answer" }>;
 class UnsettledTurn extends Error {
   readonly language: string;
   readonly transient: boolean;
-  constructor(turn: Interpretation, reason: "Inconsistent action" | "No matching offer" | "Conflicting offer") {
+  constructor(turn: Interpretation, reason: "Inconsistent action" | "No matching offer" | "Conflicting offer" | "Unavailable notes") {
     super(reason);
     this.language = turn.language;
     this.transient = turn.retention === "once";
@@ -324,6 +324,8 @@ export async function resolveTurn(
       throw Error("Incomplete answer");
     return answer(result.output_text.trim());
   }
+  if (turn.mode === "familyNotes" && !input.sharedNotes)
+    throw new UnsettledTurn(turn, "Unavailable notes");
   const decision = await delegate(turn);
   signal.throwIfAborted();
   if (!canPropose(turn) && !readOnly(decision)) throw new UnsettledTurn(turn, "Inconsistent action");
