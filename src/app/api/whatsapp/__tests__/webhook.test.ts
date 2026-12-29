@@ -392,6 +392,7 @@ it("wakes the sender immediately after checkpointing a delayed confirmation", as
 it.each([
   ["unchanged shared content with a separate context revision", "shared", true],
   ["changed content despite unchanged context", "changed", false],
+  ["replaced personal preferences", "personal", false],
   ["missing shared revision", "missing", false],
   ["first turn initialized by this exact learning job", "initial", true],
   ["different initial ciphertext", "other", false],
@@ -411,7 +412,7 @@ it.each([
   };
   const expected = first
     ? { initialMemoryDigest: digest(config, "initial-memory", "initial") }
-    : { memoryRevision: id, familyMemoryRevision: scenario === "changed" ? old : id };
+    : { memoryRevision: scenario === "personal" ? old : id, familyMemoryRevision: scenario === "changed" ? old : id };
   rpc.mockResolvedValueOnce({ data: {
     id: 1, subject: digest(config, "sender", number), binding: id, event_key: "e", lease: id,
     received_at: new Date().toISOString(), phase: "outbox",
@@ -424,7 +425,7 @@ it.each([
     expect(send).toHaveBeenCalledTimes(allowed ? 1 : 0);
     expect(rpc.mock.calls[3][1].outcome).toBe(allowed ? "sent" : "dead");
     if (!allowed) expect(log).toHaveBeenCalledWith("whatsapp.reply_dropped", {
-      reason: first ? "personal_revision" : "family_revision", phase: "outbox",
+      reason: first || scenario === "personal" ? "personal_revision" : "family_revision", phase: "outbox",
     });
     expect(JSON.stringify(log.mock.calls)).not.toContain(secret);
     expect(JSON.stringify(log.mock.calls)).not.toContain(number);

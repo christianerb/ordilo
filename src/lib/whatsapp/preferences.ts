@@ -91,8 +91,11 @@ export async function proposeStyle(client: Client, config: Config, job: Job, aut
     length && (length === "default" ? l.normal : l.short),
     emoji && (emoji === "default" ? l.automatic : l[emoji]),
   ].filter(Boolean);
-  return preview(config, job, { kind: "style", changes, expected: data.revision ?? null },
-    [l.preview, ...items].join("\n"), l.save, l.cancel, language);
+  return {
+    ...preview(config, job, { kind: "style", changes, expected: data.revision ?? null },
+      [l.preview, ...items].join("\n"), l.save, l.cancel, language),
+    memoryRevision: data.revision ?? undefined,
+  };
 }
 
 export async function timeline(
