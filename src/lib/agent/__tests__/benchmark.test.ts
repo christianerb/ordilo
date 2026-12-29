@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { expect, it } from "vitest";
-import { correctPlan, probes } from "@/lib/ai/evals/agent-routing";
+import { probes } from "@/lib/ai/evals/agent-routing";
+import { correctPlan } from "@/lib/ai/evals/agent-routing-score";
 import { renderBenchmark, summarize, type Run, type Sample } from "@/lib/ai/evals/benchmark";
 import { familyRun, readBaseline } from "@/lib/ai/evals/family-baseline";
 import { family100 } from "@/lib/ai/evals/family-100";
@@ -46,15 +47,19 @@ it("grades the requested person, relation, action and exact reminder time", () =
   for (const { expected } of probes) {
     if (expected === "tasks") {
       expect(correctPlan(expected,undefined)).toBe(true);
+      expect(correctPlan(expected,{ taskAccess: { language: "de", propose: true } })).toBe(true);
+      expect(correctPlan(expected,{ taskAccess: { language: "de", propose: false } })).toBe(false);
       expect(correctPlan(expected,{})).toBe(false);
     } else if (expected === "reminder") {
       const offer = (at: string) => ({ reminderOffer: { text: "Yoga", at } });
       expect(correctPlan(expected,offer("2026-12-18T11:30:00+01:00"))).toBe(true);
       expect(correctPlan(expected,offer("2026-12-18T11:31:00+01:00"))).toBe(false);
+      expect(correctPlan(expected,{ taskAccess: { language: "de", propose: true } })).toBe(false);
     } else {
       expect(correctPlan(expected,{ familyIntent: expected })).toBe(true);
       expect(correctPlan(expected,{ familyIntent: { ...expected, person: "other" } })).toBe(false);
       expect(correctPlan(expected,undefined)).toBe(false);
+      expect(correctPlan(expected,{ taskAccess: { language: "de", propose: true } })).toBe(false);
     }
   }
 });

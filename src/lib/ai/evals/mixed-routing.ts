@@ -30,7 +30,7 @@ const household = {
 
 type Case = { id: string; text: string; expected: string; previousList?: "shopping";
   prior?: { question: string; answer: string }; evidence?: "documents" | "notes";
-  requiredWords?: string[] };
+  requiredWords?: string[]; reminder?: { minutes: number; subject: RegExp } };
 export const householdCases: Case[] = Object.entries(household).flatMap(([expected, texts]) =>
   texts.map((text, index) => ({ id: expected + "-" + index, text, expected })));
 
@@ -38,7 +38,8 @@ export const householdCases: Case[] = Object.entries(household).flatMap(([expect
 // with different goals, including switches after an encrypted list response.
 export const contrasts: Case[] = [
   { id: "food-task", text: "Mach mir eine Aufgabe für den Einkauf von Kaffee.", expected: "tasks" },
-  { id: "food-reminder", text: "Remind me in ten minutes to buy coffee.", expected: "reminder" },
+  { id: "food-reminder", text: "Remind me in ten minutes to buy coffee.", expected: "reminder",
+    reminder: { minutes: 10, subject: /coffee|kaffee/i } },
   { id: "food-add", text: "We're down to the last drop of coffee. We need more.", expected: "groceries.add" },
   { id: "food-owner", text: "Kümmert sich eigentlich schon jemand um den Kaffee?", expected: "groceries.owner" },
   { id: "item-listed", text: "Steht Kaffee auf der Einkaufsliste?", expected: "groceries.owner" },
@@ -65,7 +66,8 @@ export const contrasts: Case[] = [
   { id: "ambiguous", text: "Frag ihn mal wegen morgen.", expected: "none" },
   { id: "mixed", text: "Besorg Mehl und frag Jo, ob er die Post holt.", expected: "none" },
   { id: "change-to-ask", previousList: "shopping", text: "Und frag Jo, ob er heute fahren kann.", expected: "partnerRequest.ask" },
-  { id: "change-to-reminder", previousList: "shopping", text: "Und erinnere mich in 15 Minuten ans Telefonat.", expected: "reminder" },
+  { id: "change-to-reminder", previousList: "shopping", text: "Und erinnere mich in 15 Minuten ans Telefonat.", expected: "reminder",
+    reminder: { minutes: 15, subject: /telefon/i } },
   { id: "change-to-doc", previousList: "shopping", text: "Und was steht zur Kaution im Mietvertrag?", expected: "documents" },
   { id: "continue", previousList: "shopping", text: "Und noch zwei Gurken.", expected: "groceries.add" },
 ];
@@ -73,7 +75,8 @@ export const contrasts: Case[] = [
 type Result = Awaited<ReturnType<typeof converse>>;
 export function correctRoute(test: Case, result: Result) {
   // Both the legacy and the scoped task handoff are terminal decisions.
-  if (!result || result.taskAccess) return test.expected === "tasks";
+  // Every task case asks for a write, so a read-only handoff is a wrong plan.
+  if (!result || result.taskAccess) return test.expected === "tasks" && result?.taskAccess?.propose !== false;
   const { text, expected } = test;
   if (test.requiredWords?.some(word => !result.text?.toLowerCase().includes(word))) return false;
   if (result.household) {
@@ -90,7 +93,11 @@ export function correctRoute(test: Case, result: Result) {
       return input.items.length > 0 && groundedProducts(text, input.items.map(i => i.name));
     return true;
   }
-  if (expected === "reminder") return !!result.reminderOffer;
+  if (expected === "reminder") {
+    const offer = result.reminderOffer;
+    return !!offer && !!test.reminder && test.reminder.subject.test(offer.text) &&
+      Date.parse(offer.at) === Date.parse(received) + test.reminder.minutes * 60_000;
+  }
   if (expected === "calendar") return result.calendarOffer?.action === "create";
   if (expected === "documents") return !!result.fileSearch || !!result.familyDocument;
   if (expected === "school") return result.familyIntent?.field === "school" && result.familyIntent.person === "Nuri";

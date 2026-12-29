@@ -35,7 +35,7 @@ export function whatsappHelp(input: string, binding: string) {
   return [
     "Schreib oder sprich einfach ganz normal mit mir. Probier „Offene Aufgaben“, „Was steht morgen an?“ oder „Was habe ich vergessen?“",
     "Schick mir ein Foto oder PDF bis 4 MB. Mit deiner KI-Einwilligung lege ich es automatisch für eure Familie ab. Frag später „Zeig mir nochmal den Vertrag von 2022“. „Hilfe Dateien“ zeigt dir mehr.",
-    "„Milch ist alle“ ergänzt eure Einkaufsliste. „Hast du eine Idee fürs Abendessen?“ sucht passende Gerichte.",
+    "„Milch ist alle“ bereitet einen Eintrag für eure Einkaufsliste vor. Du bestätigst ihn mit einem Tipp. „Hast du eine Idee fürs Abendessen?“ sucht passende Gerichte.",
     "„Frag Ben, ob er Freitag Mia abholt.“ Mit aktiven Familienhinweisen kann Ben direkt antworten. Sag mir, wenn du solche Hinweise bekommen möchtest.",
     "„Mia ist krank“ bereitet eine Abmeldung für die Kita vor. Du prüfst die E-Mail vor dem Versand. Mit „Stopp“ trennst du WhatsApp. Hilfe bekommst du bei info@ordilo.de.",
   ].join("\n\n");
