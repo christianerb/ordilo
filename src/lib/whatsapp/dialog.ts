@@ -746,7 +746,10 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         }
         if (answer?.draftStatus) {
           const { labels } = await cardCopy("task", answer.cardLanguage, auth.actor);
-          const status = (text: string): Reply => ({ private: true, personalLookup: true, conversational: true, text });
+          const status = (text: string): Reply => ({
+            private: true, personalLookup: true, conversational: true, text,
+            memoryRevision: currentProfile.personalRevision ?? undefined,
+          });
           if (!propose || msg.forwarded || msg.run || msg.afterFile || msg.part || msg.fragmentCount ||
               !context?.draftTitle || sources.length !== 1 || history?.data?.source !== sources[0])
             return status(labels.unknown);

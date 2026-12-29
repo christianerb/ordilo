@@ -766,12 +766,13 @@ it("routes a quoted plan through recall and rechecks the exact event and graph",
 
 it("answers a draft status question and re-proposes date edits without deciding", async () => {
   enableConversationPilot();
+  const revision = randomUUID();
   const sealed = storeContext(config, job.binding, "draft", auth, {
     draftTitle: "Karten abholen", visible: [], more: false, filter: { match: null, from: null, through: null },
   });
   rpc.mockImplementation(async (name,args) => {
     if (name === "wa_reserve") return { data: {} };
-    if (name === "wa_memory_read") return { data: { revision: null, sealed: null } };
+    if (name === "wa_memory_read") return { data: { revision, sealed: null } };
     if (name === "wa_agent_context") return { data: { source: "draft", sealed } };
     if (name === "wa_revision_sources") return { data: ["draft"] };
     if (name === "wa_revise") return { data: { action: "tasks.create", values: { title: "Karten abholen", ...args.patch },
@@ -781,7 +782,9 @@ it("answers a draft status question and re-proposes date edits without deciding"
   const loop = await import("@/lib/agent/loop");
   const run = vi.spyOn(loop, "runLoop").mockResolvedValue({ kind: "draftStatus", language: "de" });
   try {
-    expect((await text("Muss ich das noch bestätigen?"))?.text).toContain("noch offen");
+    const status = await text("Muss ich das noch bestätigen?");
+    expect(status?.text).toContain("noch offen");
+    expect(status?.memoryRevision).toBe(revision);
     expect(run).toHaveBeenCalledOnce();
   } finally { run.mockRestore(); }
   expect(calls()).not.toContain("wa_revise");
