@@ -114,6 +114,27 @@ describe("a wrong claim never becomes a proposal", () => {
   ])("sees an alternative or an end the quote left out: %s as %s", (text, quote, start) => {
     expect(checkReading(valid(entry("2027-01-10", "10.01.2027", start, quote)), lines(text), true)).toEqual({ kind: "ask", missing: "time" });
   });
+  it.each([
+    ["von 14:30 bis 16:30 Uhr", "16:30 Uhr", "16:30"], ["von 14 bis 16 Uhr", "16 Uhr", "16:00"], ["14:30–16:30 Uhr", "16:30 Uhr", "16:30"],
+    ["from 2:30 to 4:30 pm", "4:30 pm", "16:30"], ["de 14h30 à 16h30", "16h30", "16:30"], ["bis 16:30 Uhr", "16:30 Uhr", "16:30"],
+    ["Beginn 14:30 Uhr, Ende: 16:30 Uhr", "16:30 Uhr", "16:30"], ["zwischen 14:30 und 16:30 Uhr", "16:30 Uhr", "16:30"],
+    ["zwischen 14:30 und 16:30 Uhr", "14:30", "14:30"], ["um 14:30 Uhr und 16:30 Uhr", "14:30 Uhr", "14:30"],
+  ])("does not take one end of %s as the start: %s", (range, quote, start) => {
+    expect(checkReading(valid(entry("2027-01-10", "10.01.2027", start, quote)), lines("Termin am 10.01.2027 " + range), true))
+      .toEqual({ kind: "ask", missing: "time" });
+  });
+  it.each(["vom 10.01.2027 bis 12.01.2027", "vom 10.01. bis 12.01.2027", "vom 10. bis zum 12.01.2027", "10.–12.01.2027", "10. Januar – 12.01.2027",
+    "January 10 to 12.01.2027"])("does not start an event on its last day: %s", text => {
+    expect(checkReading(valid(entry("2027-01-12", "12.01.2027")), lines("Klassenfahrt " + text), true)).toEqual({ kind: "ask", missing: "day" });
+  });
+  it("still takes the last day as a deadline", () => {
+    expect(checkReading(valid(entry("2027-01-12", "12.01.2027")), lines("Anmeldung vom 10.01. bis 12.01.2027"), false)).toMatchObject({ day: "2027-01-12" });
+  });
+  it.each(["Elternabend 3. Klasse – 12.01.2027 – 19:30 Uhr", "Elternabend Klasse 3b - 12.01.2027, 19:30 Uhr", "Elternabend 12. Januar 2027 – 19:30 Uhr",
+    "Elternabend 12.01.27 – 19:30 Uhr", "Elternabend am 12.01.2027 um 19:30 Uhr und danach 2 Lieder"])("keeps a dash that joins no range: %s", text => {
+    const dayQuote = /12\.(?:01\.(?:2027|27)| Januar 2027)/u.exec(text)![0];
+    expect(checkReading(valid(entry("2027-01-12", dayQuote, "19:30", "19:30 Uhr")), lines(text), true)).toMatchObject({ kind: "date", start: "19:30" });
+  });
   it("keeps a time before the German word am", () => {
     expect(checkReading(valid(entry("2027-01-10", "10.01.2027", "09:30", "um 9:30")), lines("Fest um 9:30 am 10.01.2027"), true))
       .toMatchObject({ kind: "date", start: "09:30" });

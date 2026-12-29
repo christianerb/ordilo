@@ -78,11 +78,22 @@ const otherDay = new RegExp(String.raw`^\s*(?:${choice}|${range})\s*(?:\p{L}+,?\
 const dateSlash = /\d{1,2}\.\s?\d{1,2}\.\s?\d{2,4}\s*\/\s*$/u;
 const otherTime = new RegExp(String.raw`^\s*(?:uhr|h)?\s*(?:${choice}\s*(?:\p{L}+\s+)?\d|(?:bis|until|till)\s|(?:to|[-–—])\s*\d|[,;]?\s*(?:ende|end|ends|fin|fine|fim|einde)\s*:?\s*\d)`, "iu");
 const choiceBefore = new RegExp(String.raw`\d\.?\s*(?:uhr|h)?\s*${choice}\s+(?:\p{L}+\s+)?$|\d\s*\/\s*$`, "iu");
+const clockTime = String.raw`\d{1,2}(?:[:.h]\d{2})?\s*(?:uhr|h|[ap]\.?m\.?)?`;
+const both = String.raw`(?:und|and|et|y|e|en)`;
+const secondTime = new RegExp(String.raw`^\s*(?:uhr|h|[ap]\.?m\.?)?\s*${both}\s+\d{1,2}(?:[:h]\d{2}|\.\d{2}(?![\d.])|\s*(?:uhr|h|[ap]\.?m)(?!\p{L}))`, "iu");
+// "bis 16:30" and "14:30 und 16:30" say that 16:30 is not when it starts.
+const endBefore = new RegExp(String.raw`(?:^|\s)(?:bis|until|till|ende|ends?|fin|fine|fim|einde)\s*:?\s*(?:um\s+|at\s+)?$|(?<![\d.])${clockTime}\s*(?:${range}|${both}|a(?: las)?|al|à|às|alle|tot)\s*(?:um\s+)?$`, "iu");
+const dayBefore = new RegExp(String.raw`(.{0,30}\S)\s*(?<!\p{L})${range}\s*(?:\p{L}+,?\s+){0,2}$`, "iu");
+// The last day of "10. bis 12.01.2027" is not the day an event starts.
+function lastOfSeveral(before: string, year: string) {
+  const first = dayBefore.exec(before)?.[1];
+  return !!first && (/(?<!\d)\d{1,2}\.$/u.test(first) || quotedDays(first).length > 0 || quotedDays(first + " " + year).length > 0 || quotedDays(first + ", " + year).length > 0);
+}
 
 export function checkReading(value: DocumentReading | undefined, lines: DocumentLine[], calendar: boolean): CheckedReading {
   const pages = readerPages(lines)?.map(page => comparableEvidence(page.text.replace(/\n/gu, " "))) ?? [];
   // The page with the quote, only if no printed alternative was cut off.
-  const find = (quote: string | null, other?: RegExp) => {
+  const find = (quote: string | null, other?: RegExp, startsOn?: string) => {
     const needle = quote && comparableEvidence(quote.replace(/\n/gu, " "));
     if (!needle) return;
     let cut: boolean | undefined;
@@ -91,7 +102,8 @@ export function checkReading(value: DocumentReading | undefined, lines: Document
         const before = text.slice(0, at), after = text.slice(at + needle.length);
         // "12.01.20" is not a quote from "12.01.2027".
         if (/\d$/u.test(before) && /^\d/u.test(needle) || /\d$/u.test(needle) && /^\d/u.test(after)) continue;
-        cut ||= Boolean(other?.test(after)) || (other === otherTime && cutsPeriod(needle, after)) || choiceBefore.test(other === otherTime ? before.replace(dateSlash, "") : before);
+        cut ||= Boolean(other?.test(after)) || (other === otherTime && (cutsPeriod(needle, after) || secondTime.test(after) || endBefore.test(before))) ||
+          (!!startsOn && lastOfSeveral(before, startsOn.slice(0, 4))) || choiceBefore.test(other === otherTime ? before.replace(dateSlash, "") : before);
       }
     return cut === undefined ? undefined : { cut };
   };
@@ -109,7 +121,7 @@ export function checkReading(value: DocumentReading | undefined, lines: Document
   const distinct = new Map(rows.map(row => [JSON.stringify(calendar ? [row.day, row.start, row.end, row.clock] : row.day), row]));
   const [row] = distinct.values();
   if (distinct.size !== 1) return { kind: "ask", missing: "day" };
-  const place = find(row.dayQuote, otherDay);
+  const place = find(row.dayQuote, otherDay, calendar ? row.day : undefined);
   const days = quotedDays(row.dayQuote);
   if (!place || place.cut || days.length !== 1 || days[0] !== row.day) return { kind: "ask", missing: "day" };
   const found = { kind: "date" as const, day: row.day, caution: flagged[0]?.text };
