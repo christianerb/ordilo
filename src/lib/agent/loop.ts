@@ -3,7 +3,6 @@ import { planOverview } from "./overview";
 import { episodeQuery, type EpisodeQuery } from "./episodes";
 import { calendarEvent, calendarTask, type TaskAccess } from "./contracts";
 import { clockTime } from "@/lib/schemas/clock";
-import { semanticTurnsEnabled } from "./capabilities";
 import { conversationalTurn, documentTurn, canPropose, type ConversationInput, type TurnDecision } from "./turn";
 import { rideInput, groceriesInput, mealInput, requestInput, absenceInput, type HouseholdTool } from "./household-tools";
 import {privateQuery,type PrivateQuery} from "./plan-search";
@@ -354,9 +353,9 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
 
 export function runLoop(actor: string, input: LoopInput): Promise<TurnDecision> {
   const provider = createOpenAI({ fetch: meteredOpenAIFetch });
-  const conversation = input.conversation && !input.researchOnly && semanticTurnsEnabled()
+  const conversation = input.conversation && !input.researchOnly
     ? input.conversation : undefined;
-  const document = semanticTurnsEnabled() && !input.researchOnly && input.documentQuestion;
+  const document = !input.researchOnly && input.documentQuestion;
   const signal = AbortSignal.timeout(input.reads.openSource ? 65000 : conversation || document ? 30000 : 18000);
   const generate = (scoped: LoopInput) => decide(provider.responses(CHAT_MODEL), scoped, signal);
   return withUsageScope({ userId: actor, operation: "chat" }, () => {

@@ -12,7 +12,7 @@ import { z } from "zod";
 import { reminders } from "@/lib/week/tips";
 import { fingerprint, managePass } from "@/lib/week/links";
 import { berlinDay } from "@/lib/berlin-date";
-import { calendarReadEnabled, conversationalPilot, semanticTurnsEnabled } from "@/lib/agent/capabilities";
+import { calendarReadEnabled, conversationalPilot } from "@/lib/agent/capabilities";
 import { type Db, readWeek, saveWeek, Conflict } from "@/lib/week/store";
 import { WeekError, weekDays } from "@/lib/week/model";
 import { participants, schedule } from "@/lib/week/schedule";
@@ -123,15 +123,14 @@ export async function familyPlannerReply(
     // A question about an agreement in the active conversation is not a
     // calendar-navigation command. Let the interpreter resolve the subject.
     if (!tool && !button && !msg.context && !prior && data &&
-        process.env.ORDILO_SEMANTIC_TURNS !== "0" && logisticsQuestion.test(clean(msg.text).toLowerCase()) &&
+        logisticsQuestion.test(clean(msg.text).toLowerCase()) &&
         readContext(config,job.binding,auth,data)?.exchange) return;
     // Only the interpreter can distinguish an answer to a current ride
     // question from a new topic. Do not consume it as calendar navigation.
     // An exact list command never answers it and has to reach the week plan.
     if (!shoppingCommand(clean(msg.text)) &&
         !tool && !button && !msg.context && !share && !importing && prior?.rideQuestion &&
-        prior.asOf === berlinDay(new Date(job.received_at)) && Date.parse(prior.rideQuestion.until) > Date.now() &&
-        semanticTurnsEnabled()) return;
+        prior.asOf === berlinDay(new Date(job.received_at)) && Date.parse(prior.rideQuestion.until) > Date.now()) return;
     if (tool && msg.context && (prior?.view !== "shopping" || prior.asOf !== berlinDay(new Date(job.received_at))))
       return stale;
     if (correction && !prior?.draft) return;

@@ -13,14 +13,6 @@ export const smallTalk = {
   unsupported: "Hier kann ich dir bei offenen Aufgaben helfen. Was möchtest du dazu wissen?",
 };
 
-// Skip the conversational handoff only for an explicit, timed task request.
-export function timedTaskRequest(text: string) {
-  return /\baufgabe\b/iu.test(text) &&
-    /\b(?:anlegen|erstellen|eintragen|einstellen|hinzufügen|notieren|leg[e]?|erstell[e]?|trag[e]?|stell[e]?|mach[e]?)\b/iu.test(text) &&
-    /\buhr\b|\b\d{1,2}:\d{2}\b/iu.test(text) &&
-    !/erinner|weck|benachrichtig|kalender|termin|recherch|suche? im (?:web|internet)/iu.test(text);
-}
-
 function clockTimes(text: string) {
   return Array.from(text.matchAll(/\b([01]?\d|2[0-3])(?::([0-5]\d)(?:\s*Uhr)?|\s*Uhr)\b/giu),
     match => Number(match[1]) * 60 + Number(match[2] ?? 0));

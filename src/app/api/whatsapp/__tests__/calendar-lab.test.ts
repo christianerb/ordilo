@@ -147,7 +147,6 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")(
     vi.stubEnv("ORDILO_AGENT_LOOP", "1");
     vi.stubEnv("ORDILO_AGENT_CALENDAR_BINDING", "*");
     vi.stubEnv("ORDILO_AGENT_CALENDAR_WRITE_BINDING", "*");
-    vi.stubEnv("ORDILO_SEMANTIC_TURNS", "1");
     vi.stubEnv("ORDILO_WHATSAPP_FRAGMENTS", "1");
     vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", undefined);
     vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", "*");

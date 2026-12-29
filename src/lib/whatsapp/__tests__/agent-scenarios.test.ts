@@ -2,7 +2,6 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { briefingRequest } from "@/lib/agent/briefing";
-import { quickRequest } from "@/lib/agent/quick";
 import { researchCommand } from "../background";
 import { calendarWrites, permissions } from "../permissions";
 import { scheduledBriefing } from "../reminders";
@@ -11,11 +10,6 @@ afterEach(() => vi.unstubAllEnvs());
 
 describe("Ordilo pilot scenarios", () => {
   const received = "2026-12-31T23:10:00Z";
-  it("keeps the spoken pickup time and Berlin date without scheduling a reminder", () => {
-    expect(quickRequest("Aufgabe für heute, um 15 Uhr Hanna abholen.",received)).toMatchObject({
-      kind: "direct", intent: { action: "create", due: "2027-01-01", title: "um 15 Uhr Hanna abholen" },
-    });
-  });
   it("keeps a planned day separate from a scheduled briefing", () => {
     expect(briefingRequest("Plane meinen Tag für morgen",received)).toEqual({ planning: true, day: "2027-01-02" });
     expect(scheduledBriefing("Plane meinen Tag für morgen",received)).toBeUndefined();
@@ -29,7 +23,6 @@ describe("Ordilo pilot scenarios", () => {
   it("keeps research plus a request to write outside fast task dispatch", () => {
     const input = "Recherchiere im Hintergrund die Herbstferien und trag sie ein";
     expect(researchCommand(input)).toBe("start");
-    expect(quickRequest(input,received)).toBeUndefined();
     expect(briefingRequest(input,received).day).toBeUndefined();
   });
 

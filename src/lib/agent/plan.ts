@@ -11,11 +11,11 @@ import type { AgentServices } from "./run";
 
 const batch = z.strictObject({ requests: z.array(plannedIntent.required()) });
 
-export async function planTurn(actor: string, input: Parameters<AgentServices["plan"]>[0], simple = false) {
+export async function planTurn(actor: string, input: Parameters<AgentServices["plan"]>[0]) {
   const { text, received, previous, pendingCount } = input;
   const ai = chatClient(15_000);
   const response = await withUsageScope({ userId: actor, operation: "chat" }, () => ai.responses.create({
-    model: simple ? GENERAL_MODEL : CHAT_MODEL, store: false, reasoning: { effort: simple ? "none" : "low" }, max_output_tokens: 1000,
+    model: CHAT_MODEL, store: false, reasoning: { effort: "low" }, max_output_tokens: 1000,
     instructions: `Du bist Ordilo. Heute ist ${berlinDay(new Date(received))} in Berlin. ${weekContext(received)}
 Plane nur die aktuelle Nachricht zu offenen Familienaufgaben. previous dient nur als Kontext.
 Verstehe die Bedeutung unabhängig von der Sprache oder Schrift. Erhalte Schreibweise, Eigennamen und Sprache des Titels. Beachte Negation, Unsicherheit und indirekte Rede.
