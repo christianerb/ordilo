@@ -73,7 +73,6 @@ const actions: Decision[] = [
     kind: "calendarRevision",
     patch: { title: "New", day: null, start: null, end: null },
   },
-  { kind: "holidayProposal" },
   { kind: "groceries", input: { action: "bought", items: [] } },
   { kind: "groceries", input: { action: "release", items: [] } },
 ];

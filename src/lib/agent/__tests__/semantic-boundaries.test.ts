@@ -10,7 +10,7 @@ const routers = [
   "agent/assistant", "agent/turn", "agent/run", "agent/loop", "agent/conversation",
   "agent/dialogue-review", "agent/family-intent", "agent/family-reference",
   "agent/family-selectors", "agent/voice", "agent/briefing", "agent/first-step",
-  "whatsapp/dialog", "whatsapp/worker", "whatsapp/family-planner",
+  "whatsapp/holidays", "agent/school-holidays", "whatsapp/dialog", "whatsapp/worker", "whatsapp/family-planner",
 ];
 const reviewed: Record<string, string[]> = {
   "agent/turn": [
@@ -111,7 +111,7 @@ it("detects aliases, imported patterns, word lists and literal comparisons in se
 });
 
 it("keeps retired entry points out of runtime modules", () => {
-  const retired = /\b(?:ORDILO_SEMANTIC_TURNS|localFamilyRead|routineContinuation|namedRoutineTime|routineTimeRequest|uncertainProfile|aboutName|profileQuestion|familyQuestion|quickRequest|stepRequest|locationAnchor|collectivePlacement|acceptsOffer|briefingRequest|calendarConfirmation|birthdayAside)\b/;
+  const retired = /\b(?:ORDILO_SEMANTIC_TURNS|localFamilyRead|routineContinuation|namedRoutineTime|routineTimeRequest|uncertainProfile|aboutName|profileQuestion|familyQuestion|quickRequest|stepRequest|locationAnchor|collectivePlacement|acceptsOffer|briefingRequest|calendarConfirmation|birthdayAside|holidayIntent)\b/;
   for (const tree of ["src/lib/agent","src/lib/whatsapp","src/lib/week","src/app/api/whatsapp"]) {
     for (const name of readdirSync(tree,{recursive:true,encoding:"utf8"})) {
       if (!name.endsWith(".ts") || name.includes("__tests__") || name.endsWith(".test.ts")) continue;

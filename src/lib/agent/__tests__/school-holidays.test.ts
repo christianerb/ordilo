@@ -1,19 +1,23 @@
 import { extendedPilot } from "../capabilities";
 import { expect, it, vi } from "vitest";
-import { findHoliday, holidayIntent, knownHamburg, type HolidayRequest } from "../school-holidays";
+import { findHoliday, resolveBreak, knownHamburg, type HolidayRequest } from "../school-holidays";
 
 const received = "2026-12-16T17:00:00Z";
 const request: HolidayRequest = { name: "Herbstferien", year: null, write: true };
 const cell = "<td><strong>Herbstferien:</strong><br/>Mo., 11.10.2027 bis Fr., 22.10.2027</td>";
-it("separates questions from calendar requests and honors explicit places", () => {
-  expect(holidayIntent("Hey, trag bei uns mal bitte die ganzen Schulherbstferien ein", received)?.request).toEqual(request);
-  expect(holidayIntent("Wann sind die Herbstferien in Hamburg?", received)).toMatchObject({ hamburg: true, request: { write: false } });
-  expect(holidayIntent("Trag die Herbstferien für 2028 ein", received)?.request?.year).toBe(2028);
-  expect(holidayIntent("Wann sind die Herbstferien in bremen?", received)?.other).toBe(true);
-  expect(holidayIntent("Sommerferien und Herbstferien", received)?.question).toBeTruthy();
-  expect(holidayIntent("Trag die Herbstferien in meinen Kalender ein", received)?.other).toBe(false);
-  expect(holidayIntent("Trag die Herbstferien in meinen Kalender für Bremen ein", received)?.other).toBe(true);
-  expect(holidayIntent("Meine Aufgaben", received)).toBeUndefined();
+it("binds resumption to verified periods, locations and years", () => {
+  const prior = { name:"Herbstferien" as const, year:2027 };
+  const again = { purpose:"preview",name:null,region:"unspecified",year:null } as const;
+  expect(resolveBreak(again)).toBeUndefined();
+  expect(resolveBreak(again,prior)).toEqual({ ...prior, purpose:"preview", region:"hamburg" });
+  expect(resolveBreak({...again,year:2028},prior)).toMatchObject({name:"Herbstferien",year:2028});
+  expect(resolveBreak({...again,region:"other"},prior)?.region).toBe("other");
+  expect(resolveBreak({...again,name:"Sommerferien"},prior)).toMatchObject({year:null,region:"unspecified"});
+  const location = {...again,purpose:"region",region:"hamburg"} as const;
+  expect(resolveBreak(location,prior)).toBeUndefined();
+  expect(resolveBreak(location,undefined,true)).toEqual({purpose:"region",region:"hamburg"});
+  for (const change of [{name:prior.name},{year:2031},{region:"unspecified" as const}])
+    expect(resolveBreak({...location,...change},undefined,true)).toBeUndefined();
 });
 it("requires explicit, unambiguous remembered location", () => {
   expect(knownHamburg(["Wir sind in Hamburg."])).toBe(true);
