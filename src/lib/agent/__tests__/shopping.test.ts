@@ -13,7 +13,8 @@ it("keeps a shared list across bindings without leaking personal notes or includ
   expect(hasSharedMemoryData(shared)).toBe(true);
   const partner = mergeMemory(null, shared);
   expect(partner.privateNotes).toBeUndefined();
-  expect(turn("Was steht auf unserer Einkaufsliste?", partner).text).toContain("Eier");
+  expect(memoryCommand("Was steht auf unserer Einkaufsliste?")).toBeUndefined();
+  expect(turn("Einkaufsliste", partner).text).toContain("Eier");
   expect(JSON.stringify(publicProfile(partner))).not.toContain("Milch");
   expect(turn("Familieneinkauf: Eier", partner).next).toBeUndefined();
   const bought = turn("Eingekauft: tee, Eier", partner).next!;

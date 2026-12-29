@@ -134,6 +134,7 @@ it("requires a deliberate share request and sends only a revocable guest link", 
   rpc
     .mockResolvedValueOnce({ data: null })
     .mockResolvedValueOnce({ data: { active: true, expires: "2026-03-23T18:00:00Z" } });
+  expect(await turn(text("Teile unsere Einkaufsliste"))).toBeUndefined();
   const guest = await turn(text("Einkaufsliste teilen"));
   expect(guest?.text).toContain("/einkauf#");
   expect(guest?.weekPass).toHaveLength(64);
@@ -173,10 +174,15 @@ it("does not apply yesterday's shopping positions after midnight in Berlin", asy
   for (const msg of [tap, text("1 und 2")])
     expect((await familyPlannerReply(db, cfg, tomorrow, auth, msg))?.text).toContain("nicht mehr aktuell");
   revision = randomUUID();
-  expect((await turn(text("Milch hab ich schon")))?.text).toContain("nicht mehr aktuell");
+  expect(await turn(text("Milch hab ich schon"))).toBeUndefined();
+  // A stale quoted read cannot become a write just because the model understood it.
+  const quoted = await familyPlannerReply(db,cfg,job,auth,{...text("Milch hab ich schon"),context:"card"},false,
+    {kind:"groceries",input:{action:"bought",items:[{name:"Milch",amount:1,unit:"Stück"}]}});
+  expect(quoted?.text).toContain("nicht mehr aktuell");
   expect(decode(family, { sealed, revision }).plan.manual).toHaveLength(2);
 });
-it("routes familiar shopping phrases to the same shared snapshot", async () => {
+it("reads the same shared snapshot for model-planned shopping requests", async () => {
+  vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", "0");
   await list();
   for (const phrase of [
     "Unsere Einkaufsliste",
@@ -184,10 +190,13 @@ it("routes familiar shopping phrases to the same shared snapshot", async () => {
     "Was steht auf unserer Einkaufsliste?",
     "Was müssen wir noch einkaufen?",
   ]) {
-    expect((await turn(text(phrase)))?.text).toContain("Eier");
+    expect(await turn(text(phrase))).toBeUndefined();
+    const planned = await familyPlannerReply(db,cfg,job,auth,text(phrase),false,
+      {kind:"groceries",input:{action:"list",items:[]}});
+    expect(planned?.text).toContain("Eier");
   }
   await turn(text("Eingekauft: Eier"));
-  const next = await turn(text("Unsere Einkaufsliste"));
+  const next = await turn(text("Einkaufsliste"));
   expect(next?.text).toContain("Milch");
   expect(next?.text).not.toContain("Eier");
 });
@@ -440,7 +449,10 @@ it("keeps a short answer to a live ride question out of calendar navigation", as
     expect(card?.refs?.week?.pendingRide?.passenger).toBe(mia);
     expect(sealed).toBeNull();
     vi.advanceTimersByTime(600001);
-    expect(await turn(next)).toBeDefined();
+    expect(await turn(next)).toBeUndefined();
+    const expired = await familyPlannerReply(db,cfg,job,auth,next,false,
+      {kind:"ridePlan",input:{...pickup,when:next.text,person:null,followUp:true}});
+    expect(expired?.refs?.week?.pendingRide).toBeUndefined();
   } finally { mock.mockRestore(); vi.useRealTimers(); }
 });
 

@@ -1,7 +1,6 @@
 import { rideInput } from "@/lib/agent/household-tools";
 import { languageTag } from "@/lib/agent/locale";
 import { suggestedEdit } from "./actions";
-import { shoppingQuestion } from "./shopping-questions";
 import { shoppingCommand } from "@/lib/agent/shopping";
 import { draft } from "./draft";
 import { z } from "zod";
@@ -113,65 +112,29 @@ export const numberOf = (text: string) => (Number.isFinite(+text) ? +text : numb
 // These questions may refer to a plan in the current conversation.
 // Explicit navigation commands always stay in the local planner.
 export const logisticsQuestion = /^(?:wer (?:holt|bringt)|wann (?:haben wir|ist)|was (?:müssen wir|brauchen wir) mitnehmen)\b/u;
-const direct =
-  /^(?:(?:familienwoche|familieneinkauf|einkaufsliste|einkauf|einkaufsmodus|einkaufen|eingekauft|gekauft|essensplan|wochenmenü|essensplanung|essensregeln|wochenbudget|kochbuch|vorrat|vorräte|kühlschrank|kassenbon|ausgaben|angebote?|fahrdienst|fahrplan|packliste|familienlogistik|kochmodus|rezept(?: speichern)?|brotdose|wochenessen|mahlzeiten|essensbriefing)(?:$|[ :])|(?:plane?|mach|erstelle|zeig|zeige|lies|was|wie|welche|wo|wer|wann|was fehlt|ich|wir|setz(?:e|t)?|schreib|pack|tu|füg|nimm|streich|tausch|tausche|wechsel|ändere|verschieb|gib|kannst|heute|morgen|übermorgen|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)\b.*(?:einkauf|aufs? (?:die |der |unsere |unserer )?liste|essen|koch|gericht|rezept|vorr[aä]|brotdose|familienwoche|wochenmenü|frühstück|mittag|abendessen|packliste|fahrdienst|bringt|holt .+ ab|im kühlschrank)|.+ (?:hab(?:e)? ich|haben wir) (?:schon|gekauft|besorgt)$)/iu;
-const change = new RegExp(
-  "^(?:(?:am |für )?" +
-    dayWord +
-    " (?:sind wir |essen wir |haben wir |gibt es |gibt's |ist |nur |doch |kein |keine |fällt |sind |kommt |holt |bringt |kochen wir |\\d)|wir sind " +
-    dayWord +
-    " |(?:tausch(?:e)?|wechsel|streich(?:e)?) (?:das essen (?:am )?)?" +
-    dayWord +
-    "(?:$| (?:bitte|abend|mittag|frühstück|brotdose)$))",
-  "iu",
-);
-const follow =
-  /^(?:doch |lieber |dann |und |dafür |noch |dazu |weniger |mehr |nur |ohne |mit |für |[0-9]+(?:$| )|das (?:erste|zweite|dritte)|geköchelt|gekocht|hat geschmeckt|war lecker|nie wieder|weitere?|weiter|zurück|nächster schritt|anderes|tauschen|fixieren|rückgängig|mach das rückgängig|alles gekauft|alles abgehakt|zutaten|anleitung|schritte|was brauche ich|wie geht das|kosten|reste|alternativen?|heute|morgen|übermorgen|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)/iu;
-export const acceptsOffer = (text: string) =>
-  /^ja,? mach(?:e)? ich$/iu.test(clean(text)) && !text.trim().endsWith("?");
-export function candidate(text: string) {
-  if (acceptsOffer(text)) return "follow";
-  const t = clean(text);
-  if (shoppingQuestion(t)) return "direct";
-  if (/^(?:und )?haben wir /iu.test(t)) return "follow";
-  if (shoppingCommand(t)) return "direct";
-  if (/^(?:streich(?:e)? |entferne? |ersetze? |tausch(?:e)? .+ gegen |.+ statt .+)/iu.test(t))
-    return "follow";
-  if (/^(?:variante[: ]|unter \d+ minuten|höchstens \d+ minuten|maximal \d+ minuten)/iu.test(t))
-    return "follow";
-  if (
-    /^(?:familiencheck|wochencheck|was fehlt (?:noch )?(?:für )?(?:heute|morgen|übermorgen)|was brauchen wir (?:noch )?(?:für )?(?:heute|morgen|übermorgen))/iu.test(
-      t,
-    )
-  )
-    return "direct";
-  if (
-    /^(?:pausenbrot|stundenplan|schulfrei|schulferien für|ferien für|wann (?:haben wir|sind wir) (?:alle )?frei|vorbereitung |einladung )/iu.test(
-      t,
-    )
-  )
-    return "direct";
-  if (
-    /^(?:ich (?:bringe?|hole?) .+ (?:vom|zum|zur|von der|von dem) |.*(?:diese|nächste) woche\b.*(?:vegetarisch|vegan|euro|€|auswärts|ohne |portionen))/iu.test(
-      t,
-    )
-  )
-    return "direct";
-  if (
-    /^(?:familienverlauf|was hat sich in der familienwoche geändert|ich (?:übernehme|gebe|kaufe) beim einkauf .+)$/iu.test(
-      t,
-    )
-  )
-    return "direct";
-  if (/^(?:ich (?:übernehme|kaufe|gebe) |wer hat was geändert$|was hat sich geändert$)/iu.test(t))
-    return "follow";
-  if (
-    /^(?:warum |wofür |einkäufe$|wie viel haben wir .*ausgegeben|was (?:brauchen wir|fehlt|gibt es|gibt’s)|wir haben noch |im kühlschrank |.* auf (?:die |unsere )?(?:einkaufs)?liste$|ich hab(?:e)? .* (?:gekauft|besorgt)$|(?:am )?\w+ (?:mensa|schulessen) )/iu.test(
-      t,
-    )
-  )
-    return "direct";
-  if (/^\d+(?:\s*(?:,|und)\s*\d+)*$/u.test(t)) return "follow";
-  if (direct.test(t) || change.test(t)) return "direct";
-  if (follow.test(t)) return "follow";
+
+// Local controls are a closed menu and explicitly delimited commands.
+// Free text always goes to the interpreter, including replies to a card.
+const controls = new Set([
+  "einkauf", "einkaufsmodus", "einkaufen", "essensplan", "wochenmenü", "essensplanung", "essensregeln",
+  "wochenbudget", "kochbuch", "vorrat", "vorräte", "kühlschrank", "ausgaben", "angebote", "kochmodus",
+  "rezept", "brotdose", "wochenessen", "mahlzeiten", "essensbriefing", "familienverlauf", "zutaten",
+]);
+const scheduleControls = new Set([
+  "familienwoche","familiencheck","wochencheck","fahrdienst","fahrplan","packliste","familienlogistik",
+  "pausenbrot","stundenplan","schulfrei","einladung","vorbereitung",
+]);
+
+export function weekControl(text: string) {
+  const value = text.normalize("NFC").trim();
+  if (shoppingCommand(value)) return "list";
+  if (/^\d+(?:\s*(?:,|und)\s*\d+)*$/iu.test(value)) return "rows";
+  const label = value.toLocaleLowerCase("de");
+  if (["weiter","zurück","nächster schritt","rückgängig"].includes(label)) return "follow";
+  // A command payload must be introduced by a colon, an inventory
+  // operator or a numeric row identifier from a prior card.
+  const key = label.split(":",1)[0].trim();
+  if (scheduleControls.has(key)) return "schedule";
+  if (controls.has(key) || /^(?:einkauf|vorrat) [+-] /u.test(label)) return "menu";
+  if (/^(?:einkauf|vorrat) \d+(?: |$)/u.test(label)) return "follow";
 }
