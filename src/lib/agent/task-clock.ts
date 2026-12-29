@@ -17,8 +17,11 @@ function normalizeDigits(value: string) {
 const hint = /(?<![\p{N}:])(\d{1,2})(?::(\d{2}))?(?:\s*(Uhr|[ap]\.?m\.?)(?!\p{L}))?(?![\p{N}:])/giu;
 // Either side of a shared clock unit may be a bare hour. Treat a short
 // word between two numbers as an ambiguous range in any language.
-const rangeBefore = /\d\s*(?:[–—−~\/-]|\p{L}{1,10})\s*$/u;
-const rangeAfter = /^\s*(?:[–—−~\/+\-]|\p{L}{1,10})\s*\d/u;
+const rangeBefore = /\d\s*(?:[–—−~,\/-]|\p{L}{1,10})\s*$/u;
+const rangeAfter = /^\s*(?:[–—−~,\/+\-]|\p{L}{1,10})\s*\d/u;
+// An explicit point-time preposition separates an item number from its
+// time. A second full clock elsewhere still disqualifies the entire hint.
+const pointPrefix = /(?:^|\s)(?:um|at)\s+$/iu;
 
 function clockMarker(suffix: string | undefined, tail: string) {
   // A lower-case "am" introducing a word may be a preposition.
@@ -33,7 +36,8 @@ export function singleClockTime(title: string) {
     const tail = clean.slice(match.index! + full.length);
     const marker = clockMarker(suffix, tail);
     if (!m && !marker) continue;
-    if (found || Number(m) > 59 || rangeBefore.test(clean.slice(0, match.index)) || rangeAfter.test(tail) ||
+    const lead = clean.slice(0, match.index);
+    if (found || Number(m) > 59 || (rangeBefore.test(lead) && !pointPrefix.test(lead)) || rangeAfter.test(tail) ||
         /^\s*(?:Z\b|(?:UTC|GMT|CET|CEST)\b)/iu.test(tail)) return;
     let hours = Number(h);
     if (suffix && !marker && hours === 12) return;

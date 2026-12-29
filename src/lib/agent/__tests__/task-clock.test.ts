@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { planningHint } from "../initiative";
+import { planningHint, pointTime } from "../initiative";
 import { singleClockTime, draftFollowUp, resolveDraftClock, clockCorrection, retimeTitle } from "../task-clock";
 
 it("handles an addition and a correction without changing the rest of the title", () => {
@@ -53,3 +53,9 @@ it("preserves a location after a clock without reinterpreting a real meridiem", 
 });
 it.each(["Training 3 to 5 pm", "Training 3 pm to 5", "Essai 14 à 15:30", "１４時から１５：３０"])(
   "does not use a single endpoint in a word-separated span · %s", title => expect(singleClockTime(title)).toBeUndefined());
+
+it.each(["Privat 8 um 13 Uhr", "Platform 8 at 1 pm"])(
+  "separates an item number from a point time in both readers · %s", title => {
+    expect(singleClockTime(title)).toBe("13:00");
+    expect(pointTime(title)).toBe("13:00");
+  });

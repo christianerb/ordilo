@@ -13,11 +13,9 @@ export function futureSlot(slot:Slot,now:Date) {
   return slot.day>today || (slot.day===today && slot.at>clock.format(now));
 }
 
-// Be conservative when the time unit applies to multiple numbers.
+// Use the same range and clock checks as summaries and live task reads.
 export function pointTime(title:string) {
-  const clean=title.normalize("NFKC");
-  if (/\b\d{1,2}(?::\d{2})?\s*(?:uhr\s*)?(?:[–—−\-/,]|\p{L}{1,10})\s*\d{1,2}(?::\d{2})?\b/iu.test(clean)) return;
-  return singleClockTime(clean);
+  return singleClockTime(title.normalize("NFKC"));
 }
 
 // A proposal is not an event. Only compare its own slot, never unrelated overlaps.
