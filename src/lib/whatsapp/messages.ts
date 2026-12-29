@@ -76,6 +76,7 @@ export const replySchema = z.object({
   monitorRevision: z.uuid().optional(),
   activityRead: z.boolean().optional(),
   personalLookup: z.boolean().optional(),
+  householdCandidate: z.boolean().optional(),
   sourceRead: z.strictObject({ source: sourceId.or(z.literal("apple-calendar")), revision: z.uuid() }).optional(),
   proposedSlot:z.strictObject({day:z.iso.date(),at:clockTime,language:languageTag.optional()}).optional(),
   watch: z.boolean().optional(),

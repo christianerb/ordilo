@@ -46,7 +46,7 @@ async function withPlan<T>(plan: RecordedPlan | undefined, send: () => Promise<T
 let docRead = false;
 let pathRead: boolean | "school" = false;
 let plannedRead = false;
-let eligibleFact = false;
+let eligibleFact: boolean | "shared" = false;
 let conversationalStep: "offer" | "accept" | undefined;
 let scriptedReply: { mode: "talk" | "clarify"; reply: string; language: string; input?: unknown } | undefined;
 let weekCall: [string, object] | undefined;
@@ -122,7 +122,7 @@ vi.mock("@/lib/analytics/api-usage", () => ({
         ? {language:scriptedReply.language, mode:scriptedReply.mode, reply:scriptedReply.reply,
           stance:"request", certainty:"clear", retention:"conversation"}
         : eligibleFact
-        ? {language:"de",mode:"talk",stance:"statement",certainty:"clear",retention:"eligible",reply:"Danke für die Info!"}
+        ? {language:"de",mode:"talk",stance:"statement",certainty:"clear",retention:eligibleFact==="shared" ? "shared" : "eligible",reply:"Danke für die Info!"}
         : {language:"de",mode:taskPlan ? "tasks" : conversationalStep??"propose",stance:"request",certainty:"clear",
         retention:"conversation",reply:conversationalStep==="offer"?"Soll ich dir eine Sache von der Liste für heute raussuchen?":null};
       const {mode,reply,...common}=answer;
@@ -896,15 +896,17 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
       expect(moved).toContain("Schwimmkarten jetzt dauerhaft im Keller");
       expect(moved).not.toContain("Schwimmkarten liegen im Flur");
       const storage="Wir bewahren Schulranzen immer in der Speisekammer auf.";
-      eligibleFact=true;
+      eligibleFact="shared";
       await ask(storage);
       expect(householdChecks).toContain(storage);
       const fixed="Für Rodelseil haben wir jetzt einen festen Platz im Bastelschrank.";
       await ask(fixed);
       expect(householdChecks).toContain(fixed);
       eligibleFact=false;
+      weekCall=["recallPrivate",{subject:"self",name:null,anchor:"Rodelseil",history:false}];
       expect(await ask("Wo fnde ich Rodelseil?")).toContain("Bastelschrank");
       expect(await ask("Ich brauch Rodelseil, wo muss ich gucken?")).toContain("Bastelschrank");
+      weekCall=undefined;
       expect(await ask("Was hast du dir gemerkt?")).toContain("Speisekammer");
       expect(await ask("Lernen aus")).toContain("Notizen bleiben");
       const stopped="Wir bewahren Turnschuhe immer im Regal auf.";

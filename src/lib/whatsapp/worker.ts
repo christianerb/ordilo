@@ -523,7 +523,7 @@ async function processJob(client: Backend, config: Config, job: Job) {
             const button=await stageLearning(client,config,{...job,binding:job.binding},auth,msg,transcript, initial => {
               if (response?.conversational && !response.memoryRevision && !response.contextRevision)
                 response.initialMemoryDigest = initial;
-            });
+            }, response.householdCandidate);
             if (button && !response.buttons) {
               response.private=true;
               response.text+="\n\nHabe ich dich richtig verstanden? „"+transcript+"“ Zum Lernen bitte innerhalb von zehn Minuten bestätigen.";

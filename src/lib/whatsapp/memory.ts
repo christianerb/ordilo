@@ -136,19 +136,6 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       return { short, emojis, tone };
     } catch { return {}; }
   }
-  async function exactLocation(anchor:string, text:string, to:string, expected:string|null):Promise<Reply|undefined> {
-    const row = await load();
-    if (row.learning_pending || !expected || (row.revision ?? row.family_revision) !== expected) return;
-    const family = await loadFamily(client,config,job.binding,to,auth);
-    if (!family) return;
-    const memory = decode(row);
-    const local = scopedLocalEvidence(memory,family.graph,text,{subject:"self",name:null,anchor,history:false});
-    if (local.length !== 1 || !memory.notes.includes(local[0])) return;
-    const tokens = normalize(local[0]).match(/[\p{L}-]+/gu);
-    const place = /\b(?:im|in der|auf dem|auf der|unter dem|hinter dem)\b|(?:schrank|keller|regal|truhe|kommode|kammer|garage|garderobe|dachboden|raum|schuppen|werkstatt|gartenhaus)\b/iu;
-    if (!tokens?.includes(normalize(anchor)) || !place.test(local[0])) return;
-    return { private:true, conversational:true, familyRevision:family.revision, ...snapshot(row), text:"„"+local[0]+"“" };
-  }
   async function reference(query: FamilyReference, current: string, to: string, focus?: Focus): Promise<Reply> {
     const row = await load();
     const ctxRev = contextRev(row);
@@ -595,5 +582,5 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       familyMemoryRevision: row.family_revision ?? undefined,
     };
   }
-  return { exactLocation, retrieve, planningRoutines, recall, reference, summary, path, preferences, handle, hamburg, profile, routines, weekContext, sharedContext, requestCounts };
+  return { retrieve, planningRoutines, recall, reference, summary, path, preferences, handle, hamburg, profile, routines, weekContext, sharedContext, requestCounts };
 }
