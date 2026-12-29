@@ -561,3 +561,15 @@ it.each(["Wo geht Mira zur Schule?", "¿Y la escuela de Mira?", "Miraの学校�
     await expect(resolveTurn(inputWithFocus,signal,delegate)).rejects.toThrow("Inconsistent subject");
     expect(delegate).toHaveBeenCalledOnce();
   });
+
+it.each([
+  ["statement", "Le casque reste dans le garage.", "shared"],
+  ["question", "Is the helmet in the garage?", "conversation"],
+  ["tentative", "Tal vez quede en el garaje.", "conversation"],
+  ["reported", "Sie sagte, der Helm sei in der Garage.", "conversation"],
+])("limits shared household review to a speaker's clear fact (%s)", async (stance, current, expected) => {
+  create.mockResolvedValueOnce(ok({ ...inline, mode:"talk", reply:"OK.", stance, retention:"shared" }));
+  const delegate = vi.fn();
+  expect(await resolveTurn({ ...input,current },signal,delegate)).toMatchObject({kind:"answer",retention:expected});
+  expect(delegate).not.toHaveBeenCalled();
+});

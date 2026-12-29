@@ -3,7 +3,6 @@ import { shoppingOverview, completedCount } from "./household-reads";
 import { latestUpload, latestDescription } from "@/lib/agent/latest-upload";
 import { calendarTopic, matchingDescription } from "@/lib/agent/matching-days";
 import { mentionsName } from "@/lib/agent/family-names";
-import { locationAnchor } from "@/lib/agent/household-location";
 import { interruptedExchange } from "@/lib/agent/conversation";
 import { archiveEnabled, latestFamilyDocument, memberSearch, searchFamilyArchive } from "./selected-archive";
 import "server-only";
@@ -572,13 +571,6 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         const steps = job.research_parent ? researchSteps(msg.text) : [msg.text];
         const done = job.research_parent && msg.run ? msg.run.results : [];
         if (msg.run && (msg.run.revision !== currentProfile.revision || done.length >= steps.length)) return stale;
-        const anchor = currentProfile.allowRecall && !msg.context && !msg.run && !msg.afterFile &&
-          !msg.forwarded && !msg.part && !job.research_parent && profilesAllowed(job.binding, msg.to)
-          ? locationAnchor(msg.text) : undefined;
-        if (anchor) {
-          const answer = await memoryStore(client,config,job,auth).exactLocation(anchor,msg.text,msg.to,currentProfile.revision);
-          if (answer) return answer;
-        }
         const focusMatch = focus?.memory === currentProfile.contextRevision;
         const { recentTurns } = await import("@/lib/agent/conversation");
         const productTurn = shoppingCard && !msg.context && lastCard?.productTopic ? lastCard.interrupted : undefined;
