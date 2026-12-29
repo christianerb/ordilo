@@ -125,7 +125,11 @@ export function conversationWindow(history: Exchange | undefined, revision: stri
   // Match a legacy answer by identity before projecting the turns. Timestamps
   // can coincide and trimming may have removed the original question.
   const source = history.replyToEarlier === undefined ? turns.at(-1) : history.earlier?.[history.replyToEarlier];
-  const dialogue = turns.map(turn => turn === source && history.answer ? { ...turn, answer: history.answer } : turn);
+  const dialogue = turns.map(turn => ({
+    ...turn,
+    ...(turn === source && history.answer && { answer: history.answer }),
+    ...(turn === turns.at(-1) && history.state && { state: history.state }),
+  }));
   return { ...window, dialogue };
 }
 
@@ -135,7 +139,7 @@ export function retainReplies(turns: Dialogue) {
   let remaining = replyLimit;
   let start = turns.length;
   while (start && (remaining -= turns[start - 1].answer?.length ?? 0) >= 0) start--;
-  return [...userTurns(turns.slice(0, start)), ...turns.slice(start)];
+  return turns.map((turn, i) => i < start ? { text: turn.text, at: turn.at, state: turn.state } : turn);
 }
 
 // Keep only previously masked user text across an intervening local profile read.
