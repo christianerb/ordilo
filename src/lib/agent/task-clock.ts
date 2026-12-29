@@ -2,13 +2,47 @@ import { berlinDay, nextBerlinMidnight } from "@/lib/berlin-date";
 
 const time = /\b([01]?\d|2[0-3])(?::([0-5]\d)(?:\s*Uhr)?|\s*Uhr)\b/giu;
 
+// Titles stay verbatim. Normalize a working copy only for comparing
+// clock hints. Unicode decimal digits occur in contiguous sets of ten.
+function normalizeDigits(value: string) {
+  return value.replace(/：/gu, ":").replace(/\p{Nd}/gu, d => {
+    const n = d.codePointAt(0)!;
+    if (n <= 57) return d;
+    let zero = n;
+    while (/\p{Nd}/u.test(String.fromCodePoint(zero - 1))) zero--;
+    return String((n - zero) % 10);
+  });
+}
+
+const hint = /(?<![\p{N}:])(\d{1,2})(?::(\d{2}))?(?:\s*(Uhr|[ap]\.?m\.?)(?!\p{L}))?(?![\p{N}:])/giu;
+const rangeBefore = /\d\s*[–—−~\/-]\s*$/u;
+const rangeAfter = /^\s*[–—−~\/+\-]\s*\d/u;
+
 export function singleClockTime(title: string) {
-  const times = [...title.matchAll(time)];
-  if (times.length === 1) return times[0][1].padStart(2, "0") + ":" + (times[0][2] ?? "00");
+  const clean = normalizeDigits(title);
+  let found: string | undefined;
+  for (const match of clean.matchAll(hint)) {
+    const [full, h, m, suffix] = match;
+    const tail = clean.slice(match.index! + full.length);
+    // A lower-case "am" introducing a word may be a preposition.
+    const marker = suffix === "am" && /^\s+\p{L}/u.test(tail) ? undefined : suffix?.toLowerCase();
+    if (!m && !marker) continue;
+    if (found || Number(m) > 59 || rangeBefore.test(clean.slice(0, match.index)) || rangeAfter.test(tail) ||
+        /^\s*(?:Z\b|(?:UTC|GMT|CET|CEST)\b)/iu.test(tail)) return;
+    let hours = Number(h);
+    if (suffix && !marker && hours === 12) return;
+    if (marker && marker !== "uhr") {
+      if (hours < 1 || hours > 12) return;
+      hours = hours % 12 + (marker.startsWith("p") ? 12 : 0);
+    }
+    if (hours > 23) return;
+    found = String(hours).padStart(2, "0") + ":" + (m ?? "00");
+  }
+  return found;
 }
 
 export function hasClockTime(title: string) {
-  return title.match(time) !== null;
+  return singleClockTime(title) !== undefined || title.match(time) !== null;
 }
 
 export function clockCorrection(text: string) {
@@ -18,6 +52,8 @@ export function clockCorrection(text: string) {
 }
 
 export function retimeTitle(title: string, value: string) {
+  // The legacy replacement only handles the original 24-hour notation.
+  if (normalizeDigits(title) !== title || /\d\s*[ap]\.?m\.?\b/iu.test(title)) return;
   const hits = [...title.matchAll(time)];
   if (hits.length > 1) return;
   const rest = title.replace(time, "");
