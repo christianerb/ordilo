@@ -183,3 +183,12 @@ it("translates only step controls and keeps one-off change requests out of the t
   }
   expect(create.mock.calls[2][0].input).not.toContain(actor);
 });
+
+it("translates a subject clarification without the name, previous reply or household record", async () => {
+  translation({ clarify:"De qui parles-tu exactement ?" });
+  const result = await cardCopy("subject","fr-CA",actor);
+  expect(result.labels.clarify).toBe("De qui parles-tu exactement ?");
+  expect(create).toHaveBeenCalledTimes(2);
+  expect(JSON.parse(create.mock.calls[0][0].input).original).toEqual({clarify:"Welche Person meinst du genau?"});
+  for (const [request] of create.mock.calls) expect(request.input).not.toContain(actor);
+});

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { focusFor, validContinuation } from "../family-focus";
+import { focusFor, validContinuation, unresolvedSubject } from "../family-focus";
 import { editMemory, type MemoryCommand } from "../memory";
 import type { FamilyGraph } from "../family-graph";
 import { references } from "../contracts";
@@ -66,4 +66,16 @@ it("retains a verified subject after a gap without turning the gap into evidence
   expect(focus({kind:"lookup",topic:"Ava"},[])?.familyFocus?.person).toBe("ava");
   expect(focus({kind: "family", field: "school", institution: "schule", person: "xena"},[])).toBeUndefined();
   expect(focus({kind: "profiles", query: {type: "birthday", name: "rin"}},[])?.familyFocus?.field).toBe("birthday");
+});
+
+it("distinguishes an unresolved person from a missing fact or conflicting records", () => {
+  const snapshot = {graph,revision:"a".repeat(64)};
+  const school = (person:string) => ({kind:"family",field:"school",person} as const);
+  expect(unresolvedSubject(school("Malou"),notes,snapshot)).toBe(true);
+  expect(unresolvedSubject(school("Rin"),notes,snapshot)).toBe(false);
+  expect(unresolvedSubject(school("Ava"),[...notes,"Ava besucht das Gymnasium Süd"],snapshot)).toBe(false);
+  expect(unresolvedSubject(school("Lin"),["Lin besucht die Waldschule"],snapshot)).toBe(false);
+  expect(unresolvedSubject({kind:"profiles",query:{type:"age",name:"lin"}},["Lin ist mein Sohn"],snapshot)).toBe(true);
+  expect(unresolvedSubject(school("Ava"),notes,{...snapshot,
+    graph:{...graph,members:[...graph.members,{...graph.members[1],id:"3"}]}})).toBe(true);
 });

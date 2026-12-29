@@ -92,7 +92,7 @@ export const replySchema = z.object({
   familyMemoryRevision: z.uuid().optional(),
   expires: z.string().optional(),
 });
-export type Reply = z.infer<typeof replySchema> & { refs?: import("@/lib/agent/context").Context & {week?:import("@/lib/week/talk").Focus} };
+export type Reply = z.infer<typeof replySchema> & { unresolvedSubject?: true; refs?: import("@/lib/agent/context").Context & {week?:import("@/lib/week/talk").Focus} };
 
 export function parseMessages(config: Config, body: unknown) {
   const data = envelope.safeParse(body);

@@ -633,6 +633,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           allowFamilyDetails:currentProfile.hasDetails,
           allowFamilySource:!!focus?.evidence && focusMatch,
           profileTopic: focusMatch ? focus?.field : undefined,
+          profileLanguage: focusMatch ? focus?.language : undefined,
           canRepeatField: !!focus?.field && focusMatch,
           allowFamilyFollowUp: !!focus && focusMatch,
           allowFamily: !job.research_parent && !msg.forwarded && !msg.afterFile && !msg.part && !msg.run &&
@@ -734,8 +735,18 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
             ? {previous:context ? history?.data?.source : undefined,focus:context?.planFocus, hints:watchesEnabled(job.binding,msg.to)} : undefined);
         if (answer?.memorySource || answer?.personalDetail)
           return memoryStore(client,config,job,auth).recall(answer.personalDetail,msg.text,msg.to,focus);
+        async function clarifySubject(fallback: string) {
+          const language = answer && "familyLanguage" in answer ? answer.familyLanguage : undefined;
+          const copy = await cardCopy("subject", language, auth.actor);
+          return copy.locale === "de" ? fallback : copy.labels.clarify;
+        }
         async function familyReply(result: Promise<Reply | null>) {
           const reply = await result;
+          if (reply?.unresolvedSubject) {
+            delete reply.unresolvedSubject;
+            reply.text = await clarifySubject(reply.text);
+            return reply;
+          }
           if (reply?.refs?.familyFocus && answer && "familyLanguage" in answer && answer.familyLanguage) {
             reply.refs.familyFocus.language = answer.familyLanguage;
             reply.text = await familyCopy(reply.text, reply.refs.familyFocus, auth.actor,
@@ -744,7 +755,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           return reply;
         }
         if (answer?.familyFollowUp) {
-          if (!focus) return reply("Wen genau meinst du?");
+          if (!focus) return reply(await clarifySubject("Wen genau meinst du?"));
           const field = answer.familyFollowUp;
           const store = memoryStore(client, config, job, auth);
           return familyReply(store.handle(resolveFollowUp(field, focus.person, answer.familySelectors, focus), msg.to, { focus, current: msg.text }));
@@ -762,7 +773,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           if (!command && person && !relative && field !== "names" && field !== "about") {
             return familyReply(memoryStore(client,config,job,auth).reference({ person, field, selectors: answer.familyIntent.selectors },msg.text,msg.to));
           }
-          if (!command) return reply("Wen genau meinst du?");
+          if (!command) return reply(await clarifySubject("Wen genau meinst du?"));
           return familyReply(memoryStore(client, config, job, auth).handle(command, msg.to,undefined,msg.text));
         }
         if (answer?.holidayOffer) {

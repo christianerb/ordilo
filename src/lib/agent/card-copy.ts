@@ -203,13 +203,15 @@ export const briefingLabels = {
   empty: "In diesem Zeitraum ist noch alles frei.",
   emptyTasks: "Keine offenen Aufgaben oder Routinen in diesem Zeitraum.",
 };
-const catalog = { briefing: briefingLabels, overview, reminder, timeline, style, schedule, shopping, partner, ride, task, step, family };
+const subject = { clarify: "Welche Person meinst du genau?" };
+const catalog = { subject, briefing: briefingLabels, overview, reminder, timeline, style, schedule, shopping, partner, ride, task, step, family };
 type Card = keyof typeof catalog;
 const buttons: Record<Card, string[]> = {
   briefing: [],
   overview: [],
   reminder: ["confirm", "cancel"],
   family: [],
+  subject: [],
   timeline: ["save", "replace", "remove", "cancel"],
   step: [],
   style: ["save", "cancel"],

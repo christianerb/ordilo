@@ -141,12 +141,13 @@ it("signals a local subject without its identity only on permitted private turns
   for (const allowFamily of [false,true]) {
     vi.mocked(runLoop).mockImplementationOnce(async (_,input) => {
       expect(input.allowFamilyFollowUp).toBe(allowFamily);
+      expect(input.conversation?.language).toBe(allowFamily ? "it" : undefined);
       expect(input.instructions.includes("familyFollowUp")).toBe(allowFamily);
       expect(JSON.parse(input.message)).not.toHaveProperty("previous");
       return allowFamily ? { kind: "familyFollowUp", field: "routine" } : { kind: "tasks" };
     });
     const answer = await converse({ actor: "actor", profile, reads, received, text: "Et ses habitudes ?",
-      allowFamily, allowFamilyFollowUp: true });
+      allowFamily, allowFamilyFollowUp: true, profileLanguage:"it" });
     expect(answer?.familyFollowUp).toBe(allowFamily ? "routine" : undefined);
   }
 });

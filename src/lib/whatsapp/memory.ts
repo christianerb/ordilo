@@ -13,7 +13,7 @@ import type { z } from "zod";
 import { resolveSubject, type familyPath } from "@/lib/agent/family-path";
 import { resolveFollowUp } from "@/lib/agent/family-intent";
 import { key as normalize } from "@/lib/agent/family-graph";
-import { focusFor, validContinuation, type Focus } from "@/lib/agent/family-focus";
+import { unresolvedSubject, focusFor, validContinuation, type Focus } from "@/lib/agent/family-focus";
 import { loadFamily } from "./family";
 import { familyFacts } from "@/lib/agent/family-context";
 import "server-only";
@@ -142,7 +142,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     const family = await loadFamily(client,config,job.binding,to,auth);
     const memory = decode(row);
     const command = family && resolveReference(query,current,family,memory.notes,ctxRev,focus);
-    if (!command || !family) return { private: true, text: "Wen genau meinst du und welche Angabe brauchst du?" };
+    if (!command || !family) return { private: true, unresolvedSubject:true, text: "Wen genau meinst du und welche Angabe brauchst du?" };
     const now = new Date();
     const result = editMemory(memory,command,now,family.graph);
     const refs = focusFor(command,memory.notes,family,ctxRev,result.schoolMember);
@@ -202,7 +202,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     const ctxRev = contextRev(row);
     const family = await loadFamily(client,config,job.binding,to,auth);
     const member = family && resolveSubject(family.graph,query,current);
-    if (!member || !family) return { private: true, text: "Wen meinst du genau? Nenn mir bitte einen Namen." };
+    if (!member || !family) return { private: true, unresolvedSubject:true, text: "Wen meinst du genau? Nenn mir bitte einen Namen." };
     const memory = decode(row);
     const command: MemoryCommand = query.field === "names"
       ? { kind: "family", field: "about", person: member.name }
@@ -236,7 +236,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     if (offer && command.kind==="learningOff" && (memory.learning?.length || memory.everyday?.length || memory.plans?.length))
       return {private:true,text:"Alles klar, deine bisherigen Freigaben bleiben unverändert."};
     if (continuation && !validContinuation(continuation.focus, continuation.current, family, ctxRev, memory.notes))
-      return { private: true, text: "Wen genau meinst du?" };
+      return { private: true, unresolvedSubject:true, text: "Wen genau meinst du?" };
     if (command.kind === "familyRequest" && command.action === "button") {
       const decision = buttonDecision(config, job.binding, memory, auth.actor, command.button);
       if (!decision) return { private: true, text: "Diese Anfrage ist nicht mehr offen." };
@@ -312,6 +312,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
         familyRevision: family.revision, conversational: true, ...snapshot(row) };
     }
     if (family && result.next === undefined) return { private: true, text: command.kind === "show" ? fitText(result.text) : (result.text.length > 3900 ? "Das sind viele Angaben. Nach wem suchst du?" : result.text),
+      ...(unresolvedSubject(command,memory.notes,family) && {unresolvedSubject:true}),
       refs: command.kind === "profiles" && (command.query.type === "next" || command.query.type === "dates")
         ? birthdayRefs() : focusFor(command,memory.notes,family,ctxRev,result.schoolMember),
       familyRevision: family.revision, conversational: true, ...snapshot(row) };
