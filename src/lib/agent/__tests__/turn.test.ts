@@ -219,7 +219,7 @@ it("answers a one-off lookup read-only without retaining it", async () => {
   expect(await resolveTurn(input, signal, async () => ({ kind: "answer", text: "42" })))
     .toEqual({ kind: "answer", text: "42", language: "pt-BR", retention: "once" });
   expect(await resolveTurn(input, signal, async () => ({ kind: "reminderStatus" })))
-    .toEqual({ kind: "reminderStatus", once: true });
+    .toEqual({ kind: "reminderStatus", language: "pt-BR", once: true });
   expect(await resolveTurn(input, signal, vi.fn()))
     .toEqual({ kind: "tasks", access: { language: "pt-BR", propose: false }, once: true });
 });

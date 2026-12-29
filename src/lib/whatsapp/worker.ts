@@ -213,6 +213,16 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
       return current?.actor === auth.actor && current.family === auth.family;
     }, timing);
     if ("error" in result) return privateReply(result.error);
+    if ("gaps" in result) {
+      const { repairVoice, retryVoice } = await import("./voice-repair");
+      if (msg.forwarded || msg.context || msg.part || msg.run || msg.afterFile || !msg.messageId ||
+          (await getAiDataSharingStatus(auth.actor, client)) !== "granted") return privateReply(retryVoice);
+      const current = await authority(client, job);
+      if (current?.actor !== auth.actor || current.family !== auth.family || !current.scopes.includes("tasks.read"))
+        return privateReply(retryVoice);
+      const answer = await isolatedReply(client, job, auth, result.gaps, repairVoice);
+      return { ...answer, personalLookup: true };
+    }
     if (captureSelection(result.text)) return privateReply("Bitte wähle die Nummern direkt als Textantwort auf die Vorschau aus.");
     const once = temporaryRequest(result.text);
     if (once !== undefined) return oneOff(once);

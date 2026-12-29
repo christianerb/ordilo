@@ -1051,7 +1051,7 @@ it("binds a reminder status read to the current personal revision", async () => 
   enableConversationPilot();
   const loop = await import("@/lib/agent/loop");
   const reminders = await import("../reminders");
-  const run = vi.spyOn(loop,"runLoop").mockResolvedValue({kind:"reminderStatus"});
+  const run = vi.spyOn(loop,"runLoop").mockResolvedValue({kind:"reminderStatus", language:"en"});
   const lookup = vi.spyOn(reminders,"pendingReminders").mockResolvedValue({private:true,conversational:true,text:"Status"});
   const revision = randomUUID(), context_revision = randomUUID();
   const base = rpc.getMockImplementation()!;
@@ -1059,7 +1059,7 @@ it("binds a reminder status read to the current personal revision", async () => 
   try {
     const result = await dialog(client,config,job,auth,{command:"text",text:"Any reminders pending?",messageId:"m",to:config.number});
     expect(result).toMatchObject({memoryRevision:revision,contextRevision:context_revision,text:"Status"});
-    expect(lookup).toHaveBeenCalledWith(client,job.binding,received);
+    expect(lookup).toHaveBeenCalledWith(client,job.binding,received,"en",auth.actor);
   } finally { run.mockRestore(); lookup.mockRestore(); }
 });
 

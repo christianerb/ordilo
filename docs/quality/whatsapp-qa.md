@@ -71,3 +71,16 @@ Ein Agent mit Shell-Zugang kann direkt die npm-Befehle nutzen. Für interaktives
 | `run_test_suite` | `{}` für die Familienchecks oder `{"story":"S001"}` für eine Geschichte. Der laufende Chat bleibt erhalten. |
 
 Eine MCP-Sitzung nutzt eine gemeinsame Warteschlange und führt die Befehle nacheinander aus. Nach einer Stunde endet der Test. Für unabhängige parallele Läufe getrennte Cloud-Umgebungen verwenden.
+
+## Absicht und Sprache mit dem Modell prüfen
+
+`npm run eval:behavior` prüft zwölf erfundene Äußerungen in sechs Sprachen mit dem
+echten Gesprächsmodell. Mit `OPENAI_API_KEY` oder `OpenAIKey` entstehen Kosten
+für höchstens 24 Modellanfragen inklusive Wiederholungen. Es gibt keine Werkzeuge,
+echten Konten oder WhatsApp-Zustellungen. Die normale Testsuite prüft die Bewertung offline.
+
+Der Bericht in `test-results/ordilo/behavior.md` zeigt die gewählte Sprache und
+Absicht als gemeinsame Trefferquote. Beim Wunsch, nichts zu behalten, muss die
+Entscheidung auch diese Einschränkung tragen. Drei technische Fehler in Folge
+brechen den Test ab. Die Stichprobe misst weder die tatsächliche Speicherung
+noch den Sprachstil. Dafür die signierten Tests und den Blindvergleich nutzen.
