@@ -246,7 +246,7 @@ it("rejects a tool request carrying a competing message before any delegation", 
 });
 
 it("keeps a shared-note lookup read-only, even for an apparently committed speaker", async () => {
-  create.mockResolvedValueOnce(ok({ ...inline, mode: "household", stance: "commitment", reply: null }));
+  create.mockResolvedValueOnce(ok({ ...inline, mode: "familyNotes", stance: "commitment", reply: null }));
   await expect(resolveTurn(input, signal, async () => ({ kind: "tasks" })))
     .resolves.toMatchObject({ access: { propose: false } });
 });

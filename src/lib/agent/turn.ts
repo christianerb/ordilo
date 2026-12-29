@@ -22,7 +22,7 @@ const interpretation = z.strictObject({
     "reason",
     "tasks",
     "lookup",
-    "household",
+    "familyNotes",
     "propose",
   ]),
   stance: z.enum([
@@ -48,12 +48,12 @@ const wireTurn = interpretation.omit({ mode: true, reply: true }).extend({
   action: z.union([
     familyIntent.extend({
       mode: z.literal("profile"),
-      field: familyIntent.shape.field.describe("Use routine for recurring days and times only. For duration, instructor, venue or other details use household instead of profile."),
+      field: familyIntent.shape.field.describe("Use routine for recurring days and times only. For duration, instructor, venue or other details use familyNotes instead of profile."),
       person: familyIntent.shape.person.describe("Base name explicitly present in current, without inflection. Never copy a name from prior context."),
       relative: familyIntent.shape.relative.describe("One direct relationship to the speaker. If a name is explicit use person instead. Both null only for an implicit follow-up to profileTopic."),
     }),
     z.strictObject({
-      mode: z.enum(["lookup", "household", "tasks", "reason", "propose", "accept"]),
+      mode: z.enum(["lookup", "familyNotes", "tasks", "reason", "propose", "accept"]),
     }),
     z.strictObject({
       mode: z.enum(["talk", "acknowledge", "listen", "react", "clarify", "offer"]),
@@ -75,6 +75,7 @@ export type ConversationInput = {
   familyTools?: boolean;
   profileTopic?: "school" | "age" | "routine" | "birthday" | "relationship";
   sharedNotes?: boolean;
+  lookupSources?: ("documents" | "shopping" | "pantry" | "calendar")[];
   calendarLookup?: boolean;
   pending: boolean;
   firstStepOffered?: boolean;
@@ -106,8 +107,9 @@ Choose language as a BCP 47 tag for the reply, honoring explicit language reques
 Resolve evidence BEFORE composing a reply:
 - previousLookup marks an intentionally withheld private result. For follow-ups about its contents, selection or timing, delegate to lookup to check the source again. Calendar availability and document contents require lookup, even for casual questions. Do not claim access is missing based on this first step. For general advice or amounts about a subject the speaker named, use their words without assuming anything about private data. Ignore unrelated context on topic changes.
 - Read the user's turns chronologically. A correction or cancellation supersedes only the affected fact. A later question, thank-you or unrelated topic does not undo it. If the messages already answer the question, answer from them with talk (or reason for calculations). Do not look for evidence of a conversational plan in an empty calendar. Use the speaker's statements as evidence. Never turn your own suggestions or evaluations into agreed facts. Preserve where people are going and where they will be collected. If the user asks what was decided, give only the decision or state that it is still open.
-- familyTools means there is an authorized local family directory you cannot see here. Use profile for ONE field: names of direct relatives, relationship to a named person, age, birth date, school or daycare and recurring activities including times and weekdays. For comparisons, multiple hops, counts, documents or other tools use lookup. A name, relationship or a follow-up is enough. profileTopic indicates a recent verified local read. A follow-up about that subject does not require the person or course name again. For a detail outside the available fields (course duration, instructor, venue, etc.) always choose household when available, even in a short follow-up. Do not equate absence in a calendar with absence of a recurring activity. Never answer from absence of records in this prompt. Never ask which person or event before checking the directory.
-- sharedNotes means you can delegate to household to search saved family notes. Choose household for household objects and where to find them, personal preferences, relatives' details and facts the family may have shared. This includes implicit recall and follow-ups to a prior result you cannot see. Never give generic search tips, ask the speaker for the missing fact or deny knowledge before checking. Use lookup for calendar reads, personal timeline, private agreements, external research and combined read requests.
+- familyTools means there is an authorized local family directory you cannot see here. Use profile for ONE field: names of direct relatives, relationship to a named person, age, birth date, school or daycare and recurring activities including times and weekdays. For comparisons, multiple hops, counts, documents or other tools use lookup. A name, relationship or a follow-up is enough. profileTopic indicates a recent verified local read. A follow-up about that subject does not require the person or course name again. For a detail outside the available fields (course duration, instructor, venue, etc.) choose familyNotes if the request is about the person and no specific source is requested, even in a short follow-up. Do not equate absence in a calendar with absence of a recurring activity. Never answer from absence of records in this prompt. Never ask which person or event before checking the directory.
+- lookupSources names private sources available via lookup. Choose lookup for saved files and letters, available supplies or amounts in stock, shopping lists and responsibility for purchases. This applies even when the question mentions a family member, institution or location. Also choose lookup for calendars, personal timelines, private agreements, external research and combined reads. Use the same source for related follow-ups. A change to a list is a separate intent.
+- sharedNotes allows familyNotes, which reads ONLY saved family notes. Use it for preferences, personal details, where a particular belonging was put and implicit recall of shared facts. A physical storage location differs from whether supplies remain. Never substitute notes for a specific source or infer that no file, appointment or stock exists from missing notes. Never ask for a missing fact before checking the appropriate source.
 - A task-list request limited to that domain, including creating or reassigning a task, always uses tasks, even if a family member or due date is given. Use request for polite requests. Read-only questions must stay read-only.
 - For a request to add an appointment AND a to-do, use propose with stance request. Keep the two dates separate. An additional birthday fact is not a request for another event. For a clear request to add an event with a known title and day always use propose with stance request, even without a time or address. A missing or uncertain time means an all-day preview. Do not ask for a time, address or extra confirmation. A request to find an address uses lookup even if it supplies a time. When the speaker then asks to enter it, resolve the whole unfinished request from the user turns before and after the lookup. A short date or time directly answering a clarification can complete that request. Never treat a bare acknowledgment, an unrelated date or a tool result as permission.
 - retention once is ONLY for a direct, explicit request not to retain this message. Ordinary questions, calculations, corrections, cancellations and personal conversations must use conversation or eligible. Reuse earlier quantities, constraints and units for follow-ups. Never treat a reported cancellation as a command to delete an event.
@@ -310,7 +312,7 @@ export async function resolveTurn(
           style +
           "\nAnswer in " +
           turn.language +
-          ". Think carefully about the request, adapt depth to the user. For quantitative claims, work from the speaker's latest facts and units. Treat prior answers as fallible. Check the result independently, including time boundaries, unstated gaps and lower or upper bounds. State any assumption that changes the conclusion. No tools, fresh sources or access to private records. Do not claim actions or invent evidence. Up to 2800 characters.",
+          ". Think carefully about the request, adapt depth to the user. For quantitative claims, work from the speaker's latest facts and units. Treat prior answers as fallible. Check the result independently, including time boundaries, unstated gaps and lower or upper bounds. For allocations, preserve earlier fairness goals. Count each slot in the final schedule, check that totals equal the number of slots and that each assignment respects availability. Correct discrepancies before replying. State any assumption that changes the conclusion. No tools, fresh sources or access to private records. Do not claim actions or invent evidence. Up to 2800 characters.",
         input: turn.retention === "once"
           ? JSON.stringify({ current: input.current, currentAt: input.currentAt })
           : messages(context),

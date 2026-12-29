@@ -352,7 +352,7 @@ export function runLoop(actor: string, input: LoopInput) {
     if (!conversation) return generate(input);
     return conversationalTurn(conversation, signal, turn => {
       const writable = canPropose(turn);
-      if (turn.mode === "household" && input.reads.familyContext) {
+      if (turn.mode === "familyNotes" && input.reads.familyContext) {
         // This is a closed read. The only tools are the scoped snapshot
         // and finish. Keep unrelated planner and web instructions out.
         return generate({
