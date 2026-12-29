@@ -18,7 +18,10 @@ function hasRevision(input: ConversationInput) {
 
 // Resolve competing versions before deciding whether a lookup is needed.
 export function dialogueModel(input: ConversationInput) {
-  return input.familyTools || hasRevision(input) ? CHAT_MODEL : GENERAL_MODEL;
+  // The competing scopes and conversational offers share the same grammar.
+  // Use the higher-accuracy interpreter when it has to distinguish them.
+  return input.familyTools || input.firstStepOffered || (!input.pending && input.canBrief && input.canCompare) ||
+    hasRevision(input) ? CHAT_MODEL : GENERAL_MODEL;
 }
 
 function needsReview(input: ConversationInput, turn: Interpretation) {

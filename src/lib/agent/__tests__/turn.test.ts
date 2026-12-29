@@ -525,3 +525,25 @@ it.each(["statement", "reported", "tentative", "question", "request"] as const)(
     if (stance === "question" || stance === "request") await expect(result).resolves.toMatchObject(recall);
     else await expect(result).rejects.toThrow("Inconsistent action");
   });
+
+it("offers only relevant choices while keeping the server-side contract strict", async () => {
+  create.mockResolvedValue(ok(inline));
+  async function actions(state: Partial<typeof input> & Record<string,unknown>) {
+    await interpret({...input, ...state}, signal);
+    const variants = create.mock.calls.at(-1)![0].text.format.schema.properties.action.anyOf;
+    return variants.flatMap((v: { properties:{ mode: { const?:string; enum?:string[] } } }) => {
+      const mode = v.properties.mode;
+      return mode.enum ?? [mode.const];
+    });
+  }
+  const empty = await actions({});
+  for (const hidden of ["draftTiming","draftStatus","draftContent","accept","react","profile","briefing","responseStyle"])
+    expect(empty).not.toContain(hidden);
+  const offer = await actions({firstStepOffered:true});
+  expect(offer).toContain("accept");
+  expect(offer).not.toContain("offer");
+  const task = await actions({pending:true,pendingKind:"task",taskDraft:"current",canBrief:true});
+  expect(task).toEqual(expect.arrayContaining(["briefing","draftTiming","draftStatus","draftContent"]));
+  expect(task).not.toContain("accept");
+  expect(task).not.toContain("offer");
+});
