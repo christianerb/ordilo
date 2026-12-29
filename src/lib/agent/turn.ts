@@ -14,7 +14,7 @@ import { overview, validateOverview } from "./overview";
 // The first pass has no tools. A normal exchange ends here without paying
 // for the household tool catalogue. A classification can only narrow access.
 const interpretation = z.strictObject({
-  language: languageTag,
+  language: languageTag.describe("Reply locale from the speaker's words in current, honoring explicit language requests. Ignore the language of the instructions and reference dates."),
   mode: z.enum([
     "talk",
     "acknowledge",

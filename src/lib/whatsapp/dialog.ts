@@ -563,10 +563,11 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     if (msg.context && taskDraft === "current") {
       const { runLoop } = await import("@/lib/agent/loop");
       const { masked } = await import("@/lib/agent/conversation");
-      const { messageTime, referenceDate } = await import("@/lib/agent/voice");
+      const { messageTime } = await import("@/lib/agent/voice");
       const current = masked(msg.text);
       const result = await runLoop(auth.actor, {
-        conversation: { current, currentAt: messageTime(job.received_at), style: referenceDate(job.received_at),
+        conversation: { current, currentAt: messageTime(job.received_at),
+          style: "Interpret the reply to a single task proposal. Resolve relative dates using currentAt in Europe/Berlin.",
           pending: true, pendingKind: "task", taskDraft, language: context?.draftLanguage, hasPrivateContext: true },
         reads: {}, message: JSON.stringify({ current }), instructions: "Only interpret a quoted task proposal.",
       }).catch(() => { throw new PlanningError("Draft unavailable"); });
