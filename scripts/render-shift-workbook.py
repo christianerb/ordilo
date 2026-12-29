@@ -1,93 +1,22 @@
 """Build the fillable Ordilo shift planner from local fonts and illustrations."""
 
-from io import BytesIO
 import os
 from pathlib import Path
-import subprocess
-import tempfile
 
-from PIL import Image
-from pypdf import PdfReader
-from reportlab import rl_config
-from reportlab.lib.colors import HexColor
-from reportlab.lib.pagesizes import A4
-from reportlab.lib.utils import ImageReader
-from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.pdfgen.canvas import Canvas
+from workbook_pdf import (
+    APRICOT, H, INK, M, MIST, PAPER, PEACH, RIGHT, SAND, SKY, SPAN, TEAL,
+    W, WHITE, Workbook, verify_and_preview,
+)
 
 OUT = Path("public/ratgeber/vorlagen/schichtplan-eltern.pdf")
 GUIDE = "https://ordilo.de/ratgeber/wochenplanung-berufstaetige-eltern"
-W, H = A4
-M = 36
-RIGHT = W - M
-SPAN = RIGHT - M
-INK, TEAL, APRICOT = "#193232", "#305460", "#E46018"
-SAND, MIST, LINE = "#F7F5F1", "#625D54", "#A2B6B7"
-PAPER, WHITE, PEACH, SKY = "#FDFCFA", "#FFFFFF", "#FBE6D6", "#E4F0FC"
-pdfmetrics.registerFont(TTFont("Fig", "src/assets/fonts/Figtree.ttf"))
-OUT.parent.mkdir(exist_ok=True, parents=True)
 # Keep rebuilds stable for this edition (26 December 2026).
 os.environ.setdefault("SOURCE_DATE_EPOCH", "1798243200")
-rl_config.useA85 = False
-c = Canvas(str(OUT), pagesize=A4, invariant=True, lang="de-DE")
-c.setTitle("Schichtplan für Eltern – Wer holt ab?")
-c.setAuthor("Ordilo")
-c.setCreator("Ordilo")
-c.setSubject("Kita-Wege, zwei Wochenpläne und eine Vertretung bei Schichtwechsel")
-
-
-def box(x, y, width, height, color, radius=0):
-    c.setFillColor(HexColor(color))
-    c.roundRect(x, H - y - height, width, height, radius, fill=1, stroke=0)
-
-
-def line(x, y, end, color=LINE, weight=0.65):
-    c.setLineWidth(weight)
-    c.setStrokeColor(HexColor(color))
-    c.line(x, H - y, end, H - y)
-
-
-def label(x, y, value, size=11, color=INK, *, right=False, limit=None):
-    width = pdfmetrics.stringWidth(value, "Fig", size)
-    if limit is not None and width > limit:
-        raise ValueError(f"{value} is too wide ({width:.1f} > {limit:.1f})")
-    start = x - width if right else x
-    assert start >= 0 and start + width < W, value
-    c.setFillColor(HexColor(color))
-    c.setFont("Fig", size)
-    c.drawString(start, H - y, value)
-
-
-def art(name, x, top, size):
-    with Image.open(f"public/ordilo-{name}.webp") as image:
-        encoded = BytesIO()
-        image.save(encoded, format="JPEG", quality=91, optimize=True)
-        encoded.seek(0)
-        c.saveState()
-        c.setBlendMode("Multiply")
-        c.drawImage(ImageReader(encoded), x, H - top - size, size, size)
-        c.restoreState()
-
-
-def field(name, tooltip, x, top, width, height=28, length=25, size=10):
-    c.acroForm.textfield(
-        name=name, tooltip=tooltip, x=x, y=H - top - height,
-        width=width, height=height, fontName="Helvetica", fontSize=size,
-        maxlen=length, fillColor=HexColor(WHITE), textColor=HexColor(INK),
-        borderWidth=0, borderColor=None, forceBorder=False,
-        fieldFlags="doNotScroll", annotationFlags="print",
-    )
-    line(x, top + height + 1, x + width)
-
-
-def tick(name, tooltip, x, top):
-    c.acroForm.checkbox(
-        name=name, tooltip=tooltip, x=x, y=H - top - 15, size=15,
-        buttonStyle="check", borderWidth=0.8, borderColor=HexColor(TEAL),
-        fillColor=HexColor(WHITE), textColor=HexColor(INK),
-        annotationFlags="print", fieldFlags="",
-    )
+c = Workbook(
+    OUT, "Schichtplan für Eltern – Wer holt ab?",
+    "Kita-Wege, zwei Wochenpläne und eine Vertretung bei Schichtwechsel",
+)
+box, line, label, art, field, tick = c.box, c.rule, c.label, c.art, c.field, c.tick
 
 
 def header(page, theme, title, section, fragment):
@@ -224,28 +153,4 @@ week("A", 2, "#FBEBD6", "erinnerung")
 week("B", 3, SKY, "schlaf")
 handoff()
 c.save()
-
-# Verify the blank field tree and its printed widgets before exporting the cover.
-reader = PdfReader(OUT)
-fields = reader.get_fields()
-assert len(reader.pages) == 4 and len(fields) == 93
-seen = set()
-for page in reader.pages:
-    for ref in page["/Annots"]:
-        widget = ref.get_object()
-        if widget["/Subtype"] != "/Widget":
-            continue
-        key = widget["/T"]
-        assert key not in seen and widget["/TU"] and widget["/F"] & 4
-        expected = "/Off" if widget["/FT"] == "/Btn" else ""
-        assert fields[key]["/V"] == widget["/V"] == expected
-        seen.add(key)
-assert seen == set(fields)
-
-# The preview is a raster of the actual first page, including its form outlines.
-with tempfile.TemporaryDirectory() as tmp:
-    page = Path(tmp) / "preview"
-    subprocess.run(["pdftoppm", "-f", "1", "-singlefile", "-scale-to-x", "600",
-                    "-scale-to-y", "-1", "-png", str(OUT), str(page)], check=True)
-    with Image.open(page.with_suffix(".png")) as cover:
-        cover.save(OUT.with_suffix(".webp"), quality=90)
+verify_and_preview(OUT, pages=4, count=93)

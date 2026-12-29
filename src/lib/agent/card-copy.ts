@@ -3,6 +3,7 @@ import { z } from "zod";
 import { chatClient } from "@/lib/ai/chat-client";
 import { CHAT_MODEL, GENERAL_MODEL } from "@/lib/ai/models";
 import { withUsageScope } from "@/lib/analytics/api-usage";
+import { activityLabels } from "./family-activities";
 import { languageTag } from "./locale";
 
 // Only static product copy may go to the translator. No argument for a
@@ -82,6 +83,8 @@ const ride = {
   cancel:"Verwerfen", cancelled:"Ich habe nichts geändert.", saved:"Gespeichert.",
 };
 const task = {
+  emptySelection: "In der vorherigen Auswahl gab es keine offenen Aufgaben.",
+  partialSelection: "Die vorige Auswahl war unvollständig. Welche Aufgaben soll ich genau prüfen?",
   create: "Anlegen",
   edit: "Ändern",
   done: "Abhaken",
@@ -100,9 +103,18 @@ const task = {
   cancelled: "Ich habe nichts geändert.",
   expired: "Der Vorschlag ist nicht mehr gültig.",
 };
-const catalog = { timeline, schedule, shopping, partner, ride, task };
+const family = {
+  ...activityLabels,
+  birth: "{name} wurde am {date} geboren.",
+  school: "{name} besucht {school}.",
+  oneYear: "{name} ist {age} Jahr alt.",
+  years: "{name} ist {age} Jahre alt.",
+  routine: "{name} · {activity} jeden {day} um {time}.",
+};
+const catalog = { timeline, schedule, shopping, partner, ride, task, family };
 type Card = keyof typeof catalog;
 const buttons: Record<Card, string[]> = {
+  family: [],
   timeline: ["save", "replace", "remove", "cancel"],
   schedule: ["enable", "disable", "cancel"],
   shopping: ["plan", "claim", "release", "buy", "add", "cancel"],

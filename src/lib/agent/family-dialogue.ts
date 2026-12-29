@@ -13,6 +13,7 @@ function clarify(focus: Focus) {
   switch (focus.field) {
     case "school": return focus.institution === "kita" ? "Hat sich bei der Kita etwas geändert?" : "Geht es um einen Schulwechsel?";
     case "routine": return "Ist es diese Woche anders als sonst?";
+    case "age": return "Geht es um das Alter an einem bestimmten Tag?";
     case "birthday": return "Geht es dir um das Datum oder ums Alter?";
     case "relationship": return "Ist die Beziehung anders, als ich sie hier sehe?";
   }

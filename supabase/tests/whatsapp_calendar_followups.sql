@@ -64,5 +64,57 @@ begin
   assert public.wa_calendar(n,l,'apply','third','revised',changed,cmd)='created';
   assert public.wa_calendar(n,l,'apply','third','revised',changed,cmd)='created';
   assert (select count(*)=1 from public.calendar_events where family_id=f and ends_time='14:30');
+  -- Only a separately delivered button can act on a mixed request.
+  update public.wa_jobs set phase='sent' where id=n;
+  insert into public.wa_jobs(event_key,subject,binding,received_at,available_at,lease,grants,reserved)
+    values('mixed',h,b,now(),now()+interval '60 seconds',l,g,true) returning id into n;
+  assert public.wa_split(n,l,jsonb_build_array(
+    jsonb_build_object('key','task-child','payload',original),
+    jsonb_build_object('key','event-child','payload',changed)));
+  update public.wa_jobs set lease=l,available_at=now()+interval '60 seconds'
+    where event_key='event-child' returning id into n;
+  assert public.wa_calendar(n,l,'prepare',cipher=>changed)='prepared';
+  assert public.wa_calendar(n,l,'lookup',command=>cmd) is null;
+  assert public.wa_calendar(n,l,'apply','event-child','event-card',changed,cmd) is null;
+  update public.wa_jobs set phase='sent',sent_digest='event-card' where id=n;
+  insert into public.wa_jobs(event_key,subject,binding,received_at,available_at,lease,grants)
+    values('confirm-event',h,b,now(),now()+interval '60 seconds',l,g) returning id into n;
+  cmd:=cmd||'{"title":"Feier","location":"Hüpfpark, Wolkenweg 5"}'::jsonb;
+  assert public.wa_calendar(n,l,'apply','event-child','task-card',changed,cmd) is null;
+  cmd:=cmd||'{"start":null,"end":null}'::jsonb;
+  assert public.wa_calendar(n,l,'apply','event-child','event-card',changed,cmd)='created';
+  assert (select count(*)=1 from public.calendar_events where family_id=f and title='Feier'
+    and location='Hüpfpark, Wolkenweg 5' and all_day and starts_time is null and ends_time is null);
+  update public.wa_jobs set phase='sent' where id=n;
+  insert into public.wa_jobs(event_key,subject,binding,received_at,available_at,lease,grants)
+    values('add-time',h,b,now(),now()+interval '60 seconds',l,g) returning id into n;
+  cmd:=(public.wa_calendar(n,l,'lookup',command=>cmd)::jsonb->0);
+  assert cmd->>'location'='Hüpfpark, Wolkenweg 5';
+  cmd:=cmd||'{"action":"move","oldStart":null,"oldEnd":null,"oldDay":"2027-04-12",
+    "start":"14:30","end":"16:30","repeat":"none"}'::jsonb;
+  assert public.wa_calendar(n,l,'prepare',cipher=>original)='prepared';
+  update public.wa_jobs set phase='sent',sent_digest='move-card' where id=n;
+  insert into public.wa_jobs(event_key,subject,binding,received_at,available_at,lease,grants)
+    values('confirm-time',h,b,now(),now()+interval '60 seconds',l,g) returning id into n;
+  assert public.wa_calendar(n,l,'apply','add-time','move-card',original,cmd||'{"location":"Elsewhere"}'::jsonb) is null;
+  assert public.wa_calendar(n,l,'apply','add-time','move-card',original,cmd)='moved';
+  assert (select count(*)=1 from public.calendar_events where family_id=f and title='Feier'
+    and not all_day and starts_time='14:30' and ends_time='16:30');
+  -- The follow-up can arrive before processing of the first message finishes.
+  update public.wa_jobs set phase='sent' where id=n;
+  insert into public.wa_jobs(event_key,subject,binding,received_at,available_at,lease,grants,reserved)
+    values('queued-mix',h,b,now(),now()+interval '60 seconds',l,g,true) returning id into n;
+  insert into public.wa_jobs(event_key,subject,binding,received_at,available_at,lease,grants)
+    values('queued-edit',h,b,now(),now()+interval '60 seconds',l,g);
+  assert public.wa_split(n,l,jsonb_build_array(
+    jsonb_build_object('key','queued-task','payload',original),
+    jsonb_build_object('key','queued-event','payload',changed)));
+  update public.wa_jobs set lease=l,available_at=now()+interval '60 seconds'
+    where event_key='queued-event' returning id into n;
+  assert public.wa_calendar(n,l,'prepare',cipher=>original)='prepared';
+  update public.wa_jobs set phase='sent',sent_digest='queued-card' where id=n;
+  select id into n from public.wa_jobs where event_key='queued-edit';
+  assert public.wa_calendar(n,l,'revise','queued-event',null,changed)='prepared';
+  assert (select calendar_cipher is null from public.wa_jobs where event_key='queued-event');
 end $$;
 rollback;

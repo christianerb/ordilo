@@ -32,6 +32,9 @@ export function profileQuestion(text: string) {
   if (/^wer hat (bei uns )?als nächstes geburtstag$/.test(q)) return { type: "next" } as const;
   if (/^welche geburtstage (kennst du|sind eingetragen)( aus (meiner|unserer) familie)?$/.test(q)) return { type: "dates" } as const;
   if (/^wer ist das jüngste familienmitglied$/.test(q)) return { type: "youngest" } as const;
+  const age = /^wie alt ist ([\p{L}-]+)(?: (?:jetzt|heute|ungefähr|aktuell))?$/u.exec(q);
+  if (age && !/^(?:er|sie|es|mein|meine|unser|unsere)$/.test(age[1]))
+    return { type: "age", name: age[1] } as const;
   const born = /^wann wurde ([\p{L} -]+) geboren$/u.exec(q);
   if (born && !/^(?:er|sie|es)$/.test(born[1])) return { type: "birthday", name: born[1] } as const;
   const birthday = /^(?:wann hat ([\p{L} -]+) geburtstag|welches geburtsdatum ist für ([\p{L} -]+) eingetragen)$/u.exec(q);
@@ -48,9 +51,16 @@ export function profileAnswer(graph: FamilyGraph, query: NonNullable<ReturnType<
   const ambiguous = "Wen genau meinst du? Ich kann den Namen keinem eindeutigen Profil zuordnen.";
   const date = (iso: string) => iso.split("-").reverse().join(".");
   const named = (name: string) => members.filter(m => key(m.name) === name);
-  if (query.type === "birthday") {
+  if (query.type === "birthday" || query.type === "age") {
     const found = named(query.name);
     if (found.length !== 1) return ambiguous;
+    if (query.type === "age") {
+      const born = found[0].birthdate;
+      const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(now);
+      if (!born || born > today) return missing;
+      const years = Number(today.slice(0,4)) - Number(born.slice(0,4)) - Number(today.slice(5) < born.slice(5));
+      return found[0].name + " ist " + years + (years === 1 ? " Jahr alt." : " Jahre alt.");
+    }
     return found[0].birthdate ? found[0].name + " hat am " + date(found[0].birthdate) + " Geburtstag." : missing;
   }
   if (query.type === "compare") {

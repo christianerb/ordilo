@@ -53,6 +53,7 @@ Die Vorlagen stehen in `public/ratgeber/vorlagen/`. Der Pfad unter `/ratgeber` b
 | Unsichtbare Arbeit | [Arbeitsheft für sieben Tage](../../public/ratgeber/vorlagen/mental-load-arbeitsheft.pdf) | [Wer hat in den Ranzen geschaut?](familienhelfer-social/10-mental-load/) |
 | Gemeinsame Termine | [Kühlschrankplan](../../public/ratgeber/vorlagen/familienwochenplan.pdf) | [Mittwoch am Sportplatz](familienhelfer-social/11-wochenplan/) |
 | Wechselmodell | [Übergabe zwischen Haushalten](../../public/ratgeber/vorlagen/uebergabe-zwei-haushalte.pdf) | [Wo ist das Lesebuch?](familienhelfer-social/12-wechselmodell/) |
+| Erste Schulwoche | [Rücklaufzettel mit Beispiel](../../public/ratgeber/vorlagen/schulstart.pdf) | [Wer übernimmt um 11:30 Uhr?](familienhelfer-social/15-schulstart/) |
 
 Zum erneuten Erzeugen aus dem Projektverzeichnis mit installiertem Playwright Chromium oder gesetztem `PW_CHROMIUM_PATH` dienen diese Befehle.
 
@@ -61,7 +62,7 @@ node scripts/render-family-pdfs.mjs
 node scripts/render-family-social.mjs
 ```
 
-Prüft die Druckansicht jeder Seite, die Anzahl der Seiten und die Linkziele. Prüft die [Vorschau der 15 Motive](familienhelfer-social/uebersicht.png) vor dem Teilen. Jeder Ordner enthält die Bilder in der vorgesehenen Reihenfolge, die Bildbeschreibungen und einen Textentwurf. Die Entwürfe sind für die Zeit nach dem Deployment gedacht.
+Prüft die Druckansicht jeder Seite, die Anzahl der Seiten und die Linkziele. Prüft die [Vorschau der ersten 15 Motive](familienhelfer-social/uebersicht.png) vor dem Teilen. Jeder Ordner enthält die Bilder in der vorgesehenen Reihenfolge, die Bildbeschreibungen und einen Textentwurf. Die Entwürfe sind für die Zeit nach dem Deployment gedacht.
 
 ### Schichtplan für Eltern
 
@@ -71,12 +72,25 @@ Für diese Vorlage erzeugt `python3 scripts/render-shift-workbook.py` aus dem Pr
 
 Öffnet eine Kopie in einem PDF-Programm mit Formularunterstützung. Tragt am Mittwoch in Woche A „Jo 16:10“ und in Woche B „Sam 16:20“ ein. Hakt nur in Woche A den Mittwoch ab. Prüft nach Speichern und erneutem Öffnen die beiden Zeilen, die Druckvorschau und die vier Links. Verteilt nur die leere Datei.
 
+### Schulstart und Abholung
+
+Der [Instagram-Entwurf](familienhelfer-social/15-schulstart/) enthält fünf Karten, zwei Storys, Caption, Sprechertext, Linkziel und sieben Bildbeschreibungen. `node scripts/render-school-social.mjs` erzeugt nur die sieben PNGs mit Chromium und der vorhandenen WebP-Vorschau. Nach Textänderungen auch die Bildbeschreibungen prüfen. Vor einer Freigabe den Link zum Check und den PDF-Download ohne Anmeldung testen.
+
+Der [Rücklaufzettel zum Schulstart](../../public/ratgeber/vorlagen/schulstart.pdf) gehört zur `schulanfang-checkliste`. Seite 1 ist für einen Schultag mit neuen Zeiten gedacht. Seite 2 zeigt den ersten Dienstag aus dem Ratgeber. Das Blatt ersetzt keine Abholerlaubnis. Es speichert die Eingaben nur in der lokal gesicherten Kopie und verschickt nichts.
+
+`python3 -B scripts/render-school-workbook.py` erzeugt die leere Vorlage mit Beispielseite und die WebP-Vorschau aus dem Projektverzeichnis. Schulstart und Schichtplan nutzen die Druckfunktionen in `scripts/workbook_pdf.py` und die oben genannten Werkzeuge.
+
+Tragt für einen Test nur 11:30 Uhr als Schulschluss und 12:15 Uhr als Mittagessen ein. Nach dem Speichern und Öffnen müssen Übernahme und Abholung leer bleiben. Ergänzt dann in einer Kopie die Zeiten, Personen und Treffpunkte von Seite 2 und hakt die Abholerlaubnis ab. Prüft die 19 Textfelder, das Kästchen und beide Links in der Druckvorschau und im PDF. Gebt nur die leere Vorlage weiter.
+
+Der [Betreuungscheck](https://ordilo.de/ratgeber/schulanfang-checkliste#helfer) hält Montag bis Freitag getrennt im Arbeitsspeicher der Seite. Im Ausdruck bleibt der Beispiel-Dienstag leer, bis ihn jemand bearbeitet. Eine Essenszeit bestätigt keine Aufsicht. Bei direkter Abholung entfallen die Fragen zur Nachmittagsbetreuung. Die Rückfrage lässt sich von Hand kopieren. Der Link zur Ordilo-Vorlage „Einschulung“ führt zur Anleitung im Artikel und übergibt keine Eingaben.
+
+Prüfen mit `npm run test -- src/content/__tests__/school-check.test.tsx` und `npm run test:e2e -- e2e/school-check.spec.ts`. Beim Probedruck zusätzlich kontrollieren, dass alle fünf Tage mit Platz für handschriftliche Notizen auf ein A4-Blatt passen.
+
 ## Themen für die nächsten Pakete
 
 | Frage der Familie | Ergänzung | Vorhandener Einstieg |
 | --- | --- | --- |
 | Was fällt aus, wenn die Betreuung schließt? | Telefonkette, Entscheidung bis zum Vorabend und Nachricht an die Vertretung | Mental Load als Alleinerziehende |
-| Wer bereitet den Schulstart vor? | Rücklaufzettel für Material, Betreuungszeiten und Abholerlaubnis | Checkliste zum Schulanfang |
 | Wie halten wir Absprachen mit Großeltern aktuell? | Ein Blatt für den ersten Betreuungsnachmittag mit Platz für Ausnahmen und Änderungsdatum | Notfallordner |
 | Was muss zurück, wenn ein Elternbrief eintrifft? | Drei Musterbriefe zum Üben mit separatem Lösungsblatt und Kalenderbeispiel | Kita- und Schulbriefe |
 

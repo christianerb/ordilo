@@ -15,6 +15,7 @@ import { resolveFollowUp } from "@/lib/agent/family-intent";
 import { key as normalize } from "@/lib/agent/family-graph";
 import { focusFor, validContinuation, type Focus } from "@/lib/agent/family-focus";
 import { loadFamily } from "./family";
+import { namedRoutineTime, routineTimeRequest } from "@/lib/agent/family-local";
 import { aboutPerson, familyFacts } from "@/lib/agent/family-context";
 import "server-only";
 import { birthdaysOnDay, routinesForDay, type BriefingBirthday, type BriefingPlan } from "@/lib/agent/briefing";
@@ -225,8 +226,8 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     if (!family) return { private: true, text: "Ich kann hier keine Familienprofile lesen." };
     const notes = decode(row).notes;
     let refs: ReturnType<typeof focusFor>;
-    const text = summarizeFamily(query,current,family.graph,notes, name => {
-      refs = focusFor({ kind: "family", field: "about", person: name },notes,family,contextRev(row));
+    const text = summarizeFamily(query,current,family.graph,notes, (name, routine) => {
+      refs = focusFor({ kind: "family", field: routine ? "routine" : "about", person: name, ...routine },notes,family,contextRev(row));
     }, now);
     const birthdayTopic = ["nextBirthdayFrom","nextBirthday","nextBirthdayWithAge","listBirthdays","birthdaysInMonth","missingBirthdays","lastBirthdayInYear"].includes(query.query.operation);
     return { private: true, conversational: true, refs: birthdayTopic ? birthdayRefs() : refs, text: text.length > 3900 ? "Bitte grenze die Frage ein." : text,
@@ -460,7 +461,8 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     const row = await load();
     const { revision } = row;
     const memory = decode(row);
-    const graph = getFamily && memory.details?.some(d => d.kind === "hobby" && d.relationship === "self")
+    const routine = current && routineTimeRequest(current);
+    const graph = getFamily && (routine || memory.details?.some(d => d.kind === "hobby" && d.relationship === "self"))
       ? (await getFamily())?.graph : undefined;
     const speakers = graph?.members.filter(member => member.linked_user_id === auth.actor);
     const hasPastime = !!graph && speakers?.length === 1 &&
@@ -471,6 +473,9 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       hasPastime,
       allowRecall:(!!current && hasLocalHit(memory,current)) || (!!current && learningFeatureEnabled(job.binding) && (row.learning_pending || !!memory.plans?.some(g=>g.versions.length))),
       hasDetails:!!memory.details?.length,
+      // Resolve against this snapshot only. Do not copy notes into the
+      // public profile or the conversation passed to the interpreter.
+      routineTime: graph && current && routine ? namedRoutineTime(current, memory.notes, graph) : undefined,
       privateNames: familyFacts(memory.notes).map(f => f.person),
       preferences: publicProfile(memory),
       personalRevision: revision ?? null,

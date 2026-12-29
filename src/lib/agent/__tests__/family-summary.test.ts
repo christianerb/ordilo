@@ -144,3 +144,17 @@ it("stops at the representable year boundary for leap birthdays", () => {
   const leap = {...graph,members:[{...graph.members[0],birthdate:"2000-02-29"}]};
   expect(ask({operation:"nextBirthdayFrom",from:"9998-01-01",withAge:false},"",leap)).toContain("fehlen");
 });
+
+it("retains a single verified participant with the applied filters, never an ambiguous group", () => {
+  const subjects: unknown[] = [];
+  const read = (weekday: number | null, family = graph) => summarizeFamily({
+    query: { operation: "participants", activity: "Judo", weekday },
+  }, "Wer geht zum Judo?", family, notes, (name, filter) => subjects.push([name, filter]));
+  read(null);
+  read(2);
+  read(3, { ...graph, members: graph.members.slice(0, 1) });
+  read(3, { ...graph, members: [...graph.members, { ...graph.members[1], id: "duplicate" }] });
+  expect(subjects).toEqual([]);
+  read(3);
+  expect(subjects).toEqual([["Paz", { activity: "judo", day: "mittwochs" }]]);
+});

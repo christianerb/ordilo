@@ -31,4 +31,12 @@ export const printables = [
       "Rechnet eure Abfahrtszeit aus und plant zwei Wochen mit Kita, Schichten und Vertretung. Am Bildschirm ausfüllen oder ausdrucken.",
     pages: 4,
   },
+  {
+    guide: "schulanfang-checkliste",
+    href: "/ratgeber/vorlagen/schulstart.pdf",
+    name: "Unser Schulstart",
+    description:
+      "Wer übernimmt nach dem Unterricht und wer holt ab? Füllt den Rücklaufzettel am Bildschirm oder auf Papier aus. Seite 2 zeigt ein ausgefülltes Beispiel.",
+    pages: 2,
+  },
 ];

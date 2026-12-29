@@ -61,6 +61,8 @@ Die Gesprächsschleife läuft bis zu vier Modellschritte mit einem Abbruchsignal
 
 Die Websuche bekommt nur geprüfte Stichwörter aus der aktuellen Nachricht und einem kleinen öffentlichen Wortschatz. Der Filter für private Angaben kann freie Texte nie vollständig erkennen. Nach Webinhalten sind weitere private Lesezugriffe und Übergaben für Änderungen im selben Durchlauf blockiert. Die direkte Ferienquelle bleibt für Kalendervorschläge maßgeblich.
 
+Wählt das Modell ein umformuliertes Stichwort, kann es die Auswahl einmal mit Wörtern aus der aktuellen Frage korrigieren. Dafür kann ein weiterer Modellschritt innerhalb des bestehenden Limits anfallen. Die Websuche erhält erst die vollständig geprüfte Auswahl. Gesperrte Namen und private Angaben bleiben geschützt. Fehlen bei mehreren Teilfragen öffentliche Stichwörter, fragt Ordilo nur einmal nach. Bereits beantwortete Punkte behalten ihre Nummern.
+
 ### Abnahme in einer isolierten Umgebung
 
 1. „Wir müssen langsam die Herbstferien planen.“ Bei bekannter Stadt und Kalenderfreigabe Zeitraum, Quelle und belegte Tage prüfen. „Trag die bitte ein“ muss erneut nachschlagen und vor dem Schreiben eine Bestätigung verlangen.
