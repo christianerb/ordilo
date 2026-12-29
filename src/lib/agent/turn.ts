@@ -53,6 +53,11 @@ const interpretation = z.strictObject({
 // competing answer (in particular, a claim that a change already happened).
 const wireTurn = interpretation.omit({ mode: true, reply: true }).extend({
   action: z.union([
+    z.strictObject({
+      mode: z.literal("draftContent"),
+      subject: z.string().trim().min(1).max(80).nullable()
+        .describe("Explicit object copied verbatim from current, or null for a reference to the draft as a whole."),
+    }),
     draftTiming.extend({ mode: z.literal("draftTiming") }),
     overview.extend({ mode: z.literal("overview") }),
     responseStyle.extend({ mode: z.literal("responseStyle") }),
@@ -78,7 +83,7 @@ const familyTurn = wireTurn.extend({
   ),
 });
 export type ProfileForm = "brief" | "verify";
-export type Interpretation = z.infer<typeof interpretation> & { draftTiming?: DraftTiming; profile?: FamilyIntent; profileForm?: ProfileForm; responseStyle?: ResponseStyle; overview?: z.infer<typeof overview> };
+export type Interpretation = z.infer<typeof interpretation> & { draftContent?: { subject: string | null }; draftTiming?: DraftTiming; profile?: FamilyIntent; profileForm?: ProfileForm; responseStyle?: ResponseStyle; overview?: z.infer<typeof overview> };
 export type ConversationInput = {
   style: string;
   canSetStyle?: boolean;
@@ -133,6 +138,7 @@ Otherwise if canCompare is true, use overview for an explicit, read-only compari
 When canSetStyle is true, use responseStyle only for a clear, explicit request to change how you communicate with this speaker in future conversations. Use stance request. Include only requested changes, with null for everything else. Default restores the usual setting. Never infer a lasting preference from emotions, criticism, examples, a quoted wish, someone else's request, brevity, a rewrite, or the desired format for this answer. For temporary preferences adapt just the current reply. No need to save anything to be kind.
 For a draft correction, use the language of the current speaker's words, even for a very short change. Do not copy the language of the date instructions. Only for a message with no linguistic signal, keep the supplied language.
 Use draftTiming only for a clear request or correction changing just the time or day of one pending task proposal when taskDraft is present. Use stance correction. Never use a named target, new title, person or assignment in this path. Resolve day from currentAt in Berlin, time as local HH:MM. Leave unmentioned fields null. For an implicit half-day, set halfDayMissing and use the hour modulo twelve. Explicit twenty-four hour clocks or day periods are unambiguous. Set resumes only if the speaker explicitly returns to a prior task proposal. When taskDraft is earlier, never interpret a bare time as a return. A question, reported time, hypothetical, reminder, new task, mixed request or request not to remember is never draftTiming. Clarify unclear timing or targets.
+For a read-only question about the wording or quantity in the current task proposal, use draftContent only if taskDraft is current. You cannot see the title. Do not guess its content. A named object must be copied literally in subject. For a change, mixed request, quotation or unrelated question never use draftContent.
 When pendingKind is task, a question about the state of the proposal always takes precedence over tasks and clarify. Use draftStatus when the speaker is asking whether the task proposal just discussed has taken effect or still needs a decision. A status question is not a request to change, confirm or reject it. Do not infer completion from an earlier response or a missing proposal. For a question about an existing task itself, use tasks. For multiple possible targets ask which one.
 Resolve evidence BEFORE composing a reply:
 - previousLookup marks an intentionally withheld private result. For follow-ups about its contents, selection or timing, delegate to lookup to check the source again. Calendar availability and document contents require lookup, even for casual questions. Do not claim access is missing based on this first step. For general advice or amounts about a subject the speaker named, use their words without assuming anything about private data. Ignore unrelated context on topic changes.
@@ -208,6 +214,13 @@ export async function interpret(input: ConversationInput, signal: AbortSignal): 
       } catch {
         throw new UnsettledTurn(turn, "Unclear overview");
       }
+    }
+    if (action.mode === "draftContent") {
+      const turn = parseTurn({ ...common, mode:"lookup", reply:null });
+      if (!input.pending || input.pendingKind !== "task" || input.taskDraft !== "current" ||
+          turn.certainty !== "clear" || !["question", "request"].includes(turn.stance))
+        throw new UnsettledTurn(turn, "Inconsistent action");
+      return { ...turn, draftContent: { subject: action.subject } };
     }
     if (action.mode === "draftTiming") {
       const turn = parseTurn({ ...common, mode: "tasks", reply: null });
@@ -322,7 +335,7 @@ export function readOnly(d: Decision) {
 type ReplyDecision = Extract<Decision, { kind: "answer" }>;
 // Set for a lookup the speaker asked not to remember. The channel must not
 // store any context from its result.
-export type TurnDecision = (Decision | { kind: "draftTiming"; timing: DraftTiming; language: string } | { kind: "draftStatus"; language: string } | { kind: "responseStyle"; changes: ResponseStyle; language: string }) & { once?: true; threadState?: ThreadState; profileForm?: ProfileForm };
+export type TurnDecision = (Decision | { kind: "draftTiming"; timing: DraftTiming; language: string } | { kind: "draftStatus"; language: string } | { kind: "draftContent"; subject: string | null; language: string } | { kind: "responseStyle"; changes: ResponseStyle; language: string }) & { once?: true; threadState?: ThreadState; profileForm?: ProfileForm };
 
 // A scoped archive read shares the conversation interpreter, but can never
 // acquire tools via its classification. The interpreter sees no file contents.
@@ -415,6 +428,8 @@ export async function resolveTurn(
   };
   // A proposal has to be stored until it is confirmed.
   if (once.once && turn.mode === "propose") return needsMemory();
+  if (turn.draftContent)
+    return { kind: "draftContent", subject: turn.draftContent.subject, language: turn.language, ...once };
   if (turn.mode === "draftStatus") {
     if (turn.certainty !== "clear" || !["question", "request"].includes(turn.stance) ||
         input.pendingKind === "both" || input.pendingKind === "calendar")

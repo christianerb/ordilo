@@ -445,6 +445,11 @@ Wenn die letzte Ferienauskunft in den Kalender soll, nutze direkt holidayProposa
       throw Error("Unexpected draft timing");
     return { draftTiming: decision.timing, cardLanguage: decision.language };
   }
+  if (decision.kind === "draftContent") {
+    if (input.taskDraft !== "current" || input.pendingTasks !== 1 || input.isolated || input.researchOnly || calendarDraft)
+      throw Error("Unexpected draft question");
+    return { draftContent: { subject: decision.subject }, cardLanguage: decision.language };
+  }
   if (decision.kind === "draftStatus") {
     if (input.isolated || input.researchOnly) throw Error("Unexpected draft question");
     return { draftStatus: true as const, cardLanguage: decision.language };

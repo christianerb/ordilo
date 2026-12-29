@@ -451,6 +451,21 @@ it.each(["brief", "verify"])(
     expect(delegate).not.toHaveBeenCalled();
   });
 
+it("ties draft content to a single current task and a clear read", async () => {
+  const request = { ...input, current:"¿Cuántos libros decía el borrador?", pending:true,
+    pendingKind:"task" as const, taskDraft:"current" as const };
+  const lookup = { action:{mode:"draftContent", subject:"libros"}, language:"es", stance:"question",
+    certainty:"clear", retention:"once" };
+  const tools = vi.fn();
+  create.mockResolvedValue(ok(lookup));
+  expect(await resolveTurn(request, signal, tools)).toEqual({kind:"draftContent",language:"es",subject:"libros",once:true});
+  for (const change of [{ pending:false }, { pendingKind:"both" as const }, { taskDraft:"earlier" as const }])
+    await expect(resolveTurn({...request, ...change}, signal, tools)).rejects.toThrow("Inconsistent action");
+  create.mockResolvedValue(ok({...lookup, stance:"correction"}));
+  await expect(resolveTurn(request, signal, tools)).rejects.toThrow("Inconsistent action");
+  expect(tools).not.toHaveBeenCalled();
+});
+
 it("treats a proposal status question as read-only even with private retention", async () => {
   const request = { ...input, current: "Já foi guardado?", pending: true, pendingKind: "task" as const };
   const status = { language: "pt", mode: "draftStatus", stance: "question", certainty: "clear", retention: "once", reply: null };
