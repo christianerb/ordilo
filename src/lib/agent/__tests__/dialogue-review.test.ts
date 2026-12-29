@@ -59,7 +59,7 @@ it("can only recover conversationally if a second verdict rejects the revision",
   const recovery = create.mock.calls[3][0];
   expect(recovery.input).not.toContain(repair);
   expect(recovery.input).not.toContain(context.previous!.question);
-  expect(recovery.instructions).toContain("no advice");
+  expect(recovery.instructions).toContain("no invitation");
   expect(delegate).not.toHaveBeenCalled();
 });
 
