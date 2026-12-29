@@ -344,6 +344,7 @@ export async function converse(input: Input) {
       language: input.taskDraft === "current" ? input.draftLanguage ?? language : language,
       familyTools: !!input.allowFamily,
       canSetStyle: !!input.allowStyle,
+      hasProfileSubject: hasSubject || undefined,
       profileTopic: hasSubject ? input.profileTopic : undefined,
       sharedNotes: !!reads.familyContext,
       ...(input.canBrief && { canBrief:true }),
@@ -477,15 +478,9 @@ Wenn die letzte Ferienauskunft in den Kalender soll, nutze direkt holidayProposa
   }
   if (decision.kind==="memorySource") return {memorySource:true as const};
   if (decision.kind==="personalDetail") return {personalDetail:decision.query};
-  // The school field identifies the institution. A school name cannot answer a staff lookup.
-  const schoolLookup = (decision.kind === "familyFollowUp" && decision.field === "school") ||
-    (decision.kind === "family" && decision.intent.field === "school") ||
-    (decision.kind === "familyPath" && decision.query.field === "school");
-  if (schoolLookup && /(?:wie heißt|wer ist|namen? (?:von|der|des|ihrer|seiner|seines|ihres)|who is)\s+[^?!.]{0,60}?(?<!\p{L})(?:klassen|fach|vertrauens)?(?:lehrer(?:in|innen)?|lehrkraft|teacher)(?!\p{L})/iu.test(text))
-    return { private: true, text: "Aus dem Schulnamen kann ich die Lehrkraft nicht bestimmen." };
   if (decision.kind === "familyFollowUp") {
     if (!input.allowFamilyFollowUp || !input.allowFamily || input.researchOnly) throw Error("Unexpected family reference");
-    return { familyFollowUp: decision.field, familyLanguage: decision.language, profileForm: decision.profileForm };
+    return { familyFollowUp: decision.field, familySelectors: decision.selectors, familyLanguage: decision.language, profileForm: decision.profileForm };
   }
   if (decision.kind === "familyPath") {
     if (!(input.allowFamily && !input.researchOnly)) throw Error("Unexpected family query");

@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { familyVoice } from "@/lib/ai/evals/family-voice";
-import { familyAnswer, familyQuestion } from "../family-context";
+import { familyAnswer } from "../family-context";
 import { dialogueIdentity, familyDialogue } from "../family-dialogue";
 import { focusFor, type Focus } from "../family-focus";
 
@@ -74,8 +74,7 @@ it("remembers a gap across another topic and resets when data changes or expires
 it("never turns repeated gaps across people into a request for private information", () => {
   let prior: Focus | undefined;
   const answers = ["Kim","Alex","Sam","Noa","Mika"].map((person,index) => {
-    const query = familyQuestion(index % 2 ? "Welche Schule besucht " + person + "?" : "Wo geht " + person + " zur Schule?");
-    if (query?.kind !== "family") throw Error("Missing family question");
+    const query = { kind:"family", field:"school", person, institution:index % 2 ? "schule" : undefined } as const;
     const current = {...focus,person:person.toLowerCase(),institution:query.institution,gap:true};
     const text = familyAnswer([],query,{actor:"a",edges:[],members:[
       {name:person,id:"p",linked_user_id:null,birthdate:null}

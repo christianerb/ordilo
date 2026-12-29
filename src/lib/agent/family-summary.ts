@@ -97,7 +97,8 @@ export function summarizeFamily({ query }: FamilySummary, current: string, graph
     case "older":
     case "younger": {
       const pair = [query.first,query.second];
-      if (!pair.every(person => mentionsName(current,person) && named(person).length === 1)) return unclear;
+      if (!pair.every(person => mentionsName(current,person)) || pair.some(person=>named(person).length>1)) return unclear;
+      if (pair.some(person=>named(person).length===0)) return "Für den Vergleich fehlen mir eindeutige Geburtsdaten.";
       const [a,b] = pair.map(person => named(person)[0]);
       if (a.id === b.id) return unclear;
       if (!a.birthdate || !b.birthdate) return missing;

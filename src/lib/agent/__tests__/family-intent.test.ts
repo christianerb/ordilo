@@ -37,15 +37,16 @@ it("distinguishes overlapping profiles from a second independent mention", () =>
 it("restricts model reads to the requested recurring day, activity and institution", () => {
   const notes = ["Lea hat freitags um 13 Uhr Tennis", "Lea hat montags um 18 Uhr Chor",
     "Lea besucht die Kita Mond", "Lea besucht die Bergschule"];
-  function read(text: string, field: "routine" | "school" = "routine") {
-    const cmd = resolveFamilyIntent({ field, person: "Lea", relative: null }, text);
+  function read(text: string, activity: "tennis" | null, weekday: number | null, institution: "school" | "daycare" | null = null) {
+    const field = institution ? "school" : "routine";
+    const cmd = resolveFamilyIntent({ field, person: "Lea", relative: null, selectors: { activity, weekday, institution } }, text);
     return editMemory({ version: 1, notes }, cmd!).text;
   }
-  expect(read("Was ist für Lea jeden Freitag geplant?")).not.toContain("Chor");
-  expect(read("Wann beginnt bei Lea die Tennisstunde?")).toContain("13 Uhr");
-  expect(read("Wann beginnt bei Lea die Tennisstunde?")).not.toContain("18 Uhr");
-  expect(read("Hat Lea montags Tennis?")).not.toContain("Uhr");
-  expect(read("Wie heißt die Kita von Lea?", "school")).toContain("Mond");
-  expect(read("Wie heißt die Schule von Lea?", "school")).not.toContain("Mond");
-  expect(read("Wann hat Lea Tennis und Chor?")).toContain("Chor");
+  expect(read("Was ist für Lea jeden Freitag geplant?", null, 5)).not.toContain("Chor");
+  expect(read("Wann beginnt bei Lea die Tennisstunde?", "tennis", null)).toContain("13 Uhr");
+  expect(read("¿A qué hora empieza el tenis de Lea?", "tennis", null)).not.toContain("18 Uhr");
+  expect(read("Hat Lea montags Tennis?", "tennis", 1)).not.toContain("Uhr");
+  expect(read("Wie heißt die Kita von Lea?", null, null, "daycare")).toContain("Mond");
+  expect(read("Quelle école fréquente Lea ?", null, null, "school")).not.toContain("Mond");
+  expect(read("Wann hat Lea Tennis und Chor?", null, null)).toContain("Chor");
 });

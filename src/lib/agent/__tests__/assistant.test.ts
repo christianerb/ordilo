@@ -354,11 +354,14 @@ it("does not use a shared revision as the recipient's personal delivery revision
   expect(result?.familyMemoryRevision).toBe(shared);
 });
 
-it("does not substitute the institution for a teacher in a model-directed school follow-up", async () => {
-  vi.mocked(runLoop).mockResolvedValueOnce({ kind:"familyFollowUp", field:"school" });
-  const result = await converse({ actor:"actor", received, profile, reads, text:"Wie heißt sein Klassenlehrer?",
-    allowFamily:true, allowFamilyFollowUp:true });
-  expect(result?.text).toContain("nicht bestimmen");
+it("keeps an unresolved family detail out of the institution reader in any language", async () => {
+  vi.mocked(runLoop).mockImplementationOnce(async (_,input) => {
+    expect(input.conversation).toMatchObject({familyTools:true,hasProfileSubject:true,profileTopic:"school"});
+    return { kind:"answer", text:"No sé quién es." };
+  });
+  const result = await converse({ actor:"actor", received, profile, reads, text:"¿Quién es su profesora?",
+    profileTopic:"school", allowFamily:true, allowFamilyFollowUp:true });
+  expect(result?.text).toBe("No sé quién es.");
   expect(result?.familyFollowUp).toBeUndefined();
 });
 

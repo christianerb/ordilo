@@ -14,7 +14,10 @@ const now=new Date("2026-02-01T10:00:00Z");
 const base:Memory={version:1,notes:["Taschen packen"]};
 const fact:LearnedFact={institution:"school",source:"text",event:"a".repeat(64),value:"Birkenschule",
   observed:now.toISOString(),validUntil:"2027-02-01T10:00:00.000Z"};
-const turn=(text:string,state=base,g=graph)=>editMemory(state,memoryCommand(text)!,now,g);
+const school={kind:"family",field:"school",person:"sam",institution:"schule"} as const;
+const daycare={...school,institution:"kita"} as const;
+const turn=(text:string|typeof school|typeof daycare,state=base,g=graph)=>
+  editMemory(state,typeof text==="string" ? memoryCommand(text)! : text,now,g);
 const enabled=turn("Schulwissen erlauben für Sam").next!;
 const saved=memorySchema.parse({...enabled,learning:learn(enabled.learning!,graph,id,fact,false,now)});
 
@@ -24,20 +27,20 @@ it("requires a direct grant and a unique, eligible profile",()=>{
   for (const other of [{...graph,edges:[]},{...graph,actor:"foreign"},
     {...graph,members:[...graph.members,{...graph.members[1],id:randomUUID()}]}]){
     expect(turn("Schulwissen erlauben für Sam",base,other).next).toBeUndefined();
-    expect(turn("Welche Schule besucht Sam?",saved,other).text).not.toContain(fact.value);
+    expect(turn(school,saved,other).text).not.toContain(fact.value);
   }
   expect(learn(enabled.learning!,graph,me,fact,false,now)).toBeUndefined();
 });
 
 it("recalls after reload, keeps provenance private and gives explicit notes priority",()=>{
   const restored=memorySchema.parse(JSON.parse(JSON.stringify(saved)));
-  expect(turn("Welche Schule besucht Sam?",restored).text).toContain(fact.value);
+  expect(turn(school,restored).text).toContain(fact.value);
   expect(turn("Automatisches Lernen",restored).text).toContain("deiner Nachricht");
   expect(JSON.stringify(publicProfile(restored))).not.toContain(fact.value);
-  expect(turn("Welche Schule besucht Sam?",{...saved,notes:["Sam besucht die Westschule"]}).text).toContain("Westschule");
-  expect(turn("Welche Schule besucht Sam?",{...saved,notes:["Sam besucht die Kita West"]}).text).toContain(fact.value);
-  expect(turn("Welche Kita besucht Sam?",saved).text).not.toContain(fact.value);
-  expect(editMemory(saved,memoryCommand("Welche Schule besucht Sam?")!,new Date(fact.validUntil),graph).text).not.toContain(fact.value);
+  expect(turn(school,{...saved,notes:["Sam besucht die Westschule"]}).text).toContain("Westschule");
+  expect(turn(school,{...saved,notes:["Sam besucht die Kita West"]}).text).toContain(fact.value);
+  expect(turn(daycare,saved).text).not.toContain(fact.value);
+  expect(editMemory(saved,school,new Date(fact.validUntil),graph).text).not.toContain(fact.value);
 });
 
 it("forgets grants and facts together, without disturbing explicit notes",()=>{
@@ -57,7 +60,7 @@ it("rejects replays, stale events and contradictions unless explicitly corrected
   const disputed=learn(saved.learning!,graph,id,updated,false,later)!;
   expect(JSON.stringify(disputed)).not.toContain(fact.value);
   const state={...saved,learning:disputed};
-  const query=memoryCommand("Welche Schule besucht Sam?")!;
+  const query=school;
   expect(editMemory(state,query,later,graph).text).toContain("unterschiedliche Angaben");
   expect(learn(disputed,graph,id,fact,true,later)).toBeUndefined();
   const resolved=new Date(later.getTime()+1000);
@@ -76,18 +79,18 @@ it("uses the current relationship and immutable member identity, even after a re
   expect(editMemory(saved,relative,now,graph).text).not.toContain(fact.value);
   expect(editMemory({...saved,notes:["Sam ist meine Tochter"]},relative,now,graph).text).not.toContain(fact.value);
   const replaced={...graph,members:[graph.members[0],{...graph.members[1],id:randomUUID()}]};
-  expect(turn("Welche Schule besucht Sam?",saved,replaced).text).not.toContain(fact.value);
+  expect(turn(school,saved,replaced).text).not.toContain(fact.value);
   const swapped={...graph,members:[{...graph.members[0],linked_user_id:null},{...graph.members[1],linked_user_id:graph.actor}]};
-  expect(turn("Welche Schule besucht Sam?",saved,swapped).text).not.toContain(fact.value);
+  expect(turn(school,saved,swapped).text).not.toContain(fact.value);
   expect(turn("Automatisches Lernen",saved,swapped).text).not.toContain(fact.value);
 });
 
 it("checks observation and expiry on every read including status",()=>{
   for (const date of [new Date(now.getTime()-1),new Date(fact.validUntil)]) {
-    for (const query of ["Automatisches Lernen","Welche Schule besucht Sam?"])
-      expect(editMemory(saved,memoryCommand(query)!,date,graph).text).not.toContain(fact.value);
+    for (const query of [memoryCommand("Automatisches Lernen")!,school])
+      expect(editMemory(saved,query,date,graph).text).not.toContain(fact.value);
   }
-  expect(editMemory(saved,memoryCommand("Welche Schule besucht Sam?")!,new Date(now.getTime()+86400000),graph).text).toContain(fact.value);
+  expect(editMemory(saved,school,new Date(now.getTime()+86400000),graph).text).toContain(fact.value);
 });
 
 it.each([["Rolle","Klassensprecher",365],["Routine","mittwochs Chor",90],["Vorliebe","Lesen",180],["Ereignis","Erster Schultag",7]] as const)(
