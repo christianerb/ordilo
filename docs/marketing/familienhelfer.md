@@ -94,6 +94,10 @@ Der [Abholplan für Oma und Opa](../../public/ratgeber/vorlagen/grosseltern.pdf)
 
 Für den Probedruck in einer Kopie die Abholung mit der Kita abhaken und Jo für den 19. Januar von 16:50 bis 17:30 Uhr eintragen. Speichern und neu öffnen. „Zusage erhalten“ muss leer bleiben. Erst nach der Zusage abhaken und „Wie gewohnt ab“ auf den 26. Januar setzen. Prüfen, dass beide Datumsangaben, die Übergabe um 17 Uhr im normalen Ablauf und die Beispielseite unverändert lesbar sind. Beide Links im PDF und die Downloads in der Übersicht und im Artikel prüfen.
 
+Der [Zeitcheck für die Übergabe](https://ordilo.de/ratgeber/notfallordner-familie#zeitcheck) rechnet für einen einzelnen Tag. Er vergleicht Schichtende plus Weg mit dem Ende der Betreuung. Erst die Zusage zählt und nur die zeitliche Überschneidung schließt eine Lücke. Jede Änderung der Zeiten hebt die Bestätigung auf. Der Check verwendet nur den Seitenzustand, fragt keine Namen ab und sendet keine Nachrichten. Das Beispiel zum Nachfragen verweist auf die Anleitung für eine einmalige Ordilo-Erinnerung im verbundenen WhatsApp-Chat.
+
+Prüfen mit `npm run test -- src/content/__tests__/handover-check.test.tsx src/content/__tests__/school-check.test.tsx` und `npm run test:e2e -- e2e/handover-check.spec.ts`. Im Beispiel die Vertretung auf 17:05 bis 17:10 Uhr setzen. Vor der Zusage bleiben 15 Minuten offen, danach zweimal fünf Minuten. Beim Drucken der Notfallmappe dürfen die Eingaben aus dem Zeitcheck nicht erscheinen.
+
 ## Themen für die nächsten Pakete
 
 | Frage der Familie | Ergänzung | Vorhandener Einstieg |

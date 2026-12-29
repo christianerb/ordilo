@@ -435,7 +435,7 @@ Krankenkasse · online eingereicht am ____ · Eingangsbestätigung im Ordner ___
     topic: "Vorsorge",
     description:
       "Kostenlose Notfallmappe für Familien mit Checkliste für Pflege, Dokumente und Vertretung. So klärt ihr die Kita-Abholung durch Großeltern und einzelne Ausnahmen.",
-    updated: "2026-12-29",
+    updated: "2026-12-30",
     answer:
       "Haltet auf der ersten Seite eures Notfallordners fest, wer euer Kind wann und wo abholt und wen ihr bei einer Änderung erreicht. Betreuen die Großeltern euer Kind, trennt den üblichen Ablauf von Änderungen für einen einzelnen Tag. Auf die zweite Seite schreibt ihr, wo wichtige Unterlagen und Vollmachten liegen.",
     sections: [
@@ -462,6 +462,8 @@ Schreib die Antworten auf die erste Seite. Falls sich ein Ablauf je nach Wochent
         title: "Wie überbrücke ich 15 Minuten nach der Schicht?",
         body: `**Beispiel für drei Dienstage im Januar 2027.** Du erziehst allein. Oma holt dein Kind jeweils um 15:30 Uhr aus der Kita ab. Normalerweise übernimmst du um 17 Uhr bei ihr. Am 19. Januar endet deine Schicht erst um 16:45 Uhr. Mit 30 Minuten Fahrt bist du frühestens um 17:15 Uhr da. Oma muss um 17 Uhr los.
 
+Wie viel Zeit fehlt dir? Rechne mit deinem eigenen Heimweg im [Zeitcheck für die Übergabe](#zeitcheck).
+
 **Die Bitte zum Kopieren** · Jo ist eine vertraute Person, die dein Kind gut kennt.
 
 „Jo, kannst du einmalig am Dienstag, 19. Januar, um 16:50 Uhr zu Oma kommen und dort bis 17:30 Uhr auf mein Kind aufpassen? Ich bin voraussichtlich um 17:15 Uhr da. Oma ist einverstanden. Bitte sag mir bis Freitag, 15. Januar, um 12 Uhr Bescheid.“
@@ -476,7 +478,14 @@ Warum schon um 16:50 Uhr? Dann können Oma und Jo sich in Ruhe absprechen. Die Z
 
 **Wenn die Zusage fehlt**, bleibt der 19. Januar offen. Ruf Jo zur vereinbarten Frist an. Kann Jo nicht, frag frühzeitig nach einem Schichttausch oder einer anderen vertrauten Person. Ändert sich auch die Abholung aus der Kita, kläre das vorher mit der Einrichtung. Gib allen Bescheid, sobald der neue Ablauf feststeht.
 
-**Wenn du dich unterwegs verspätest**, ruf Jo an, sobald du es absehen kannst. Klärt direkt, wer beim Kind bleibt, bis du da bist. Eine Nachricht ohne Antwort ist keine Zusage.`,
+**Wenn du dich unterwegs verspätest**, ruf Jo an, sobald du es absehen kannst. Klärt direkt, wer beim Kind bleibt, bis du da bist. Eine Nachricht ohne Antwort ist keine Zusage.
+
+**So denkst du ans Nachfragen.** Schreib am Freitagmorgen im verbundenen WhatsApp-Chat an Ordilo „Erinnere mich heute um 12 Uhr daran, die Vertretung zu klären.“ Prüfe die Uhrzeit und bestätige mit „Ja, erinner mich“. Eine [Erinnerung in WhatsApp](/ratgeber/whatsapp-erinnerung-einstellen#beispiele) kannst du bis zu 23 Stunden im Voraus einstellen. Sie geht an dich. Jo musst du selbst fragen.`,
+      },
+      {
+        id: "zeitcheck",
+        title: "Reicht die Betreuung bis nach meiner Schicht?",
+        body: `Wann bist du nach der Arbeit am Treffpunkt? Trage ein, wie lange du brauchst und bis wann Oma oder Opa bleiben kann. Im [Beispiel](#ausnahme) kann Jo ab 16:50 Uhr einspringen. Was bleibt offen, wenn Jo erst um 17:05 Uhr kommt?`,
       },
       {
         id: "aktuell",
@@ -527,6 +536,7 @@ Die Mappe erteilt keine Vollmacht. Klärt mit der jeweiligen Stelle, was sie ane
         url: "https://www.baer.bayern.de/elternbriefe-medienbriefe/elternbriefe/ausgabe-17/beitrag/grosseltern.php",
         note: "Absprachen und Freiraum bei den Großeltern. Die Dienstage, Uhrzeiten und Texte zum Kopieren sind Beispiele von Ordilo.",
       },
+      reminder,
       justice,
     ],
     related: [

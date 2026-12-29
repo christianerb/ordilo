@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { clockTime, minutes } from "./clock-time";
 
 export const weekdays = [
   "Montag",
@@ -9,31 +10,16 @@ export const weekdays = [
 ] as const;
 export type SchoolDay = (typeof weekdays)[number];
 
-// Numeric phone keyboards may not offer a colon. Reject invalid times instead of clamping.
-export const schoolTime = z
-  .string()
-  .regex(/^(?:\d{4}|\d{1,2}:\d{2})$/)
-  .transform((value) => {
-    const digits = value.replace(":", "").padStart(4, "0");
-    return digits.slice(0, 2) + ":" + digits.slice(2);
-  })
-  .pipe(z.iso.time({ precision: -1 }));
-
 const input = z.object({
-  end: schoolTime,
-  lunch: z.union([z.literal(""), schoolTime]),
-  pickup: schoolTime,
+  end: clockTime,
+  lunch: z.union([z.literal(""), clockTime]),
+  pickup: clockTime,
   care: z.boolean(),
   person: z.boolean(),
   allowed: z.boolean(),
 });
 
 export type SchoolPlan = z.input<typeof input>;
-
-function minutes(time: string) {
-  const [h, m] = time.split(":").map(Number);
-  return h * 60 + m;
-}
 
 export function checkSchoolDay(day: SchoolDay, plan: SchoolPlan) {
   const parsed = input.safeParse(plan);
