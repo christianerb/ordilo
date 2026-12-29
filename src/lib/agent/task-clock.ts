@@ -72,7 +72,7 @@ export function retimeTitle(title: string, value: string) {
   if (hits.length > 1) return;
   const rest = title.replace(time, "");
   if (/\d|\b(?:bis|ab|zwischen|gegen|halb|viertel|mittags|abends|morgens|nachmittags|vormittags|uhr)\b/iu.test(rest)) return;
-  const next = hits.length ? title.replace(time, value) : title + " um " + value;
+  const next = hits.length ? title.replace(time, value) : title + (value.endsWith(" Uhr") ? " um " : " · ") + value;
   return next.length <= 200 ? next : undefined;
 }
 
