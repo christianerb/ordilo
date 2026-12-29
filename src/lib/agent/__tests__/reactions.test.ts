@@ -6,7 +6,10 @@ import { conversationWindow, earlierUserTurns } from "../conversation";
 import { references, type Exchange } from "../contracts";
 import { range } from "@/lib/ai/evals/dialogue-range";
 
-const create = vi.hoisted(() => vi.fn());
+const create = vi.hoisted(() => vi.fn((request: { text: { format: { name: string } }; input: { role: string; content: string }[] }) => {
+  if (request.text?.format?.name !== "dialogue_review") throw Error("Unexpected request");
+  return Promise.resolve({ status: "completed", output_text: JSON.stringify({ outcome: "accept", issue: "none", revision: null }) });
+}));
 vi.mock("@/lib/ai/chat-client", () => ({ chatClient: () => ({ responses: { create } }) }));
 vi.mock("@/lib/analytics/api-usage", () => ({
   meteredOpenAIFetch: vi.fn(),
@@ -31,7 +34,7 @@ async function send(
 }
 const [question, reaction, edit] = range[0].questions;
 const original = "1. Der Wecker klingelte. 2. Die Klingel verstummte.";
-const lastInput = (): { role: string; content: string }[] => create.mock.calls.at(-1)![0].input;
+const lastInput = (): { role: string; content: string }[] => create.mock.calls.findLast(([r]) => r.text.format.name === "conversation_turn")![0].input;
 const transcript = () => lastInput().map(({ role, content }) =>
   role === "user" ? { role, ...JSON.parse(content) } : { role, content });
 
