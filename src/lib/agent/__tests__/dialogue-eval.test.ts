@@ -40,7 +40,7 @@ it.runIf(mode === "live" || mode === "demo")(
   "prepares a paired comparison on synthetic households only",
   async () => {
     const demo = mode === "demo";
-    const suite = z.enum(["continuity", "range"]).default("continuity").parse(process.env.ORDILO_DIALOGUE_SUITE);
+    const suite = z.enum(["continuity", "range", "endurance"]).default("continuity").parse(process.env.ORDILO_DIALOGUE_SUITE);
     const max = demo
       ? 0
       : z.coerce.number().int().min(10).max(8192).parse(process.env.ORDILO_DIALOGUE_REQUESTS);
@@ -50,7 +50,7 @@ it.runIf(mode === "live" || mode === "demo")(
       : z.coerce.number().int().min(1).max(512).parse(process.env.ORDILO_DIALOGUE_CASES);
     const sample = dialogueSample(suite, count, pick);
     const apiKey = process.env.OPENAI_API_KEY?.trim() || process.env.OpenAIKey?.trim();
-    if (!demo && count * 10 > max) throw Error("Insufficient request cap for the selected cases.");
+    if (!demo && sample.reduce((sum, item) => sum + item.questions.length * 2, 0) > max) throw Error("Insufficient request cap for the selected cases.");
     if (!demo && (!apiKey || apiKey === "placeholder-openai-key"))
       throw Error("Missing OpenAI key. No requests sent.");
     // Avoid accidentally comparing two copies of the old implementation.
