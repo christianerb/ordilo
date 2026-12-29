@@ -130,40 +130,48 @@ it("finds the school handover in the magazine and from the parents' letter", asy
     expect(posting.citation).toContain(link.getAttribute("href"));
 });
 
-it("offers the same school worksheet on the index, in the guide and in its metadata", async () => {
-  const path = "/ratgeber/vorlagen/schulstart.pdf";
-  const index = render(<GuidesPage />);
-  const downloads = index.container.querySelector("#vorlagen")!;
-  expect(downloads).toHaveTextContent(printables.length + " Vorlagen");
-  expect(downloads.querySelectorAll("a[download]")).toHaveLength(
-    printables.length,
-  );
-  expect(
-    downloads.querySelector(`a[download][href="${path}"]`),
-  ).toHaveTextContent("Unser Schulstart");
-  index.unmount();
+it.each([
+  ["schulanfang-checkliste", "schulstart", "Unser Schulstart"],
+  ["notfallordner-familie", "grosseltern", "Abholplan für Oma und Opa"],
+])(
+  "offers the same two-page worksheet on the index, in %s and in its metadata",
+  async (slug, file, title) => {
+    const path = "/ratgeber/vorlagen/" + file + ".pdf";
+    const index = render(<GuidesPage />);
+    const downloads = index.container.querySelector("#vorlagen")!;
+    expect(downloads).toHaveTextContent(printables.length + " Vorlagen");
+    expect(downloads.querySelectorAll("a[download]")).toHaveLength(
+      printables.length,
+    );
+    expect(
+      downloads.querySelector(`a[download][href="${path}"]`),
+    ).toHaveTextContent(title);
+    index.unmount();
 
-  const { container } = render(
-    await GuidePage({
-      params: Promise.resolve({ slug: "schulanfang-checkliste" }),
-    }),
-  );
-  expect(
-    container.querySelector(`article a[download][href="${path}"]`),
-  ).toHaveTextContent("2 Seiten");
-  const data = JSON.parse(
-    container.querySelector('script[type="application/ld+json"]')!.textContent!,
-  );
-  expect(data["@graph"]).toContainEqual(
-    expect.objectContaining({
-      "@type": "BlogPosting",
-      hasPart: expect.objectContaining({
-        url: "https://ordilo.de" + path,
-        encodingFormat: "application/pdf",
+    const { container } = render(
+      await GuidePage({
+        params: Promise.resolve({ slug }),
       }),
-    }),
-  );
-});
+    );
+    expect(
+      container.querySelector(`article a[download][href="${path}"]`),
+    ).toHaveTextContent("2 Seiten");
+    const data = JSON.parse(
+      container.querySelector('script[type="application/ld+json"]')!
+        .textContent!,
+    );
+    expect(data["@graph"]).toContainEqual(
+      expect.objectContaining({
+        "@type": "BlogPosting",
+        hasPart: expect.objectContaining({
+          url: "https://ordilo.de" + path,
+          encodingFormat: "application/pdf",
+          name: title,
+        }),
+      }),
+    );
+  },
+);
 
 it("finds the grandparents' handover in the existing emergency guide and links straight to the shift example", async () => {
   const slug = "notfallordner-familie";
