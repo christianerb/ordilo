@@ -2,6 +2,8 @@
 
 Eine gute Unterhaltung bleibt auch dann nützlich, wenn die Person den Ton, die Sprache oder das Thema wechselt. Eine Antwort kann sich natürlich lesen und trotzdem die falsche Person meinen. Deshalb Sprachqualität, richtige Zuordnung und tatsächliche Änderungen getrennt prüfen.
 
+Das [Inventar der Gesprächsentscheidungen](whatsapp-semantik.md) beschreibt die entfernten Sonderwege, verbleibende Befehle und den mehrsprachigen Vergleich.
+
 ## Vom Gespräch zur Aktion
 
 1. **Eingang.** Die WhatsApp-Verknüpfung, Freigaben und Einwilligung prüfen. Für zusammengehörige Kurznachrichten nutzt der Worker `wa_fragments` aus Migration `0151`. Er wartet nicht künstlich. Innerhalb von acht Sekunden können bis zu vier schon eingereihte Nachträge zum selben Gedanken gehören. Das Modell sieht nur maskierte Texte zulässiger Kandidaten. Ein Zitat, ein geschützter Befehl oder ein Wechsel der Berechtigung unterbricht die Folge. Bei einer späten Korrektur kann der Worker vor der Übergabe einmal neu planen. Korrekturen nach abgeschlossener Verarbeitung sind neue Nachrichten.

@@ -20,6 +20,8 @@
 
 ## WhatsApp für Familien testen
 
+- Fehler im freien Gespräch über Kontext, Bedeutung, Werkzeugvertrag oder Validierung lösen. Keine neue Ausnahme für einen bestimmten Wortlaut. Sprachwechsel und einen Gegenfall mit anderer Absicht testen. Neue Entscheidungsstellen in die [Prüfung der Gesprächslogik](docs/quality/whatsapp-semantik.md) aufnehmen.
+
 - `npm run qa:whatsapp:quick` für die schnellen Tests, `npm run qa:whatsapp` für signierte Nachrichten mit lokaler Testdatenbank.
 - [Eigene Dialoge, 100 Familiengeschichten und MCP](docs/quality/whatsapp-qa.md). Nur erfundene Daten nutzen. Modellaufrufe sind standardmäßig aus. Blockierte Modellaufrufe getrennt von inhaltlichen Fehlern ausweisen.
 
