@@ -105,6 +105,7 @@ const task = {
   addTask: "Soll ich diese Aufgabe anlegen?",
   changeTask: "Soll ich diese Aufgabe ändern?",
   finishTask: "Soll ich diese Aufgabe abhaken?",
+  clarifyTime: "Wie soll die Aufgabe mit der genauen Uhrzeit heißen?",
   before: "Bisher fällig am {date}",
   title: "Neuer Titel „{value}“",
   due: "Fällig am {date}",

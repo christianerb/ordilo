@@ -46,6 +46,7 @@ export type ProactiveCommandDecision =
   | { kind: "nudges"; enabled: boolean }
   | { kind: "status" };
 type Input = {
+  taskDraft?: "current" | "earlier";
   fragmentCount?: number;
   voiceNote?: boolean;
   firstStepOffered?: boolean;
@@ -347,6 +348,7 @@ export async function converse(input: Input) {
         // A traced source counts through previousLookup, and only while it is still readable.
         (previous && history && !history.lookup && withheldAnswer(history))),
       calendarLookup: calendarDraft && previous && history?.webLookup,
+      taskDraft: input.taskDraft,
       pending: !!(calendarDraft || input.pendingTasks),
       pendingKind: calendarDraft ? input.pendingTasks ? "both" : "calendar" : input.pendingTasks ? "task" : undefined,
       firstStepOffered:input.firstStepOffered,
@@ -432,6 +434,11 @@ Wenn die letzte Ferienauskunft in den Kalender soll, nutze direkt holidayProposa
     if(!input.firstStepOffered || input.isolated || input.researchOnly || input.pendingTasks)
       throw Error("Unexpected first step");
     return { firstStep:true as const };
+  }
+  if (decision.kind === "draftTiming") {
+    if (!input.taskDraft || input.pendingTasks !== 1 || input.isolated || input.researchOnly || calendarDraft)
+      throw Error("Unexpected draft timing");
+    return { draftTiming: decision.timing, cardLanguage: decision.language };
   }
   if (decision.kind === "draftStatus") {
     if (input.isolated || input.researchOnly) throw Error("Unexpected draft question");

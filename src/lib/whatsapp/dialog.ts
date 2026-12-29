@@ -1,3 +1,4 @@
+import { timingPatch, type DraftTiming } from "@/lib/agent/draft-timing";
 import { shoppingOverview, completedCount } from "./household-reads";
 import { latestUpload, latestDescription } from "@/lib/agent/latest-upload";
 import { calendarTopic, matchingDescription } from "@/lib/agent/matching-days";
@@ -462,7 +463,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     const week = !msg.fragmentCount && !day && conversational && !msg.part && !msg.context && !job.research_parent
       ? weeklyBriefingRequest(msg.text, job.received_at) : undefined;
     const standalone = quick?.kind === "direct";
-    const clock = conversational && !msg.part && !job.research_parent ? draftFollowUp(msg.text, job.received_at) : undefined;
+    const clock = legacyPlanner && conversational && !msg.part && !job.research_parent ? draftFollowUp(msg.text, job.received_at) : undefined;
     const chat = !!job.research_parent || conversational && !day && !week && !quick && !msg.part && (!legacyPlanner || !!msg.fragmentCount || msg.context || !timedTaskRequest(msg.text));
     const [history, pending, profile] = await Promise.all([
       !job.research_parent && !day && !week && !standalone && auth.scopes.includes("tasks.read") ? client.rpc("wa_agent_context", source) : null,
@@ -510,22 +511,25 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         !job.research_parent && context?.draftTitle && sources.length === 1 && history?.data?.source === sources[0]) {
       const quantity = draftQuantity(msg.text, context.draftTitle);
       if (quantity) return reply(quantity);
-      const due = draftDay(msg.text, job.received_at);
+      const due = legacyPlanner && draftDay(msg.text, job.received_at);
       if (due) return revise({ due_date: due });
+    }
+    async function resumeTaskDraft() {
+      if (sources.length !== 1 || msg.context || !propose) return;
+      // Re-open only the live proposal through the authorized quote path.
+      const sent = await client.from("wa_jobs").select("sent_digest")
+        .eq("event_key", sources[0]).eq("binding", job.binding).eq("phase", "sent").maybeSingle();
+      if (sent.error || !sent.data?.sent_digest) return;
+      const prior = await client.rpc("wa_agent_context", { ...lease, reply_to: sent.data.sent_digest });
+      if (prior.error || prior.data?.source !== sources[0]) return;
+      return readContext(config, job.binding, auth, prior.data)?.draftTitle;
     }
     if (clock && (context?.draftTitle || clock.resume)) {
       if (sources.length > 1) return reply("Ich habe mehrere Vorschläge offen. Antworte direkt auf den, den du ändern möchtest.");
       if (!sources.length) return stale;
       let draft = context?.draftTitle;
       if (clock.resume && !msg.context && history?.data?.source !== sources[0]) {
-        // Only use the live proposal selected by wa_revision_sources. Re-check
-        // access and the short retention window through the normal quoted path.
-        const sent = await client.from("wa_jobs").select("sent_digest")
-          .eq("event_key",sources[0]).eq("binding",job.binding).eq("phase","sent").maybeSingle();
-        if (!sent.data?.sent_digest) return stale;
-        const prior = await client.rpc("wa_agent_context", { ...lease, reply_to: sent.data.sent_digest });
-        if (prior.error || prior.data?.source !== sources[0]) return stale;
-        draft = readContext(config,job.binding,auth,prior.data)?.draftTitle;
+        draft = await resumeTaskDraft();
       } else if (history?.data?.source !== sources[0]) return stale;
       if (!draft) return stale;
       const time = resolveDraftClock(clock,draft);
@@ -533,6 +537,44 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       const title = retimeTitle(draft, time);
       if (!title) return reply("Wie soll die Aufgabe mit der neuen Uhrzeit genau heißen?");
       return revise(clock.due ? { title, due_date: clock.due } : { title }, true);
+    }
+    const taskDraft = !legacyPlanner && conversational && propose && !msg.fragmentCount &&
+      !msg.forwarded && !msg.run && !msg.afterFile && !msg.part && !job.research_parent && sources.length === 1
+      ? context?.draftTitle && history?.data?.source === sources[0] ? "current" as const :
+        !msg.context && !context?.draftTitle ? "earlier" as const : undefined
+      : undefined;
+    async function reschedule(timing: DraftTiming, language: string) {
+      if (!taskDraft || once || sources.length !== 1 || !propose) return stale;
+      let title = context?.draftTitle;
+      if (taskDraft === "earlier") {
+        if (!timing.resumes || msg.context) return stale;
+        title = await resumeTaskDraft();
+      }
+      if (!title) return stale;
+      // The speaker may have decided the proposal while we interpreted the turn.
+      const fresh = await client.rpc("wa_revision_sources", source);
+      if (fresh.error || fresh.data?.length !== 1 || fresh.data[0] !== sources[0]) return stale;
+      const patch = timingPatch(title, timing, language);
+      if (!patch) return reply((await cardCopy("task", language, auth.actor)).labels.clarifyTime);
+      taskAccess = { language, propose: true };
+      return revise(patch);
+    }
+    // A quoted task must never open unrelated family, calendar or web tools.
+    if (msg.context && taskDraft === "current") {
+      const { runLoop } = await import("@/lib/agent/loop");
+      const { masked } = await import("@/lib/agent/conversation");
+      const { messageTime, referenceDate } = await import("@/lib/agent/voice");
+      const current = masked(msg.text);
+      const result = await runLoop(auth.actor, {
+        conversation: { current, currentAt: messageTime(job.received_at), style: referenceDate(job.received_at),
+          pending: true, pendingKind: "task", taskDraft, hasPrivateContext: true },
+        reads: {}, message: JSON.stringify({ current }), instructions: "Only interpret a quoted task proposal.",
+      }).catch(() => { throw new PlanningError("Draft unavailable"); });
+      once = !!result.once || (result.kind === "answer" && result.retention === "once");
+      if (result.kind === "draftTiming") return reschedule(result.timing, result.language);
+      if (result.kind === "answer" && result.retention === "once") return reply(result.text);
+      if (result.kind !== "tasks" || !result.access) return reply(buttonHint);
+      taskAccess = result.access;
     }
     if (day) {
       const routines = await memoryStore(client, config, job, auth).routines(day, msg.to);
@@ -671,6 +713,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
             learningFeatureEnabled(job.binding) && !job.research_parent && !msg.afterFile,
           allowCalendarProposal: canProposeCalendar,
           calendarDraft: pending?.command,
+          taskDraft: pending ? undefined : taskDraft,
           allowProactive: proactiveFeatureEnabled(job.binding) && !job.research_parent && !msg.part && !msg.afterFile && !msg.context,
           allowFamilyDetails:currentProfile.hasDetails,
           allowFamilySource:!!focus?.evidence && focusMatch,
@@ -744,6 +787,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         if(answer?.offerStep && answer.refs && !msg.context && !sources.length){
           return {...answer, refs:{...answer.refs,social:{turn:"overwhelmed" as const,depth:1,firstStepDay:berlinDay(new Date(job.received_at))}}};
         }
+        if (answer?.draftTiming) return reschedule(answer.draftTiming, answer.cardLanguage);
         if (answer?.draftStatus) {
           const { labels } = await cardCopy("task", answer.cardLanguage, auth.actor);
           const status = (text: string): Reply => ({
