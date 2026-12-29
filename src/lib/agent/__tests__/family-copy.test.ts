@@ -61,3 +61,16 @@ it("localizes only a verified gap for the same subject without exposing the name
   expect(await familyCopy(text + " Warum?", gap)).toBe(text + " Warum?");
   expect(cardCopy).not.toHaveBeenCalled();
 });
+
+it("qualifies a learned school only for a matching verified member", async () => {
+  const subject = { ...focus, field: "school" as const, display: "Jana", language: "en",
+    evidence: { kind: "school" as const, member: "f00958c6-c1ba-457b-973a-79428722d038" } };
+  const school = "Birkenschule.";
+  expect(await familyCopy(school, subject, "actor", "verify")).toBe(
+    "Birkenschule. I can’t independently verify whether this is still current.");
+  expect(await familyCopy(school, subject, "actor", "brief")).toBe(school);
+  for (const mismatch of [{ display: "Anna" }, { evidence: undefined }, { gap: true }, { institution: "kita" as const }])
+    expect(await familyCopy(school, { ...subject, ...mismatch }, "actor", "verify")).toBe(school);
+  expect(await familyCopy("Welche Schule?", subject, "actor", "verify")).toBe("Welche Schule?");
+  expect(cardCopy).not.toHaveBeenCalled();
+});
