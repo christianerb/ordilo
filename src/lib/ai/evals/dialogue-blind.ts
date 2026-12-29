@@ -73,6 +73,16 @@ export function hideArms(cases: Conversation[]) {
   return { key, ballot: { run: key.run, sheets } };
 }
 
+// Browsers rename a repeated download to "votes-ann (1).json". Reject any other
+// variation instead of silently leaving a reviewer out of the result.
+export function ballotFiles(names: string[]) {
+  const files = names.filter((name) => /^votes/i.test(name));
+  const unexpected = files.filter((name) => !/^votes-[a-z0-9_-]+(?: ?\(\d+\))?\.json$/.test(name));
+  if (unexpected.length)
+    throw Error("Unexpected ballot file name: " + unexpected.join(", ") + ". Expected votes-<reviewer>.json");
+  return files;
+}
+
 // Count each scenario once, even if some languages attract many more raters.
 // A split vote or missing response cannot inflate the overall preference rate.
 export function score(keyInput: unknown, reviewers: unknown[], demo = false) {

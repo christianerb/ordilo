@@ -1,7 +1,9 @@
 import "server-only";
+import { APIConnectionError } from "openai";
 import { z } from "zod";
 import { chatClient } from "@/lib/ai/chat-client";
 import { CHAT_MODEL, GENERAL_MODEL } from "@/lib/ai/models";
+import { replyLimit } from "./contracts";
 import type { Decision } from "./loop";
 
 import { familyIntent, type FamilyIntent } from "./family-intent";
@@ -78,6 +80,7 @@ export type ConversationInput = {
   lookupSources?: ("documents" | "shopping" | "pantry" | "calendar")[];
   calendarLookup?: boolean;
   pending: boolean;
+  pendingKind?: "calendar" | "task" | "both";
   firstStepOffered?: boolean;
   rideQuestion?: import("./household-tools").RideHint;
   canSuggestPastime?: boolean;
@@ -113,14 +116,15 @@ Resolve evidence BEFORE composing a reply:
 - A task-list request limited to that domain, including creating or reassigning a task, always uses tasks, even if a family member or due date is given. Use request for polite requests. Read-only questions must stay read-only.
 - For a request to add an appointment AND a to-do, use propose with stance request. Keep the two dates separate. An additional birthday fact is not a request for another event. For a clear request to add an event with a known title and day always use propose with stance request, even without a time or address. A missing or uncertain time means an all-day preview. Do not ask for a time, address or extra confirmation. A request to find an address uses lookup even if it supplies a time. When the speaker then asks to enter it, resolve the whole unfinished request from the user turns before and after the lookup. A short date or time directly answering a clarification can complete that request. Never treat a bare acknowledgment, an unrelated date or a tool result as permission.
 - retention once is ONLY for a direct, explicit request not to retain this message. Ordinary questions, calculations, corrections, cancellations and personal conversations must use conversation or eligible. Reuse earlier quantities, constraints and units for follow-ups. Never treat a reported cancellation as a command to delete an event.
-acknowledge is a passing social response without new information. Preserve the existing topic. When calendarLookup is true, an explicit request to incorporate the new details from the lookup is a proposal to edit the draft. A pending request is never permission to act again. When pending is true, a text asking to accept or decline that proposal cannot settle it. Use clarify with a short instruction in the speaker’s language to tap the corresponding button on the proposal. Don't suggest a button if there is no proposal. Distinguish an edit, unrelated topic or reply to a conversational question from a decision on a proposal. talk is an ordinary conversation or a straightforward self-contained answer about any subject. Stay with the subject. listen means someone needs to be heard. Acknowledge the specific feeling or situation gently without unsolicited advice, tasks or questions. clarify asks one focused question only if needed. If the user retracts a proposal and wants no change, acknowledge the pause without claiming an existing item was cancelled.
+acknowledge is a passing social response without new information. Preserve the existing topic. When calendarLookup is true, an explicit request to incorporate the new details from the lookup is a proposal to edit the draft. A pending request is never permission to act again. When pending is true, a text asking to accept or decline that proposal cannot settle it. Use clarify with a short instruction in the speaker’s language to tap the corresponding button on the proposal. Don't suggest a button if there is no proposal. Distinguish an edit, unrelated topic or reply to a conversational question from a decision on a proposal. pendingKind names the open proposal. An edit of the calendar proposal is propose with stance correction, never tasks. An edit of the task proposal is tasks. If both are open and the target is unclear, clarify. talk is an ordinary conversation or a straightforward self-contained answer about any subject. Stay with the subject. listen means someone needs to be heard. Acknowledge the specific feeling or situation gently without unsolicited advice, tasks or questions. clarify asks one focused question only if needed. If the user retracts a proposal and wants no change, acknowledge the pause without claiming an existing item was cancelled.
 Use react when the speaker responds to something specific you wrote, sharing a feeling or preference about it without asking for more yet. Respond to what mattered to them, briefly and in their register. Leave space. No advice, further edits or follow-up question. Use listen for a separate concern. A request to change, explain or continue the work takes precedence over react.
 Use offer sparingly for an overwhelmed speaker who wants practical help picking where to start. Offer to pick just one live task for today in a short question. Never when venting, pending, or already offered. Only if firstStepOffered is true and the speaker clearly accepts that exact help, choose accept without a reply. A decline, a new problem or a change of topic is not acceptance.
-For a comparison or prioritization across private domains choose lookup so each source can be checked. Use tasks for a request specifically about the to-do list, including task references, revisions and a task with a time in its title. A time alone does not make it an alarm. Choose tasks for a clear request, status check or a direct selection after a task question. Use propose for an actual alarm, schedule or calendar appointment. Never treat a hypothetical, a quote, a narrative, a translation or merely mentioning an obligation as a task request.
-reason is for nuanced advice, calculations, careful analysis, creative work or specialist knowledge that needs more thought but no private or live evidence. Use it when an answer depends on combining constraints, checking a proposed conclusion or reconciling quantities across turns. For an explicit request to keep, correct or forget an entry in the speaker’s own private timeline choose propose, with conversation retention. To retrieve a personal timeline entry choose lookup. Do not equate telling a story with asking to remember it. lookup needs tools or fresh evidence, including public research, family, tasks, calendar and private follow-ups. If canSuggestPastime is true, an open invitation for an idea about the speaker’s own free time can use lookup for a locally personalized suggestion. When previousPastimeIdea is true and the speaker declines, offer a fresh self-contained idea guided by the latest request without repeating the private suggestion or asking what it was. When hasPrivateContext or pending is true, a follow-up may refer to a local result you cannot see. Delegate instead of inventing or asking for details already provided. propose is a direct request for an action or an unambiguous actionable commitment. A polite request framed as a question can be a request. Uncertainty, a retraction of intent, questions about status, a quote, a joke and a bystander's opinion do not commit anyone. An explicit request to remove an existing record is a request, not a withdrawal. Acknowledgment alone never authorizes an action. If the intended action itself is unclear, clarify.
+For a comparison or prioritization across private domains choose lookup so each source can be checked. Use tasks for a request specifically about the to-do list, including task references, revisions and a task with a time in its title. A time alone does not make it an alarm. Choose tasks for a clear request, status check or a direct selection after a task question. Use propose for an actual alarm, schedule or calendar appointment.
+A first-hand statement of something open now also asks for a one-tap proposal, even without a request: an own or shared obligation is tasks, a product that ran out, a finished purchase, a child sick today or a fixed appointment is propose, with stance request or commitment. Not so for a wish only to tell or vent, a narrative, an agreed role at an event, a quote, reported speech, a hypothetical, a joke or a translation.
+reason is for nuanced advice, calculations, careful analysis, creative work or specialist knowledge that needs more thought but no private or live evidence. Use it when an answer depends on combining constraints, checking a proposed conclusion or reconciling quantities across turns. For an explicit request to keep, correct or forget an entry in the speaker’s own private timeline choose propose, with conversation retention. To retrieve a personal timeline entry choose lookup. Do not equate telling a story with asking to remember it. lookup needs tools or fresh evidence, including public research, family, tasks, calendar and private follow-ups. If canSuggestPastime is true, an open invitation for an idea about the speaker’s own free time can use lookup for a locally personalized suggestion. When previousPastimeIdea is true and the speaker declines, offer a fresh self-contained idea guided by the latest request without repeating the private suggestion or asking what it was. When hasPrivateContext or pending is true, a follow-up may refer to a local result you cannot see. Delegate instead of inventing or asking for details already provided. propose is a direct request for an action, an unambiguous actionable commitment or such a first-hand statement. A polite request framed as a question can be a request. Uncertainty, a retraction of intent, questions about status, a quote, a joke and a bystander's opinion do not commit anyone. An explicit request to remove an existing record is a request, not a withdrawal. Acknowledgment alone never authorizes an action. If the intended action itself is unclear, clarify.
 A report about somebody else's plans, including a change of driver, passenger, pickup or destination, is conversation. Use talk. When the preceding messages identify who is involved, answer a follow-up about that arrangement directly. Only use lookup for the status of an actual scheduled ride in the planner, propose for an unambiguous personal commitment or release. A direct response to rideQuestion can supply one missing field. Maintain the prior intent only if the answer clearly continues it. Ignore it on topic change. No passenger, event details or schedules are available here. Do not invent them.
 For a message containing multiple fragments, use the final meaning of the whole sequence. Never carry a withdrawn commitment into a replacement. Preserve independent requests. If separate goals conflict, clarify.
-Use retention once when the speaker asks not to remember, and do not claim deletion. No tools in once mode. Use conversation by default, including emotions, questions, private, provisional or reported material. eligible only for a clear, nonsensitive first-person fact or settled plan appropriate to the existing family learning permissions. It never grants permission.`;
+Use retention once when the speaker asks not to remember, and do not claim deletion. once permits no change. With once, answer directly or use reason or lookup; checking the to-do list is lookup, not tasks. For an action or new entry use clarify and say briefly that it needs a normal message without that wish. Use conversation by default, including emotions, questions, private, provisional or reported material. eligible only for a clear, nonsensitive first-person fact or settled plan appropriate to the existing family learning permissions. It never grants permission.`;
 
 export function parseTurn(value: unknown) {
   const turn = interpretation.parse(value);
@@ -133,7 +137,7 @@ export function parseTurn(value: unknown) {
     turn.mode === "offer";
   if (inline) {
     if (!turn.reply?.trim() || turn.reply.length > 1500) throw Error("Incomplete conversation");
-  } else if (turn.reply !== null || (turn.retention === "once" && turn.mode !== "reason")) {
+  } else if (turn.reply !== null || (turn.retention === "once" && turn.mode === "accept")) {
     throw Error("Invalid delegation");
   }
   return turn;
@@ -180,12 +184,11 @@ export async function interpret(input: ConversationInput, signal: AbortSignal): 
     // Retry transport failures only, using the same scoped input and budget.
     // No action or tool read has taken place. Never retry a malformed decision.
     const status = error && typeof error === "object" && "status" in error ? error.status : null;
-    if (
-      signal.aborted ||
-      typeof status !== "number" ||
-      !(status === 408 || status === 429 || (status >= 500 && status <= 599))
-    )
-      throw error;
+    // The SDK reports timeouts and lost connections without a status.
+    const transport =
+      error instanceof APIConnectionError ||
+      (typeof status === "number" && (status === 408 || status === 429 || (status >= 500 && status <= 599)));
+    if (signal.aborted || !transport) throw error;
     return infer(primary === GENERAL_MODEL ? CHAT_MODEL : GENERAL_MODEL);
   }
 }
@@ -194,8 +197,31 @@ export function canPropose(t: Interpretation) {
   return (
     (t.mode === "propose" || t.mode === "tasks") &&
     t.certainty === "clear" &&
-    ["request", "commitment", "correction"].includes(t.stance)
+    ["request", "commitment", "correction", "statement"].includes(t.stance)
   );
+}
+
+// Explicitly enumerate handoffs whose only effect is a preview with a
+// button. A statement is not an instruction, so it may never reach a kind
+// that acts directly. Future tools are denied until their effect is classified.
+export function needsTap(d: Decision) {
+  switch (d.kind) {
+    case "tasks":
+    case "reminder":
+    case "calendarProposal":
+    case "calendarRevision":
+    case "holidayProposal":
+    case "proactiveSetting":
+    case "privateTimeline":
+    case "groceries":
+    case "mealPlan":
+    case "ridePlan":
+    case "partnerRequest":
+    case "daycareDraft":
+      return true;
+    default:
+      return false;
+  }
 }
 
 // Explicitly enumerate read-only handoffs. Future tools are denied until
@@ -234,6 +260,19 @@ export function readOnly(d: Decision) {
 }
 
 type ReplyDecision = Extract<Decision, { kind: "answer" }>;
+// Set for a lookup the speaker asked not to remember. The channel must not
+// store any context from its result.
+export type TurnDecision = Decision & { once?: true };
+
+function wholeSentences(text: string) {
+  let end = 0;
+  for (const { index, segment } of new Intl.Segmenter(undefined, { granularity: "sentence" }).segment(text)) {
+    if (index + segment.length > replyLimit - 2) break;
+    end = index + segment.length;
+  }
+  return end ? text.slice(0, end).trimEnd() + " …" : "";
+}
+
 class UnsettledTurn extends Error {
   readonly language: string;
   readonly transient: boolean;
@@ -248,9 +287,8 @@ export async function resolveTurn(
   input: ConversationInput,
   signal: AbortSignal,
   delegate: (turn: Interpretation) => Promise<Decision>,
-  understand = interpret,
-): Promise<Decision> {
-  const turn = await understand(input, signal);
+): Promise<TurnDecision> {
+  const turn = await interpret(input, signal);
   signal.throwIfAborted();
   const answer = (text: string): ReplyDecision => ({
     kind: "answer",
@@ -266,19 +304,37 @@ export async function resolveTurn(
           ? turn.retention
           : "conversation",
   });
+  const once = turn.retention === "once" ? { once: true as const } : {};
+  // The refusal below is an inline reply, so it must follow the interpreted
+  // language like every other one. German stays the fallback.
+  const noMemory = {
+    de: "Wenn ich mir nichts merken soll, kann ich nichts eintragen oder ändern. Schick mir deinen Wunsch bitte noch einmal ohne diesen Hinweis.",
+    en: "If I am not allowed to remember, I cannot create or change anything. Please send your request again without that note.",
+    es: "Si no debo recordarlo, no puedo crear ni cambiar nada. Envíame tu solicitud otra vez sin esa indicación.",
+    it: "Se non devo ricordarlo, non posso creare né modificare nulla. Mandami di nuovo la tua richiesta senza questa indicazione.",
+    pt: "Se não devo lembrar disso, não posso criar nem alterar nada. Por favor, envie seu pedido novamente sem essa observação.",
+  }[turn.language.slice(0, 2)] ??
+    "Wenn ich mir nichts merken soll, kann ich nichts eintragen oder ändern. Schick mir deinen Wunsch bitte noch einmal ohne diesen Hinweis.";
+  const needsMemory = () => answer(noMemory);
+  // A proposal has to be stored until it is confirmed.
+  if (once.once && turn.mode === "propose") return needsMemory();
+  // Only the tool loop can revise a calendar draft.
+  const calendarEdit = turn.stance === "correction" && input.pendingKind === "calendar";
   // Only a read plan crosses this boundary. The local reader still checks
   // explicit names, ambiguous relationships, grants and snapshot revisions.
   if (turn.mode === "lookup" && turn.profile && input.familyTools) {
     const { person, relative, field } = turn.profile;
     if (!!person !== !!relative && (field !== "names" || relative))
-      return { kind: "family", intent: turn.profile, language: turn.language };
+      return { kind: "family", intent: turn.profile, language: turn.language, ...once };
     if (!person && !relative && input.profileTopic && field !== "names")
-      return { kind: "familyFollowUp", field, language: turn.language };
+      return { kind: "familyFollowUp", field, language: turn.language, ...once };
   }
-  if (turn.mode === "tasks") {
+  if (turn.mode === "tasks" && !calendarEdit) {
     // The task planner already understands free text. Skip the general
     // tool catalogue without bypassing the proposal ceiling or scopes.
-    return { kind:"tasks", access:{ language:turn.language, propose:canPropose(turn) } };
+    // Nothing may be written from a turn the speaker asked not to remember,
+    // so a one-off request can only ever read the list.
+    return { kind:"tasks", access:{ language:turn.language, propose:canPropose(turn) && !once.once }, ...once };
   }
   if (turn.mode === "accept") {
     if (
@@ -302,43 +358,59 @@ export async function resolveTurn(
     };
   if (turn.mode === "reason") {
     const { style, ...context } = input;
-    const result = await chatClient(22000).responses.create(
+    const ask = (effort: "medium" | "low", timeout: number) => chatClient(timeout).responses.create(
       {
         model: CHAT_MODEL,
         store: false,
-        reasoning: { effort: "medium" },
-        max_output_tokens: 2600,
+        reasoning: { effort },
+        // Includes the hidden reasoning.
+        max_output_tokens: 5000,
         instructions:
           style +
           "\nAnswer in " +
           turn.language +
-          ". Think carefully about the request, adapt depth to the user. For quantitative claims, work from the speaker's latest facts and units. Treat prior answers as fallible. Check the result independently, including time boundaries, unstated gaps and lower or upper bounds. For allocations, preserve earlier fairness goals. Count each slot in the final schedule, check that totals equal the number of slots and that each assignment respects availability. Correct discrepancies before replying. State any assumption that changes the conclusion. No tools, fresh sources or access to private records. Do not claim actions or invent evidence. Up to 2800 characters.",
+          ". Think carefully about the request, adapt depth to the user. For quantitative claims, work from the speaker's latest facts and units. Treat prior answers as fallible. Check the result independently, including time boundaries, unstated gaps and lower or upper bounds. For allocations, preserve earlier fairness goals. Count each slot in the final schedule, check that totals equal the number of slots and that each assignment respects availability. Correct discrepancies before replying. State any assumption that changes the conclusion. No tools, fresh sources or access to private records. Do not claim actions or invent evidence. Plain text only, no Markdown, LaTeX, headings or tables. Up to 2800 characters.",
         input: turn.retention === "once"
           ? JSON.stringify({ current: input.current, currentAt: input.currentAt })
           : messages(context),
       },
       { signal },
     );
+    let result = await ask("medium", 18000).catch((error: unknown) => {
+      if (signal.aborted || !(error instanceof APIConnectionError)) throw error;
+    });
     signal.throwIfAborted();
-    if (result.status !== "completed" || !result.output_text?.trim() || result.output_text.length > 3000)
-      throw Error("Incomplete answer");
-    return answer(result.output_text.trim());
+    // Recover once with less reasoning. The outer signal still bounds the turn.
+    if (!result || (result.status === "incomplete" && result.incomplete_details?.reason !== "content_filter")) {
+      result = await ask("low", 10000);
+      signal.throwIfAborted();
+    }
+    const text = result.status === "completed" ? result.output_text?.trim() : undefined;
+    const fitting = text && text.length > replyLimit ? wholeSentences(text) : text;
+    if (!fitting) throw Error("Incomplete answer");
+    return answer(fitting);
   }
   if (turn.mode === "familyNotes" && !input.sharedNotes)
     throw new UnsettledTurn(turn, "Unavailable notes");
   const decision = await delegate(turn);
   signal.throwIfAborted();
-  if (!canPropose(turn) && !readOnly(decision)) throw new UnsettledTurn(turn, "Inconsistent action");
+  if (!readOnly(decision)) {
+    if (once.once) return needsMemory();
+    if (!canPropose(turn) || (turn.stance === "statement" && !needsTap(decision)))
+      throw new UnsettledTurn(turn, "Inconsistent action");
+  }
   if (decision.kind === "tasks")
-    return { kind: "tasks", access: { language: turn.language, propose: canPropose(turn) } };
-  if (decision.kind === "answer") return { ...decision, language: turn.language, retention: "conversation" };
+    // The delegated handoff is stamped here, so the once ceiling must hold
+    // on this path too, not only in the shortcut above.
+    return { kind: "tasks", access: { language: turn.language, propose: canPropose(turn) && !once.once }, ...once };
+  if (decision.kind === "answer") return { ...decision, language: turn.language, retention: once.once ? "once" : "conversation" };
   if (decision.kind === "family" || decision.kind === "familyFollowUp" ||
       decision.kind === "familyReference" || decision.kind === "familyPath")
-    return { ...decision, language: turn.language };
+    return { ...decision, language: turn.language, ...once };
   if (decision.kind === "proactiveSetting" || decision.kind === "calendarProposal" || decision.kind === "ridePlan" || decision.kind === "partnerRequest" ||
-    decision.kind === "groceries" || decision.kind === "mealPlan") return { ...decision, language: turn.language };
-  if (decision.kind === "privateTimeline") return {...decision, query:{...decision.query,language:turn.language}};
-  return decision;
+    decision.kind === "groceries" || decision.kind === "mealPlan") return { ...decision, language: turn.language, ...once };
+  if (decision.kind === "privateTimeline") return {...decision, query:{...decision.query,language:turn.language}, ...once};
+  return { ...decision, ...once };
 }
 
 const clarification = z.strictObject({
@@ -352,7 +424,7 @@ export async function conversationalTurn(
   input: ConversationInput,
   signal: AbortSignal,
   delegate: (turn: Interpretation) => Promise<Decision>,
-): Promise<Decision> {
+): Promise<TurnDecision> {
   try {
     return await resolveTurn(input, signal, delegate);
   } catch (error) {

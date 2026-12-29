@@ -256,12 +256,17 @@ export default function DatenschutzPage() {
         </p>
         <p>
           Für private Aufträge und Notizen nutzt Ordilo einen verschlüsselten
-          Speicher je Verbindung. Der Aktionsverlauf enthält für bis zu 90 Tage
-          die Art und den Zeitpunkt ausgewählter Rückmeldungen. Du kannst ihn
-          mit „Aktionsverlauf löschen“ leeren. Bei einer Webwache speichert
-          Ordilo die Adresse einer öffentlichen Seite, den Suchbegriff, Prüfzeiten
-          und einen Vergleichswert verschlüsselt für bis zu 90 Tage. „Webwache
-          aus“ beendet die Beobachtung.
+          Speicher je Verbindung. Auf Wunsch merkt sich Ordilo dort persönliche
+          Einträge nur für dich, zum Beispiel Erlebnisse oder Vorlieben, sobald
+          du die Vorschau bestätigst. Sie gelten 42 Tage, auf Wunsch auch kürzer
+          oder bis zu 90 Tage, und werden danach bei der nächsten Änderung
+          entfernt; mit „Lösche meinen persönlichen Eintrag über …“ löschst du
+          sie früher. Der Aktionsverlauf enthält für bis zu 90 Tage die Art und
+          den Zeitpunkt ausgewählter Rückmeldungen. Du kannst ihn mit
+          „Aktionsverlauf löschen“ leeren. Bei einer Webwache speichert Ordilo
+          die Adresse einer öffentlichen Seite, den Suchbegriff, Prüfzeiten und
+          einen Vergleichswert verschlüsselt für bis zu 90 Tage. „Webwache aus“
+          beendet die Beobachtung.
         </p>
         <p>
           Wenn du ein persönliches Google- oder Microsoft-Konto gesondert verbindest,

@@ -8,7 +8,7 @@ import { useMountEffect } from "@/lib/hooks/use-mount-effect";
  *
  * The hook mints a short-lived client secret via `/api/realtime/session`
  * (the OpenAI API key never reaches the device), opens a peer connection,
- * streams the microphone, and resolves exactly one German transcript per
+ * streams the microphone, and resolves exactly one transcript per
  * session. The session itself is transcription-only by server-side
  * configuration — no audio answer is generated, and nothing is ever
  * written to the planner here. What happens with the transcript (the

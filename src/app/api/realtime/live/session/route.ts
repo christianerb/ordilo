@@ -195,7 +195,8 @@ async function handleLiveSession(request: Request): Promise<Response> {
               "- Nimm nie zweimal hintereinander dieselben Worte.\n" +
               "- Danach wartest du still auf das Backend. Füll die Wartezeit nicht mit eigenen Sätzen und rate kein Ergebnis.\n" +
               `- Beginnt eine Nachricht vom Backend mit „${LIVE_PROGRESS_TAG}“, ist das noch kein Ergebnis. ` +
-              "Sag nur den Satz danach, genau so kurz, und lies die Markierung nie vor.\n" +
+              "Sag nur den Satz danach, genau so kurz, in der aktuellen Gesprächssprache: auf Deutsch wortgleich, sonst sinngemäß übersetzt. " +
+              "Namen und Titel bleiben unverändert. Lies die Markierung nie vor.\n" +
               "- Kommt die Antwort, fang direkt mit ihr an. Keine Vorrede wie „Ich habe nachgeschaut“ oder „Also“.\n\n" +
               "Fakten zu Familie, Dokumenten, Terminen und Aufgaben stammen ausschließlich aus der Antwort des Ordilo-Backends. " +
               "Gib diese Fakten vollständig und ohne Ergänzungen wieder. " +

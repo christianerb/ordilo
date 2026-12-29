@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { key as fold } from "./calendar-rules";
 import { languageTag } from "./locale";
+import { wholeWords } from "./whole-words";
 import { redactPII, redactSecretsForStorage } from "@/lib/ai/pii-redact";
 
 const category = z.enum(["experience", "decision", "open", "preference", "fact"]);
@@ -62,29 +64,85 @@ export function activeEpisodes(history: Episode[] | undefined, now: Date) {
   );
 }
 
+// Stands in for a recognized date, time or amount, so the digits next to it stay visible.
+const KNOWN = "\ue000";
+// Numbers pasted from address books use comma, semicolon or pipe too.
+const JOIN = String.raw`[\s\p{Cf}\p{Pd}(),;|·/.]*`;
+const HOUR = String.raw`(?:[01]?\d|2[0-3])`;
+const AMOUNT = String.raw`(?:[1-9]\d{0,2}(?:\.\d{3})+|[1-9]\d{0,3})(?:,\d{2})?`;
+const dayFirst = /(?<!\d|\d\.)(\d{1,2})([./-])\s?(\d{1,2})(?:\2\s?((?:19|20)\d{2}|\d{2})|\.(?:\s?((?:19|20)\d{2}))?)(?!\d|\.\d)/gu;
+const yearFirst = /(?<!\d|\d\.)((?:19|20)\d{2})-(\d{2})-(\d{2})(?!\d|\.\d)/gu;
+const yearSpan = /(?<!\d|\d\.)((?:19|20)\d{2})\s?[/\p{Pd}]\s?((?:19|20)\d{2})(?!\d|\.\d)/gu;
+// Comma lists of plausible years or of amounts read naturally in a sentence.
+// A list that starts right after another digit group is a number, not a list.
+const yearList = new RegExp(`(?<!\\d|\\d\\.|\\p{Nd}${JOIN})((?:19|20)\\d{2})(?:\\s?,\\s?(?:19|20)\\d{2}(?!\\d)){1,4}(?!\\d|\\.\\d)`, "gu");
+const amountList = new RegExp(`(?<!\\p{Nd})(?:${AMOUNT}\\s?,\\s?)+${AMOUNT}(?=\\s?(?:€|Euro\\b))`, "gu");
+// "12.03-14.03" without a year, unless more digits of a longer number follow.
+const dayRange = new RegExp(
+  String.raw`(?<!\p{Nd}${JOIN})(\d{1,2})\.(\d{1,2})\.?\s?\p{Pd}\s?(\d{1,2})\.(\d{1,2})\.?(?!${JOIN}\p{Nd}(?:${JOIN}\p{Nd}){2}|\d)`,
+  "gu",
+);
+const clock = new RegExp(
+  String.raw`(?<!\d|\d[.:])${HOUR}(?::[0-5]\d(?::[0-5]\d)?(?!\d|[.:]\d)|\.[0-5]\d(?=(?:\s?\p{Pd}\s?${HOUR}(?:\.[0-5]\d)?)?\s?Uhr\b))`,
+  "giu",
+);
+const amount = new RegExp(String.raw`(?<!\d|\d[.,])${AMOUNT}(?:\s?\p{Pd}\s?${AMOUNT})?(?=\s?(?:€|Euro\b))`, "giu");
+const numbers = new RegExp(
+  [
+    // Any decimal digit counts, not only the ASCII range.
+    String.raw`\p{Nd}{5}`,
+    // A number written in groups, or a code without spaces.
+    String.raw`(?:\p{Nd}${JOIN}){7}`,
+    String.raw`(?:\p{Nd}[^\p{Nd}\s]*){9}`,
+    // Words between the groups do not hide a number that starts like a phone number.
+    String.raw`(?:\+\p{Nd}\p{Nd}|(?<![\p{Nd}.,:])0\p{Nd}\p{Nd})(?:\P{Nd}*\p{Nd}){6}`,
+    // Groups that only look like a date because of where they were split.
+    String.raw`(?:\+\p{Nd}|\(0\)|(?<![\p{Nd}.,:])0[\s\p{Pd}]*\p{Nd}[\s\p{Pd}]*\p{Nd})(?:${JOIN}\p{Nd})*${JOIN}${KNOWN}`,
+    String.raw`${KNOWN}${JOIN}(?!${HOUR}\.[0-5]\d(?!\.?\d))\p{Nd}(?:${JOIN}\p{Nd}){2,}(?!${JOIN}\p{Nd}|\s*[\p{L}€%,${KNOWN}])`,
+  ].join("|"),
+  "u",
+);
+
+function isDay(year: string, month: string, day: string) {
+  const date = new Date(Date.UTC(+year, +month - 1, +day));
+  return date.getUTCMonth() === +month - 1 && date.getUTCDate() === +day;
+}
+
+function withoutDates(text: string) {
+  return text
+    .replace(yearFirst, (match: string, year: string, month: string, day: string) =>
+      isDay(year, month, day) ? KNOWN : match,
+    )
+    .replace(
+      dayFirst,
+      (match: string, day: string, sign: string, month: string, joined?: string, spaced?: string) => {
+        const year = joined ?? spaced ?? "2000";
+        return isDay(year, month, day) || (sign === "/" && isDay(year, day, month)) ? KNOWN : match;
+      },
+    )
+    .replace(yearSpan, (match: string, from: string, through: string) => (from <= through ? KNOWN : match))
+    .replace(yearList, KNOWN)
+    .replace(clock, KNOWN)
+    .replace(amountList, KNOWN)
+    .replace(amount, KNOWN)
+    .replace(dayRange, (match: string, day: string, month: string, toDay: string, toMonth: string) =>
+      isDay("2000", month, day) && isDay("2000", toMonth, toDay) ? KNOWN : match,
+    );
+}
+
 function safe(text: string) {
   return (
     line.safeParse(text).success &&
     redactPII(redactSecretsForStorage(text)) === text &&
-    !/(?:https?:|www\.|[\w.-]+@|\d{5}|(?:\d\D*){9})/iu.test(text)
+    !/(?:https?:|www\.|[\w.-]+@)/iu.test(text) &&
+    !numbers.test(withoutDates(text))
   );
 }
 
-const fold = (s: string) => s.normalize("NFC").toLowerCase().trim().replace(/\s+/gu, " ");
 // Short search phrases only select whole words. Keep the text out of the model.
 function mentions(text: string, anchor: string) {
   const needle = fold(anchor);
-  if (!needle || !/[\p{L}\p{N}]/u.test(needle)) return false;
-  const haystack = fold(text);
-  if (haystack === needle) return true;
-  const cuts = new Set(
-    Array.from(new Intl.Segmenter(undefined, { granularity: "word" }).segment(haystack), (s) => s.index),
-  );
-  cuts.add(haystack.length);
-  for (let i = haystack.indexOf(needle); i >= 0; i = haystack.indexOf(needle, i + 1)) {
-    if (cuts.has(i) && cuts.has(i + needle.length)) return true;
-  }
-  return false;
+  return /[\p{L}\p{N}]/u.test(needle) && wholeWords(fold(text))(needle);
 }
 
 export function prepareEpisode(

@@ -82,9 +82,15 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
   if (msg.fragmentCount) {
     // A sealed split child already has a plan. Send it through the dialog's
     // normal consent and scope checks without reinterpreting the parent.
-    if (msg.part && msg.command === "text" && !job.research_parent) {
+    // A saved proposal is only shown again there, before the text is read.
+    if ((msg.part || job.proposal_id) && msg.command === "text" && !job.research_parent) {
       const { dialog } = await import("./dialog");
       return dialog(client, config, { ...job, binding: job.binding }, auth, msg);
+    }
+    if (calendarWrites(job.binding, msg.to, auth.scopes)) {
+      const { resumeCalendar } = await import("./calendar-actions");
+      const saved = await resumeCalendar(client, config, job, auth.family);
+      if (saved) return saved;
     }
     return { private: true, personalLookup: true, text: "Bitte schick mir deine letzte Nachricht noch einmal." };
   }
@@ -238,7 +244,7 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
     const cmd = parseProactiveCommand(msg.text);
     if (cmd && cmd.kind !== "status" && cmd.enabled) {
       const { proposeSchedule } = await import("./preferences");
-      return proposeSchedule(client, config, { ...job, binding: job.binding }, auth, msg, cmd);
+      return proposeSchedule(client, config, { ...job, binding: job.binding }, auth, msg, cmd, undefined, spokenWeek);
     }
     if (cmd) return handleProactiveCommand(client, config, job.binding, msg.to, job.received_at, cmd);
   }
@@ -246,10 +252,14 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
       /^(?:meine freigaben|was darfst du|berechtigungen)[?!.]?$/iu.test(msg.text)) {
     return { private: true, permissionStatus: true, text: "" };
   }
-  if (msg.command === "text" && !msg.part && !msg.afterFile && documentRequest(msg.text)) {
-    if (!extendedPilot(job.binding, msg.to)) return info("Dokumente sind hier nicht freigegeben.");
-    return await fileDialog(client, config, { ...job, binding: job.binding }, auth, msg)
-      ?? info("Bitte antworte direkt auf die Ablagebestätigung.");
+  if (msg.command === "text" && !msg.part && !msg.afterFile) {
+    const explicit = documentRequest(msg.text);
+    if (explicit && !extendedPilot(job.binding, msg.to)) return info("Dokumente sind hier nicht freigegeben.");
+    if (explicit || (msg.context && documentRequest(msg.text, true) && extendedPilot(job.binding, msg.to))) {
+      const result = await fileDialog(client, config, { ...job, binding: job.binding }, auth, msg);
+      if (explicit) return result ?? info("Bitte antworte direkt auf die Ablagebestätigung.");
+      if (result !== undefined) return result;
+    }
   }
   const writableCalendar = calendarWrites(job.binding, msg.to, auth.scopes);
   if (writableCalendar) {
@@ -276,8 +286,12 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
   if (!/^offene aufgaben[?!.]?$/i.test(msg.text)) {
     const { dialog } = await import("./dialog");
     const { sequenceReader } = await import("./fragments");
-    return dialog(client, config, { ...job, binding: job.binding }, auth, msg, undefined, false, spokenWeek,
-      !spokenWeek && !spokenRequest(msg) ? sequenceReader(client, config, job, msg, auth.actor) : undefined);
+    let receipt: Promise<void> | undefined;
+    const response = await dialog(client, config, { ...job, binding: job.binding }, auth, msg, undefined, false, spokenWeek,
+      !spokenWeek && !spokenRequest(msg) ? sequenceReader(client, config, job, msg, auth.actor,
+        id => { receipt = acknowledge(config, id, undefined, false); }) : undefined);
+    await receipt;
+    return response;
   }
   if (!auth.scopes.includes("tasks.read")) return info("Bitte erlaube in Ordilo zuerst das Lesen von Aufgaben.");
   const result = await channelTaskReads(client, {
@@ -318,18 +332,21 @@ function queueAge(queued?: string | null) {
   return Number.isFinite(ms) && ms >= 0 ? ms : undefined;
 }
 
-// Only mark the original inbound message. A receipt must never retry the user action.
-async function acknowledge(config: Config, messageId: string, queued?: string | null) {
+// Mark an inbound message or the last one joined to it, which covers the
+// earlier ones. A receipt must never retry the user action.
+async function acknowledge(config: Config, messageId: string, queued?: string | null, typing = true) {
   try {
     const response = await fetch(`https://graph.facebook.com/${config.version}/${config.phoneId}/messages`, {
       method: "POST", redirect: "error", signal: AbortSignal.timeout(1800),
       headers: { Authorization: "Bearer " + config.access, "Content-Type": "application/json" },
       body: JSON.stringify({ messaging_product: "whatsapp", status: "read",
-        message_id: messageId, typing_indicator: { type: "text" } }),
+        message_id: messageId, ...(typing && { typing_indicator: { type: "text" } }) }),
     });
-    console.info("whatsapp.ack", { status: response.status, queueToAckMs: response.ok ? queueAge(queued) : undefined });
+    // A joined receipt is no latency sample.
+    if (!typing) console.info("whatsapp.ack_joined", { status: response.status });
+    else console.info("whatsapp.ack", { status: response.status, queueToAckMs: response.ok ? queueAge(queued) : undefined });
   } catch {
-    console.warn("whatsapp.ack_failed", { stage: "receipt" });
+    console.warn("whatsapp.ack_failed", { stage: typing ? "receipt" : "joined" });
   }
 }
 
@@ -577,7 +594,8 @@ async function processJob(client: Backend, config: Config, job: Job) {
     if (output.partnerNotice) {
       if (!job.binding || !recipient?.scopes.includes("tasks.read")) return drop("authorization");
       const consent = await client.rpc("wa_memory_read", { job: job.id, claim: job.lease });
-      if (consent.error || !consent.data) return drop("consent");
+      if (consent.error) throw Error("Consent unavailable");
+      if (!consent.data) return drop("consent");
       const { deliveryStatus, statusText } = await import("./partner");
       const { ticket, name } = output.partnerNotice;
       output.text += "\n" + await deliveryStatus(client, ticket, job.binding, name).catch(() => statusText(null, name));
@@ -657,7 +675,8 @@ async function processJob(client: Backend, config: Config, job: Job) {
       if (!job.binding || !output.personalLookup || !output.private || !output.expires ||
           !conversationalPilot(job.binding, output.to)) return drop("authorization");
       const check = await client.rpc("wa_memory_read", { job: job.id, claim: job.lease });
-      if (check.error || !check.data) return drop("consent");
+      if (check.error) throw Error("Consent unavailable");
+      if (!check.data) return drop("consent");
     }
     if (output.calendarRead && (!job.binding || !calendarReadEnabled(job.binding))) return drop("calendar_disabled");
     if (output.calendarWrite) {
@@ -730,9 +749,6 @@ async function processJob(client: Backend, config: Config, job: Job) {
     if (output.expires && Date.parse(output.expires) <= Date.now()) return drop("expired");
     const sent = await deliver(config, output.to, output, job.attempts);
     if (!sent) return finish("retry");
-    const queueToReplyMs = queueAge(job.queued_at);
-    if (queueToReplyMs !== undefined && job.binding && !job.research_parent)
-      console.info("whatsapp.accepted", { queueToReplyMs, attempt: job.attempts });
     // A delayed confirmation can land inside the dispatch window. Wake only
     // after its sent checkpoint, never replay the acknowledgement on failure.
     return finish("sent", sent).then(() => output.reminder && !output.buttons && !output.expires &&

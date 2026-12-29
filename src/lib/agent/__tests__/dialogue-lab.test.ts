@@ -1,12 +1,16 @@
 // @vitest-environment node
-import { it, expect } from "vitest";
+import { it, expect, vi } from "vitest";
 import { randomBytes, randomUUID } from "node:crypto";
 import { homes, scenario, variants, type Home, type Variant } from "@/lib/ai/evals/dialogue-lab";
 import { scripts } from "@/lib/ai/evals/dialogue-scripts";
-import { conversationWindow, interruptedExchange, remember, masked } from "../conversation";
+import { interruptedExchange, masked } from "../conversation";
+import { converse } from "../assistant";
+import { runLoop } from "../loop";
 import { readContext, storeContext } from "@/lib/whatsapp/context";
 import { digest } from "@/lib/whatsapp/config";
 import type { Exchange } from "../contracts";
+
+vi.mock("../loop", () => ({ runLoop: vi.fn() }));
 
 const config = {
   version: "v27.0",
@@ -37,8 +41,8 @@ const broken = new Set<Variant>([
   "future",
   "staleFocus",
 ]);
-function verify(home: Home, family: ReturnType<typeof fixture>, variant: Variant) {
-  const { id, questions, start } = scenario(home, variant);
+async function verify(home: Home, family: ReturnType<typeof fixture>, variant: Variant) {
+  const { id, questions, start, language, after } = scenario(home, variant);
   let { revision, binding } = family;
   let access = { actor: family.accounts[0], family: family.family, scopes: family.scopes };
   let incoming: ReturnType<typeof readContext>;
@@ -52,14 +56,51 @@ function verify(home: Home, family: ReturnType<typeof fixture>, variant: Variant
     const challenge = i === 3;
     const received =
       challenge && variant === "expired" ? at(122) : challenge && variant === "future" ? at(-1) : at(i);
-    const window = conversationWindow(previous, revision, received);
+    vi.mocked(runLoop).mockClear();
+    vi.mocked(runLoop).mockResolvedValueOnce({
+      kind: "answer",
+      text: "private reply " + i + (i === 0 ? " " + family.members.join(" ") : ""),
+      language: i < 2 ? language : after,
+      // Only the correction keeps the reply before it, as an open dialogue does.
+      keepDialogue: i === 2 || undefined,
+    });
+    const result = await converse({
+      actor: access.actor,
+      received,
+      text: questions[i],
+      previous,
+      profile: {
+        revision,
+        preferences: { home: undefined, short: home.short, emojis: false, tone: home.warm ? "warm" : "direct" },
+      },
+      reads: { list: async () => ({ tasks: [], nextOffset: null }), get: async () => null },
+    });
+    const refs = result && "refs" in result ? result.refs : undefined;
+    const request = vi.mocked(runLoop).mock.calls[0]?.[1];
+    const window = request?.conversation;
+    if (!window || !refs) return fail("no handoff");
+    if (window.current !== masked(questions[i])) fail("wrong request");
+    if (i < 3 && window.language !== (i ? language : undefined)) fail("lost language");
     // Check inputs, not the fluency of our own fake answers.
     if (challenge) {
-      const combined = JSON.stringify(window);
+      const planner = JSON.parse(request.message);
+      const combined = JSON.stringify([window, request.message]);
       if (unavailable) {
-        if (window.previous || window.earlier || window.recent.length) fail("stale context");
+        if (window.previous || window.earlier || window.language || planner.previous || planner.earlier)
+          fail("stale context");
       } else {
-        const turns = window.recent;
+        const interrupted = variant === "birthday";
+        const turns = [
+          ...(window.earlier ?? []),
+          ...(window.previous && previous?.received
+            ? [{ text: window.previous.question, at: previous.received }]
+            : []),
+        ];
+        if (window.language !== after) fail("lost language");
+        if (!interrupted && window.previous?.answer !== "private reply 2") fail("lost reply");
+        if (!interrupted && window.earlier?.find((t) => t.at === at(1))?.answer !== "private reply 1")
+          fail("lost dialogue");
+        if (request.message.includes("private reply 1")) fail("private planner replay");
         if (!turns.some((t) => t.text === masked(questions[2]) && t.at === at(2))) fail("lost correction");
         if (!turns.some((t) => t.text === masked(questions[0]) && t.at === at(0))) fail("lost origin");
         if (
@@ -68,18 +109,11 @@ function verify(home: Home, family: ReturnType<typeof fixture>, variant: Variant
           family.members.some((member) => combined.includes(member))
         )
           fail("private replay");
-        if (variant === "birthday" && (window.previous || combined.includes("private reply 2")))
+        if (interrupted && (window.previous || combined.includes("private reply")))
           fail("leaked interruption");
         if (variant === "longHistory" && turns.length !== 6) fail("unbounded window");
       }
     }
-    const refs = remember(
-      questions[i],
-      "private reply " + i + (i === 0 ? " " + family.members.join(" ") : ""),
-      revision,
-    );
-    refs.exchange.received = received;
-    if (window.recent.length) refs.exchange.earlier = window.recent;
     if (i === 0 && variant === "longHistory")
       refs.exchange.earlier = Array.from({ length: 6 }, (_, n) => ({ text: String(n), at: at(n - 6) }));
     const event = digest(config, "inbound", id + "." + i);
@@ -112,7 +146,7 @@ function verify(home: Home, family: ReturnType<typeof fixture>, variant: Variant
 
 const fullMatrix = process.env.ORDILO_DIALOGUE_MATRIX === "1";
 it(fullMatrix ? "isolates 512 households across 10,240 scenarios and 51,200 turns in 32 languages (no model)" :
-  "isolates a 32-household sample across 20 context variants", () => {
+  "isolates a 32-household sample across 20 context variants", async () => {
   const families = homes();
   const rows =
     fullMatrix ? families : families.filter((h) => h.shape === h.index % 16);
@@ -124,7 +158,7 @@ it(fullMatrix ? "isolates 512 households across 10,240 scenarios and 51,200 turn
     const fixtureData = fixture(home);
     for (const variant of variants) {
       ids.add(scenario(home, variant).id);
-      turns += verify(home, fixtureData, variant);
+      turns += await verify(home, fixtureData, variant);
     }
   }
   expect(ids.size).toBe(rows.length * 20);

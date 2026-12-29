@@ -41,6 +41,12 @@ export function previousExchange(previous: Exchange | undefined, revision: strin
   return { question: previous.question, answer: previous.replyToEarlier === undefined ? previous.answer : "" };
 }
 
+// A reply from private data is stored blank and without any earlier answers.
+// A blank after a reaction still carries the answer it refers to.
+export function withheldAnswer(history: Exchange) {
+  return !history.answer && history.replyToEarlier === undefined && !history.earlier?.some(turn => turn.answer);
+}
+
 type Dialogue = NonNullable<Exchange["earlier"]>;
 
 function eligibleTurns(previous: Exchange | undefined, revision: string | null, received: string): Dialogue {
