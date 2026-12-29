@@ -97,3 +97,25 @@ it("counts beyond the display limit without exposing hidden tasks as positional 
   expect(result).toMatchObject({kind:"answer",text:expect.stringContaining("12"),refs:{visible:[],countedTasks:12}});
   expect(JSON.stringify(result)).not.toContain("Private");
 });
+
+it.each([
+  ["Hallo!", "Hey, schön von dir zu hören."],
+  ["شكرا!", "على الرحب والسعة."],
+  ["Merci, j’avais besoin de le dire.", "Je t’écoute."],
+])("starts from the model's read-only reply even for a familiar greeting · %s", async (text, answer) => {
+  const plan = vi.fn(async () => ({kind:"courtesy", text:answer}));
+  const services = { plan, list:vi.fn(), get:vi.fn() };
+  const result = await runAgentTurn({ received, text, scopes:["tasks.read","tasks.propose"] }, services);
+  expect(plan).toHaveBeenCalledOnce();
+  expect(result).toEqual({kind:"answer", text:answer});
+  expect(services.list).not.toHaveBeenCalled();
+  expect(services.get).not.toHaveBeenCalled();
+});
+
+it("rejects links or actions smuggled inside a task courtesy", async () => {
+  for (const extra of [{ action: "complete" }, { text: "https://example.org/" }, { text: " " }]) {
+    const plan = async () => ({kind:"courtesy", text:"Hello", ...extra});
+    await expect(runAgentTurn({ received, text:"👋", scopes:["tasks.propose"] },
+      {plan, list:vi.fn(), get:vi.fn()})).rejects.toBeInstanceOf(PlanningError);
+  }
+});

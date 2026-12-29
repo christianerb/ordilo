@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { day, received, tomorrow } from "@/lib/ai/evals/agent-dialog";
-import { draftQuantity, proposalText, savedText } from "../task-copy";
+import { draftContent, proposalText, savedText } from "../task-copy";
 
 const target = { title: "TÜV buchen", due: tomorrow };
 
@@ -46,10 +46,12 @@ it("shows the actual weekday on relative previews when a weekday was requested",
   expect(mismatched).not.toContain("Freitag");
 });
 
-it("ties a quantity question to the actual draft and leaves unrelated questions and changes alone", () => {
-  const title = "Turnbeutel besorgen";
-  expect(draftQuantity("Wie viele Beutel waren das?", title)).toContain("Turnbeutel besorgen");
-  expect(draftQuantity("Wie viele Flaschen sind es nochmal?", "6 Flaschen kaufen")).toContain("6 Flaschen");
-  expect(draftQuantity("Wie viele Brezeln sind es?", title)).toBeUndefined();
-  expect(draftQuantity("Wie viele Beutel sind es und leg noch zwei an?", title)).toBeUndefined();
+it("grounds a named object locally and shows only the original wording", () => {
+  const title = "6 Flaschen kaufen um 15 Uhr";
+  const template = "«{value}»";
+  expect(draftContent("Wie viele Flaschen?", title, "Flaschen", template)).toBe("«" + title + "»");
+  expect(draftContent("¿Qué decía?", title, null, template)).toBe("«" + title + "»");
+  expect(draftContent("Wie viele Bücher?", title, "Bücher", template)).toBeUndefined();
+  expect(draftContent("Wie viele Bücher?", title, "Flaschen", template)).toBeUndefined();
+  expect(draftContent("Wie viele Bücher?", title, " ", template)).toBeUndefined();
 });

@@ -68,10 +68,11 @@ type Input = {
     repeat?: string; responsibleMemberId?: string };
   allowHousehold?: boolean | "shopping";
   briefingTopic?: boolean;
+  canBrief?: boolean;
   birthdayTopic?: boolean;
   allowReminderStatus?: boolean;
   previousMealDay?: string;
-  onTurn?: (turn: { once: boolean }) => void;
+  onTurn?: (turn: { once: boolean; courtesy: boolean }) => void;
   previousList?: "shopping";
   previousProduct?: string;
   allowProactive?: boolean;
@@ -351,6 +352,7 @@ export async function converse(input: Input) {
       canSetStyle: !!input.allowStyle,
       profileTopic: hasSubject ? input.profileTopic : undefined,
       sharedNotes: !!reads.familyContext, lookupSources,
+      ...(input.canBrief && { canBrief:true }),
       canPlanDay: aggregate && !!daySlots,
       ...(preferences.short && { compact: true }),
       canCompare: aggregate && !!(reads.busyDays || reads.shoppingOverview || reads.requestCounts),
@@ -435,7 +437,10 @@ Wenn die letzte Ferienauskunft in den Kalender soll, nutze direkt holidayProposa
     message: JSON.stringify({ current: masked(text), profileTopic: hasSubject ? input.profileTopic : undefined, fragments: input.fragmentCount, rideQuestion, previous, ...times, earlier, previousLookup, previousCalendarDay, calendarDraft, briefingTopic: allowProactive && input.briefingTopic || undefined, birthdayTopic: allowHousehold && input.birthdayTopic || undefined, previousMealDay: allowHousehold === true ? input.previousMealDay : undefined, previousProduct: allowHousehold === true ? input.previousProduct : undefined, previousList: allowHousehold ? input.previousList : undefined, home: preferences.home, pendingTasks: input.pendingTasks, listedTasks: input.listedTasks }),
     reads,
   });
-  input.onTurn?.({ once: "once" in decision && !!decision.once });
+  input.onTurn?.({
+    once: !!decision.once || (decision.kind === "answer" && decision.retention === "once"),
+    courtesy: decision.kind === "answer" && !!decision.acknowledge && !decision.keepDialogue,
+  });
   // Tool errors are recoverable inside the loop. Never release a mixed snapshot.
   if (inconsistent) return {private:true,text:"Der Stand hat sich gerade geändert. Frag mich bitte noch einmal."};
   if (input.researchOnly && (!sources.size || decision.kind !== "answer")) {
@@ -450,6 +455,15 @@ Wenn die letzte Ferienauskunft in den Kalender soll, nutze direkt holidayProposa
     if (!input.taskDraft || input.pendingTasks !== 1 || input.isolated || input.researchOnly || calendarDraft)
       throw Error("Unexpected draft timing");
     return { draftTiming: decision.timing, cardLanguage: decision.language };
+  }
+  if (decision.kind === "briefing") {
+    if (!input.canBrief || input.isolated || input.researchOnly) throw Error("Unexpected briefing");
+    return { briefing: decision.request, cardLanguage: decision.language };
+  }
+  if (decision.kind === "draftContent") {
+    if (input.taskDraft !== "current" || input.pendingTasks !== 1 || input.isolated || input.researchOnly || calendarDraft)
+      throw Error("Unexpected draft question");
+    return { draftContent: { subject: decision.subject }, cardLanguage: decision.language };
   }
   if (decision.kind === "draftStatus") {
     if (input.isolated || input.researchOnly) throw Error("Unexpected draft question");

@@ -2,10 +2,10 @@ import "server-only";
 import { z } from "zod";
 import { externalTaskWriteSchema } from "@ordilo/action-contract";
 import { taskTools, type TaskReads } from "./tasks";
-import { smallTalk, directReply, renderList } from "./replies";
+import { taskHelp, renderList } from "./replies";
 import { followUp, hint, type Context } from "./context";
 import { taskCapabilities } from "./capabilities";
-import { revisionPatch, plannedIntent, turnResult, type AgentTurnResult, type Intent, type TaskAccess } from "./contracts";
+import { revisionPatch, taskCourtesy, plannedIntent, turnResult, type AgentTurnResult, type Intent, type TaskAccess } from "./contracts";
 
 export type TurnInput = {
   text: string;
@@ -31,8 +31,6 @@ function taskPatch({ title, due, clearDue }: Intent) {
 export class PlanningError extends Error {}
 
 export async function runAgentTurn(input: TurnInput, services: AgentServices): Promise<AgentTurnResult> {
-  const early = !input.taskAccess && !input.part && directReply(input.text);
-  if (early) return reply(early);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = Date.now() + 20_000;
   const check = () => { if (Date.now() >= deadline) throw new PlanningError("Timeout"); };
@@ -61,7 +59,9 @@ async function processTurn(input: TurnInput, services: AgentServices): Promise<A
   const previous = hint(refs);
   let requests: Intent[];
   try {
-    requests = z.array(plannedIntent).parse(part ? [part] : await services.plan({ text, received, previous, pendingCount, taskAccess: input.taskAccess }));
+    const plan = part ? [part] : await services.plan({ text, received, previous, pendingCount, taskAccess: input.taskAccess });
+    if (!Array.isArray(plan)) return reply(taskCourtesy.parse(plan).text);
+    requests = z.array(plannedIntent).parse(plan);
   } catch {
     throw new PlanningError("Invalid task plan");
   }
@@ -69,7 +69,9 @@ async function processTurn(input: TurnInput, services: AgentServices): Promise<A
     return { kind: "unsupported", text: "Bitte schick höchstens fünf Wünsche auf einmal." };
   }
   const substantive = requests.filter(r => r.purpose !== "thanks" && r.purpose !== "hello");
-  if (substantive.length) requests = substantive;
+  // Accept older sealed task plans, but never interpret a salutation as an operation.
+  if (!substantive.length) return clarify(taskHelp.unsupported);
+  requests = substantive;
   // A read handoff cannot mint a proposal, a revision, or a child job
   // with a broader scope. Check the resolved intent again after selection.
   const readOnly = input.taskAccess?.propose === false;
@@ -99,9 +101,9 @@ async function processTurn(input: TurnInput, services: AgentServices): Promise<A
     return refs.more ? clarify(labels.partialSelection) : { ...reply(labels.emptySelection), refs };
   }
   if (intent.purpose === "priority") {
-    return turnResult.parse({ ...clarify(smallTalk.priority), refs: refs && { ...refs, question: "priority" } });
+    return turnResult.parse({ ...clarify(taskHelp.priority), refs: refs && { ...refs, question: "priority" } });
   }
-  const next = followUp(intent, refs, part || input.taskAccess ? "" : text, !!input.quoted);
+  const next = followUp(intent, refs, !!input.quoted);
   if (!next) return clarify(missing);
   if (readOnly && !read(next.intent)) return clarifyAction();
   const previousIds = refs?.selectedTaskIds ?? refs?.visible.map(task => task.id);
@@ -122,8 +124,8 @@ const clarify = (text: string) => ({ kind: "clarify" as const, text });
 const reply = (text: string) => ({ kind: "answer" as const, text });
 
 async function resolve(intent: Intent, capabilities: ReturnType<typeof taskCapabilities>, services: AgentServices, received: string, target?: Context["visible"][number], selection?: ReadonlySet<string>, priorMatches: string[] = []) {
-  if (intent.purpose === "revision") return clarify(missing);
-  if (intent.purpose && intent.purpose !== "task") return reply(smallTalk[intent.purpose]);
+  if (intent.purpose === "revision" || intent.purpose === "thanks" || intent.purpose === "hello") return clarify(missing);
+  if (intent.purpose && intent.purpose !== "task") return reply(taskHelp[intent.purpose]);
   const { action, match, due, from, through, clearDue } = intent;
   if (clearDue && (due !== null || action !== "update")) return clarify("Welche Frist möchtest du entfernen?");
   if (action === "clarify") return clarify("Welche Aufgabe meinst du und was soll ich damit machen?");

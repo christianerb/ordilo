@@ -229,7 +229,7 @@ vi.mock("@/lib/analytics/api-usage", () => ({
         tone: "compact", purpose: priority ? "priority" : "task", position: priority ? null : 2,
         inherit: false, due: priority ? null : "2027-01-08", assignee: null, ownership: null, dueFilter: null, subset:false }];
     }
-    const text = JSON.stringify(request.text.format.name === "passage" ? { passage: 0 } : { requests });
+    const text = JSON.stringify(request.text.format.name === "passage" ? { passage: 0 } : request.text.format.name === "ordilo_plan" ? { requests, courtesy:null } : { requests });
     return Response.json({ object: "response", output: [{ type: "message", content: [{ type: "output_text", text }] }] });
   },
 }));
@@ -872,8 +872,12 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
       expect(householdChecks).not.toContain(stopped);
       expect(await ask(school)).not.toContain("Waldschule");
       await ask("Merk dir Vorliebe für Arin: Pistazieneis");
+      // Script the speaker act independently of the following private read.
+      eligibleFact=true;
+      try {
+        expect(await ask("Arin geht freitags um 14 Uhr zum Fechten.")).toContain("Danke für die Info");
+      } finally { eligibleFact=false; }
       recallTool="personalDetail";
-      expect(await ask("Arin geht freitags um 14 Uhr zum Fechten.")).toContain("Danke für die Info");
       expect(await ask("¿Qué le gusta a Arin?")).toContain("Pistazieneis");
       recallTool="memorySource";
       expect(await ask("Come lo sai?")).toContain("gebeten");
@@ -1391,7 +1395,8 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
     await ask("Termin Zahnarzt morgen um 15 Uhr");
     const originalCalendar = replies.length;
     expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("15:00 bis 16:00");
-    await ask("Bis 15:30 oder so");
+    weekCall = ["calendarRevision", {title:null, day:null, start:null, end:"15:30", location:null, repeat:null, assignee:null}];
+    try { await ask("Bis 15:30 oder so"); } finally { weekCall = undefined; }
     expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("15:00 bis 15:30");
     const creation = replies.length;
     await clickProposal(originalCalendar);
@@ -1633,6 +1638,8 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
     docRead = false;
     pathRead = false;
     plannedRead = false;
+    recallTool = undefined;
+    eligibleFact = false;
     followUp = false;
     realRecall = false;
     scriptedReply = undefined;

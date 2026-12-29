@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { nextWeekday } from "./quick";
+import { nextWeekday } from "./date-math";
 import { berlinDay, weekdays } from "@/lib/berlin-date";
 import { calendarTask } from "./contracts";
 

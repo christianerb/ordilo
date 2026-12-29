@@ -570,6 +570,9 @@ it.each([
   "Aufgabe für heute, um 15 Uhr das Paket holen. Danke!",
   "Kannst du eine Aufgabe für mich einstellen, dass ich Hanna heute um 15 Uhr hole?",
   "Nur eine Sache bitte.",
+  "Was steht morgen an?",
+  "Wie sieht die nächste Woche aus?",
+  "Plane meinen Tag für morgen",
   "Ja, bitte lösche das",
   "Ich habe den Überblick verloren und brauche dringend Hilfe",
   "Welche Aufgabe soll ich heute zuerst machen?",
@@ -639,13 +642,23 @@ it.each([5, 31])("keeps only eligible user turns across a birthday lookup and th
     if (name === "wa_memory_read") return { data: { revision, context_revision: revision, sealed: null } };
     return base(name, args);
   });
-  for (const thanks of ["Danke dir!", "Vielen Dank"]) {
+  const loop = await import("@/lib/agent/loop");
+  const run = vi.spyOn(loop, "runLoop").mockResolvedValue({
+    kind:"answer", text:"Avec plaisir !", acknowledge:true, language:"fr", retention:"conversation",
+  });
+  for (const thanks of ["Danke dir!", "Merci beaucoup", "شكرا"]) {
     const reply = await text(thanks);
+    expect(run.mock.calls.at(-1)?.[1].conversation?.current).toBe(thanks);
+    expect(reply).toMatchObject({text:"Avec plaisir !", personalLookup:true});
     expect(reply?.refs?.familyFocus).toEqual(familyFocus);
     if (minutes < 30) expect(reply?.refs?.exchange).toMatchObject({ question, received: at, earlierOnly: true, answer: "", revision });
     else expect(reply?.refs?.exchange).toBeUndefined();
     sealed = storeContext(config, job.binding, source, auth, reply!.refs!);
   }
+  run.mockResolvedValueOnce({ kind:"answer", text:"Buena precisión.", keepDialogue:true, retention:"conversation" });
+  expect((await text("Gracias, pero salimos el lunes."))?.refs?.familyFocus).toBeUndefined();
+  run.mockResolvedValueOnce({ kind:"answer", text:"Bien sûr.", acknowledge:true, retention:"once" });
+  expect((await text("Merci, oublie ça."))?.refs).toBeUndefined();
 });
 
 it("keeps the conversation window alive when background learning rotates revision without changing context_revision", async () => {
@@ -1499,3 +1512,35 @@ it("returns a quoted clarification in the speaker's language without preparing a
     expect(calls()).not.toContain("wa_decide");
   } finally { run.mockRestore(); }
 });
+
+it.each([[false,true],[true,true],[false,false],[true,false]])(
+  "keeps a draft detail local and rechecks the proposal · quoted %s live %s", async (quoted, live) => {
+    enableConversationPilot();
+    const loop = await import("@/lib/agent/loop");
+    const run = vi.spyOn(loop, "runLoop").mockResolvedValue({ kind:"draftContent", subject:"libros", language:"de" });
+    const draftTitle = "6 libros para Mara";
+    const sealed = storeContext(config, job.binding, "draft", auth, {
+      draftTitle, visible:[], more:false, filter:{match:null,from:null,through:null},
+    });
+    let count = 0;
+    const base = rpc.getMockImplementation()!;
+    rpc.mockImplementation((name,args) => {
+      if (name === "wa_agent_context") return {data:{source:"draft",sealed}};
+      if (name === "wa_revision_sources") return {data:++count === 1 || live ? ["draft"] : ["other"]};
+      return base(name,args);
+    });
+    try {
+      const result = await dialog(client, config, job, auth, {
+        command:"text", text:"¿Cuántos libros decía el borrador? Antworte auf Deutsch.", to:config.number,
+        context:quoted ? "quote" : undefined,
+      });
+      expect(run.mock.calls[0][1].conversation?.taskDraft).toBe("current");
+      expect(JSON.stringify(run.mock.calls)).not.toContain(draftTitle);
+      expect(count).toBe(2);
+      expect(result?.text.includes(draftTitle)).toBe(live);
+      expect(result?.personalLookup).toBe(true);
+      expect(result?.buttons).toBeUndefined();
+      expect(calls()).not.toContain("wa_decide");
+      expect(calls()).not.toContain("wa_revise");
+    } finally { run.mockRestore(); }
+  });

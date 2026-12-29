@@ -3,7 +3,7 @@ import { shoppingOverview, completedCount } from "./household-reads";
 import { latestUpload, latestDescription } from "@/lib/agent/latest-upload";
 import { calendarTopic, matchingDescription } from "@/lib/agent/matching-days";
 import { mentionsName } from "@/lib/agent/family-names";
-import { locationAnchor, reportedFact } from "@/lib/agent/household-location";
+import { locationAnchor } from "@/lib/agent/household-location";
 import { localFamilyRead, routineContinuation } from "@/lib/agent/family-local";
 import { interruptedExchange } from "@/lib/agent/conversation";
 import { archiveEnabled, latestFamilyDocument, memberSearch, searchFamilyArchive } from "./selected-archive";
@@ -25,7 +25,7 @@ import { PlanningError, runAgentTurn } from "@/lib/agent/run";
 import { calendarEvent, type Intent, type revisionPatch, type TaskAccess } from "@/lib/agent/contracts";
 import { familyCopy } from "@/lib/agent/family-copy";
 import { cardCopy } from "@/lib/agent/card-copy";
-import { draftQuantity, localizedTask, proposalText, savedText } from "@/lib/agent/task-copy";
+import { draftContent, localizedTask, proposalText, savedText } from "@/lib/agent/task-copy";
 import { loadFamily, loadTaskAssignees, profilesAllowed } from "./family";
 import { resolveFamilyAssignee } from "@/lib/agent/family-names";
 import { resolveFamilyIntent, resolveFollowUp } from "@/lib/agent/family-intent";
@@ -35,10 +35,9 @@ import { onceWish } from "@/lib/agent/temporary";
 import { checkpoint, researchSteps, researchCommand, researchJob } from "./background";
 import { berlinDay } from "@/lib/berlin-date";
 import { firstStep } from "@/lib/agent/first-step";
-import { socialTurn, socialReply } from "@/lib/agent/voice";
 import { memoryStore } from "./memory";
-import { directReply, missingTaskTime } from "@/lib/agent/replies";
-import { briefingRequest, dailyBriefing, weeklyBriefing, weeklyBriefingRequest } from "@/lib/agent/briefing";
+import { missingTaskTime } from "@/lib/agent/replies";
+import { briefingDay, briefingWeek, dailyBriefing, weeklyBriefing } from "@/lib/agent/briefing";
 import { singleClockTime } from "@/lib/agent/task-clock";
 import { calendarConfirmation } from "@/lib/agent/calendar-range";
 import { birthdayAside, splitCalendarTask } from "@/lib/agent/calendar-request";
@@ -447,14 +446,12 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       const series = await offerSeries(client, config, job, msg, request => ordinaryReminder(auth.actor, request));
       if (series !== undefined) return series;
     }
-    const { day, planning } = !msg.fragmentCount && conversational && !msg.part && !msg.context
-      ? briefingRequest(msg.text, job.received_at) : { day: undefined, planning: false };
-    const week = !msg.fragmentCount && !day && conversational && !msg.part && !msg.context && !job.research_parent
-      ? weeklyBriefingRequest(msg.text, job.received_at) : undefined;
-    const chat = !!job.research_parent || conversational && !day && !week && !msg.part;
+    const chat = !!job.research_parent || conversational && !msg.part;
+    const canBrief = chat && !job.research_parent && !msg.fragmentCount && !msg.forwarded &&
+      !msg.context && !msg.run && !msg.afterFile && !unlinkedFileQuestion && auth.scopes.includes("tasks.read");
     const [history, pending, profile] = await Promise.all([
-      !job.research_parent && !day && !week && auth.scopes.includes("tasks.read") ? client.rpc("wa_agent_context", source) : null,
-      !job.research_parent && !day && !week && propose && !msg.part ? client.rpc("wa_revision_sources", source) : null,
+      !job.research_parent && auth.scopes.includes("tasks.read") ? client.rpc("wa_agent_context", source) : null,
+      !job.research_parent && propose && !msg.part ? client.rpc("wa_revision_sources", source) : null,
       chat && !msg.context ? memoryStore(client, config, job, auth).profile(!job.research_parent && !msg.forwarded && !msg.afterFile && !msg.run ? msg.text : undefined, getFamily)
         .catch(() => { throw new PlanningError("Profile unavailable"); }) : null,
     ]);
@@ -480,11 +477,6 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       if (error) throw new Error("Revision failed");
       return data ? renderProposal(data) : reply("Ich konnte den Vorschlag nicht ändern. Bitte prüfe ihn noch einmal.");
     }
-    if (!msg.fragmentCount && conversational && propose && !msg.part && !msg.forwarded && !msg.run && !msg.afterFile &&
-        !job.research_parent && context?.draftTitle && sources.length === 1 && history?.data?.source === sources[0]) {
-      const quantity = draftQuantity(msg.text, context.draftTitle);
-      if (quantity) return reply(quantity);
-    }
     async function resumeTaskDraft() {
       if (sources.length !== 1 || msg.context || !propose) return;
       // Re-open only the live proposal through the authorized quote path.
@@ -500,6 +492,19 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       ? context?.draftTitle && history?.data?.source === sources[0] ? "current" as const :
         !msg.context && !context?.draftTitle ? "earlier" as const : undefined
       : undefined;
+    async function readDraft(language: string, content?: { subject: string | null }, revision?: string): Promise<Reply> {
+      // Only generic labels leave this process. Recheck the same proposal
+      // after both interpretation and optional translation have finished.
+      const { labels } = await cardCopy("task", language, auth.actor);
+      const status = (text: string): Reply => ({
+        private:true, personalLookup:true, conversational:true, text, memoryRevision:revision,
+      });
+      if (taskDraft !== "current" || !context?.draftTitle) return status(labels.unknown);
+      const check = await client.rpc("wa_revision_sources", source);
+      if (check.error || check.data?.length !== 1 || check.data[0] !== sources[0]) return status(labels.unknown);
+      if (!content) return status(labels.pending);
+      return status(draftContent(msg.text, context.draftTitle, content.subject, labels.content) ?? labels.unknown);
+    }
     async function reschedule(timing: DraftTiming, language: string) {
       if (!taskDraft || once || sources.length !== 1 || !propose) return stale;
       let title = context?.draftTitle;
@@ -529,6 +534,8 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         reads: {}, message: JSON.stringify({ current }), instructions: "Only interpret a quoted task proposal.",
       }).catch(() => { throw new PlanningError("Draft unavailable"); });
       once = !!result.once || (result.kind === "answer" && result.retention === "once");
+      if (result.kind === "draftContent") return readDraft(result.language, result);
+      if (result.kind === "draftStatus") return readDraft(result.language);
       if (result.kind === "draftTiming") return reschedule(result.timing, result.language);
       // A clarification about the proposed edit is safe inline. It carries
       // no previous draft, tools, confirmation or new conversational state.
@@ -538,41 +545,32 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       if (result.kind !== "tasks" || !result.access) return reply(buttonHint);
       taskAccess = result.access;
     }
-    if (day) {
-      const routines = await memoryStore(client, config, job, auth).routines(day, msg.to);
+    async function readBriefing({period, planning}: import("@/lib/agent/turn").BriefingRequest, language: string) {
+      if (!canBrief) return stale;
+      const store = memoryStore(client, config, job, auth);
       const calendarRead = calendarReadEnabled(job.binding);
+      const copy = await cardCopy("briefing", language, auth.actor);
+      if (period === "week" || period === "nextWeek") {
+        const week = briefingWeek(period === "nextWeek", job.received_at);
+        if (!week || planning) return stale;
+        const { startDay, endDay } = week;
+        const snapshot = await store.weekContext(startDay, endDay, msg.to);
+        const result = await weeklyBriefing(startDay, endDay, reads, snapshot.routinesByDay,
+          calendarRead ? () => weeklyCalendarEntries(client, auth.family, startDay, endDay) : undefined,
+          { birthdaysByDay:snapshot.birthdaysByDay, plans:snapshot.plans, resolveTaskAssignees, copy },
+          snapshot.preferences);
+        return { ...result, private:true, personalLookup:true, conversational:true, calendarRead, ...briefingDelivery(snapshot) };
+      }
+      const day = briefingDay(period, job.received_at);
+      const routines = await store.routines(day, msg.to);
       const result = await dailyBriefing(day, reads, routines.items,
-        calendarRead ? () => briefingCalendar(client, auth.family, day) : undefined, planning, new Date(), routines.preferences,
-        { birthdays: routines.birthdays, plans: routines.plans, resolveTaskAssignees });
-      return { ...result, private: true, conversational: true, calendarRead, ...briefingDelivery(routines) };
-    }
-    if (week) {
-      const weekCtx = await memoryStore(client, config, job, auth).weekContext(week.startDay, week.endDay, msg.to);
-      const calendarRead = calendarReadEnabled(job.binding);
-      const result = await weeklyBriefing(
-        week.startDay,
-        week.endDay,
-        reads,
-        weekCtx.routinesByDay,
-        calendarRead ? () => weeklyCalendarEntries(client, auth.family, week.startDay, week.endDay) : undefined,
-        { birthdaysByDay: weekCtx.birthdaysByDay, plans: weekCtx.plans, resolveTaskAssignees },
-        weekCtx.preferences,
-      );
-      return { ...result, private: true, conversational: true, calendarRead, ...briefingDelivery(weekCtx) };
+        calendarRead ? () => briefingCalendar(client, auth.family, day) : undefined,
+        planning, new Date(job.received_at), routines.preferences,
+        { birthdays:routines.birthdays, plans:routines.plans, resolveTaskAssignees, copy });
+      return { ...result, private:true, personalLookup:true, conversational:true, calendarRead, ...briefingDelivery(routines) };
     }
     const focus = profilesAllowed(job.binding, msg.to) && !job.research_parent && !msg.part
       ? context?.familyFocus : undefined;
-    // Carry the profile reference and eligible masked user turns through
-    // thanks, without retaining profile answers or extending any timestamps.
-    const lastRead = focus?.recent?.[0]?.at;
-    const age = Date.parse(job.received_at) - (lastRead ?? NaN);
-    if (chat && !msg.context && !msg.forwarded && !msg.afterFile && !msg.run &&
-        !msg.fragmentCount && !sources.length && focus && age >= 0 && age < 30 * 60_000 &&
-        focus.memory === profile?.contextRevision && socialTurn(msg.text) === "thanks") {
-      const exchange = interruptedExchange(context?.exchange ?? context?.interrupted, focus, job.received_at);
-      return { private: true, text: socialReply("thanks", profile.preferences),
-        refs: { visible: [], more: false, filter: { match: null, from: null, through: null }, familyFocus: focus, exchange } };
-    }
     const quotedPlan = msg.context && !msg.forwarded && !msg.afterFile && !msg.run && !job.research_parent
       ? context?.planFocus : undefined;
     if (chat && !msg.context && !msg.fragmentCount && !msg.part && !msg.forwarded && !msg.afterFile &&
@@ -635,16 +633,12 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
               .eq("event_key", context.calendarSource).eq("binding", job.binding).eq("phase", "sent").maybeSingle();
             if (sent.data?.sent_digest) pending = await pendingCalendar(
               client, config, job, msg, context.calendarSource, sent.data.sent_digest);
-            if (pending) {
-              const { calendarCorrection, reviseCalendar } = await import("./calendar-actions");
-              const patch = calendarCorrection(msg.text, job.received_at)?.(pending.command);
-              if (patch && Object.keys(patch).length) return reviseCalendar(client, config, job, auth.family, pending, patch);
-            }
           }
         }
         if (editingCalendar && msg.context && !pending) return stale;
+        let courtesy = false;
         const answer = await converse({
-          onTurn: turn => { once = turn.once; },
+          onTurn: turn => { once = turn.once; courtesy = turn.courtesy; },
           requestCounts: aggregateReads && profilesAllowed(job.binding, msg.to)
             ? () => memoryStore(client,config,job,auth).requestCounts(msg.to) : undefined,
           shoppingOverview: aggregateReads ? () => shoppingOverview(client,job,auth.family,auth.actor) : undefined,
@@ -673,7 +667,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           previousPastimeIdea:!!context?.suggestedPastime && !!focus && !msg.context && focusMatch,
           allowPastime:currentProfile.hasPastime && !msg.context && !msg.voice && !msg.part &&
             learningFeatureEnabled(job.binding) && !job.research_parent && !msg.afterFile,
-          allowCalendarProposal: canProposeCalendar,
+          canBrief, allowCalendarProposal: canProposeCalendar,
           calendarDraft: pending?.command,
           taskDraft: pending ? undefined : taskDraft,
           draftLanguage: taskDraft === "current" ? context?.draftLanguage : undefined,
@@ -739,10 +733,18 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           return { private: true, text: "Zu deiner Recherche\n" + answer.text, conversational: true,
             memoryRevision: currentProfile.personalRevision ?? undefined, contextRevision: currentProfile.contextRevision ?? undefined };
         }
-        if ((answer?.privateQuery || answer?.personalDetail) && !msg.context && !msg.forwarded &&
-            !msg.run && !msg.afterFile && !msg.part && !job.research_parent && reportedFact(msg.text))
-          return { private:true, conversational:true, text:"Danke für die Info!",
-            memoryRevision:currentProfile.personalRevision ?? undefined, contextRevision:currentProfile.contextRevision ?? undefined };
+        // A passing acknowledgement can bridge a scoped read. Never
+        // replay a profile answer or refresh the lifetime of the old turn.
+        if (courtesy && !once && answer?.refs && answer.text && focus && focusMatch &&
+            !msg.context && !msg.forwarded && !msg.afterFile && !msg.run &&
+            !msg.fragmentCount && !sources.length && !pending) {
+          const age = Date.parse(job.received_at) - (focus.recent?.[0]?.at ?? NaN);
+          if (age >= 0 && age < 30 * 60_000) {
+            const exchange = interruptedExchange(context?.exchange ?? context?.interrupted, focus, job.received_at);
+            return { ...answer, personalLookup: true,
+              refs: { visible: [], more: false, filter: { match: null, from: null, through: null }, familyFocus: focus, exchange } };
+          }
+        }
         if (answer?.firstStep) {
           if (!offered || sources.length || msg.context || msg.forwarded || msg.part || msg.afterFile ||
               msg.run || job.research_parent || offered!==berlinDay(new Date(job.received_at))) return stale;
@@ -754,21 +756,10 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         if(answer?.offerStep && answer.refs && !msg.context && !sources.length){
           return {...answer, refs:{...answer.refs,social:{turn:"overwhelmed" as const,depth:1,firstStepDay:berlinDay(new Date(job.received_at))}}};
         }
+        if (answer?.briefing) return readBriefing(answer.briefing, answer.cardLanguage);
         if (answer?.draftTiming) return reschedule(answer.draftTiming, answer.cardLanguage);
-        if (answer?.draftStatus) {
-          const { labels } = await cardCopy("task", answer.cardLanguage, auth.actor);
-          const status = (text: string): Reply => ({
-            private: true, personalLookup: true, conversational: true, text,
-            memoryRevision: currentProfile.personalRevision ?? undefined,
-          });
-          if (!propose || msg.forwarded || msg.run || msg.afterFile || msg.part || msg.fragmentCount ||
-              !context?.draftTitle || sources.length !== 1 || history?.data?.source !== sources[0])
-            return status(labels.unknown);
-          // The proposal may have expired or been decided during interpretation.
-          const check = await client.rpc("wa_revision_sources", source);
-          return status(!check.error && check.data?.length === 1 && check.data[0] === sources[0]
-            ? labels.pending : labels.unknown);
-        }
+        if (answer?.draftStatus || answer?.draftContent)
+          return readDraft(answer.cardLanguage, answer.draftContent, currentProfile.personalRevision ?? undefined);
         if (answer?.stylePreview) {
           const { proposeStyle } = await import("./preferences");
           return proposeStyle(client, config, job, auth, msg, answer.stylePreview, answer.cardLanguage);
@@ -933,7 +924,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         if (once) return reply("Bitte frag mich nacheinander, wenn ich mir nichts merken soll.");
         return splitRequests(result.requests);
       case "clarify":
-      case "answer": return { ...reply(result.text), refs: result.refs };
+      case "answer": return { ...reply(result.text), personalLookup: !result.refs || undefined, refs: result.refs };
       case "propose":
         if (result.command.action === "tasks.create" && missingTaskTime(msg.text, result.command.values.title)) {
           return reply("Bei der Uhrzeit bin ich unsicher. Wie soll die Aufgabe mit Uhrzeit genau heißen?");
@@ -1048,14 +1039,6 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       const known = await memoryStore(client, config, job, auth).about(name, msg.to);
       if (known) return known;
     }
-    const social = enabled && !conversational &&
-      !msg.context && !job.research_parent && socialTurn(msg.text);
-    if (social) {
-      const prefs=await memoryStore(client,config,job,auth).preferences();
-      return reply(socialReply(social, prefs));
-    }
-    const local = enabled && !conversational && directReply(msg.text);
-    if (local) return reply(local);
     const { data, error } = await client.rpc("wa_reserve", { ...lease, budget: DAILY_MESSAGE_LIMIT,
       reply_to: msg.context ? digest(config, "sent", msg.context) : undefined,
     });

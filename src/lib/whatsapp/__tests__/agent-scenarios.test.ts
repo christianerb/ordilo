@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { briefingRequest } from "@/lib/agent/briefing";
 import { researchCommand } from "../background";
 import { calendarWrites, permissions } from "../permissions";
 import { scheduledBriefing } from "../reminders";
@@ -11,7 +10,6 @@ afterEach(() => vi.unstubAllEnvs());
 describe("Ordilo pilot scenarios", () => {
   const received = "2026-12-31T23:10:00Z";
   it("keeps a planned day separate from a scheduled briefing", () => {
-    expect(briefingRequest("Plane meinen Tag für morgen",received)).toEqual({ planning: true, day: "2027-01-02" });
     expect(scheduledBriefing("Plane meinen Tag für morgen",received)).toBeUndefined();
     expect(scheduledBriefing("Schick mir das Morgenbriefing um 7 Uhr",received)).toMatchObject({
       at: "2027-01-01T06:00:00.000Z", briefing: "2027-01-01",
@@ -23,7 +21,6 @@ describe("Ordilo pilot scenarios", () => {
   it("keeps research plus a request to write outside fast task dispatch", () => {
     const input = "Recherchiere im Hintergrund die Herbstferien und trag sie ein";
     expect(researchCommand(input)).toBe("start");
-    expect(briefingRequest(input,received).day).toBeUndefined();
   });
 
   it.each(["disabled","recipient","binding","loop","consent","propose","read","writeFlag","calendarFlag","enabled"])(
