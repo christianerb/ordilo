@@ -93,6 +93,9 @@ it("explains WhatsApp access, sharing and disconnection", () => {
   expect(html).toContain("Familienprofile, Kalender");
   expect(html).toContain("Nicht speichern");
   expect(html).toContain("Aktionsverlauf löschen");
+  expect(html).toContain("persönliche Einträge nur für dich");
+  expect(html).toContain("bis zu 90 Tage, und werden danach bei der nächsten Änderung entfernt");
+  expect(html).toContain("Lösche meinen persönlichen Eintrag über");
   expect(html).toContain("Google- oder Microsoft-Konto");
   expect(html).toContain("Bereits gesendete Nachrichten bleiben in WhatsApp");
 });

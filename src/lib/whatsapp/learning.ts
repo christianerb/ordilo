@@ -271,7 +271,8 @@ async function proposal(client:Client,config:Config,job:z.infer<typeof queueEntr
   }
   if (!next || (await loadFamily(client,config,job.binding,turn.to,job))?.revision!==turn.graph) return { cipher: null };
   const now=new Date();
-  for (const candidate of [next, compactMemory(next, now, false), compactMemory(next, now, true)]) {
+  // Expired entries leave with any change, as the privacy page promises.
+  for (const candidate of [compactMemory(next, now, false), compactMemory(next, now, true)]) {
     if (supportsShared) {
       const { personal, shared } = splitMemory(memorySchema.parse(candidate));
       const personalCipher = seal(config, memoryKey(job.binding, job), personalMemorySchema.parse(personal));

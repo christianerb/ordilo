@@ -127,17 +127,17 @@ describe("proactive WhatsApp commands and scheduling helpers", () => {
     expect(status.refs?.briefingTopic).toBe(true);
     expect(status.text).toContain("Morgenbriefing: an (07:15 Uhr)");
     expect(status.text).toContain("Wochenbriefing: aus");
-    expect(status.text).toContain("15.06.2026 um 07:15");
+    expect(status.text).toContain("\nAls Nächstes: Morgenbriefing am 15.06.2026 um 07:15 Uhr.\n");
     for (const [minute, active] of [[16,true],[43,true],[44,false]] as const) {
       const current = await handleProactiveCommand(client, config, binding, to, "2026-06-14T05:" + minute + ":00Z", {kind:"status"});
-      expect(current.text.includes("Versandfenster läuft")).toBe(active);
+      expect(current.text.includes("\nKommt gleich: Morgenbriefing, geplant für 07:15 Uhr.\n")).toBe(active);
     }
     stored = {...stored,last_morning_day:"2026-06-14"};
     const sent = await handleProactiveCommand(client,config,binding,to,"2026-06-14T05:16:00Z",{kind:"status"});
     expect(sent.text).toContain("15.06.2026 um 07:15");
     stored = {...stored,weekly_enabled:true,weekly_day:0,weekly_time:"09:00"};
     const both = await handleProactiveCommand(client, config, binding, to, "2026-06-14T06:05:00Z", {kind:"status"});
-    expect(both.text).toContain("14.06.2026 um 09:00");
+    expect(both.text).toContain("Als Nächstes: Wochenbriefing am 14.06.2026 um 09:00 Uhr.");
 
     const off = await handleProactiveCommand(client, config, binding, to, "2026-06-14T06:10:00Z", {
       kind: "morning", enabled: false,

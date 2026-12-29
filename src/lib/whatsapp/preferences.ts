@@ -242,6 +242,7 @@ export async function proposeSchedule(
   msg: Inbound,
   cmd: Exclude<ProactiveCommand, { kind: "status" }>,
   language?: string,
+  transcribed = false,
 ): Promise<Reply> {
   if (
     !allowed(job, auth, msg) ||
@@ -249,7 +250,7 @@ export async function proposeSchedule(
     !proactiveFeatureEnabled(job.binding) ||
     msg.context ||
     msg.command !== "text" ||
-    !msg.messageId
+    (!msg.messageId && !transcribed)
   )
     return stale;
   const consent = await client.rpc("wa_memory_read", {
@@ -264,16 +265,17 @@ export async function proposeSchedule(
     .maybeSingle();
   if (error) return stale;
   const expected = scheduleSnapshot.nullable().parse(data);
+  const { scheduleDefaults } = await import("./proactive");
   const action =
     cmd.kind === "weekly"
       ? {
           ...cmd,
-          time: cmd.time ?? data?.weekly_time ?? "18:00",
-          day: cmd.day ?? data?.weekly_day ?? 0,
+          time: cmd.time ?? data?.weekly_time ?? scheduleDefaults.weekly_time,
+          day: cmd.day ?? data?.weekly_day ?? scheduleDefaults.weekly_day,
           expected,
         }
       : cmd.kind === "morning"
-        ? { ...cmd, time: cmd.time ?? data?.morning_time ?? "07:30", expected }
+        ? { ...cmd, time: cmd.time ?? data?.morning_time ?? scheduleDefaults.morning_time, expected }
         : { ...cmd, expected };
   const timezone = expected?.timezone ?? "Europe/Berlin";
   const { labels: l, locale } = await cardCopy("schedule", language, auth.actor);

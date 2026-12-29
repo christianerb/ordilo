@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { afterEach, beforeEach, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { randomBytes, randomUUID } from "node:crypto";
 import { activeEpisodes, prepareEpisode, applyEpisode, type EpisodeQuery } from "@/lib/agent/episodes";
 import {
@@ -11,10 +11,15 @@ import {
 } from "@/lib/agent/memory";
 
 import { decodePersonalBlob, memoryKey } from "../memory";
-import { digest, seal } from "../config";
+import { digest, open, seal } from "../config";
 import { storeContext, readContext } from "../context";
 import { decidePreference, timeline, proposeSchedule } from "../preferences";
-import type { Inbound } from "../messages";
+import { scheduleDefaults } from "../proactive";
+import { transcribeNote } from "../voice";
+import { drainWhatsApp } from "../worker";
+import type { Inbound, Reply } from "../messages";
+
+vi.mock("../voice", () => ({ transcribeNote: vi.fn() }));
 
 const config = {
   version: "v27.0",
@@ -34,6 +39,16 @@ const job = {
   event_key: digest(config, "inbound", "a"),
 };
 const now = new Date(job.received_at);
+const defaults = {
+  morning_enabled: false,
+  morning_time: "07:30",
+  weekly_enabled: false,
+  weekly_day: 0,
+  weekly_time: "18:00",
+  nudges_enabled: false,
+  timezone: "Europe/Berlin",
+};
+type Schedule = typeof defaults;
 const raw = "Noch offen nur für mich: Vielleicht ziehe ich nach Sevilla.";
 const msg: Inbound = { command: "text", text: raw, to: config.number, messageId: "a" };
 const query: EpisodeQuery = {
@@ -300,3 +315,241 @@ it.each(["first", "change", "stale", "revoked"] as const)(
     expect(reply?.text).toContain(mode === "stale" ? "geändert" : "Wochenbriefing");
   },
 );
+
+// A stored row with the same compare-and-set semantics as the table.
+function scheduleStore(initial: Schedule | null) {
+  const state = { row: initial && { ...initial }, writes: 0, failReads: false };
+  const write = (next: Partial<Schedule>) => {
+    state.writes++;
+    state.row = { ...defaults, ...state.row, ...next };
+    return { binding: job.binding };
+  };
+  const once = (data: () => unknown) => ({ select: () => ({ maybeSingle: async () => ({ data: data() }) }) });
+  const from = () => ({
+    select: () => ({
+      eq: () => ({
+        maybeSingle: async () => (state.failReads ? { error: Error("offline") } : { data: state.row && { ...state.row } }),
+      }),
+    }),
+    update: (patch: Partial<Schedule>) => ({
+      eq: () => ({
+        match: (expected: Partial<Schedule>) =>
+          once(() =>
+            state.row && Object.entries(expected).every(([k, v]) => state.row![k as keyof Schedule] === v)
+              ? write(patch)
+              : null,
+          ),
+      }),
+    }),
+    upsert: (row: Schedule, options?: { ignoreDuplicates?: boolean }) =>
+      options?.ignoreDuplicates ? once(() => (state.row ? null : write(row))) : { error: write(row) && null },
+  });
+  return { state, db: { rpc, from } as unknown as typeof client };
+}
+async function schedulePreview(db: typeof client, cmd: Parameters<typeof proposeSchedule>[5]) {
+  const review = await proposeSchedule(db, config, job, auth, msg, cmd);
+  record = { source: job.event_key, sealed: storeContext(config, job.binding, job.event_key, auth, review.refs!) };
+  return { command: "button" as const, text: "", to: msg.to, context: "sent", button: review.buttons![0].id };
+}
+
+it.each(["first", "change"] as const)("confirms a committed setting again when the job is retried · %s", async (mode) => {
+  const { db, state } = scheduleStore(mode === "first" ? null : defaults);
+  const tap = await schedulePreview(db, { kind: "morning", enabled: true, time: "06:45" });
+  const first = await decidePreference(db, config, job, auth, tap);
+  expect(first?.text).toContain("06:45");
+  const saved = { ...state.row };
+  expect(await decidePreference(db, config, job, auth, tap)).toEqual(first);
+  expect(state.writes).toBe(1);
+  expect(state.row).toEqual(saved);
+});
+
+it.each(["first", "change"] as const)("leaves a later change alone when an earlier tap is retried · %s", async (mode) => {
+  const { db, state } = scheduleStore(mode === "first" ? null : defaults);
+  const tap = await schedulePreview(db, { kind: "morning", enabled: true, time: "06:45" });
+  await decidePreference(db, config, job, auth, tap);
+  state.row!.morning_time = "08:00";
+  expect((await decidePreference(db, config, job, auth, tap))?.text).toContain("haben sich geändert");
+  expect(state).toMatchObject({ writes: 1, row: { morning_enabled: true, morning_time: "08:00" } });
+});
+
+it("retries the job when the committed setting cannot be read", async () => {
+  const { db, state } = scheduleStore(defaults);
+  const tap = await schedulePreview(db, { kind: "nudges", enabled: true });
+  await decidePreference(db, config, job, auth, tap);
+  state.row!.timezone = "Europe/Vienna";
+  const read = db.from("wa_proactive_schedules").select("*");
+  let reads = 0;
+  const flaky = {
+    rpc,
+    from: () => ({
+      ...db.from("wa_proactive_schedules"),
+      select: () => {
+        state.failReads = ++reads > 1;
+        return read;
+      },
+    }),
+  } as unknown as typeof client;
+  await expect(decidePreference(flaky, config, job, auth, tap)).rejects.toThrow("Schedule unavailable");
+  expect(state.writes).toBe(1);
+});
+
+it("uses the database defaults for a new schedule", () => {
+  expect(defaults).toMatchObject(scheduleDefaults);
+});
+
+it("offers a spoken setting only for a transcript marked by the server", async () => {
+  const { db, state } = scheduleStore(defaults);
+  const spoken: Inbound = { command: "text", text: "Morgenbriefing an", to: msg.to };
+  const cmd = { kind: "morning", enabled: true } as const;
+  const propose = (note: Inbound, transcribed?: boolean, access = auth) =>
+    proposeSchedule(db, config, job, access, note, cmd, undefined, transcribed);
+  expect((await propose(spoken, true)).buttons?.[0].title).toBe("Einschalten");
+  for (const extra of [{ forwarded: true }, { context: "quote" }, { afterFile: randomUUID() }])
+    expect((await propose({ ...spoken, ...extra }, true)).buttons).toBeUndefined();
+  expect((await propose(spoken)).buttons).toBeUndefined();
+  expect((await propose(spoken, true, { ...auth, scopes: ["tasks.read"] })).buttons).toBeUndefined();
+  expect((await timeline(db, config, job, auth, { ...spoken, text: raw }, query)).buttons).toBeUndefined();
+  expect(state.writes).toBe(0);
+});
+
+it("changes a dictated setting only after the tap and still turns it off by voice", async () => {
+  const { db, state } = scheduleStore(defaults);
+  for (const [name, value] of Object.entries({
+    APP_SECRET: "a".repeat(64),
+    VERIFY_TOKEN: "a".repeat(64),
+    ACCESS_TOKEN: "a".repeat(64),
+    DATA_KEY: config.key,
+    NUMBER: config.number,
+    PHONE_NUMBER_ID: config.phoneId,
+    GRAPH_VERSION: config.version,
+  }))
+    vi.stubEnv("WHATSAPP_" + name, value);
+  vi.stubEnv("ORDILO_AGENT_LEARNING_BINDING", "0");
+  vi.spyOn(console, "info").mockImplementation(() => {});
+  const replies: Reply[] = [];
+  let queue: unknown[] = [];
+  rpc.mockImplementation((name, args) => {
+    if (name === "wa_claim_job") return { data: queue.shift() ?? null };
+    if (name === "wa_authority") return { data: auth };
+    if (name === "wa_memory_read") return { data: row };
+    if (name === "wa_agent_context") return { data: record };
+    if (name === "wa_agent_outbox") record = { source: job.event_key, sealed: args.sealed };
+    else expect(name).toBe("wa_finish");
+    expect(args.outcome).not.toBe("retry");
+    replies.push(open(config, "outbox:" + job.event_key, args.content) as Reply);
+    return { data: true };
+  });
+  const schedules = db.from;
+  const live = {
+    rpc,
+    from: () => ({
+      ...schedules("wa_proactive_schedules"),
+      // Refreshing the recipient on every inbound message is not a setting.
+      update: (patch: Partial<Schedule>) => {
+        const update = schedules("wa_proactive_schedules").update(patch as never);
+        return { eq: () => (Object.keys(patch).length > 3 ? update.eq("binding", job.binding) : { data: null }) };
+      },
+    }),
+  } as unknown as typeof client;
+  const receive = async (note: Omit<Inbound, "to">) => {
+    queue = [{ ...job, subject: digest(config, "sender", msg.to), phase: "inbox", payload: seal(config, "inbox:" + job.event_key, { ...note, to: msg.to }) }];
+    await drainWhatsApp(live);
+    return replies.at(-1)!;
+  };
+  const voice = { id: "123", mime_type: "audio/ogg" as const, sha256: "a".repeat(64) };
+  const speak = (text: string, extra: Partial<Inbound> = {}) => {
+    vi.mocked(transcribeNote).mockResolvedValueOnce({ text });
+    return receive({ command: "other", text: "", voice, messageId: "a", ...extra });
+  };
+
+  const review = await speak("Morgenbriefing an");
+  expect(review.text).toContain("07:30");
+  expect(state).toMatchObject({ writes: 0, row: { morning_enabled: false } });
+  const saved = await receive({ command: "button", text: "", context: "sent", button: review.buttons![0].id, messageId: "b" });
+  expect(saved.text).toContain("07:30");
+  expect(state).toMatchObject({ writes: 1, row: { morning_enabled: true, morning_time: "07:30" } });
+
+  expect((await speak("Morgenbriefing aus.")).text).toContain("ist aus");
+  expect(state).toMatchObject({ writes: 2, row: { morning_enabled: false } });
+});
+
+describe("numbers in a private entry", () => {
+  const check = (text: string) => {
+    const { change } = prepareEpisode({ ...query, text }, "Merk: " + text, [], null, job.event_key, now);
+    // Saving and applying must agree, including for a preview stored before.
+    const next = { ...prepareEpisode(query, raw, [], null, job.event_key, now).change!.next!, text };
+    const applied = applyEpisode({ kind: "episode", language: "de", expected: null, previous: null, next }, [], null, now);
+    expect(!!applied).toBe(!!change);
+    return !!change;
+  };
+  it.each([
+    "Am 12.03.2027 um 15:30 Uhr ziehen wir um.",
+    "Am 12.03.2027 15.30 Uhr ist die Übergabe.",
+    "Am 12.03.2027 15:30 fahren 120 Leute mit.",
+    "Der Umzug ist am 12.03.2027 15.30.",
+    "Wir sind vom 12.03.2027 bis 14.03.2027 weg.",
+    "Wir sind vom 12.03.2027-14.03.2027 weg.",
+    "Urlaub 05.03. - 07.03.2027 und 02.-09.10.2027",
+    "Urlaub 12.03-14.03",
+    "Urlaub 12.03 – 14.03. in Rom",
+    "Urlaub 12.03-14.03, 1200 Euro bezahlt",
+    "Urlaub 05.03-07.03.2027, danach um 08 - 12.30 Uhr Training",
+    "Am 1.2.27 von 9:00-17:30 Uhr war ich im Museum.",
+    "Offen von 15.30 - 17.30 Uhr am 3. 4. 2027",
+    "Am 12. März 2027 15:30 Uhr geht es los.",
+    "2027-03-12 15:30 Treffen, 2027-03-12T18:00 Abfahrt",
+    "On 12/31/2027 at 11:30 we leave.",
+    "Von 2019 bis 2023 haben wir in Bremen gewohnt, seit 2024 in Köln.",
+    "Die Seminare laufen 2024, 2025, 2026 gut.",
+    "Wir zahlen 3.500, 4.200, 5.100 Euro.",
+    "Das Schuljahr 2026/2027 war schön.",
+    "Am 12.03.2027 1200 Euro und am 14.03.2027 1.250,50 Euro bezahlt",
+    "Das Haus kostet 1.250.000 Euro, die Küche 12.345,67 €.",
+    "Die Miete liegt am 01.02.2027 bei 1000-1500 Euro.",
+    "Ich mag 3 Kaffee, 2 Tees und 40 Minuten Ruhe.",
+  ])("keeps %s", (text) => expect(check(text)).toBe(true));
+  it.each([
+    "Anna hat die 0170 1234567.",
+    "Anna hat die 0170 12 34 56 78.",
+    "Anna hat die 0170/123 45 67.",
+    "Anna hat die 0170-123-4567.",
+    "Anna hat die 030.123.45.67.",
+    "Anna hat die +49 170 123 45 67.",
+    "Anna hat die +49 (0)170 1234 567.",
+    "Anna hat die (040) 123 45 67.",
+    "Anna hat die 555 1234.",
+    "Anna hat die 0170\u200b123\u200b4567.",
+    "Anna hat die 0170, dann 123, dann 4567.",
+    "Am 12.03.2027 0170 12 34 56 anrufen",
+    "Am 12.03.2027 um 15:30 Uhr 0170/123 45 67 anrufen",
+    "0170 123 4567, 12.03.2027",
+    "Ruf 12.34-56.78 an",
+    "Ruf 12.03-14.03 567 89 an",
+    "Anna hat die 01.76.12.34.56.78.",
+    "Anna hat die 0176.12.11.1998.",
+    "Anna hat die 0176 12.11.1998.",
+    "Anna hat die 0 176 12.11.1998.",
+    "Anna hat die +49 12.11.1998.",
+    "Anna hat die 01 76 12.11.19 98.",
+    "Anna hat die 01.12.1970 345.",
+    "Anna hat die 01.12.1970-34-56.",
+    "Anna hat die 0151 23:45 67.",
+    "Anna hat die 01:51:23:45:67.",
+    "Anna hat die 0170 2019 2020.",
+    "Anna hat die 0170 1234 Euro.",
+    "Anna hat die 45.67.8901.",
+    "Mein Konto ist DE89 3704 0044 0532 0130 00.",
+    "Mein Konto ist de89 3704 0044 0532 0130 00.",
+    "Die Karte ist 4111 1111 1111 1111.",
+    "Der Code ist A1B2C3D4E5F6G7H8I9.",
+    "Der Code ist 48213.",
+    "Die PIN 12.03.2027 ist neu.",
+    "Meine Nummer 151, 234, 567, 89.",
+    "Die Karte ist 4111, 1111, 1111, 1111.",
+    "Die Nummer 4111 | 1111 | 1111 | 1111.",
+    "Meine Nummer ۰۱۷۱ ۲۳۴ ۵۶۷۸.",
+    "Die Karte ist ４１１１ １１１１ １１１１ １１１１.",
+    "49, 176, 1998, 2001",
+    "151, 234, 1988, 2001, 55",
+  ])("refuses %s", (text) => expect(check(text)).toBe(false));
+});
