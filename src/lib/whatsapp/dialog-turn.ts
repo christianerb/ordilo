@@ -66,11 +66,11 @@ export function dialogTurn(client: ReturnType<typeof createClient>, config: Conf
     : "Bitte tippe auf den Button unter dem Vorschlag.";
   // Notes are copied word for word. That needs one message the speaker typed
   // themselves, and the pass that tells a request from a story.
-  const canEditNotes = conversational && semanticTurnsEnabled() && propose && msg.command === "text" &&
+  const canAskNotes = conversational && semanticTurnsEnabled() && msg.command === "text" &&
     !!msg.messageId && !options.transcribed && !options.unlinkedFileQuestion && !msg.context && !msg.forwarded &&
     !msg.afterFile && !msg.part && !msg.run && !job.research_parent;
   return {
-    canEditNotes,
+    canAskNotes, canEditNotes: canAskNotes && propose,
     client, config, job, auth, msg, ...options, reads, enabled, conversational, lease, propose, button,
     getFamily, resolveAssignee, resolveTaskAssignees, legacyButtons, shortAck, buttonHint,
     control: researchCommand(msg.text),

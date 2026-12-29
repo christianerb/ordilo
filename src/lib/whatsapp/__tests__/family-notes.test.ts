@@ -112,6 +112,19 @@ describe("family notes in any wording", () => {
     expect(notes()).toEqual(["Oma mag keine Mandeln", "Schulmappe im Flur"]);
   });
 
+  it("shows notes to a person who may only read, but changes nothing", async () => {
+    const reader = { ...auth, scopes: ["tasks.read"] };
+    row.sealed = seal(config, memoryKey(job.binding, reader), { version: 1 });
+    understood({ action: "show" });
+    expect((await dialog(client, config, job, reader, message("Show everything you remembered")))?.text).toContain("Schulmappe im Flur");
+    expect(converse).toHaveBeenLastCalledWith(expect.objectContaining({ allowFamilyNotes: true }));
+    understood({ action: "remove", keywords: ["Schulmappe"] });
+    const refused = await dialog(client, config, job, reader, message("Forget the Schulmappe"));
+    expect(refused?.buttons).toBeUndefined();
+    expect(refused?.text).toContain("fehlt mir hier die Freigabe");
+    expect(saves()).toHaveLength(0);
+  });
+
   it("lists the notes when the wish fits none of them", async () => {
     understood({ action: "remove", keywords: ["almonds"] });
     const reply = await send("Forget the almonds");

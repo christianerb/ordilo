@@ -66,6 +66,7 @@ const noteReplies = {
   exact: "Schreib mir bitte den genauen Text der Notiz, die du meinst.",
   unsafe: "So kann ich mir das nicht merken. Schick mir bitte einen kurzen Satz ohne Zugangsdaten, Nummern oder Geheimnisse.",
   duplicate: "Das habe ich mir schon gemerkt.",
+  locked: "Zum Ändern fehlt mir hier die Freigabe. Deine Freigaben findest du in Ordilo in den Einstellungen.",
   full: "Euer Platz für Notizen ist voll. Lösche zuerst eine alte Notiz.",
 };
 const style = {

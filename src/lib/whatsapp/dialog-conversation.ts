@@ -113,7 +113,7 @@ export async function conversation(turn: DialogTurn, cards: Proposals, thread: T
         !msg.run && !job.research_parent && !sources.length && offered===berlinDay(new Date(job.received_at)),
       allowTimeline:canUseList && !msg.context && !msg.fragmentCount && !transcribed,
       // A follow-up message can join this one after the turn was set up.
-      allowFamilyNotes: turn.canEditNotes && !msg.fragmentCount,
+      allowFamilyNotes: turn.canAskNotes && !msg.fragmentCount,
       allowRecall:currentProfile.allowRecall,
       previousPlan:!!quotedPlan || !!context && !msg.context && (context.planFocus
         ? context.planFocus.memory===currentProfile.contextRevision && !!currentProfile.activePlanEvents?.includes(context.planFocus.event)

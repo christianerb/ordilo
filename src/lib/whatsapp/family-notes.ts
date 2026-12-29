@@ -70,12 +70,12 @@ export async function familyNote(
     memoryRevision: row.revision ?? undefined,
     familyMemoryRevision: row.family_revision ?? undefined,
   });
+  if (!auth.scopes.includes("tasks.propose")) return answer(l.locked);
   if ("error" in draft) {
     const { error } = draft;
     const shown = "candidates" in draft ? draft.candidates.slice(-8).map((note) => "• " + note) : [];
     return answer([l[error], ...(shown.length ? [l.exact, shown.join("\n")] : [])].join("\n\n"));
   }
-  if (!auth.scopes.includes("tasks.propose")) return stale;
   const { change, prior } = draft;
   const lines = {
     add: [l.askAdd, quote(change.text ?? "")],
