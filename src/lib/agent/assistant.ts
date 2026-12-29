@@ -339,6 +339,7 @@ export async function converse(input: Input) {
       familyTools: !!input.allowFamily,
       profileTopic: hasSubject ? input.profileTopic : undefined,
       sharedNotes: !!reads.familyContext,
+      canCompare: aggregate && !!(reads.busyDays || reads.shoppingOverview || reads.requestCounts),
       rideQuestion, previousLookup, hasPrivateContext: !!(previousLookup || rideQuestion || hasSubject || previousCalendarDay || input.previousPlan || input.previousList ||
         input.previousMealDay || input.birthdayTopic || input.briefingTopic || input.listedTasks != null ||
         // A traced source counts through previousLookup, and only while it is still readable.
