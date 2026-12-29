@@ -1391,7 +1391,8 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
     await ask("Termin Zahnarzt morgen um 15 Uhr");
     const originalCalendar = replies.length;
     expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("15:00 bis 16:00");
-    await ask("Bis 15:30 oder so");
+    weekCall = ["calendarRevision", {title:null, day:null, start:null, end:"15:30", location:null, repeat:null, assignee:null}];
+    try { await ask("Bis 15:30 oder so"); } finally { weekCall = undefined; }
     expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("15:00 bis 15:30");
     const creation = replies.length;
     await clickProposal(originalCalendar);
