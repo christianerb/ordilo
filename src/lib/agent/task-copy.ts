@@ -29,15 +29,16 @@ function dayLabel(day: string, received: string, showWeekday = false) {
 
 const quote = (title: string) => "„" + displayTitle(title) + "“";
 
-// Called only for a single verified, pending creation. Keep the private
-// preview local. Never infer a count from a plural, deadline or clock time.
-export function draftQuantity(text: string, title: string) {
-  const match = /^(?:(?:warte|moment|und|sag mal)[, ]+)?wie ?viele ([\p{L}-]{3,}) (?:sind|waren) (?:das|es)(?: (?:noch ?mal|genau|eigentlich))?\??$/iu.exec(text.trim());
-  if (!match) return;
-  const unit = match[1].toLocaleLowerCase("de");
-  const words = title.toLocaleLowerCase("de").match(/[\p{L}-]+/gu) ?? [];
-  if (!words.some(word => word === unit || (unit.length >= 5 && word.endsWith(unit)))) return;
-  return "Im Vorschlag steht „" + displayTitle(title) + "“. Mehr zur Anzahl weiß ich nicht.";
+// Only a verified pending preview can supply a title. Ground any named
+// subject in both texts before showing it. Never extract a count from a date.
+export function draftContent(current: string, title: string, subject: string | null, template: string) {
+  if (subject !== null) {
+    const normalize = (value: string) => value.normalize("NFC").toLowerCase();
+    const literal = normalize(subject.trim());
+    if (!/[\p{L}\p{N}]/u.test(literal) || !normalize(current).includes(literal) ||
+        !normalize(title).includes(literal)) return;
+  }
+  return fillCopy(template, { value: displayTitle(title) });
 }
 
 // Translate the product controls only. Task text, prior dates, assignees

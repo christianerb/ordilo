@@ -1499,3 +1499,35 @@ it("returns a quoted clarification in the speaker's language without preparing a
     expect(calls()).not.toContain("wa_decide");
   } finally { run.mockRestore(); }
 });
+
+it.each([[false,true],[true,true],[false,false],[true,false]])(
+  "keeps a draft detail local and rechecks the proposal · quoted %s live %s", async (quoted, live) => {
+    enableConversationPilot();
+    const loop = await import("@/lib/agent/loop");
+    const run = vi.spyOn(loop, "runLoop").mockResolvedValue({ kind:"draftContent", subject:"libros", language:"de" });
+    const draftTitle = "6 libros para Mara";
+    const sealed = storeContext(config, job.binding, "draft", auth, {
+      draftTitle, visible:[], more:false, filter:{match:null,from:null,through:null},
+    });
+    let count = 0;
+    const base = rpc.getMockImplementation()!;
+    rpc.mockImplementation((name,args) => {
+      if (name === "wa_agent_context") return {data:{source:"draft",sealed}};
+      if (name === "wa_revision_sources") return {data:++count === 1 || live ? ["draft"] : ["other"]};
+      return base(name,args);
+    });
+    try {
+      const result = await dialog(client, config, job, auth, {
+        command:"text", text:"¿Cuántos libros decía el borrador? Antworte auf Deutsch.", to:config.number,
+        context:quoted ? "quote" : undefined,
+      });
+      expect(run.mock.calls[0][1].conversation?.taskDraft).toBe("current");
+      expect(JSON.stringify(run.mock.calls)).not.toContain(draftTitle);
+      expect(count).toBe(2);
+      expect(result?.text.includes(draftTitle)).toBe(live);
+      expect(result?.personalLookup).toBe(true);
+      expect(result?.buttons).toBeUndefined();
+      expect(calls()).not.toContain("wa_decide");
+      expect(calls()).not.toContain("wa_revise");
+    } finally { run.mockRestore(); }
+  });

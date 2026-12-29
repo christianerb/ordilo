@@ -104,6 +104,7 @@ const task = {
   calendarConflict: "Um {time} Uhr steht schon ein Termin im Kalender.",
   taskConflict: "Für {time} Uhr steht schon eine Aufgabe auf der Liste.",
   routineConflict: "Für {time} Uhr ist schon eine Routine geplant.",
+  content: "Im Vorschlag steht „{value}“. Weitere Angaben habe ich dazu nicht.",
   pending: "Der Aufgabenvorschlag ist noch offen. Du kannst ihn über die Knöpfe am Vorschlag bestätigen oder verwerfen.",
   unknown: "Ich kann gerade nicht sicher prüfen, ob der Vorschlag noch offen ist. Ich habe nichts geändert.",
   emptySelection: "In der vorherigen Auswahl gab es keine offenen Aufgaben.",

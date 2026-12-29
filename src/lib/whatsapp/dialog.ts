@@ -25,7 +25,7 @@ import { PlanningError, runAgentTurn } from "@/lib/agent/run";
 import { calendarEvent, type Intent, type revisionPatch, type TaskAccess } from "@/lib/agent/contracts";
 import { familyCopy } from "@/lib/agent/family-copy";
 import { cardCopy } from "@/lib/agent/card-copy";
-import { draftQuantity, localizedTask, proposalText, savedText } from "@/lib/agent/task-copy";
+import { draftContent, localizedTask, proposalText, savedText } from "@/lib/agent/task-copy";
 import { loadFamily, loadTaskAssignees, profilesAllowed } from "./family";
 import { resolveFamilyAssignee } from "@/lib/agent/family-names";
 import { resolveFamilyIntent, resolveFollowUp } from "@/lib/agent/family-intent";
@@ -480,11 +480,6 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       if (error) throw new Error("Revision failed");
       return data ? renderProposal(data) : reply("Ich konnte den Vorschlag nicht ändern. Bitte prüfe ihn noch einmal.");
     }
-    if (!msg.fragmentCount && conversational && propose && !msg.part && !msg.forwarded && !msg.run && !msg.afterFile &&
-        !job.research_parent && context?.draftTitle && sources.length === 1 && history?.data?.source === sources[0]) {
-      const quantity = draftQuantity(msg.text, context.draftTitle);
-      if (quantity) return reply(quantity);
-    }
     async function resumeTaskDraft() {
       if (sources.length !== 1 || msg.context || !propose) return;
       // Re-open only the live proposal through the authorized quote path.
@@ -500,6 +495,19 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       ? context?.draftTitle && history?.data?.source === sources[0] ? "current" as const :
         !msg.context && !context?.draftTitle ? "earlier" as const : undefined
       : undefined;
+    async function readDraft(language: string, content?: { subject: string | null }, revision?: string): Promise<Reply> {
+      // Only generic labels leave this process. Recheck the same proposal
+      // after both interpretation and optional translation have finished.
+      const { labels } = await cardCopy("task", language, auth.actor);
+      const status = (text: string): Reply => ({
+        private:true, personalLookup:true, conversational:true, text, memoryRevision:revision,
+      });
+      if (taskDraft !== "current" || !context?.draftTitle) return status(labels.unknown);
+      const check = await client.rpc("wa_revision_sources", source);
+      if (check.error || check.data?.length !== 1 || check.data[0] !== sources[0]) return status(labels.unknown);
+      if (!content) return status(labels.pending);
+      return status(draftContent(msg.text, context.draftTitle, content.subject, labels.content) ?? labels.unknown);
+    }
     async function reschedule(timing: DraftTiming, language: string) {
       if (!taskDraft || once || sources.length !== 1 || !propose) return stale;
       let title = context?.draftTitle;
@@ -529,6 +537,8 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         reads: {}, message: JSON.stringify({ current }), instructions: "Only interpret a quoted task proposal.",
       }).catch(() => { throw new PlanningError("Draft unavailable"); });
       once = !!result.once || (result.kind === "answer" && result.retention === "once");
+      if (result.kind === "draftContent") return readDraft(result.language, result);
+      if (result.kind === "draftStatus") return readDraft(result.language);
       if (result.kind === "draftTiming") return reschedule(result.timing, result.language);
       // A clarification about the proposed edit is safe inline. It carries
       // no previous draft, tools, confirmation or new conversational state.
@@ -755,20 +765,8 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           return {...answer, refs:{...answer.refs,social:{turn:"overwhelmed" as const,depth:1,firstStepDay:berlinDay(new Date(job.received_at))}}};
         }
         if (answer?.draftTiming) return reschedule(answer.draftTiming, answer.cardLanguage);
-        if (answer?.draftStatus) {
-          const { labels } = await cardCopy("task", answer.cardLanguage, auth.actor);
-          const status = (text: string): Reply => ({
-            private: true, personalLookup: true, conversational: true, text,
-            memoryRevision: currentProfile.personalRevision ?? undefined,
-          });
-          if (!propose || msg.forwarded || msg.run || msg.afterFile || msg.part || msg.fragmentCount ||
-              !context?.draftTitle || sources.length !== 1 || history?.data?.source !== sources[0])
-            return status(labels.unknown);
-          // The proposal may have expired or been decided during interpretation.
-          const check = await client.rpc("wa_revision_sources", source);
-          return status(!check.error && check.data?.length === 1 && check.data[0] === sources[0]
-            ? labels.pending : labels.unknown);
-        }
+        if (answer?.draftStatus || answer?.draftContent)
+          return readDraft(answer.cardLanguage, answer.draftContent, currentProfile.personalRevision ?? undefined);
         if (answer?.stylePreview) {
           const { proposeStyle } = await import("./preferences");
           return proposeStyle(client, config, job, auth, msg, answer.stylePreview, answer.cardLanguage);
