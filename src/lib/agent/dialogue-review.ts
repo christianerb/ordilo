@@ -11,6 +11,16 @@ const review = z.strictObject({
   revision: z.string().nullable(),
 });
 
+const changed = (state?: string) => state === "correction" || state === "withdrawal";
+function hasRevision(input: ConversationInput) {
+  return changed(input.previousState) || input.earlier?.some(t => changed(t.state));
+}
+
+// Resolve competing versions before deciding whether a lookup is needed.
+export function dialogueModel(input: ConversationInput) {
+  return input.familyTools || hasRevision(input) ? CHAT_MODEL : GENERAL_MODEL;
+}
+
 function needsReview(input: ConversationInput, turn: Interpretation) {
   // Review only conversational content. Nothing read from a tool, quoted
   // proposal, one-off request or withheld answer enters a second context.
@@ -18,9 +28,7 @@ function needsReview(input: ConversationInput, turn: Interpretation) {
       input.previousLookup || !input.previous?.answer) return false;
   if (turn.mode === "reason" || turn.mode === "listen" || turn.mode === "react") return true;
   if (turn.mode !== "talk") return false;
-  const changed = (state?: string) => state === "correction" || state === "withdrawal";
-  return changed(turn.stance) || (["request", "question"].includes(turn.stance) &&
-    (changed(input.previousState) || input.earlier?.some(t => changed(t.state))));
+  return changed(turn.stance) || (["request", "question"].includes(turn.stance) && hasRevision(input));
 }
 
 const rubric = `Independently check the draft as a response to current, in the requested language.
@@ -46,7 +54,7 @@ export async function reviewDialogue(input: ConversationInput, turn: Interpretat
     earlier: input.earlier?.slice(-5).map(({ text, at, state }) => ({ text, at, state })),
     previous: input.previous, previousAt: input.previousAt, previousState: input.previousState,
   };
-  const draftModel = turn.mode === "reason" || input.familyTools ? CHAT_MODEL : GENERAL_MODEL;
+  const draftModel = turn.mode === "reason" ? CHAT_MODEL : dialogueModel(input);
   const reviewer = draftModel === CHAT_MODEL ? GENERAL_MODEL : CHAT_MODEL;
   let draft = original;
   for (const second of [false, true]) {

@@ -7,7 +7,7 @@ import { replyLimit, responseStyle, type ResponseStyle, type ThreadState } from 
 import type { Decision } from "./loop";
 
 import { familyIntent, type FamilyIntent } from "./family-intent";
-import { reviewDialogue } from "./dialogue-review";
+import { dialogueModel, reviewDialogue } from "./dialogue-review";
 import { languageTag } from "./locale";
 import { overview, validateOverview } from "./overview";
 
@@ -217,7 +217,7 @@ export async function interpret(input: ConversationInput, signal: AbortSignal): 
   }
   // Family turns must choose between several private sources before any
   // disclosure. Use the same model responsible for the subsequent tool choice.
-  const primary = input.familyTools ? CHAT_MODEL : GENERAL_MODEL;
+  const primary = dialogueModel(input);
   try {
     return await infer(primary);
   } catch (error) {

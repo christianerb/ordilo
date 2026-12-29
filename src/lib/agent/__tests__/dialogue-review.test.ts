@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { beforeEach, expect, it, vi } from "vitest";
+import { CHAT_MODEL, GENERAL_MODEL } from "@/lib/ai/models";
 import { reviewDialogue } from "../dialogue-review";
 import { conversationalTurn, type ConversationInput, type Interpretation } from "../turn";
 
@@ -73,4 +74,17 @@ it("refuses unsafe replacements and never turns a model verdict into an action",
   expect(create).toHaveBeenCalledTimes(3);
   await expect(reviewDialogue(context, turn, "draft", AbortSignal.abort())).rejects.toThrow();
   expect(create).toHaveBeenCalledTimes(3);
+});
+
+it("resolves competing versions with the stronger model before deciding on a lookup", async () => {
+  const reply = "C’est le train. L’heure reste à décider.";
+  const handoff = vi.fn();
+  const previous = { question: "Finalement en train, horaire à voir.", answer: "D’accord." };
+  const question = { ...context, current: "Alors comment on y va, et quand ?", previous,
+    previousState: "correction" as const };
+  create.mockResolvedValueOnce(ok({ ...common, language: "fr", stance: "question", action: { mode: "talk", reply } }))
+    .mockResolvedValueOnce(accept);
+  expect(await conversationalTurn(question, signal, handoff)).toMatchObject({ text: reply });
+  expect(create.mock.calls.map(([r]) => r.model)).toEqual([CHAT_MODEL, GENERAL_MODEL]);
+  expect(handoff).not.toHaveBeenCalled();
 });
