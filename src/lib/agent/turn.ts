@@ -262,6 +262,30 @@ type ReplyDecision = Extract<Decision, { kind: "answer" }>;
 // store any context from its result.
 export type TurnDecision = Decision & { once?: true };
 
+// A scoped archive read shares the conversation interpreter, but can never
+// acquire tools via its classification. The interpreter sees no file contents.
+// Keep its privacy decision outside the untrusted document/tool conversation.
+export async function documentTurn(
+  input: Pick<ConversationInput, "current" | "language">,
+  signal: AbortSignal,
+  read: (language: string) => Promise<Decision>,
+): Promise<TurnDecision> {
+  const turn = await interpret({
+    current: input.current, language: input.language,
+    style: "The speaker is asking about a document or drafting a message.",
+    pending: false, hasPrivateContext: true,
+  }, signal);
+  signal.throwIfAborted();
+  const result = await read(turn.language);
+  signal.throwIfAborted();
+  if (result.kind !== "familyDocument" && result.kind !== "answer")
+    throw Error("Unexpected document action");
+  const scope = turn.retention === "once" ? { once: true as const } : {};
+  if (result.kind === "answer") return { ...result, language: turn.language, ...scope,
+    retention: scope.once ? "once" : "conversation" };
+  return { ...result, language: turn.language, ...scope };
+}
+
 function wholeSentences(text: string) {
   let end = 0;
   for (const { index, segment } of new Intl.Segmenter(undefined, { granularity: "sentence" }).segment(text)) {
