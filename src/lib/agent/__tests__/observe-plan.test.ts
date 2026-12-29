@@ -57,3 +57,37 @@ it("rejects a topic word outside the decision even when it prefixes another word
     expect(await observePlan({...input,text:"Bus fällt aus. Wir fahren zum Buschfest."},now)).toBeUndefined();
   }
 });
+
+it("requires a fresh grant and independent agreement before replacing a plan across languages", async () => {
+  reply(sample);
+  const old = (await observePlan(input, now))!;
+  const later = new Date(+now + 14 * 86400000);
+  const current = "Al concierto iremos en tren, no en tranvía.";
+  const onCandidate = vi.fn();
+  const change = { ...input, memory: old, observed: later, event: "b".repeat(64), text: current, onCandidate };
+  const proposal = { ...sample, intent: "correction", evidence: current, anchor: null, previous: 0 };
+  const accepted = { intent: "correction", previous: 0, selfContained: true };
+  for (const delta of [{ previous: 1 }, { intent: "unclear" }, { intent: "cancel" }, { selfContained: false }]) {
+    reply(proposal);
+    reply({ ...accepted, ...delta });
+    expect(await observePlan(change, later)).toBeUndefined();
+  }
+  expect(onCandidate).toHaveBeenCalledTimes(4);
+  create.mockClear();
+  reply(proposal);
+  expect(await observePlan({ ...change, reauthorize: async () => false }, later)).toBeUndefined();
+  expect(create).toHaveBeenCalledOnce();
+  reply(proposal);
+  reply(accepted);
+  const next = (await observePlan(change, later))!;
+  const verify = create.mock.calls.at(-1)![0];
+  expect(verify.store).toBe(false);
+  expect(verify.tools).toBeUndefined();
+  expect(JSON.parse(verify.input).previous).toEqual([{ statement: input.text, observed: now.toISOString() }]);
+  expect(plansAt(next, graph, later).map(p => p.statement)).toEqual([current]);
+  expect(plansAt(next, graph, later, now).map(p => p.statement)).toEqual([input.text]);
+  for (const denied of [{ learningOff: true }, { disabledPlans: [member] }]) {
+    expect(plansAt({ ...next, ...denied }, graph, later, now)).toEqual([]);
+    expect(plansAt({ ...next, ...denied }, graph, later)).toEqual([]);
+  }
+});

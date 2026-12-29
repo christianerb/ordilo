@@ -239,7 +239,13 @@ async function proposal(client:Client,config:Config,job:z.infer<typeof queueEntr
     }
     ranModel = true;
     const updated=await observePlan({actor:job.actor,graph:family.graph,memory,member:plan.id,
-      text:turn.text,source,observed,event:job.event},new Date());
+      text:turn.text,source,observed,event:job.event,
+      onCandidate: () => { personalCandidate = true; },
+      reauthorize: async () => {
+        const check = await client.rpc("wa_check_learning", checkArgs);
+        return !check.error && !!check.data && enabled(job.binding, turn.to);
+      },
+    },new Date());
     if (updated && speakerName && updated.plans) {
       next = {
         ...updated,
