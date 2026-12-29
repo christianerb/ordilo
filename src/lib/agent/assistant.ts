@@ -350,8 +350,10 @@ export async function converse(input: Input) {
       language: input.taskDraft === "current" ? input.draftLanguage ?? language : language,
       familyTools: !!input.allowFamily,
       canSetStyle: !!input.allowStyle,
+      hasProfileSubject: hasSubject || undefined,
       profileTopic: hasSubject ? input.profileTopic : undefined,
       sharedNotes: !!reads.familyContext, lookupSources,
+      localRecall: allowRecall || undefined,
       ...(input.canBrief && { canBrief:true }),
       canPlanDay: aggregate && !!daySlots,
       ...(preferences.short && { compact: true }),
@@ -390,7 +392,7 @@ birthdayTopic bedeutet, dass es zuletzt um Geburtstage ging. Bei einem Monatswec
 Alter (field age) und Geburtsdaten (field birthday) einzelner Personen, Schule oder Kita und regelmäßige Termine (auch Fragen nach einem bestimmten Wochentag) direkt mit familyRead oder dem verfügbaren Folgewerkzeug ermitteln. names ist nur für Namen, routine auch für Fragen, ob ein Termin besteht. school kennt nur die Einrichtung, nicht Lehrkraft, Adresse oder Kontaktdaten.
 Diese Werkzeuge nur als allerersten Schritt benutzen. Nach familyContext immer mit finish antworten, auch bei fehlenden Angaben.
 Bei familyRead für Personennamen die Grundform ohne Genitivendung verwenden. Keine Rechtschreibkorrekturen. Bei Verwandtschaft ohne Namen nur relative setzen.
-Bei Wohnort, persönlichen Vorlieben und Gegenständen ohne passende Profilabfrage ist familyContext die richtige Quelle, auch wenn Verwandte genannt werden. familyPath ist nur für die dort angebotenen Felder. Die aktuelle Nachricht ist current. Sendezeit UTC: ${new Date(received).toISOString()}.
+Wenn recallPrivate verfügbar ist, bei einer Frage nach dem Ablageort eines konkreten Gegenstands zuerst recallPrivate mit subject self und dem wörtlichen Gegenstand als anchor wählen. Keine Vermutung als Fundort ausgeben. Bei Wohnort, persönlichen Vorlieben und anderen Gegenständen ohne passende Profilabfrage ist familyContext die richtige Quelle, auch wenn Verwandte genannt werden. familyPath ist nur für die dort angebotenen Felder. Die aktuelle Nachricht ist current. Sendezeit UTC: ${new Date(received).toISOString()}.
 Eine Uhrzeit im Auftrag zum Anlegen einer Aufgabe gehört in den Titel. Sie ist kein Erinnerungswunsch.
 Wenn für eine Erinnerung erst die Aufgabenliste gelesen werden muss, nutze tasks. Rate keine Aufgabentitel.
 briefingTopic bedeutet, es ging gerade um automatische Briefings. Bei Rückfragen zum nächsten Versand erneut proactiveSetting status abrufen. Eine Rückfrage ist kein Änderungsauftrag.
@@ -483,15 +485,9 @@ Wenn die letzte Ferienauskunft in den Kalender soll, nutze direkt holidayProposa
   }
   if (decision.kind==="memorySource") return {memorySource:true as const};
   if (decision.kind==="personalDetail") return {personalDetail:decision.query};
-  // The school field identifies the institution. A school name cannot answer a staff lookup.
-  const schoolLookup = (decision.kind === "familyFollowUp" && decision.field === "school") ||
-    (decision.kind === "family" && decision.intent.field === "school") ||
-    (decision.kind === "familyPath" && decision.query.field === "school");
-  if (schoolLookup && /(?:wie heißt|wer ist|namen? (?:von|der|des|ihrer|seiner|seines|ihres)|who is)\s+[^?!.]{0,60}?(?<!\p{L})(?:klassen|fach|vertrauens)?(?:lehrer(?:in|innen)?|lehrkraft|teacher)(?!\p{L})/iu.test(text))
-    return { private: true, text: "Aus dem Schulnamen kann ich die Lehrkraft nicht bestimmen." };
   if (decision.kind === "familyFollowUp") {
     if (!input.allowFamilyFollowUp || !input.allowFamily || input.researchOnly) throw Error("Unexpected family reference");
-    return { familyFollowUp: decision.field, familyLanguage: decision.language, profileForm: decision.profileForm };
+    return { familyFollowUp: decision.field, familySelectors: decision.selectors, familyLanguage: decision.language, profileForm: decision.profileForm };
   }
   if (decision.kind === "familyPath") {
     if (!(input.allowFamily && !input.researchOnly)) throw Error("Unexpected family query");
@@ -633,6 +629,7 @@ Wenn die letzte Ferienauskunft in den Kalender soll, nutze direkt holidayProposa
     weekVersion, expires:weekVersion ? new Date(Date.now()+120000).toISOString() : undefined,
     conversational: true, calendarRead, fileSearch: documentRead || undefined,
     offerStep: decision.offer,
-    personalLookup: decision.retention && decision.retention !== "eligible" ? true : undefined,
+    personalLookup: decision.retention === "once" || decision.retention === "conversation" ? true : undefined,
+    householdCandidate: decision.retention === "shared" || undefined,
     refs: input.isolated || decision.retention === "once" ? undefined : refs };
 }

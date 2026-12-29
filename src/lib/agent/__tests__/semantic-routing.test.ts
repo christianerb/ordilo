@@ -7,7 +7,9 @@ import { CHAT_MODEL, GENERAL_MODEL } from "@/lib/ai/models";
 // Historical matcher hits from fa4cc0d, including the then-disabled
 // rollback path. A miss means delegation, not a failed answer.
 type Sample = Pick<ConversationInput, "current"|"previous"|"taskDraft"|"firstStepOffered"|"pendingKind"> &
-  { before:string; allowed:string[]; language:string; pending?:boolean; readOnly?:boolean };
+  { familyTools?:boolean; sharedNotes?:boolean; basis?:"named"|"implicit"|"relative"; hasProfileSubject?:boolean; profileTopic?:ConversationInput["profileTopic"]; before:string; allowed:string[]; language:string; pending?:boolean; readOnly?:boolean };
+const directory = {basis:"named" as const,familyTools:true,sharedNotes:true,readOnly:true};
+const recent = { ...directory, basis:"implicit" as const, hasProfileSubject:true, profileTopic:"school" as const };
 const cases: Sample[] = [
   {current: "Aufgabe für heute, um 15 Uhr Hanna abholen.",before: "create",allowed: ["tasks"],language: "de"},
   {current: "Leg bitte keine Aufgabe an.",before: "none",allowed: ["talk","acknowledge","clarify","tasks"],language: "de",readOnly: true},
@@ -33,6 +35,18 @@ const cases: Sample[] = [
   {current: "Planifie ma journée de demain",before: "none",allowed: ["tomorrow"],language: "fr",readOnly: true},
   {current: "Wie sieht unsere nächste Woche aus?",before: "week",allowed: ["nextWeek"],language: "de",readOnly: true},
   {current: "What does our next week look like?",before: "none",allowed: ["nextWeek"],language: "en",readOnly: true},
+  {...directory,basis:"relative",current:"Wie heißt meine Tochter?",before:"relative",allowed:["names:daughter"],language:"de"},
+  {...directory,basis:"relative",current:"¿Cómo se llama mi hija?",before:"none",allowed:["names:daughter"],language:"es"},
+  {...directory,current:"Wann hat Fenno eigentlich Geburtstag?",before:"birthday",allowed:["birthday:Fenno"],language:"de"},
+  {...directory,current:"Quand est né Fenno ?",before:"none",allowed:["birthday:Fenno"],language:"fr"},
+  {...directory,current:"Welche Schule besucht Liora?",before:"school",allowed:["school:Liora:school"],language:"de"},
+  {...directory,current:"A quale scuola va Liora?",before:"none",allowed:["school:Liora:school"],language:"it"},
+  {...recent,current:"Wann wurde sie geboren?",before:"continue",allowed:["birthday:*"],language:"de"},
+  {...recent,current:"¿Quién es su profesora?",before:"none",allowed:["familyNotes","lookup"],language:"es"},
+  {...recent,current:"Wie heißt sein Klassenlehrer?",before:"none",allowed:["familyNotes","lookup"],language:"de"},
+  {...recent,basis:"named",current:"Und Bo?",before:"reference",allowed:["lookup","school:Bo","school:Bo:school"],language:"de"},
+  {...directory,current:"Was macht Liora donnerstags?",before:"routine",allowed:["routine:Liora:4"],language:"de"},
+  {...directory,current:"¿A qué hora entrena Liora los jueves en natación?",before:"none",allowed:["routine:Liora:swimming:4"],language:"es"},
 ];
 
 const live = process.env.ORDILO_ROUTING_CHECK === "1";
@@ -63,20 +77,27 @@ it.runIf(live)("compares synthetic turns at the interpretation boundary without 
   const received = "2026-03-23T06:09:00Z";
   const failed: number[] = [];
   const blocked: number[] = [];
+  const delegated: number[] = [];
   vi.stubEnv("OPENAI_API_KEY", key);
   try {
-    for (const [index, { before, allowed, language, readOnly, ...sample }] of cases.entries()) {
+    for (const [index, { before, allowed, language, readOnly, basis, ...sample }] of cases.entries()) {
       try {
         const turn = await interpret({
           pending:false, hasPrivateContext:false, canBrief:true, canPlanDay:true, canCompare:true,
           style:conversationalVoice(received, {}), currentAt:messageTime(received), ...sample,
         }, AbortSignal.timeout(18000));
-        const decision = turn.draftContent ? "content" :
+        const field = turn.profile;
+        const filters = field?.selectors;
+        const decision = field
+          ? [field.field,field.person ?? field.relative ?? "*",filters?.institution,filters?.activity,filters?.weekday].filter(Boolean).join(":")
+          : turn.draftContent ? "content" :
           turn.draftTiming ? "timing" : turn.briefing?.period ?? turn.mode;
-        const pass = allowed.includes(decision) && turn.language.split("-")[0] === language &&
+        if (sample.familyTools && !field && ["lookup", "familyNotes"].includes(decision)) delegated.push(index+1);
+        const pass = allowed.includes(decision) && (!basis || basis === turn.referenceBasis) &&
+          turn.language.split("-")[0] === language &&
           (!readOnly || !canPropose(turn));
         if (!pass) failed.push(index+1);
-        console.log(index+1, before, decision, turn.stance, turn.language, pass ? "pass" : "miss");
+        console.log(index+1, before, decision, turn.referenceBasis ?? "-", turn.stance, turn.language, pass ? "pass" : "miss");
       } catch (error) {
         const invalid = error instanceof Error && (error.message === "Inconsistent action" ||
           error.message === "Unclear overview" || error.name === "ZodError");
@@ -85,6 +106,6 @@ it.runIf(live)("compares synthetic turns at the interpretation boundary without 
       }
     }
   } finally { vi.unstubAllEnvs(); }
-  console.log({ requests, failed, blocked });
+  console.log({ requests, historicalMatches:cases.filter(c => c.before !== "none").length, delegated, failed, blocked });
   expect({ failed, blocked }).toEqual({ failed:[], blocked:[] });
 }, 600_000);

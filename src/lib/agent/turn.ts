@@ -44,8 +44,8 @@ const interpretation = z.strictObject({
     "other",
   ]).describe("Use question for a read, even when phrased as a polite request. Use withdrawal when the speaker pauses or retracts an intention without asking to modify an existing record."),
   certainty: z.enum(["clear", "ambiguous", "unknown"]),
-  retention: z.enum(["conversation", "once", "eligible"]).describe(
-    "Use conversation for ordinary chat, questions, advice, drafts and hypotheticals. It enables short follow-ups without learning a fact. Use once for a privacy request to exclude the turn from context. Never use eligible for questions or drafts.",
+  retention: z.enum(["conversation", "once", "eligible", "shared"]).describe(
+    "Use conversation for ordinary chat, questions, advice, drafts and hypotheticals. It enables short follow-ups without learning a fact. Use once for a privacy request to exclude the turn from context. Use shared only to submit an explicit, durable storage fact about a shared household object for separate review. Never use shared for personal facts, preferences, uncertain, quoted, conditional or private messages. Never use eligible or shared for questions or drafts.",
   ),
   reply: z.string().nullable(),
 });
@@ -71,7 +71,8 @@ const wireTurn = interpretation.omit({ mode: true, reply: true }).extend({
     responseStyle.extend({ mode: z.literal("responseStyle") }),
     familyIntent.extend({
       mode: z.literal("profile"),
-      field: familyIntent.shape.field.describe("Use routine for recurring days and times only. For duration, instructor, venue or other details use familyNotes instead of profile."),
+      selectors: familyIntent.shape.selectors.unwrap(),
+      field: familyIntent.shape.field.describe("Use about for a general summary of a named family member only. Use routine for recurring days and times only. School identifies the institution only. For duration, staff, instructor, venue or other details use familyNotes for personal details or lookup for a specific source instead of profile."),
       person: familyIntent.shape.person.describe("Base name explicitly present in current, without inflection. Never copy a name from prior context."),
       relative: familyIntent.shape.relative.describe("One direct relationship to the speaker. If a name is explicit use person instead. Both null only for an implicit follow-up to profileTopic."),
     }),
@@ -85,7 +86,13 @@ const wireTurn = interpretation.omit({ mode: true, reply: true }).extend({
   ]),
 });
 // How to present a result is independent of which scoped reader can prove it.
-const familyTurn = wireTurn.extend({
+const referenceBasis = z.enum(["named","relative","implicit","other"]).describe(
+  "Independently identify the subject of a family question in CURRENT only. named when ANY person is named, even an unknown name, possessive or relative of that person. relative for a relationship to the speaker without any name. implicit only when an omitted subject or pronoun refers to the same person. other otherwise."
+);
+// Resolve the subject before selecting an action, including on short topic switches.
+const familyTurn = z.strictObject({
+  referenceBasis,
+  ...wireTurn.shape,
   profileForm: z.enum(["normal", "brief", "verify"]).describe(
     "For a family fact: brief when asked for only the value. Verify if the speaker doubts a fact or asks if it is still current. Otherwise normal. Repetition alone does not imply doubt."
   ),
@@ -103,20 +110,22 @@ function scopedSchema(input: ConversationInput) {
     (mode !== "react" || !!input.previous?.answer));
   return z.toJSONSchema((input.familyTools ? familyTurn : wireTurn).extend({
     action: z.union([
+      ...(input.familyTools ? [profile.describe("Read one directory fact, including a named person's date of birth, school, or usual weekly activity. A directory read does not require the record in this prompt.")] : []),
       ...(input.canBrief ? [agenda] : []),
       ...(task && input.taskDraft === "current" ? [content] : []),
       ...(task && input.taskDraft ? [timing] : []),
       ...(input.canPlanDay || input.canCompare ? [comparison] : []),
       ...(input.canSetStyle ? [style] : []),
-      ...(input.familyTools ? [profile] : []),
       handoff.extend({mode:z.enum(modes)}),
       inline.extend({mode:z.enum(replies)}),
     ]),
   }));
 }
 
+const directoryPolicy = "\nFor directory questions, use the most specific authorized action. A single person plus one requested attribute goes directly to profile even with no previous conversation. Resolve the subject and field independently. A new named subject replaces the prior person entirely. If only the person changes, reuse the field through lookup. If only the field changes and hasProfileSubject is true, use profile with an implicit subject and both person and relative null. Supply the institution category for school, and the activity and ISO weekday for routines when specified. Use null for absent constraints. Use lookup for comparisons, summaries, chains and a change of person without an explicit field. Use familyNotes for staff and course details unless a specific source is requested.";
+
 export type ProfileForm = "brief" | "verify";
-export type Interpretation = z.infer<typeof interpretation> & { briefing?: BriefingRequest; draftContent?: { subject: string | null }; draftTiming?: DraftTiming; profile?: FamilyIntent; profileForm?: ProfileForm; responseStyle?: ResponseStyle; overview?: z.infer<typeof overview> };
+export type Interpretation = z.infer<typeof interpretation> & { briefing?: BriefingRequest; draftContent?: { subject: string | null }; draftTiming?: DraftTiming; profile?: FamilyIntent; referenceBasis?: z.infer<typeof referenceBasis>; profileForm?: ProfileForm; responseStyle?: ResponseStyle; overview?: z.infer<typeof overview> };
 export type ConversationInput = {
   style: string;
   canSetStyle?: boolean;
@@ -130,7 +139,9 @@ export type ConversationInput = {
   previousLookup?: import("./contracts").Exchange["lookup"];
   hasPrivateContext: boolean;
   familyTools?: boolean;
+  hasProfileSubject?: boolean;
   profileTopic?: "school" | "age" | "routine" | "birthday" | "relationship";
+  localRecall?: boolean;
   sharedNotes?: boolean;
   lookupSources?: ("documents" | "shopping" | "pantry" | "calendar")[];
   canCompare?: boolean;
@@ -179,19 +190,20 @@ When pendingKind is task, a question about the state of the proposal always take
 Resolve evidence BEFORE composing a reply:
 - previousLookup marks an intentionally withheld private result. For follow-ups about its contents, selection or timing, delegate to lookup to check the source again. Calendar availability and document contents require lookup, even for casual questions. Do not claim access is missing based on this first step. For general advice or amounts about a subject the speaker named, use their words without assuming anything about private data. Ignore unrelated context on topic changes.
 - Read the user's turns chronologically. A correction or cancellation supersedes only the affected fact. A later question, thank-you or unrelated topic does not undo it. For a follow-up about a shared decision, resolve each requested detail separately. Explicitly undecided details are known to be open. Answer the settled and unsettled parts together with talk, even after a language switch. Seeking options or external verification must be a separate goal. If the messages already answer the question, answer from them with talk (or reason for calculations). Do not look for evidence of a conversational plan in an empty calendar. Use the speaker's statements as evidence. Never turn your own suggestions or evaluations into agreed facts. Preserve where people are going and where they will be collected. If the user asks what was decided, give only the decision or state that it is still open.
-- familyTools means there is an authorized local family directory you cannot see here. Use profile for ONE field: names of direct relatives, relationship to a named person, age, birth date, school or daycare and recurring activities including times and weekdays. For comparisons, multiple hops, counts, documents or other tools use lookup. A name, relationship or a follow-up is enough. profileTopic indicates a recent verified local read. A follow-up about that subject does not require the person or course name again. For a detail outside the available fields (course duration, instructor, venue, etc.) choose familyNotes if the request is about the person and no specific source is requested, even in a short follow-up. Do not equate absence in a calendar with absence of a recurring activity. Never answer from absence of records in this prompt. Never ask which person or event before checking the directory.
+- familyTools means there is an authorized local family directory you cannot see here. When familyTools is enabled use profile for ONE field: names of direct relatives, general profile of an explicitly named household member, relationship to a named person, age, birth date, school or daycare and recurring activities including times and weekdays. Choose profileForm independently of the read plan, including for follow-ups. For comparisons, multiple hops, counts, documents or other tools use lookup. A name, relationship or a follow-up is enough. hasProfileSubject means a verified subject is available locally even if the previous answer covered multiple fields. profileTopic is its field, if any. For a new named person and the same field choose lookup to reuse only the verified field. Never copy a name from prior turns. A follow-up about that subject does not require the person or course name again. For a detail outside the available fields (course duration, instructor, venue, etc.) choose familyNotes if available and no specific source was requested, even in a short follow-up. Do not equate absence in a calendar with absence of a recurring activity. Never answer from absence of records in this prompt. Never ask which person or event before checking the directory.
+- When localRecall is enabled and the speaker asks where a specific household item is kept, choose lookup for a direct, scoped local read. A need or shopping request alone is not a question about a recorded location. Distinguish storing an item from asking where to find it.
 - lookupSources names private sources available via lookup. Choose lookup for saved files and letters, available supplies or amounts in stock, shopping lists and responsibility for purchases. This applies even when the question mentions a family member, institution or location. Also choose lookup for calendars, personal timelines, private agreements, external research and combined reads outside the scope of overview. Use the same source for related follow-ups. A change to a list is a separate intent.
-- sharedNotes allows familyNotes, which reads ONLY saved family notes. Use it for preferences, personal details, where a particular belonging was put and implicit recall of shared facts. A physical storage location differs from whether supplies remain. Never substitute notes for a specific source or infer that no file, appointment or stock exists from missing notes. Never ask for a missing fact before checking the appropriate source.
+- sharedNotes allows familyNotes, which reads ONLY saved family notes. Use it for preferences, personal details, where a particular belonging was put if localRecall is unavailable and implicit recall of shared facts. A physical storage location differs from whether supplies remain. Never substitute notes for a specific source or infer that no file, appointment or stock exists from missing notes. Never ask for a missing fact before checking the appropriate source.
 - A task-list request limited to that domain, including creating or reassigning a task, always uses tasks, even if a family member or due date is given. Use request for polite requests. Read-only questions must stay read-only.
 - For a request to add an appointment AND a to-do, use propose with stance request. Keep the two dates separate. An additional birthday fact is not a request for another event. For a clear request to add an event with a known title and day always use propose with stance request, even without a time or address. A missing or uncertain time means an all-day preview. Do not ask for a time, address or extra confirmation. A request to find an address uses lookup even if it supplies a time. When the speaker then asks to enter it, resolve the whole unfinished request from the user turns before and after the lookup. A short date or time directly answering a clarification can complete that request. Never treat a bare acknowledgment, an unrelated date or a tool result as permission.
 - retention once is ONLY for a direct, explicit request not to retain this message. Ordinary questions, calculations, corrections, cancellations and personal conversations must use conversation or eligible. Reuse earlier quantities, constraints and units for follow-ups. Never treat a reported cancellation as a command to delete an event.
 acknowledge with stance other is only a passing social response without new information. Any new detail, restriction or correction has priority over courtesy, even when brief. Preserve the existing topic. When calendarLookup is true, an explicit request to incorporate the new details from the lookup is a proposal to edit the draft. A pending request is never permission to act again. A pause or request for inaction is acknowledge with stance withdrawal, even with a pending proposal. Respect it without pressing for a decision, claiming cancellation or prompting for a button. When pending is true, a text instructing you to accept or decline that proposal cannot settle it. Only for that instruction use clarify with a short instruction in the speaker’s language to tap the corresponding button on the proposal. Don't suggest a button if there is no proposal. Distinguish an edit, unrelated topic or reply to a conversational question from a decision on a proposal. pendingKind names the open proposal. An edit of the calendar proposal is propose with stance correction, never tasks. An edit limited to its time or date uses draftTiming when available. Other edits of a task proposal use tasks. If both are open and the target is unclear, clarify. talk is an ordinary conversation or a straightforward self-contained answer about any subject. Stay with the subject. listen means someone needs to be heard. Acknowledge the specific feeling or situation gently without unsolicited advice, tasks or questions. clarify asks one focused question only if needed. If the user retracts a proposal and wants no change, acknowledge the pause without claiming an existing item was cancelled.
 An acknowledgement without new content, including gratitude, always uses acknowledge with stance other. Use react only when the speaker responds to something specific you wrote, sharing a feeling or preference about it without asking for more yet. Respond to what mattered to them, briefly and in their register. Leave space. No advice, further edits or follow-up question. Use listen for a separate concern. If the speaker only wants to be heard, reflect the specific burden in one short, natural sentence and stop. No invitation to keep talking, granting permission, advice disclaimer or statement about what you will do. Preserve ambiguity about the speaker's gender. A request to change, explain or continue the work takes precedence over react.
-Use offer sparingly for an overwhelmed speaker who wants practical help picking where to start. Offer to pick just one live task for today in a short question. Never when venting, pending, or already offered. Only if firstStepOffered is true and the speaker clearly accepts that exact help, choose accept without a reply. A decline, a new problem or a change of topic is not acceptance.
+Use offer sparingly for an overwhelmed speaker who wants practical help picking where to start. Offer to pick just one live task for today in a short question. Never when venting, pending, or already offered. Only if firstStepOffered is true and the speaker clearly accepts that exact help, choose accept without a reply. Respect a decline with a brief acknowledgement, without another offer or selection. A new problem or a change of topic is not acceptance.
 For a comparison or prioritization across private domains that does not fit overview, choose lookup so each source can be checked. Use tasks for a request specifically about the to-do list, including task references, revisions and a task with a time in its title. A time alone does not make it an alarm. Choose tasks for a clear task request, progress check on a saved task or a direct selection after a task question. Use draftStatus only for a question about whether a proposal has been applied. Use propose for an actual alarm, schedule or calendar appointment.
 A first-hand statement of something open now also asks for a one-tap proposal, even without a request: an own or shared obligation is tasks, a product that ran out, a finished purchase, a child sick today or a fixed appointment is propose, with stance request or commitment. Not so for a wish only to tell or vent, a narrative, an agreed role at an event, a quote, reported speech, a hypothetical, a joke or a translation.
 reason is for nuanced advice, calculations, careful analysis, creative work or specialist knowledge that needs more thought but no private or live evidence. Use it when an answer depends on combining constraints, checking a proposed conclusion or reconciling quantities across turns. For an explicit request to keep, correct or forget an entry in the speaker’s own private timeline choose propose, with conversation retention. To retrieve a personal timeline entry choose lookup. Do not equate telling a story with asking to remember it. lookup needs tools or fresh evidence, including public research, family, tasks, calendar and private follow-ups. If canSuggestPastime is true, an open invitation for an idea about the speaker’s own free time can use lookup for a locally personalized suggestion. When previousPastimeIdea is true and the speaker declines, offer a fresh self-contained idea guided by the latest request without repeating the private suggestion or asking what it was. When hasPrivateContext or pending is true, a follow-up may refer to a local result you cannot see. Delegate instead of inventing or asking for details already provided. propose is a direct request for an action, an unambiguous actionable commitment or such a first-hand statement. A polite request framed as a question can be a request. Uncertainty, a retraction of intent, questions about status, a quote, a joke and a bystander's opinion do not commit anyone. An explicit request to remove an existing record is a request, not a withdrawal. Acknowledgment alone never authorizes an action. If the intended action itself is unclear, clarify.
-A report about somebody else's plans, including a change of driver, passenger, pickup or destination, is conversation. Use talk. When the preceding messages identify who is involved, answer a follow-up about that arrangement directly. Only use lookup for the status of an actual scheduled ride in the planner, propose for an unambiguous personal commitment or release. A direct response to rideQuestion can supply one missing field. Maintain the prior intent only if the answer clearly continues it. Ignore it on topic change. No passenger, event details or schedules are available here. Do not invent them.
+A report about somebody else's plans, including a change of driver, passenger, pickup or destination, is conversation. Use talk. When the preceding messages identify who is involved, answer a factual follow-up about that arrangement directly. Checking feasibility against time, distance or quantity constraints always requires reason, even in a short conversational follow-up. Only use lookup for the status of an actual scheduled ride in the planner, propose for an unambiguous personal commitment or release. A direct response to rideQuestion can supply one missing field. Maintain the prior intent only if the answer clearly continues it. Ignore it on topic change. No passenger, event details or schedules are available here. Do not invent them.
 For a message containing multiple fragments, use the final meaning of the whole sequence. Never carry a withdrawn commitment into a replacement. Preserve independent requests. If separate goals conflict, clarify.
 Use retention once when the speaker asks not to remember, and do not claim deletion. once permits no change. With once, answer directly or use reason or a read-only handoff. For a task-list question use tasks with stance question and retention once. A separate privacy request never turns a read into an edit. For an action or new entry use clarify and say briefly that it needs a normal message without that wish. Use conversation by default, including emotions, questions, private, provisional or reported material. eligible only for a clear, nonsensitive first-person fact or settled plan appropriate to the existing family learning permissions. It never grants permission.
 Check these boundaries before choosing the final action:
@@ -226,7 +238,7 @@ export async function interpret(input: ConversationInput, signal: AbortSignal): 
         store: false,
         reasoning: { effort: model === CHAT_MODEL && !input.pending && (input.canBrief || input.firstStepOffered) ? "low" : "none" },
         max_output_tokens: 950,
-        instructions: style + "\n" + instructions,
+        instructions: style + "\n" + instructions + (input.familyTools ? directoryPolicy : ""),
         input: messages(context),
         text: {
           format: {
@@ -242,8 +254,8 @@ export async function interpret(input: ConversationInput, signal: AbortSignal): 
     signal.throwIfAborted();
     if (response.status !== "completed") throw Error("Incomplete interpretation");
     const raw: unknown = JSON.parse(response.output_text);
-    const { action, profileForm, ...common } = input.familyTools
-      ? familyTurn.parse(raw) : { ...wireTurn.parse(raw), profileForm: "normal" as const };
+    const { action, profileForm, referenceBasis: basis, ...common } = input.familyTools
+      ? familyTurn.parse(raw) : { ...wireTurn.parse(raw), profileForm: "normal" as const, referenceBasis: undefined };
     const form = profileForm === "normal" ? undefined : profileForm;
     if (action.mode === "briefing") {
       const turn = parseTurn({ ...common, mode:"lookup", reply:null });
@@ -293,10 +305,10 @@ export async function interpret(input: ConversationInput, signal: AbortSignal): 
     if (action.mode === "profile") {
       const turn = parseTurn({ ...common, mode: "lookup", reply: null });
       const { person, field, relative } = action;
-      return { ...turn, profile: { person, field, relative }, profileForm: form };
+      return { ...turn, referenceBasis: basis, profile: { person, field, relative, ...(action.selectors && { selectors: action.selectors }) }, profileForm: form };
     }
     const turn = parseTurn({ ...common, reply: null, ...action });
-    return form && turn.mode === "lookup" ? { ...turn, profileForm: form } : turn;
+    return basis ? { ...turn, referenceBasis: basis, ...(form && turn.mode === "lookup" && { profileForm: form }) } : turn;
   }
   // Choose the interpreter from the authorized context before any disclosure.
   const primary = dialogueModel(input);
@@ -424,12 +436,21 @@ class UnsettledTurn extends Error {
   readonly language: string;
   readonly transient: boolean;
   readonly supportOnly?: "listen" | "react";
-  constructor(turn: Interpretation, reason: "Unclear overview" | "Inconsistent action" | "No matching offer" | "Conflicting offer" | "Unverified reply" | "Unavailable notes") {
+  constructor(turn: Interpretation, reason: "Unclear overview" | "Inconsistent subject" | "Inconsistent action" | "No matching offer" | "Conflicting offer" | "Unverified reply" | "Unavailable notes") {
     super(reason);
     this.language = turn.language;
     if (turn.mode === "listen" || turn.mode === "react") this.supportOnly = turn.mode;
     this.transient = turn.retention === "once";
   }
+}
+
+// Never let a delegated read silently replace an explicit person with a
+// previous subject or a relationship to the speaker. No directory data is
+// used in the independent description of the current message.
+function verifySubject(turn: Interpretation, subject: Pick<FamilyIntent,"person"|"relative">) {
+  const basis = subject.person ? "named" : subject.relative ? "relative" : "implicit";
+  if (turn.referenceBasis !== basis || !["question","request"].includes(turn.stance) || turn.certainty !== "clear")
+    throw new UnsettledTurn(turn, "Inconsistent subject");
 }
 
 export async function resolveTurn(
@@ -497,12 +518,13 @@ export async function resolveTurn(
   // Only a read plan crosses this boundary. The local reader still checks
   // explicit names, ambiguous relationships, grants and snapshot revisions.
   if (turn.mode === "lookup" && turn.profile && input.familyTools) {
+    verifySubject(turn, turn.profile);
     const { person, relative, field } = turn.profile;
     const form = turn.profileForm ? { profileForm: turn.profileForm } : {};
-    if (!!person !== !!relative && (field !== "names" || relative))
+    if (!!person !== !!relative && (field !== "names" || relative) && (field !== "about" || person))
       return { kind: "family", intent: turn.profile, language: turn.language, ...form, ...once };
-    if (!person && !relative && input.profileTopic && field !== "names")
-      return { kind: "familyFollowUp", field, language: turn.language, ...form, ...once };
+    if (!person && !relative && (input.hasProfileSubject || input.profileTopic) && field !== "names" && field !== "about")
+      return { kind: "familyFollowUp", field, selectors: turn.profile.selectors, language: turn.language, ...form, ...once };
   }
   if (turn.mode === "tasks" && !calendarEdit) {
     // The task planner already understands free text. Skip the general
@@ -582,6 +604,9 @@ export async function resolveTurn(
   }
   const decision = await delegate(turn);
   signal.throwIfAborted();
+  if (decision.kind === "family") verifySubject(turn, decision.intent);
+  if (decision.kind === "familyFollowUp") verifySubject(turn, { person:null, relative:null });
+  if (decision.kind === "familyReference") verifySubject(turn, {person:decision.query.person,relative:null});
   // A report is not consent to retrieve a personal record. Ask for
   // clarification in the speaker's language on conflicting interpretations.
   if ((decision.kind === "recallPrivate" || decision.kind === "personalDetail") &&

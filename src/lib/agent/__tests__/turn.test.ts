@@ -431,10 +431,11 @@ it("clarifies without opening the general catalogue if the model selects unavail
 });
 
 it("hands a profile field to the local reader without fetching the user's records", async () => {
-  const { language, stance, certainty, retention } = inline;
-  const action = { mode: "profile", field: "routine", person: "Nina", relative: null };
+  const { language, certainty, retention } = inline;
+  const stance = "question";
+  const action = { mode: "profile", selectors: null, field: "routine", person: "Nina", relative: null };
   const request = { ...input, current: "Quando é a aula da Nina?", familyTools: true };
-  const model = { language, stance, certainty, retention, action, profileForm: "normal" };
+  const model = { language, stance, certainty, retention, action, referenceBasis:"named", profileForm: "normal" };
   create.mockResolvedValueOnce(ok(model)).mockResolvedValueOnce(ok({ ...model, retention: "once" }));
   const delegate = vi.fn();
   expect(await resolveTurn(request, signal, delegate)).toEqual({
@@ -481,8 +482,8 @@ it("previews only a clear lasting style request in scope, never a transient or r
 
 it.each(["brief", "verify"])(
   "keeps %s scoped to a verified family read", async profileForm => {
-    const action = { mode: "profile", field: "school", person: "Nina", relative: null };
-    create.mockResolvedValueOnce(ok({ action, profileForm, language: "pt", certainty: "clear", stance: "question", retention: "conversation" }));
+    const action = { mode: "profile", selectors: null, field: "school", person: "Nina", relative: null };
+    create.mockResolvedValueOnce(ok({ action, referenceBasis:"named", profileForm, language: "pt", certainty: "clear", stance: "question", retention: "conversation" }));
     const delegate = vi.fn();
     const result = await resolveTurn({ ...input, current: "E a escola da Nina?", familyTools: true }, signal, delegate);
     expect(result).toEqual({ kind: "family", language: "pt", profileForm,
@@ -517,7 +518,7 @@ it("treats a proposal status question as read-only even with private retention",
 });
 
 it("retains a requested presentation after a delegated read, without granting a tool", async () => {
-  create.mockResolvedValueOnce(ok({ action: { mode: "lookup" }, profileForm: "verify",
+  create.mockResolvedValueOnce(ok({ action: { mode: "lookup" }, referenceBasis:"implicit", profileForm: "verify",
     language: "en", certainty: "clear", stance: "question", retention: "conversation" }));
   const delegate = vi.fn(async () => ({ kind: "familyFollowUp" as const, field: "school" as const }));
   const result = await resolveTurn({ ...input, current: "Still the same school?", familyTools: true }, signal, delegate);
@@ -565,4 +566,29 @@ it("offers only relevant choices while keeping the server-side contract strict",
   expect(task).toEqual(expect.arrayContaining(["briefing","draftTiming","draftStatus","draftContent"]));
   expect(task).not.toContain("accept");
   expect(task).not.toContain("offer");
+});
+
+it.each(["Wo geht Mira zur Schule?", "¿Y la escuela de Mira?", "Miraの学校は？"])(
+  "never reuses the previous subject after an explicit name in %s", async current => {
+    const inputWithFocus = { ...input, current, familyTools:true, hasProfileSubject:true, profileTopic:"school" as const };
+    const named = { referenceBasis:"named", profileForm:"normal", language:"de", certainty:"clear", stance:"question", retention:"conversation" };
+    const delegate = vi.fn(async () => ({kind:"familyFollowUp" as const,field:"school" as const}));
+    create.mockResolvedValueOnce(ok({ ...named, action:{ mode:"profile", selectors:null, field:"school", person:null, relative:null } }));
+    await expect(resolveTurn(inputWithFocus,signal,delegate)).rejects.toThrow("Inconsistent subject");
+    expect(delegate).not.toHaveBeenCalled();
+    create.mockResolvedValueOnce(ok({ ...named, action:{ mode:"lookup" } }));
+    await expect(resolveTurn(inputWithFocus,signal,delegate)).rejects.toThrow("Inconsistent subject");
+    expect(delegate).toHaveBeenCalledOnce();
+  });
+
+it.each([
+  ["statement", "Le casque reste dans le garage.", "shared"],
+  ["question", "Is the helmet in the garage?", "conversation"],
+  ["tentative", "Tal vez quede en el garaje.", "conversation"],
+  ["reported", "Sie sagte, der Helm sei in der Garage.", "conversation"],
+])("limits shared household review to a speaker's clear fact (%s)", async (stance, current, expected) => {
+  create.mockResolvedValueOnce(ok({ ...inline, mode:"talk", reply:"OK.", stance, retention:"shared" }));
+  const delegate = vi.fn();
+  expect(await resolveTurn({ ...input,current },signal,delegate)).toMatchObject({kind:"answer",retention:expected});
+  expect(delegate).not.toHaveBeenCalled();
 });

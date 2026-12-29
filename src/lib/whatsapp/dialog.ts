@@ -3,8 +3,6 @@ import { shoppingOverview, completedCount } from "./household-reads";
 import { latestUpload, latestDescription } from "@/lib/agent/latest-upload";
 import { calendarTopic, matchingDescription } from "@/lib/agent/matching-days";
 import { mentionsName } from "@/lib/agent/family-names";
-import { locationAnchor } from "@/lib/agent/household-location";
-import { localFamilyRead, routineContinuation } from "@/lib/agent/family-local";
 import { interruptedExchange } from "@/lib/agent/conversation";
 import { archiveEnabled, latestFamilyDocument, memberSearch, searchFamilyArchive } from "./selected-archive";
 import "server-only";
@@ -29,7 +27,6 @@ import { draftContent, localizedTask, proposalText, savedText } from "@/lib/agen
 import { loadFamily, loadTaskAssignees, profilesAllowed } from "./family";
 import { resolveFamilyAssignee } from "@/lib/agent/family-names";
 import { resolveFamilyIntent, resolveFollowUp } from "@/lib/agent/family-intent";
-import { aboutName } from "@/lib/agent/family-context";
 import { memoryCommand } from "@/lib/agent/memory";
 import { onceWish } from "@/lib/agent/temporary";
 import { checkpoint, researchSteps, researchCommand, researchJob } from "./background";
@@ -312,7 +309,6 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         calendarSource: open?.calendarSource ?? (open?.calendarDraft && data?.source) } };
     } catch { return answer; }
   }
-  let uncertainProfile: "birthday" | "school" | undefined;
   // The speaker asked not to remember this exchange.
   let once = false;
 
@@ -326,28 +322,6 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           return reply("Bitte schick mir den Termin und die Aufgabe einzeln, jeweils mit dem passenden Tag.");
         return offerAppointment({ ...event.data, task: both.task });
       }
-    }
-    if (uncertainProfile) {
-      // Reparse only the person. No public tools or writes on a private profile fallback.
-      const { runLoop } = await import("@/lib/agent/loop");
-      const { masked } = await import("@/lib/agent/conversation");
-      const decision = await runLoop(auth.actor, {
-        allowFamily: true, reads: {}, message: JSON.stringify({ current: masked(msg.text) }),
-        instructions: uncertainProfile === "birthday"
-          ? "Extract the exact personal name for a birthday lookup via familyRead. Exclude filler words. If ambiguous, finish."
-          : "Use familyPath only for an explicit relationship chain or a relative of a named anchor. Resolve only the school field. Otherwise finish.",
-      }).catch(() => { throw new PlanningError("Private profile unavailable"); });
-      if (uncertainProfile === "school") {
-        if (decision.kind === "familyPath" && decision.query.field === "school" &&
-            (decision.query.anchor || decision.query.steps.length > 1))
-          return memoryStore(client,config,job,auth).path(decision.query,msg.text,msg.to);
-        return reply("Wessen Schule meinst du? Ein Vorname reicht.");
-      }
-      if (decision.kind === "family" && decision.intent.field === "birthday") {
-        const command = resolveFamilyIntent(decision.intent,msg.text);
-        if (command) return memoryStore(client,config,job,auth).handle(command,msg.to);
-      }
-      return reply("Wessen Geburtstag meinst du?");
     }
     if (unlinkedFileQuestion) {
       if (!conversational || !archiveEnabled(job.binding) || job.research_parent) return stale;
@@ -573,15 +547,6 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       ? context?.familyFocus : undefined;
     const quotedPlan = msg.context && !msg.forwarded && !msg.afterFile && !msg.run && !job.research_parent
       ? context?.planFocus : undefined;
-    if (chat && !msg.context && !msg.fragmentCount && !msg.part && !msg.forwarded && !msg.afterFile &&
-        !msg.run && !job.research_parent && profilesAllowed(job.binding, msg.to) &&
-        profile?.routineTime) {
-      return memoryStore(client, config, job, auth).handle(profile.routineTime, msg.to, undefined, msg.text);
-    }
-    const continuation = routineContinuation(msg.text, focus);
-    if (chat && continuation && focus && !msg.context && !msg.forwarded && !msg.part && !msg.run &&
-        !msg.afterFile && !job.research_parent && profilesAllowed(job.binding, msg.to))
-      return memoryStore(client,config,job,auth).handle(continuation,msg.to,{ focus, current: msg.text });
     const canUseList = conversational && msg.command === "text" && (!!msg.messageId || transcribed) &&
       !msg.forwarded && !msg.afterFile && !msg.part && !msg.run &&
       !job.research_parent && !fileTask && !unlinkedFileQuestion;
@@ -606,13 +571,6 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         const steps = job.research_parent ? researchSteps(msg.text) : [msg.text];
         const done = job.research_parent && msg.run ? msg.run.results : [];
         if (msg.run && (msg.run.revision !== currentProfile.revision || done.length >= steps.length)) return stale;
-        const anchor = currentProfile.allowRecall && !msg.context && !msg.run && !msg.afterFile &&
-          !msg.forwarded && !msg.part && !job.research_parent && profilesAllowed(job.binding, msg.to)
-          ? locationAnchor(msg.text) : undefined;
-        if (anchor) {
-          const answer = await memoryStore(client,config,job,auth).exactLocation(anchor,msg.text,msg.to,currentProfile.revision);
-          if (answer) return answer;
-        }
         const focusMatch = focus?.memory === currentProfile.contextRevision;
         const { recentTurns } = await import("@/lib/agent/conversation");
         const productTurn = shoppingCard && !msg.context && lastCard?.productTopic ? lastCard.interrupted : undefined;
@@ -677,7 +635,8 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           profileTopic: focusMatch ? focus?.field : undefined,
           canRepeatField: !!focus?.field && focusMatch,
           allowFamilyFollowUp: !!focus && focusMatch,
-          allowFamily: !job.research_parent && (!msg.context || !!focus) && profilesAllowed(job.binding, msg.to),
+          allowFamily: !job.research_parent && !msg.forwarded && !msg.afterFile && !msg.part && !msg.run &&
+            (!msg.context || !!focus) && profilesAllowed(job.binding, msg.to),
           actor: auth.actor, received: job.received_at, text: steps[done.length], reads, voiceNote: transcribed, fragmentCount:msg.fragmentCount,
           researchOnly: !!job.research_parent, originalRequest: job.research_parent ? msg.text : undefined, pendingTasks: sources.length, listedTasks: context?.countedTasks ?? (context?.visible.length || undefined),
           calendar: calendarReadEnabled(job.binding)
@@ -788,7 +747,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           if (!focus) return reply("Wen genau meinst du?");
           const field = answer.familyFollowUp;
           const store = memoryStore(client, config, job, auth);
-          return familyReply(store.handle(resolveFollowUp(field, focus.person, undefined, msg.text), msg.to, { focus, current: msg.text }));
+          return familyReply(store.handle(resolveFollowUp(field, focus.person, answer.familySelectors, focus), msg.to, { focus, current: msg.text }));
         }
         if (answer?.familyDocument) return memberSearch(client,config,{ ...job, binding: job.binding },auth,
           msg.to,msg.text,answer.familyDocument);
@@ -800,8 +759,8 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           const { person, field, relative } = answer.familyIntent;
           if ((field === "birthday" || field === "age") && relative && !person)
             return familyReply(memoryStore(client,config,job,auth).path({ field, anchor: null, steps: [relative] },msg.text,msg.to));
-          if (!command && person && !relative && field !== "names") {
-            return familyReply(memoryStore(client,config,job,auth).reference({ person, field },msg.text,msg.to));
+          if (!command && person && !relative && field !== "names" && field !== "about") {
+            return familyReply(memoryStore(client,config,job,auth).reference({ person, field, selectors: answer.familyIntent.selectors },msg.text,msg.to));
           }
           if (!command) return reply("Wen genau meinst du?");
           return familyReply(memoryStore(client, config, job, auth).handle(command, msg.to,undefined,msg.text));
@@ -949,34 +908,6 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     if (!await hasAiDataSharingConsent(auth.actor, client)) {
       return reply("Für freie Texte braucht Ordilo deine KI-Einwilligung. „Offene Aufgaben“ und „Stopp“ gehen ohne KI.");
     }
-    if (conversational && !msg.context && !msg.forwarded && !msg.run && !msg.afterFile &&
-        !unlinkedFileQuestion && profilesAllowed(job.binding, msg.to)) {
-      const read = localFamilyRead(msg.text);
-      if (read) {
-        const store = memoryStore(client, config, job, auth);
-        if (read.kind === "clarifyPair") return reply("Welche beiden meinst du? Nenn mir bitte beide Namen.");
-        if (read.kind === "summary") return store.summary({ query: read.query }, msg.text, msg.to, new Date(job.received_at));
-        if (read.kind === "reference" && read.query.field !== "previous")
-          return store.reference(read.query, msg.text, msg.to);
-        const history = await client.rpc("wa_agent_context", lease);
-        const focus = !history.error && history.data ? readContext(config, job.binding, auth, history.data)?.familyFocus : undefined;
-        if (read.kind === "continue") {
-          if (!focus) return reply("Wen genau meinst du?");
-          const command = read.field === "birthday"
-            ? resolveFollowUp("birthday", focus.person)
-            : { kind: "family" as const, field: read.field, activity: read.activity, person: focus.person };
-          return store.handle(command, msg.to, { focus, current: msg.text });
-        }
-        if (focus?.field && await store.hasSubject(read.query.person, msg.to)) {
-          const reply = await store.reference(read.query, msg.text, msg.to, focus);
-          if (reply.refs?.familyFocus) {
-            reply.refs.familyFocus.language = read.language ?? focus.language;
-            reply.text = await familyCopy(reply.text, reply.refs.familyFocus);
-          }
-          return reply;
-        }
-      }
-    }
     const memory = enabled && !unlinkedFileQuestion && memoryCommand(msg.text);
     const semanticStyle = conversational && memory &&
       (memory.kind === "length" || memory.kind === "tone" || memory.kind === "style");
@@ -1008,36 +939,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         return reply("Bitte schick mir das selbst per Text im verbundenen Familienchat.");
       if (!auth.scopes.includes("tasks.read")) return reply("Bitte prüfe zuerst die Lesefreigabe in Ordilo.");
       const store = memoryStore(client,config,job,auth);
-      // A greedy shortcut may have captured additional words. Keep real compound names local.
-      if (conversational && !msg.context && !msg.part && !job.research_parent && profilesAllowed(job.binding,msg.to)) {
-        if (memory.kind === "profiles" && memory.query.type === "birthday" && memory.query.name.includes(" ") &&
-            !await store.hasProfile(memory.query.name,msg.to)) {
-          const simple = /^([\p{L}-]+) (?:eigentlich|noch mal|nochmal)$/u.exec(memory.query.name);
-          if (simple && await store.hasProfile(simple[1], msg.to))
-            return store.handle({ kind: "profiles", query: { type: "birthday", name: simple[1] } }, msg.to);
-          uncertainProfile = "birthday";
-        }
-        if (memory.kind === "family" && memory.field === "school" && memory.person) {
-          // The local parser recognizes German clauses. Only a singular subject pronoun
-          // can inherit context. Unknown names never fall back to the last person.
-          const pronoun = /^(?:er|sie|es)$/u.test(memory.person);
-          if ((pronoun || memory.person.includes(" ")) && !await store.hasSubject(memory.person,msg.to)) {
-            if (pronoun) {
-              const history = await client.rpc("wa_agent_context", lease);
-              const focus = !history.error && history.data && readContext(config,job.binding,auth,history.data)?.familyFocus;
-              if (!focus) return reply("Wen genau meinst du?");
-              return store.handle(resolveFollowUp("school",focus.person,memory.institution),msg.to,{ focus, current: msg.text });
-            }
-            uncertainProfile = "school";
-          }
-        }
-      }
-      if (!uncertainProfile) return store.handle(memory,msg.to,undefined,msg.text);
-    }
-    const name = conversational && !msg.context && aboutName(msg.text);
-    if (name) {
-      const known = await memoryStore(client, config, job, auth).about(name, msg.to);
-      if (known) return known;
+      return store.handle(memory,msg.to,undefined,msg.text);
     }
     const { data, error } = await client.rpc("wa_reserve", { ...lease, budget: DAILY_MESSAGE_LIMIT,
       reply_to: msg.context ? digest(config, "sent", msg.context) : undefined,
@@ -1056,7 +958,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     }
     if (enabled) {
       try {
-        if(refresh && conversational && !msg.context && !msg.forwarded && !msg.afterFile && !msg.run && !transcribed && !control && !uncertainProfile){
+        if(refresh && conversational && !msg.context && !msg.forwarded && !msg.afterFile && !msg.run && !transcribed && !control){
           const arrived=await refresh().catch(()=>{throw new PlanningError("Sequence unavailable")});
           if(arrived?.pause)return await paused(arrived.pause,arrived.once);
         }

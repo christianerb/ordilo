@@ -8,7 +8,7 @@ function scripted(skipSwitch = false): typeof converse {
     switch (index++ % 4) {
       case 0: return { familyLanguage: "de", profileForm: undefined, familyIntent: { field: "names", relative: "daughter", person: null } };
       case 2: return skipSwitch ? undefined : { familyLanguage: "de", profileForm: undefined, familyIntent: { field: "birthday", relative: null, person: "Noel" } };
-      default: return allowFamilyFollowUp ? { familyLanguage: "de", profileForm: undefined, familyFollowUp: "school" } : undefined;
+      default: return allowFamilyFollowUp ? { familyLanguage: "de", profileForm: undefined, familyFollowUp: "school", familySelectors: undefined } : undefined;
     }
   };
 }

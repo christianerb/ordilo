@@ -17,6 +17,7 @@ import { drainWhatsApp } from "@/lib/whatsapp/worker";
 import { createClient as adminClient } from "@/lib/supabase/admin";
 import { appendFileSync } from "node:fs";
 import { familyReport } from "@/lib/ai/evals/family-report";
+import { byName, byRole, familyPlans, previous, summary as planSummary, type RecordedPlan } from "@/lib/ai/evals/family-plans";
 import { family100 } from "@/lib/ai/evals/family-100";
 import { familyCases, familyNotes, familyProfiles } from "@/lib/ai/evals/whatsapp-family-v1";
 
@@ -29,10 +30,23 @@ let realRecall = false;
 let measuring = false;
 let decisions: string[] = [];
 let benchmarking = false;
+let recorded: RecordedPlan | undefined;
+let explicitSubject = false;
+// The synthetic family runs 100 questions plus follow-ups in a single day.
+// Keep the real quota for every other test and all production messages.
+vi.mock("@/lib/ai/rate-limit",async original => {
+  const limits = await original<typeof import("@/lib/ai/rate-limit")>();
+  return { ...limits, get DAILY_MESSAGE_LIMIT() { return benchmarking ? 180 : limits.DAILY_MESSAGE_LIMIT; } };
+});
+
+async function withPlan<T>(plan: RecordedPlan | undefined, send: () => Promise<T>) {
+  recorded = plan;
+  try { return await send(); } finally { recorded = undefined; }
+}
 let docRead = false;
 let pathRead: boolean | "school" = false;
 let plannedRead = false;
-let eligibleFact = false;
+let eligibleFact: boolean | "shared" = false;
 let conversationalStep: "offer" | "accept" | undefined;
 let scriptedReply: { mode: "talk" | "clarify"; reply: string; language: string; input?: unknown } | undefined;
 let weekCall: [string, object] | undefined;
@@ -97,20 +111,36 @@ vi.mock("@/lib/analytics/api-usage", () => ({
       return Response.json({object:"response",status:"completed",output:[{type:"message",
         content:[{type:"output_text",text:JSON.stringify(result)}]}]});
     }
+    if (request.text?.format?.name === "clarify_turn") {
+      const result = {intent:"clarify",reply:"Wen genau meinst du?"};
+      return Response.json({object:"response",status:"completed",output:[{type:"message",
+        content:[{type:"output_text",text:JSON.stringify(result)}]}]});
+    }
     if (request.text?.format?.name === "conversation_turn") {
       if (scriptedReply) scriptedReply.input = request.input;
       const answer = scriptedReply
         ? {language:scriptedReply.language, mode:scriptedReply.mode, reply:scriptedReply.reply,
           stance:"request", certainty:"clear", retention:"conversation"}
         : eligibleFact
-        ? {language:"de",mode:"talk",stance:"statement",certainty:"clear",retention:"eligible",reply:"Danke für die Info!"}
+        ? {language:"de",mode:"talk",stance:"statement",certainty:"clear",retention:eligibleFact==="shared" ? "shared" : "eligible",reply:"Danke für die Info!"}
         : {language:"de",mode:taskPlan ? "tasks" : conversationalStep??"propose",stance:"request",certainty:"clear",
         retention:"conversation",reply:conversationalStep==="offer"?"Soll ich dir eine Sache von der Liste für heute raussuchen?":null};
       const {mode,reply,...common}=answer;
-      const action=quotedTime
+      if (recorded === "denied") expect(request.text.format.schema.properties.profileForm).toBeUndefined();
+      if (recorded === "notes") throw Error("Explicit notes control must stay local");
+      const action=recorded === "clarify" ? {mode:"clarify",reply:"Welche beiden meinst du?"}
+        : recorded === "denied" ? {mode:"talk",reply:"Ich kann hier keine Familienprofile lesen."}
+        : recorded && "field" in recorded ? {mode:"profile",...recorded}
+        : recorded ? {mode:"lookup"}
+        : quotedTime
         ? {mode:"draftTiming",day:null,time:quotedTime,halfDayMissing:false,resumes:false}
         : reply==null?{mode}:{mode,reply};
-      const presentation = request.text.format.schema?.properties?.profileForm ? {profileForm:"normal"} : {};
+      const referenceBasis = explicitSubject ? "named"
+        : recorded && typeof recorded==="object" && "previous" in recorded ? "named"
+        : recorded && typeof recorded==="object" && "field" in recorded
+          ? recorded.person ? "named" : recorded.relative ? "relative" : "implicit"
+        : followUp ? "implicit" : plannedRead ? "relative" : "other";
+      const presentation = request.text.format.schema?.properties?.profileForm ? {profileForm:"normal",referenceBasis} : {};
       return Response.json({object:"response",status:"completed",output:[{type:"message",
         content:[{type:"output_text",text:JSON.stringify({...common,...presentation,action})}]}]});
     }
@@ -172,7 +202,11 @@ vi.mock("@/lib/analytics/api-usage", () => ({
         expect(JSON.stringify(request.input)).not.toMatch(/Sternschule|Waldschule|Birkenschule|Pistazieneis/);
       }
       if (weekCall) expect(request.tools.map((tool: { name: string }) => tool.name)).toContain(weekCall[0]);
-      const [name, args] = weekCall ?? (recallTool ? [recallTool,recallTool==="memorySource"?{}:{field:"preference",language:"es",activity:null,weekday:null,person:"Arin",relative:null}]
+      const read: [string,object] | undefined = recorded && typeof recorded === "object"
+        ? "previous" in recorded ? ["familyRead",{field:"previous",person:recorded.previous,relative:null}]
+        : "query" in recorded ? ["familySummary",recorded] : undefined : undefined;
+      if (read) expect(request.tools.map((tool:{name:string})=>tool.name)).toContain(read[0]);
+      const [name, args] = read ?? weekCall ?? (recallTool ? [recallTool,recallTool==="memorySource"?{}:{field:"preference",language:"es",activity:null,weekday:null,person:"Arin",relative:null}]
         : docRead ? ["familyDocument", { anchor: null, steps: ["mother"], terms: ["Wandertag"] }]
         : pathRead ? ["familyPath", { field: pathRead === "school" ? "school" : "names", anchor: null, steps: ["mother","father"] }]
         : followUp ? ["familyFollowUp", { field: "school" }]
@@ -466,6 +500,7 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
         expect(replies.at(-1)?.interactive).toBeUndefined();
         return replies.at(-1)?.text?.body ?? "";
       };
+      const read = (body:string, plan:RecordedPlan) => withPlan(plan, () => ask(body));
       if (benchmark === "calendar") {
         vi.stubEnv("ORDILO_AGENT_CALENDAR_WRITE_BINDING", binding.data);
         vi.stubEnv("ORDILO_AGENT_CALENDAR_BINDING", binding.data);
@@ -683,19 +718,20 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
       }
       for (const note of familyNotes) expect(await ask("Merk dir: " + note)).toContain("gemerkt");
       vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", randomUUID());
-      expect(await ask(familyCases[0].question)).toContain("keine Familienprofile lesen");
+      expect(await read(familyCases[0].question,"denied")).toContain("keine Familienprofile lesen");
       vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", binding.data);
       const repliesForVoice: {group:string;answer:string}[] = [];
       const scores: Sample["outcome"][] = [];
       const times: number[] = [];
       expect(new Set(family100.map(item => item.question)).size).toBe(100);
+      expect(familyPlans).toHaveLength(family100.length);
       for (const [index, item] of family100.entries()) {
         if (item.before) expect(await ask(item.before)).toMatch(/gemerkt|geändert|gelöscht/);
         if (item.locked) vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", "");
         const start = performance.now();
         measuring = realFamily;
         decisions = [];
-        const answer = await ask(item.question);
+        const answer = realFamily ? await ask(item.question) : await read(item.question, familyPlans[index]);
         measuring = false;
         const score = decisions.includes("providerError") ? "error" : item.grade(answer);
         if (realFamily) process.stdout.write("family-plan " + (index+1) + " " + (decisions.join(",") || "local") + " " + score + "\n");
@@ -723,21 +759,21 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
 
       if (realFamily) return;
       // Additional signed turns stay outside the fixed 100-question score.
-      expect(await ask("Wann wurde Viona geboren?")).toContain("02.11.2019");
-      expect(await ask("Und Fenno?")).toContain("18.05.2017");
-      const birth = await ask("Wann wurde er geboren?");
+      expect(await read("Wann wurde Viona geboren?",byName("Viona","birthday"))).toContain("02.11.2019");
+      expect(await read("Und Fenno?",previous("Fenno"))).toContain("18.05.2017");
+      const birth = await read("Wann wurde er geboren?",byName(null,"birthday"));
       expect(birth).toContain("18.05.2017");
       expect(birth).not.toContain("02.11.2019");
-      expect(await ask("Wer ist mein Sohn?")).toContain("Jorin");
-      const unknownRoutine = await ask("Und wann schwimmt er?");
+      expect(await read("Wer ist mein Sohn?",byRole("son"))).toContain("Jorin");
+      const unknownRoutine = await read("Und wann schwimmt er?",byName(null,"routine","swimming"));
       expect(unknownRoutine).toContain("weiß ich nicht");
       expect(unknownRoutine).not.toMatch(/Liora|donnerstags|15 Uhr/iu);
-      expect(await ask("Wie heißt meine Tochter?")).toContain("Liora");
-      const otherActivity = await ask("Wann hat sie Tennis?");
+      expect(await read("Wie heißt meine Tochter?",byRole("daughter"))).toContain("Liora");
+      const otherActivity = await read("Wann hat sie Tennis?",byName(null,"routine","tennis"));
       expect(otherActivity).toContain("weiß ich nicht");
       expect(otherActivity).not.toMatch(/Schwimmen|donnerstags|15 Uhr/iu);
-      expect(await ask("Wann ist Vionas Geburtstag?")).toContain("02.11.2019");
-      const november = await ask("Wer von uns hat im November Geburtstag?");
+      expect(await read("Wann ist Vionas Geburtstag?",byName("Viona","birthday"))).toContain("02.11.2019");
+      const november = await read("Wer von uns hat im November Geburtstag?",planSummary({operation:"birthdaysInMonth",month:11}));
       expect(november).toContain("Viona");
       expect(november).not.toContain("Fenno");
       // Inject the same structured plan in each locale. This tests execution, not model accuracy.
@@ -748,21 +784,25 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
       }
       plannedRead = false;
 
-      expect(await ask("Wie heißt meine Tochter?")).toContain("Liora");
+      expect(await read("Wie heißt meine Tochter?",byRole("daughter"))).toContain("Liora");
       followUp = true;
       expect(await ask("Und wo geht sie zur Schule?")).toContain("Birkenhain");
-      expect(await ask("Wo geht Mira zur Schule?")).not.toContain("Birkenhain");
+      explicitSubject = true;
+      const switched = await ask("Wo geht Mira zur Schule?");
+      expect(switched).not.toContain("Birkenhain");
+      expect(switched).toContain("?");
       followUp = false;
       plannedRead = true;
       const clarification = await ask("Wie heißt die Schule von Milas Tochter?");
+      explicitSubject = false;
       expect(clarification).toMatch(/(?:wen|wessen|welche Person)\b[^?]*\?/iu);
       expect(clarification).not.toMatch(/Birkenhain|Liora|Jorin|Grundschule|Gymnasium/i);
       plannedRead = false;
-      expect(await ask("Wie heißt meine Tochter?")).toContain("Liora");
+      expect(await read("Wie heißt meine Tochter?",byRole("daughter"))).toContain("Liora");
       followUp = true;
       expect(await ask("Where does she go to school?")).toContain("Birkenhain");
       followUp = false;
-      expect(await ask("Wie heißt mein Sohn?")).toContain("Jorin");
+      expect(await read("Wie heißt mein Sohn?",byRole("son"))).toContain("Jorin");
       followUp = true;
       expect(await ask("¿A qué escuela va?")).toContain("weiß ich nicht");
       followUp = false;
@@ -776,7 +816,7 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
       await admin.from("family_member_relations").insert({
         family_id: family, member_id: parent, related_member_id: self, role: "Mutter",
       }).throwOnError();
-      expect(await ask("Wie heißt meine Mutter?")).toContain("Elin");
+      expect(await read("Wie heißt meine Mutter?",byRole("mother"))).toContain("Elin");
       vi.stubEnv("ORDILO_AGENT_LEARNING_BINDING","0");
       expect(await ask("Automatisches Lernen")).toContain("ist aus");
       expect(await ask("Schulwissen erlauben für Arin")).toContain("noch nicht verfügbar");
@@ -794,12 +834,12 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
       const nextSecond=()=>new Promise(resolve=>setTimeout(resolve,1050));
       await nextSecond();
       const school="Welche Schule besucht Arin?";
-      expect(await ask(school)).not.toContain("Sternschule");
+      expect(await read(school,byName("Arin","school"))).not.toContain("Sternschule");
       await nextSecond();
       eligibleFact=true;
       await ask("Sternschule");
       eligibleFact=false;
-      expect(await ask(school)).toContain("Sternschule");
+      expect(await read(school,byName("Arin","school"))).toContain("Sternschule");
       recallTool="memorySource";
       expect(await ask("How do you know that?")).toContain("hier im Chat");
       recallTool=undefined;
@@ -807,7 +847,7 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
       eligibleFact=true;
       await ask("Arin besucht jetzt die Birkenschule.");
       eligibleFact=false;
-      expect(await ask(school)).toContain("Birkenschule");
+      expect(await read(school,byName("Arin","school"))).toContain("Birkenschule");
       await nextSecond();
       vi.stubEnv("ORDILO_AGENT_VOICE_CONFIRM","1");
       const previousTranscript=transcript;
@@ -821,9 +861,9 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
       const click={type:"interactive",context:{id:"sent-"+replies.length},
         interactive:{type:"button_reply",button_reply:button}};
       await send({...click,context:{id:"sent-0"}});
-      expect(await ask(school)).toContain("Birkenschule");
+      expect(await read(school,byName("Arin","school"))).toContain("Birkenschule");
       await send(click);
-      expect(await ask(school)).toContain("Waldschule");
+      expect(await read(school,byName("Arin","school"))).toContain("Waldschule");
       recallTool="memorySource";
       expect(await ask("Woher weißt du das?")).toContain("Sprachnachricht");
       recallTool=undefined;
@@ -856,21 +896,23 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
       expect(moved).toContain("Schwimmkarten jetzt dauerhaft im Keller");
       expect(moved).not.toContain("Schwimmkarten liegen im Flur");
       const storage="Wir bewahren Schulranzen immer in der Speisekammer auf.";
-      eligibleFact=true;
+      eligibleFact="shared";
       await ask(storage);
       expect(householdChecks).toContain(storage);
       const fixed="Für Rodelseil haben wir jetzt einen festen Platz im Bastelschrank.";
       await ask(fixed);
       expect(householdChecks).toContain(fixed);
       eligibleFact=false;
+      weekCall=["recallPrivate",{subject:"self",name:null,anchor:"Rodelseil",history:false}];
       expect(await ask("Wo fnde ich Rodelseil?")).toContain("Bastelschrank");
       expect(await ask("Ich brauch Rodelseil, wo muss ich gucken?")).toContain("Bastelschrank");
+      weekCall=undefined;
       expect(await ask("Was hast du dir gemerkt?")).toContain("Speisekammer");
       expect(await ask("Lernen aus")).toContain("Notizen bleiben");
       const stopped="Wir bewahren Turnschuhe immer im Regal auf.";
       await ask(stopped);
       expect(householdChecks).not.toContain(stopped);
-      expect(await ask(school)).not.toContain("Waldschule");
+      expect(await read(school,byName("Arin","school"))).not.toContain("Waldschule");
       await ask("Merk dir Vorliebe für Arin: Pistazieneis");
       // Script the speaker act independently of the following private read.
       eligibleFact=true;
@@ -924,7 +966,7 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
       expect(await ask(question)).toContain("keine eindeutige Stelle");
       docRead = false;
       vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", "");
-      expect(await ask("Wie heißt meine Mutter?")).not.toContain("Elin");
+      expect(await read("Wie heißt meine Mutter?","denied")).not.toContain("Elin");
       return;
     }
     vi.stubEnv("ORDILO_AGENT_WHATSAPP", "0");
@@ -1276,17 +1318,19 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
     await ask("Mitdenken aus");
     vi.stubEnv("ORDILO_AGENT_PROACTIVE_BINDING","");
 
+    vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING",binding.data);
     await ask("Merk dir: Hanna hat donnerstags um 15 Uhr Schwimmen");
-    await ask("Wann hat Hanna Schwimmen?");
+    await withPlan(byName("Hanna","routine","swimming"), () => ask("Wann hat Hanna Schwimmen?"));
     expect(replies.at(-1)?.text?.body).toContain("donnerstags um 15 Uhr");
     flow.passed("Familienwissen", 1);
     await ask("Ändere Notiz „Hanna hat donnerstags um 15 Uhr Schwimmen“ in „Hanna hat mittwochs um 16 Uhr Schwimmen“");
-    await ask("Wann hat Hanna Schwimmen?");
+    await withPlan(byName("Hanna","routine","swimming"), () => ask("Wann hat Hanna Schwimmen?"));
     expect(replies.at(-1)?.text?.body).toContain("mittwochs um 16 Uhr");
     flow.passed("Familienwissen", 2);
     await ask("Vergiss Hanna hat mittwochs um 16 Uhr Schwimmen");
-    await ask("Wann hat Hanna Schwimmen?");
+    await withPlan(byName("Hanna","routine","swimming"), () => ask("Wann hat Hanna Schwimmen?"));
     expect(replies.at(-1)?.text?.body).toContain("weiß ich nicht");
+    vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING","");
     flow.passed("Familienwissen", 3);
     await ask("Merk dir zum Thema Klassenfahrt: Zugverbindungen prüfen");
     expect(replies.at(-1)?.text?.body).toContain("Stand gemerkt");
@@ -1639,6 +1683,7 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
     pathRead = false;
     plannedRead = false;
     recallTool = undefined;
+    explicitSubject = false;
     eligibleFact = false;
     followUp = false;
     realRecall = false;
