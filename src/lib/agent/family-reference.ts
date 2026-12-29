@@ -1,13 +1,13 @@
 import { z } from "zod";
 import { key, type FamilyGraph } from "./family-graph";
-import { familyFacts } from "./family-context";
+import { familyFacts, familyFilters } from "./family-context";
 import { mentionsName, namesOtherPerson, resolveFollowUp } from "./family-intent";
 import type { Focus } from "./family-focus";
 
 const name = z.string().trim().min(1).max(100);
 export const familyReference = z.strictObject({
   person: name.describe("Base name of the explicit person in this turn, without inflection"),
-  field: z.enum(["previous","birthday","school","relationship","routine"]),
+  field: z.enum(["previous","birthday","age","school","relationship","routine"]),
 });
 export type FamilyReference = z.infer<typeof familyReference>;
 
@@ -26,7 +26,13 @@ export function resolveReference(query: FamilyReference, current: string,
   if (query.field !== "previous") return resolveFollowUp(query.field,person,undefined,current);
   if (!focus?.field || focus.graph !== snapshot.revision || focus.memory !== memory ||
       !known.has(focus.person) || focus.person === person) return;
-  if (focus.field === "routine")
-    return { kind:"family", field:"routine", person, activity:focus.activity, day:focus.day } as const;
-  return resolveFollowUp(focus.field,person,focus.institution);
+  // Only inherit missing filters. A new named activity can take place on
+  // a different weekday, even if the last subject had a fixed routine.
+  if (focus.field === "routine") {
+    const { day, activity } = familyFilters("routine", current);
+    return { kind: "family", field: "routine", person, activity: activity ?? focus.activity,
+      day: day ?? (activity && activity !== focus.activity ? undefined : focus.day) } as const;
+  }
+  const school = focus.field === "school" ? familyFilters("school", current).institution : undefined;
+  return resolveFollowUp(focus.field, person, school ?? focus.institution);
 }

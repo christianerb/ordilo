@@ -2,7 +2,7 @@ import "server-only";
 import { cardCopy, fillCopy } from "./card-copy";
 import {replyStyle} from "./voice";
 import type { TaskSummary } from "@ordilo/action-contract";
-import { berlinDay } from "@/lib/berlin-date";
+import { berlinDay, weekdays } from "@/lib/berlin-date";
 import type { Preferences } from "./memory";
 import { hasClockTime } from "./task-clock";
 import { displayTitle } from "./tasks";
@@ -14,17 +14,31 @@ type Preview = {
   values: { title?: string; due_date?: string | null; assigned_to?: string | null };
 };
 
-function dayLabel(day: string, received: string) {
+function dayLabel(day: string, received: string, showWeekday = false) {
   const today = berlinDay(new Date(received));
   const diff = (Date.parse(day) - Date.parse(today)) / 86400000;
   const format = (options: Intl.DateTimeFormatOptions) =>
     new Intl.DateTimeFormat("de-DE", { ...options, timeZone: "UTC" }).format(new Date(day));
   const relative = diff === 0 ? "heute" : diff === 1 ? "morgen" : format({ weekday: "long" });
-  const date = format({ day: "numeric", month: "long", year: day.slice(0, 4) === today.slice(0, 4) ? undefined : "numeric" });
+  // Mirror the granularity of the request, always using the date in the
+  // signed preview. A relative label alone makes weekday edits hard to check.
+  const weekday = showWeekday && (diff === 0 || diff === 1) ? "long" : undefined;
+  const date = format({ weekday, day: "numeric", month: "long", year: day.slice(0, 4) === today.slice(0, 4) ? undefined : "numeric" });
   return relative + " (" + date + ")";
 }
 
 const quote = (title: string) => "„" + displayTitle(title) + "“";
+
+// Called only for a single verified, pending creation. Keep the private
+// preview local. Never infer a count from a plural, deadline or clock time.
+export function draftQuantity(text: string, title: string) {
+  const match = /^(?:(?:warte|moment|und|sag mal)[, ]+)?wie ?viele ([\p{L}-]{3,}) (?:sind|waren) (?:das|es)(?: (?:noch ?mal|genau|eigentlich))?\??$/iu.exec(text.trim());
+  if (!match) return;
+  const unit = match[1].toLocaleLowerCase("de");
+  const words = title.toLocaleLowerCase("de").match(/[\p{L}-]+/gu) ?? [];
+  if (!words.some(word => word === unit || (unit.length >= 5 && word.endsWith(unit)))) return;
+  return "Im Vorschlag steht „" + displayTitle(title) + "“. Mehr zur Anzahl weiß ich nicht.";
+}
 
 // Translate the product controls only. Task text, prior dates, assignees
 // and actual changes are composed locally from the server's preview.
@@ -55,9 +69,10 @@ export async function localizedTask(p: Preview, language: string, actor: string,
   return { locale, text, label: creating ? l.create : completing ? l.done : l.edit, cancel: l.cancel };
 }
 
-export function proposalText(p: Preview, received: string, assigneeName?: string) {
+export function proposalText(p: Preview, received: string, assigneeName?: string, current = "") {
   const next = p.values.due_date;
-  const when = next ? dayLabel(next, received) : null;
+  const askedByDay = current.toLocaleLowerCase("de").split(/[^\p{L}]+/u).some(word => weekdays.includes(word));
+  const when = next ? dayLabel(next, received, askedByDay) : null;
   const owner = assigneeName ? displayTitle(assigneeName) : null;
   if (p.action === "tasks.create") {
     if (!p.values.title) throw new Error("Missing task title");

@@ -15,6 +15,7 @@ import { calendarReadEnabled, calendarWriteFeatureEnabled, conversationalPilot, 
 import { isolatedReply } from "./isolated-answer";
 import { transcribeNote, type VoiceTiming } from "./voice";
 import { loadFamily, loadTaskAssignees } from "./family";
+import { hasCalendarTask } from "@/lib/agent/calendar-request";
 import { permissions, calendarWrites, calendarPrefix } from "./permissions";
 import { archiveAllowed, archiveSearch } from "./selected-archive";
 import { researchCommand } from "./background";
@@ -250,13 +251,15 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
     return await fileDialog(client, config, { ...job, binding: job.binding }, auth, msg)
       ?? info("Bitte antworte direkt auf die Ablagebestätigung.");
   }
-  if (calendarWrites(job.binding, msg.to, auth.scopes)) {
+  const writableCalendar = calendarWrites(job.binding, msg.to, auth.scopes);
+  if (writableCalendar) {
     const { calendarAction } = await import("./calendar-actions");
     const result = await calendarAction(client, config, job, msg, auth.family);
     if (result) return result;
   }
-  if (msg.command === "text" && !msg.part && !msg.afterFile && calendarPrefix.test(msg.text)) {
-    return { private: true, text: "Ich habe keinen Termin geändert. Prüfe „Meine Freigaben“ oder nenne Titel, Datum und Uhrzeit, etwa „Termin Zahnarzt morgen um 15 Uhr“." };
+  if (msg.command === "text" && !msg.part && !msg.afterFile && calendarPrefix.test(msg.text) &&
+      !(writableCalendar && hasCalendarTask(msg.text))) {
+    return { private: true, text: "Ich habe keinen Termin geändert. Prüfe „Meine Freigaben“ oder nenne Titel und Datum, etwa „Termin Schulfest morgen“. Ohne Uhrzeit schlage ich den ganzen Tag vor." };
   }
   if (msg.unsupported === "file" && extendedPilot(job.binding, msg.to)) {
     return { private: true, text: "Schick mir bitte ein PDF, JPG oder PNG mit höchstens 4 MB." };
@@ -449,10 +452,16 @@ async function processJob(client: Backend, config: Config, job: Job) {
       if (digest(config, "sender", msg.to) !== job.subject) return drop("recipient");
       const auth = await authority(client, job);
       if (msg.afterFile) {
-        if (!job.binding || !auth || !conversationalPilot(job.binding, msg.to)) return drop("file_access");
+        const enabled = msg.failureOnly ? extendedPilot : conversationalPilot;
+        if (!job.binding || !auth || !enabled(job.binding, msg.to)) return drop("file_access");
         const access = await client.rpc("wa_file_access", { job: job.id, claim: job.lease, doc: msg.afterFile });
         if (access.error) throw Error("Follow-up check failed");
         if (!access.data) return drop("file_access");
+        if (msg.failureOnly) {
+          const status = await client.from("documents").select("status").eq("id", msg.afterFile)
+            .eq("family_id", auth.family).eq("uploaded_by", auth.actor).maybeSingle().throwOnError();
+          if (status.data?.status !== "failed") return drop("file_access");
+        }
       }
       // Keep the public story out of family memory, even on an already linked number.
       if (!msg.afterFile && !msg.part && !job.research_parent && (msg.command === "text" || msg.command === "button")) {
@@ -527,7 +536,8 @@ async function processJob(client: Backend, config: Config, job: Job) {
         const fingerprint = digest(config,"family-answer",dialogueIdentity(refs.familyFocus,output.text));
         const turn = familyDialogue(output.text,refs.familyFocus,fingerprint,prior,Date.now());
         refs.familyFocus = turn.next;
-        output.text = turn.text;
+        // Repetition prompts and shortening rules are German only.
+        if (!refs.familyFocus.language || /^de(?:-|$)/i.test(refs.familyFocus.language)) output.text = turn.text;
       }
       const content = seal(config, "outbox:" + job.event_key, { to: msg.to, ...output });
       if (refs && auth && job.binding) {

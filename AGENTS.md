@@ -18,6 +18,11 @@
 - CI muss grün sein vor Merge (Lint, Typecheck, Unit Tests, Build).
 - Neue Features brauchen Tests (Vitest, gleicher Stil wie bestehende Tests).
 
+## WhatsApp für Familien testen
+
+- `npm run qa:whatsapp:quick` für die schnellen Tests, `npm run qa:whatsapp` für signierte Nachrichten mit lokaler Testdatenbank.
+- [Eigene Dialoge, 100 Familiengeschichten und MCP](docs/quality/whatsapp-qa.md). Nur erfundene Daten nutzen. Modellaufrufe sind standardmäßig aus. Blockierte Modellaufrufe getrennt von inhaltlichen Fehlern ausweisen.
+
 ## Code-Review-Schleife vor dem Merge
 
 Findings nach Schwere einordnen: **P1** = echter Fehler mit Auswirkung (falsche Daten, Absturz, Sicherheit, Datenschutz), **P2** = kleiner Fehler, Aufräumen oder Nit.

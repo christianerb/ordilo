@@ -1,3 +1,4 @@
+import { activityLabels } from "./family-activities";
 import { joinNames } from "@/lib/family/relations";
 import { key, matchesRole, profileQuestion, relatives, type FamilyGraph } from "./family-graph";
 // Derive a local index from explicit notes. No second store or automatic inference.
@@ -33,15 +34,18 @@ export function aboutPerson(name: string, notes: string[], graph?: FamilyGraph):
 
 export const routineDays = ["montags", "dienstags", "mittwochs", "donnerstags", "freitags", "samstags", "sonntags"];
 
-const activities = new Set(["schwimmen", "training", "fußball", "musik", "ballett", "sport", "klavier", "tennis",
-  "judo", "handball", "reiten", "turnen", "tanzen", "gitarre", "chor", "basketball", "hockey", "fechten", "trompete", "geige", "flöte", "rudern", "volleyball", "klettern"]);
+const activities = new Set(Object.values(activityLabels).map(key));
 
 // Only narrow a read with unambiguous words in the current request.
+export function familyFilters(field: "routine", current: string): Pick<Question, "activity" | "day">;
+export function familyFilters(field: "school", current: string): Pick<Question, "institution">;
+export function familyFilters(field: "routine" | "school", current: string): Pick<Question, "activity" | "day" | "institution">;
 export function familyFilters(field: "routine" | "school", current: string) {
   const tokens: string[] = key(current).match(/[\p{L}\p{M}-]+/gu) ?? [];
   if (field === "school") {
     const daycare = tokens.some(t => /^(?:kita|kindergarten|daycare|kindertagesstätte)$/.test(t));
-    return daycare && !tokens.some(t => /schule$|^school$/.test(t)) ? { institution: "kita" as const } : {};
+    const school = tokens.some(t => /schule$|^school$/.test(t));
+    return daycare === school ? {} : { institution: daycare ? "kita" as const : "schule" as const };
   }
   const englishDays = ["monday","tuesday","wednesday","thursday","friday","saturday","sunday"];
   const days = routineDays.filter((d,i) => tokens.includes(d) || tokens.includes(d.slice(0,-1)) ||
@@ -55,6 +59,8 @@ export function familyFilters(field: "routine" | "school", current: string) {
 }
 
 export function routineSubject(q: string) {
+  const check = /^hat (er|sie|es) (?:auch )?([\p{L}-]+)$/u.exec(q);
+  if (check && activities.has(check[2])) return { who: check[1], activity: check[2] };
   const swimming = /^wann schwimmt (.+)$/u.exec(q);
   if (swimming) return { who: swimming[1], activity: "schwimmen" };
   const match = /^(?:wann|um wie viel uhr|an welchem tag) (?:geht|hat|muss|spielt) (.+?) (?:immer |regelmäßig )?(?:zum )?([\p{L}-]+)$/u.exec(q);
@@ -148,7 +154,10 @@ function missingDetail(query: Question, person: string) {
   }
   if (query.field === "routine") {
     if (query.day) return person ? query.day[0].toUpperCase()+query.day.slice(1) + " finde ich" + who + " noch nichts Festes." : "Da finde ich für " + query.day + " noch nichts Festes.";
-    if (query.activity) return "Wann " + query.activity[0].toUpperCase() + query.activity.slice(1) + who + " ist, weiß ich nicht. Hast du den Plan zur Hand?";
+    if (query.activity) {
+      const activity = query.activity[0].toUpperCase() + query.activity.slice(1);
+      return "Ob und wann " + activity + who + " stattfindet, weiß ich nicht. Hast du den Plan zur Hand?";
+    }
     return "Wie die Woche" + who + " aussieht, weiß ich nicht. Um welchen Tag geht’s?";
   }
   if (query.field === "relative") return "Das sehe ich in euren Angaben nicht eindeutig. Wie heißt die Person?";

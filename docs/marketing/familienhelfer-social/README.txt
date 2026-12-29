@@ -1,1 +1,5 @@
-3 Instagram-Carousels, 15 PNGs in 1080 × 1350. Nummerierte Reihenfolge je Ordner. Captions und Alt-Texte je Ordner. Nicht veröffentlicht oder eingeplant. Artikel-Links erst nach Website-Deployment verwenden.
+Instagram-Entwürfe, nicht veröffentlicht oder eingeplant. Artikel-Links erst nach Website-Deployment verwenden.
+
+10 bis 12 · Je fünf PNGs (1080 × 1350) in nummerierter Reihenfolge, Caption und Alt-Texte. Die Datei uebersicht.png zeigt diese drei Karussells.
+
+15 · Schulstart. 01.png bis 05.png bilden das Karussell (1080 × 1350). story-01.png und story-02.png gehören zusammen (1080 × 1920). caption.txt enthält den Beitrag, alt-text.txt die Bildbeschreibungen für alle sieben Motive und story.txt die Sprechertexte und den Link für die zweite Story.

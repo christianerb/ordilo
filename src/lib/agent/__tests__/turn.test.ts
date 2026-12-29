@@ -19,7 +19,12 @@ const inline: Interpretation = {
   reply: "Foi um dia pesado.",
 };
 const input = { style: "Natural", current: "Só queria desabafar.", pending: false, hasPrivateContext: false };
-const ok = (turn: unknown) => ({ status: "completed", output_text: JSON.stringify(turn) });
+function ok(turn: object) {
+  if (!("mode" in turn && "reply" in turn)) return { status: "completed", output_text: JSON.stringify(turn) };
+  const { mode, reply, ...rest } = turn;
+  const action = reply === null ? { mode } : { mode, reply };
+  return { status: "completed", output_text: JSON.stringify({ ...rest, action }) };
+}
 const signal = new AbortController().signal;
 it("listens in one request without showing tools or learning the disclosure", async () => {
   create.mockResolvedValueOnce(ok({ ...inline, retention: "eligible" }));
@@ -197,6 +202,24 @@ it("does not recover a malformed response, denial or one-off message with anothe
   expect(delegate).toHaveBeenCalledOnce();
 });
 
+it("passes prior turns to both models for a conversational follow-up", async () => {
+  const previous = { question: "Deux idées de sortie ?", answer: "Musée ou jardin." };
+  const earlier = [{ text: "Sans voiture", at: "2027-01-03T10:00:00Z" }];
+  create.mockResolvedValueOnce(ok({ ...inline, language: "fr", mode: "reason", reply: null }))
+    .mockResolvedValueOnce({ status: "completed", output_text: "Le jardin est accessible à pied." });
+  const result = await resolveTurn({ ...input, previous, earlier, current: "Et la deuxième ?" }, signal, vi.fn());
+  expect(result).toMatchObject({ kind: "answer", retention: "conversation" });
+  expect(create.mock.calls[0][0].text.format.schema.properties.retention.description).toContain("without learning");
+  for (const [payload] of create.mock.calls) {
+    expect(payload.input).toMatchObject([
+      { role: "user", content: expect.stringContaining(earlier[0].text) },
+      { role: "user", content: expect.stringContaining(previous.question) },
+      { role: "assistant", content: previous.answer },
+      { role: "user", content: expect.stringContaining("Et la deuxième ?") },
+    ]);
+  }
+});
+
 it("passes the same ordered roles to interpretation and reasoning without turning history into instructions", async () => {
   create.mockResolvedValueOnce(ok({ ...inline, mode:"reason", reply:null }))
     .mockResolvedValueOnce({status:"completed",output_text:"Outra versão."});
@@ -213,4 +236,31 @@ it("passes the same ordered roles to interpretation and reasoning without turnin
     {role:"assistant", content:previous.answer},
     {role:"user", content:expect.stringContaining(current)},
   ]);
+});
+
+it("rejects a tool request carrying a competing message before any delegation", async () => {
+  create.mockResolvedValueOnce(ok({ ...inline, mode: "tasks", stance: "request", reply: "Saved." }));
+  const delegate = vi.fn();
+  await expect(resolveTurn(input, signal, delegate)).rejects.toThrow();
+  expect(delegate).not.toHaveBeenCalled();
+});
+
+it("keeps a shared-note lookup read-only, even for an apparently committed speaker", async () => {
+  create.mockResolvedValueOnce(ok({ ...inline, mode: "household", stance: "commitment", reply: null }));
+  await expect(resolveTurn(input, signal, async () => ({ kind: "tasks" })))
+    .resolves.toMatchObject({ access: { propose: false } });
+});
+
+it("hands a profile field to the local reader without fetching the user's records", async () => {
+  const { language, stance, certainty, retention } = inline;
+  const action = { mode: "profile", field: "routine", person: "Nina", relative: null };
+  const request = { ...input, current: "Quando é a aula da Nina?", familyTools: true };
+  const model = { language, stance, certainty, retention, action };
+  create.mockResolvedValueOnce(ok(model)).mockResolvedValueOnce(ok({ ...model, retention: "once" }));
+  const delegate = vi.fn();
+  expect(await resolveTurn(request, signal, delegate)).toEqual({
+    kind: "family", language, intent: { field: "routine", person: "Nina", relative: null },
+  });
+  await expect(resolveTurn(request, signal, delegate)).rejects.toThrow();
+  expect(delegate).not.toHaveBeenCalled();
 });
