@@ -448,6 +448,17 @@ it.each(["brief", "verify"])(
     expect(delegate).not.toHaveBeenCalled();
   });
 
+it("treats a proposal status question as read-only even with private retention", async () => {
+  const request = { ...input, current: "Já foi guardado?", pending: true, pendingKind: "task" as const };
+  const status = { language: "pt", mode: "draftStatus", stance: "question", certainty: "clear", retention: "once", reply: null };
+  const tools = vi.fn();
+  for (const turn of [status, { ...status, stance: "commitment" }, status]) create.mockResolvedValueOnce(ok(turn));
+  expect(await resolveTurn(request, signal, tools)).toEqual({ kind: "draftStatus", language: "pt", once: true });
+  await expect(resolveTurn(request, signal, tools)).rejects.toThrow("Inconsistent action");
+  await expect(resolveTurn({ ...request, pendingKind: "both" }, signal, tools)).rejects.toThrow("Inconsistent action");
+  expect(tools).not.toHaveBeenCalled();
+});
+
 it("retains a requested presentation after a delegated read, without granting a tool", async () => {
   create.mockResolvedValueOnce(ok({ action: { mode: "lookup" }, profileForm: "verify",
     language: "en", certainty: "clear", stance: "question", retention: "conversation" }));
@@ -455,4 +466,14 @@ it("retains a requested presentation after a delegated read, without granting a 
   const result = await resolveTurn({ ...input, current: "Still the same school?", familyTools: true }, signal, delegate);
   expect(result).toEqual({ kind: "familyFollowUp", field: "school", profileForm: "verify", language: "en" });
   expect(delegate).toHaveBeenCalledOnce();
+});
+
+it("keeps the proposal ceiling closed for every private turn, including a polite request", async () => {
+  const { canPropose } = await import("../turn");
+  for (const mode of ["tasks", "propose"] as const) {
+    const change = { ...inline, mode, stance: "request" as const, reply: null };
+    expect(canPropose(change)).toBe(true);
+    expect(canPropose({ ...change, retention: "once" })).toBe(false);
+    expect(canPropose({ ...change, stance: "withdrawal" })).toBe(false);
+  }
 });

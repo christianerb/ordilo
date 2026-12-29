@@ -94,6 +94,8 @@ const ride = {
   cancel:"Verwerfen", cancelled:"Ich habe nichts geändert.", saved:"Gespeichert.",
 };
 const task = {
+  pending: "Der Aufgabenvorschlag ist noch offen. Du kannst ihn über die Knöpfe am Vorschlag bestätigen oder verwerfen.",
+  unknown: "Ich kann gerade nicht sicher prüfen, ob der Vorschlag noch offen ist. Ich habe nichts geändert.",
   emptySelection: "In der vorherigen Auswahl gab es keine offenen Aufgaben.",
   partialSelection: "Die vorige Auswahl war unvollständig. Welche Aufgaben soll ich genau prüfen?",
   create: "Anlegen",

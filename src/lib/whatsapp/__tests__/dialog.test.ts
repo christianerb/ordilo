@@ -778,7 +778,12 @@ it("answers a draft status question and re-proposes date edits without deciding"
       title: null, due: null, expires: "2026-12-16T12:10:00Z" } };
     throw Error(name);
   });
-  expect((await text("Muss ich das noch bestätigen?"))?.text).toContain("noch offen");
+  const loop = await import("@/lib/agent/loop");
+  const run = vi.spyOn(loop, "runLoop").mockResolvedValue({ kind: "draftStatus", language: "de" });
+  try {
+    expect((await text("Muss ich das noch bestätigen?"))?.text).toContain("noch offen");
+    expect(run).toHaveBeenCalledOnce();
+  } finally { run.mockRestore(); }
   expect(calls()).not.toContain("wa_revise");
   const response = await text("Mach daraus morgen.");
   expect(response?.buttons?.[0].title).toBe("Anlegen");
@@ -1444,4 +1449,29 @@ it("revises the same day-only preview after its venue lookup and a new explicit 
     expect(revised?.text).toContain(location);
     expect(rpc.mock.calls.at(-1)?.[1]).toMatchObject({operation:"revise",source_key:job.event_key,reply_to:sent});
   } finally { run.mockRestore(); search.mockRestore(); }
+});
+
+it.each([[], ["different"], ["draft", "another"]])("rechecks a changed task proposal after interpreting its status (%s)", async (...changed) => {
+  enableConversationPilot();
+  const loop = await import("@/lib/agent/loop");
+  const run = vi.spyOn(loop, "runLoop").mockResolvedValue({ kind: "draftStatus", language: "de" });
+  const sealed = storeContext(config, job.binding, "draft", auth, {
+    draftTitle: "Karten abholen", visible: [], more: false, filter: { match: null, from: null, through: null },
+  });
+  let checks = 0;
+  rpc.mockImplementation(async name => {
+    if (name === "wa_reserve") return { data: {} };
+    if (name === "wa_memory_read") return { data: { revision: null, sealed: null } };
+    if (name === "wa_agent_context") return { data: { source: "draft", sealed } };
+    if (name === "wa_revision_sources") return { data: ++checks === 1 ? ["draft"] : changed };
+    throw Error(name);
+  });
+  try {
+    const result = await text("¿Quedó guardada la propuesta? Contesta en alemán.");
+    expect(checks).toBe(2);
+    expect(result?.text).toContain("nicht sicher prüfen");
+    expect(result?.buttons).toBeUndefined();
+    expect(calls()).not.toContain("wa_decide");
+    expect(calls()).not.toContain("wa_revise");
+  } finally { run.mockRestore(); }
 });
