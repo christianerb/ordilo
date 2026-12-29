@@ -53,6 +53,7 @@ Die Vorlagen stehen in `public/ratgeber/vorlagen/`. Der Pfad unter `/ratgeber` b
 | Unsichtbare Arbeit | [Arbeitsheft für sieben Tage](../../public/ratgeber/vorlagen/mental-load-arbeitsheft.pdf) | [Wer hat in den Ranzen geschaut?](familienhelfer-social/10-mental-load/) |
 | Gemeinsame Termine | [Kühlschrankplan](../../public/ratgeber/vorlagen/familienwochenplan.pdf) | [Mittwoch am Sportplatz](familienhelfer-social/11-wochenplan/) |
 | Wechselmodell | [Übergabe zwischen Haushalten](../../public/ratgeber/vorlagen/uebergabe-zwei-haushalte.pdf) | [Wo ist das Lesebuch?](familienhelfer-social/12-wechselmodell/) |
+| Erste Schulwoche | [Rücklaufzettel mit Beispiel](../../public/ratgeber/vorlagen/schulstart.pdf) | [Wer übernimmt um 11:30 Uhr?](familienhelfer-social/15-schulstart/) |
 
 Zum erneuten Erzeugen aus dem Projektverzeichnis mit installiertem Playwright Chromium oder gesetztem `PW_CHROMIUM_PATH` dienen diese Befehle.
 
@@ -61,7 +62,7 @@ node scripts/render-family-pdfs.mjs
 node scripts/render-family-social.mjs
 ```
 
-Prüft die Druckansicht jeder Seite, die Anzahl der Seiten und die Linkziele. Prüft die [Vorschau der 15 Motive](familienhelfer-social/uebersicht.png) vor dem Teilen. Jeder Ordner enthält die Bilder in der vorgesehenen Reihenfolge, die Bildbeschreibungen und einen Textentwurf. Die Entwürfe sind für die Zeit nach dem Deployment gedacht.
+Prüft die Druckansicht jeder Seite, die Anzahl der Seiten und die Linkziele. Prüft die [Vorschau der ersten 15 Motive](familienhelfer-social/uebersicht.png) vor dem Teilen. Jeder Ordner enthält die Bilder in der vorgesehenen Reihenfolge, die Bildbeschreibungen und einen Textentwurf. Die Entwürfe sind für die Zeit nach dem Deployment gedacht.
 
 ### Schichtplan für Eltern
 
@@ -72,6 +73,8 @@ Für diese Vorlage erzeugt `python3 scripts/render-shift-workbook.py` aus dem Pr
 Öffnet eine Kopie in einem PDF-Programm mit Formularunterstützung. Tragt am Mittwoch in Woche A „Jo 16:10“ und in Woche B „Sam 16:20“ ein. Hakt nur in Woche A den Mittwoch ab. Prüft nach Speichern und erneutem Öffnen die beiden Zeilen, die Druckvorschau und die vier Links. Verteilt nur die leere Datei.
 
 ### Schulstart und Abholung
+
+Der [Instagram-Entwurf](familienhelfer-social/15-schulstart/) enthält fünf Karten, zwei Storys, Caption, Sprechertext, Linkziel und sieben Bildbeschreibungen. `node scripts/render-school-social.mjs` erzeugt nur die sieben PNGs mit Chromium und der vorhandenen WebP-Vorschau. Nach Textänderungen auch die Bildbeschreibungen prüfen. Vor einer Freigabe den Link zum Check und den PDF-Download ohne Anmeldung testen.
 
 Der [Rücklaufzettel zum Schulstart](../../public/ratgeber/vorlagen/schulstart.pdf) gehört zur `schulanfang-checkliste`. Seite 1 ist für einen Schultag mit neuen Zeiten gedacht. Seite 2 zeigt den ersten Dienstag aus dem Ratgeber. Das Blatt ersetzt keine Abholerlaubnis. Es speichert die Eingaben nur in der lokal gesicherten Kopie und verschickt nichts.
 
