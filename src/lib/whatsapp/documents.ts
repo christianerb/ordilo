@@ -21,7 +21,7 @@ import type { Inbound, Reply } from "./messages";
 import { attachment, displayFilename, downloadMedia, extension, type Attachment } from "./media";
 
 type Client = ReturnType<typeof createClient>;
-type Job = { id: number; lease: string; event_key: string; binding: string; received_at: string; subject?: string; proposal_id?: string | null };
+type Job = { id: number; lease: string; event_key: string; binding: string; received_at: string; attempts?: number; subject?: string; proposal_id?: string | null };
 type Access = { actor: string; family: string; scopes?: string[] };
 type Lease = { job: number; claim: string };
 const reply = (text: string): Reply => ({ private: true, text });
@@ -292,6 +292,11 @@ export async function fileDialog(client: Client, config: Config, job: Job, auth:
       return question(client, auth, lease, job.event_key, doc, msg.text, undefined, async lines => {
         // A retry after the checkpoint shows the stored proposal again.
         if (job.proposal_id && !calendar) return task("");
+        if (calendar) {
+          const { resumeCalendar } = await import("./calendar-actions");
+          const resumed = await resumeCalendar(client, config, job, auth.family);
+          if (resumed) return { ...resumed, fileRef: doc, refs: undefined };
+        }
         if (!readerPages(lines)?.length) return reply("Der Brief ist zu lang, um ihn sicher zu prüfen. Welches Datum soll ich nehmen?");
         const read = await metered(client, auth, lease, job.event_key,
           "Ich konnte den Brief gerade nicht prüfen. Ich habe nichts eingetragen. Bitte versuch es noch einmal.",

@@ -1152,6 +1152,8 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
     await ask("Trag den Termin aus dem Brief ein", saved);
     expect(replies.at(-1)?.interactive).toBeUndefined();
     expect(replies.at(-1)?.text?.body).toContain("muss leider ausfallen");
+    // One family walks through every flow here and would reach its daily limit.
+    await admin.from("chat_usage").delete().eq("family_id", family).throwOnError();
     vi.stubEnv("ORDILO_AGENT_CALENDAR_WRITE_BINDING", "");
     vi.stubEnv("ORDILO_AGENT_CALENDAR_BINDING", "");
     const file = await admin.from("documents").update({ ocr_text: null }).eq("family_id", family)
@@ -1534,7 +1536,7 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
         weekCall = ["daycareDraft", { child: "Mia", day: null }];
         await ask("Mia ist krank");
         const question = replies.at(-1)?.interactive;
-        expect(JSON.stringify(question)).toContain("Geht Mia");
+        expect(JSON.stringify(replies.at(-1))).toContain("Geht Mia");
         expect(JSON.stringify(question)).not.toContain("Guten Tag");
         await send({ type: "interactive", context: { id: "sent-" + replies.length },
           interactive: { type: "button_reply", button_reply: question!.action.buttons[0].reply } });

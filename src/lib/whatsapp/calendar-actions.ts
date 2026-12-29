@@ -194,6 +194,14 @@ export async function reviseCalendar(
   return previewCalendar(client, config, job, family, next.data, ref);
 }
 
+export async function resumeCalendar(client: ReturnType<typeof createClient>, config: Config, job: Job, family: string): Promise<Reply | undefined> {
+  if ((job.attempts ?? 1) < 2) return;
+  const saved = await calendarRpc(client, job, "resume", {});
+  if (saved === "expired") return calendarReply(stale);
+  if (saved) return previewCalendar(client, config, job, family,
+    draft.parse(open(config, "calendar:" + job.event_key, saved)), "resume");
+}
+
 export async function calendarAction(client: ReturnType<typeof createClient>, config: Config, job: Job, msg: Inbound, family: string): Promise<Reply | undefined> {
   if (msg.command === "button" && msg.button?.startsWith("cal:")) {
     const [,op,key,sig] = msg.button.split(":");
@@ -209,14 +217,8 @@ export async function calendarAction(client: ReturnType<typeof createClient>, co
   if (msg.command !== "text" || msg.part || msg.afterFile) return;
   // Recover the exact replacement before either the local parser or the
   // general dialog can apply the request a second time.
-  if ((job.attempts ?? 1) > 1) {
-    const saved = await calendarRpc(client, job, "resume", {});
-    if (saved === "expired") return calendarReply(stale);
-    if (saved) {
-      const command = draft.parse(open(config, "calendar:" + job.event_key, saved));
-      return previewCalendar(client, config, job, family, command, "resume");
-    }
-  }
+  const resumed = await resumeCalendar(client, config, job, family);
+  if (resumed) return resumed;
   if (!calendarPrefix.test(msg.text)) {
     const followUp = calendarCorrection(msg.text, job.received_at);
     if (!followUp) return;

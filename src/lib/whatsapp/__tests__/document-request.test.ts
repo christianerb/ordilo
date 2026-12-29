@@ -19,7 +19,7 @@ const document = randomUUID();
 const job = { id: 1, lease: randomUUID(), binding: randomUUID(), subject: "c".repeat(64), event_key: "a".repeat(64), received_at: "2026-12-16T12:00:00Z" };
 const auth = { actor: randomUUID(), family: randomUUID(), scopes: ["tasks.read", "tasks.propose", "calendar.propose"] };
 const invitation = "Der Elternabend findet am 12.01.2027 um 19:30 Uhr statt.";
-let letter: string, stored: { document: string; source: string } | null, reserved: boolean;
+let letter: string, stored: { document: string; source: string } | null, reserved: boolean, saved: string | null;
 
 const rpc = vi.fn(async (name: string, args: Record<string, unknown>) => {
   if (name === "wa_file_context") return { data: stored };
@@ -27,7 +27,8 @@ const rpc = vi.fn(async (name: string, args: Record<string, unknown>) => {
   // The real functions refuse a job without its reservation.
   if (name === "wa_prepare") return { data: reserved ? { action: "tasks.create", expires: "2026-12-16T12:15:00Z",
     title: null, due: null, values: { title: "Formular abgeben" }, ...(args.command as object) } : null };
-  if (args.operation === "prepare") return { data: "prepared" };
+  if (args.operation === "prepare") { saved = args.cipher as string; return { data: "prepared" }; }
+  if (args.operation === "resume") return { data: saved };
   return { data: true };
 });
 const table = (rows: unknown) => {
@@ -49,7 +50,7 @@ beforeEach(() => {
   mocks.create.mockReset();
   mocks.consent.mockResolvedValue(true);
   mocks.reserve.mockResolvedValue({ allowed: true });
-  letter = invitation; stored = { document, source: "b".repeat(64) }; reserved = false;
+  letter = invitation; stored = { document, source: "b".repeat(64) }; reserved = false; saved = null;
 });
 
 it.each(["Termin aus dem Brief: Elternabend", "Kannst du den Termin aus dem Brief eintragen?", "Mach daraus einen Termin"])(
@@ -84,6 +85,20 @@ it("shows a stored task proposal again after a retry without reading the letter 
   expect(rpc).toHaveBeenCalledWith("wa_prepare", expect.objectContaining({ command: {} }));
   expect(mocks.create).not.toHaveBeenCalled();
   expect(result?.buttons).toHaveLength(2);
+});
+
+it("shows a stored appointment again after a retry without reading the letter twice", async () => {
+  answers(evening);
+  const first = await ask("Termin aus dem Brief: Elternabend");
+  const again = () => fileDialog(client, config, { ...job, attempts: 2 }, auth,
+    { command: "text", to: "49123", text: "Termin aus dem Brief: Elternabend", context: "receipt" });
+  const result = await again();
+  expect(result?.text).toMatch(/12\.01\.2027 von 19:30/u);
+  expect(result?.buttons).toEqual(first?.buttons);
+  expect(mocks.create).toHaveBeenCalledTimes(1);
+  expect(rpc.mock.calls.filter(([name]) => name === "wa_reserve")).toHaveLength(1);
+  saved = "expired";
+  expect((await again())?.buttons).toBeUndefined();
 });
 
 it("quotes a cancellation in free wording instead of proposing the appointment", async () => {
