@@ -55,6 +55,11 @@ export const suites: Record<string, Suite> = {
     env: { ORDILO_OBSERVATION_MODEL: "1" },
     files: agent("observe-turn observation"),
   },
+  questions: {
+    tests: tests("questions-model"),
+    env: { ORDILO_QUESTION_MODEL: "1" },
+    files: agent("file-question profile-question latest-upload loop"),
+  },
   documents: {
     tests: tests("document-reading-model"),
     env: { ORDILO_DOCUMENT_MODEL: "1" },
@@ -83,8 +88,7 @@ export const suites: Record<string, Suite> = {
   },
 };
 
-// Speech, live audio, the public web and prompts inside the dialog have no
-// repeatable automatic check.
+// Speech, live audio and the public web have no repeatable automatic check.
 // The gate names them loudly instead of pretending they were covered.
 export const manual = [
   "src/app/api/realtime/live/session/route.ts",
@@ -92,7 +96,6 @@ export const manual = [
   "src/app/api/realtime/transcribe/route.ts",
   "src/lib/realtime/live-session-control.ts",
   "src/lib/realtime/use-realtime-transcription.ts",
-  "src/lib/whatsapp/dialog.ts",
   "src/lib/whatsapp/spoken.ts",
   "src/lib/whatsapp/voice.ts",
   "src/lib/agent/research.ts",
