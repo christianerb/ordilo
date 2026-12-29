@@ -539,9 +539,9 @@ Wenn die letzte Ferienauskunft in den Kalender soll, nutze direkt holidayProposa
   }
   if (decision.kind === "reminderStatus") {
     if (!allowReminderStatus) throw Error("Unexpected reminder lookup");
-    return { reminderStatus: true as const };
+    return { reminderStatus: true as const, cardLanguage: decision.language };
   }
-  if (decision.kind === "reminder") return { reminderOffer: decision.reminder };
+  if (decision.kind === "reminder") return { reminderOffer: decision.reminder, cardLanguage: decision.language };
   if (searchFallback && !sources.size) return { private: true, personalLookup: true, text: searchFallback };
   const clean = decision.text
     .replace(/(?:^|\n)\s*(?:\*{0,2}Quellen?(?:angaben)?\*{0,2}[ \t]*(?::|\n|$)|Im Browser gelesen (?:\(API |·))[\s\S]*$/i, "")

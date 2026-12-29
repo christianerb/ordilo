@@ -403,7 +403,8 @@ export async function resolveTurn(
   if (decision.kind === "family" || decision.kind === "familyFollowUp" ||
       decision.kind === "familyReference" || decision.kind === "familyPath")
     return { ...decision, language: turn.language, ...once };
-  if (decision.kind === "proactiveSetting" || decision.kind === "calendarProposal" || decision.kind === "ridePlan" || decision.kind === "partnerRequest" ||
+  if (decision.kind === "reminder" || decision.kind === "reminderStatus" ||
+      decision.kind === "proactiveSetting" || decision.kind === "calendarProposal" || decision.kind === "ridePlan" || decision.kind === "partnerRequest" ||
     decision.kind === "groceries" || decision.kind === "mealPlan") return { ...decision, language: turn.language, ...once };
   if (decision.kind === "privateTimeline") return {...decision, query:{...decision.query,language:turn.language}, ...once};
   return { ...decision, ...once };
