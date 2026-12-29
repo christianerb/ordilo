@@ -77,6 +77,11 @@ const yearSpan = /(?<!\d|\d\.)((?:19|20)\d{2})\s?[/\p{Pd}]\s?((?:19|20)\d{2})(?!
 // A list that starts right after another digit group is a number, not a list.
 const yearList = new RegExp(`(?<!\\d|\\d\\.|\\p{Nd}${JOIN})((?:19|20)\\d{2})(?:\\s?,\\s?(?:19|20)\\d{2}(?!\\d)){1,4}(?!\\d|\\.\\d)`, "gu");
 const amountList = new RegExp(`(?<!\\p{Nd})(?:${AMOUNT}\\s?,\\s?)+${AMOUNT}(?=\\s?(?:€|Euro\\b))`, "gu");
+// "12.03-14.03" without a year, unless more digits of a longer number follow.
+const dayRange = new RegExp(
+  String.raw`(?<!\p{Nd}${JOIN})(\d{1,2})\.(\d{1,2})\.?\s?\p{Pd}\s?(\d{1,2})\.(\d{1,2})\.?(?!${JOIN}\p{Nd}(?:${JOIN}\p{Nd}){2}|\d)`,
+  "gu",
+);
 const clock = new RegExp(
   String.raw`(?<!\d|\d[.:])${HOUR}(?::[0-5]\d(?::[0-5]\d)?(?!\d|[.:]\d)|\.[0-5]\d(?=(?:\s?\p{Pd}\s?${HOUR}(?:\.[0-5]\d)?)?\s?Uhr\b))`,
   "giu",
@@ -119,7 +124,10 @@ function withoutDates(text: string) {
     .replace(yearList, KNOWN)
     .replace(clock, KNOWN)
     .replace(amountList, KNOWN)
-    .replace(amount, KNOWN);
+    .replace(amount, KNOWN)
+    .replace(dayRange, (match: string, day: string, month: string, toDay: string, toMonth: string) =>
+      isDay("2000", month, day) && isDay("2000", toMonth, toDay) ? KNOWN : match,
+    );
 }
 
 function safe(text: string) {
