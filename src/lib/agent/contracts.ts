@@ -9,11 +9,21 @@ export const scheduleSnapshot = z.strictObject({
   morning_enabled:z.boolean(),morning_time:clockTime,weekly_enabled:z.boolean(),
   weekly_day:weekday,weekly_time:clockTime,nudges_enabled:z.boolean(),timezone:z.string().min(1).max(64),
 });
+// A speaker can choose delivery preferences only. No free text, identities or grants.
+export const responseStyle = z.strictObject({
+  tone: z.enum(["direct", "warm", "default"]).nullable().describe(
+    "Only for an explicit lasting change in interpersonal tone. Brevity and emoji use are independent. If the request is about length or emoji alone, tone must be null."
+  ),
+  length: z.enum(["short", "default"]).nullable(),
+  emoji: z.enum(["allow", "avoid", "default"]).nullable(),
+});
+export type ResponseStyle = z.infer<typeof responseStyle>;
 export const pendingPreference = z.strictObject({
   language:languageTag.optional(),
   expires:z.iso.datetime(),
   action:z.discriminatedUnion("kind",[
     episodeChange,
+    z.strictObject({ kind: z.literal("style"), changes: responseStyle, expected: z.uuid().nullable() }),
     z.strictObject({kind:z.literal("morning"),enabled:z.boolean(),time:clockTime,expected:scheduleSnapshot.nullable()}),
     z.strictObject({kind:z.literal("weekly"),enabled:z.boolean(),time:clockTime,day:weekday,expected:scheduleSnapshot.nullable()}),
     z.strictObject({kind:z.literal("nudges"),enabled:z.boolean(),expected:scheduleSnapshot.nullable()}),

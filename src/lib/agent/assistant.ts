@@ -53,6 +53,7 @@ type Input = {
   actor: string; received: string; text: string; profile: Profile;
   canRepeatField?: boolean;
   allowTimeline?:boolean;
+  allowStyle?: boolean;
   allowRecall?:boolean;
   previousPlan?:boolean;
   isolated?: boolean;
@@ -337,6 +338,7 @@ export async function converse(input: Input) {
       previousState: dialogue?.at(-1)?.state,
       language,
       familyTools: !!input.allowFamily,
+      canSetStyle: !!input.allowStyle,
       profileTopic: hasSubject ? input.profileTopic : undefined,
       sharedNotes: !!reads.familyContext,
       canCompare: aggregate && !!(reads.busyDays || reads.shoppingOverview || reads.requestCounts),
@@ -430,6 +432,10 @@ Wenn die letzte Ferienauskunft in den Kalender soll, nutze direkt holidayProposa
     if(!input.firstStepOffered || input.isolated || input.researchOnly || input.pendingTasks)
       throw Error("Unexpected first step");
     return { firstStep:true as const };
+  }
+  if (decision.kind === "responseStyle") {
+    if (!input.allowStyle || input.isolated || input.researchOnly) throw Error("Unexpected style preview");
+    return { stylePreview: decision.changes, cardLanguage: decision.language };
   }
   if (decision.kind==="privateTimeline") {
     if(!input.allowTimeline || input.isolated || input.researchOnly) throw Error("Unexpected timeline");

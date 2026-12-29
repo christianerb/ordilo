@@ -2,7 +2,7 @@ import { cardCopy, fillCopy } from "@/lib/agent/card-copy";
 import "server-only";
 
 import type { z } from "zod";
-import { scheduleSnapshot, pendingPreference } from "@/lib/agent/contracts";
+import { scheduleSnapshot, pendingPreference, responseStyle, type ResponseStyle } from "@/lib/agent/contracts";
 import type { ProactiveCommand } from "./proactive";
 import { conversationalPilot, proactiveFeatureEnabled } from "@/lib/agent/capabilities";
 
@@ -75,6 +75,24 @@ function preview(
       preference: pendingPreference.parse({ action, expires, language }),
     },
   };
+}
+
+export async function proposeStyle(client: Client, config: Config, job: Job, auth: Auth,
+  msg: Inbound, changes: ResponseStyle, language: string): Promise<Reply> {
+  if (!allowed(job, auth, msg) || !auth.scopes.includes("tasks.propose") || !msg.messageId ||
+      msg.command !== "text" || msg.context || msg.fragmentCount) return stale;
+  const { tone, length, emoji } = responseStyle.parse(changes);
+  if (!tone && !length && !emoji) return stale;
+  const { data, error } = await client.rpc("wa_memory_read", { job: job.id, claim: job.lease });
+  if (error || !data) return stale;
+  const { labels: l } = await cardCopy("style", language, auth.actor);
+  const items = [
+    tone && (tone === "default" ? l.usual : l[tone]),
+    length && (length === "default" ? l.normal : l.short),
+    emoji && (emoji === "default" ? l.automatic : l[emoji]),
+  ].filter(Boolean);
+  return preview(config, job, { kind: "style", changes, expected: data.revision ?? null },
+    [l.preview, ...items].join("\n"), l.save, l.cancel, language);
 }
 
 export async function timeline(
@@ -182,14 +200,14 @@ export async function decidePreference(
     const ui =
       action.kind === "episode"
         ? await cardCopy("timeline", action.language)
-        : await cardCopy("schedule", pending.language);
+        : await cardCopy(action.kind === "style" ? "style" : "schedule", pending.language);
     return message(ui.labels.cancelled);
   }
   if (!equals(msg.button, token(config, quoted.data.source, true))) return stale;
   const { action } = pending;
   const { data, error } = await client.rpc("wa_memory_read", lease);
   if (error || !data) return stale;
-  if (action.kind !== "episode") {
+  if (action.kind !== "episode" && action.kind !== "style") {
     if (!proactiveFeatureEnabled(job.binding)) return stale;
     const { handleProactiveCommand } = await import("./proactive");
     const ui = await cardCopy("schedule", pending.language);
@@ -205,22 +223,36 @@ export async function decidePreference(
       ui.locale === "de" ? undefined : ui.labels,
     );
   }
-  if (action.next && action.next.source !== quoted.data.source) return stale;
+  if (action.expected !== (data.revision ?? null)) return stale;
   const key = memoryKey(job.binding, auth);
   const personal = decodePersonalBlob(config, key, data.sealed);
-  const episodes = applyEpisode(action, personal?.episodes ?? [], data.revision ?? null, new Date());
-  if (!episodes) return stale;
-  const { labels: l } = await cardCopy("timeline", action.language);
+  // Preserve unsplit records and never supply a shared family revision.
+  let savedText: string;
+  let full: string;
+  const next = { ...(personal ?? { version: 1 as const }) };
+  if (action.kind === "style") {
+    const { tone, length, emoji } = action.changes;
+    if (!tone && !length && !emoji) return stale;
+    if (tone) next.tone = tone === "default" ? undefined : tone;
+    if (length) next.short = length === "short" ? true : undefined;
+    if (emoji) next.emojis = emoji === "default" ? undefined : emoji === "allow";
+    const { labels } = await cardCopy("style", pending.language);
+    savedText = labels.saved;
+    full = labels.full;
+  } else {
+    if (action.next && action.next.source !== quoted.data.source) return stale;
+    const episodes = applyEpisode(action, personal?.episodes ?? [], data.revision ?? null, new Date());
+    if (!episodes) return stale;
+    next.episodes = episodes;
+    const { labels } = await cardCopy("timeline", action.language);
+    savedText = action.next ? labels.saved : labels.removed;
+    full = labels.full;
+  }
   if (Date.parse(pending.expires) <= Date.now()) return stale;
-  // Preserve legacy unsplit records exactly. No family field or family
-  // revision is provided to this compare-and-swap.
-  const sealed_value = seal(config, key, {
-    ...(personal ?? { version: 1 }),
-    episodes,
-  });
-  if (sealed_value.length > 8192) return message(l.full);
+  const sealed_value = seal(config, key, next);
+  if (sealed_value.length > 8192) return message(full);
   const content = seal(config, "outbox:" + job.event_key, {
-    ...message(action.next ? l.saved : l.removed),
+    ...message(savedText),
     to: msg.to,
   });
   const saved = await client.rpc("wa_memory_save", {
