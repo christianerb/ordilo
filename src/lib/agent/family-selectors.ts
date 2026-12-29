@@ -8,7 +8,7 @@ import type { Focus } from "./family-focus";
 export const selectors = z.strictObject({
   weekday: z.number().int().min(1).max(7).nullable().describe("ISO weekday of a recurring activity. Monday is 1."),
   activity: z.enum(Object.keys(activityLabels) as [keyof typeof activityLabels, ...(keyof typeof activityLabels)[]])
-    .nullable().describe("Translate the activity to its category. For unlisted activities use household instead."),
+    .nullable().describe("Translate the activity to its category. Do not map an unlisted activity to a different one. Consult family notes instead."),
   institution: z.enum(["school", "daycare"]).nullable(),
 }).nullable().describe("Only constraints explicit in this message. Null when there are none.");
 export type Selectors = z.infer<typeof selectors>;

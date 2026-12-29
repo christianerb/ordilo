@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { day, received } from "@/lib/ai/evals/agent-dialog";
+import { day, received, fixtureTask } from "@/lib/ai/evals/agent-dialog";
 import { converse } from "../assistant";
 import { runLoop } from "../loop";
 
@@ -48,6 +48,42 @@ it.each([["Trag die bitte ein", 2027], ["Trag die bitte für 2028 ein", 2028]] a
     const result = await converse({ actor: "actor", profile, reads, received, text, previous, canCheckBreaks:true });
     expect(result?.schoolBreak).toEqual({ purpose:"preview",name:"Herbstferien",region:"hamburg",year });
   });
+
+it("offers the interpreter the actual lookup domains without prefetching records", async () => {
+  const searchDocuments = vi.fn();
+  const familyContext = vi.fn();
+  const calendar = vi.fn();
+  for (const enabled of [true, false]) {
+    vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+      expect(input.conversation?.lookupSources).toEqual(enabled
+        ? ["documents", "shopping", "pantry", "calendar"] : []);
+      expect(input.conversation?.sharedNotes).toBe(true);
+      return { kind: "answer", text: "OK" };
+    });
+    await converse({ actor: "actor", profile, reads, received, text: "What do you have on file?", familyContext,
+      ...(enabled && { searchDocuments, calendar, allowHousehold: true }) });
+  }
+  for (const fetch of [searchDocuments, familyContext, calendar]) expect(fetch).not.toHaveBeenCalled();
+});
+
+it("allows prioritization from the oldest open deadline without changing bounded calendar queries", async () => {
+  const list = vi.fn(async () => ({
+    tasks: [fixtureTask(78, "Private title", "2024-01-02"), fixtureTask(79, "Undated", null)], nextOffset: null,
+  }));
+  vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+    const range = { from: null, through: "2026-03-05" };
+    const deadlines = await input.reads.deadlines.read(range, signal);
+    expect(deadlines).toEqual({ dates: ["2024-01-02"], incomplete: false });
+    expect(list).toHaveBeenCalledWith(expect.objectContaining({ through: range.through, status: "open" }));
+    expect(input.reads.busyDays.input.safeParse(range).success).toBe(false);
+    expect(await input.reads.deadlines.read({ ...range, from: "2026-03-06" }, signal)).toEqual({ unavailable: true });
+    expect(list).toHaveBeenCalledOnce();
+    return { kind: "answer", text: "Private result" };
+  });
+  const result = await converse({ actor: "actor", profile, reads: { ...reads, list }, received,
+    calendar: async () => [], text: "Where should I start?" });
+  expect(result?.refs?.exchange.answer).toBe("");
+});
 
 it("chains public dates and private deadline counts without sending task titles, IDs or actor to the model", async () => {
   vi.mocked(runLoop).mockResolvedValueOnce({

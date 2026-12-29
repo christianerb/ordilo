@@ -431,9 +431,28 @@ it("rejects a tool request carrying a competing message before any delegation", 
 });
 
 it("keeps a shared-note lookup read-only, even for an apparently committed speaker", async () => {
-  create.mockResolvedValueOnce(ok({ ...inline, mode: "household", stance: "commitment", reply: null }));
-  await expect(resolveTurn(input, signal, async () => ({ kind: "tasks" })))
+  create.mockResolvedValueOnce(ok({ ...inline, mode: "familyNotes", stance: "commitment", reply: null }));
+  await expect(resolveTurn({ ...input, sharedNotes: true }, signal, async () => ({ kind: "tasks" })))
     .resolves.toMatchObject({ access: { propose: false } });
+});
+
+it("reports unavailable notes locally for a one-off turn without a retry or handoff", async () => {
+  const delegate = vi.fn();
+  create.mockResolvedValueOnce(ok({ ...inline, mode: "familyNotes", reply: null, retention: "once" }));
+  const result = await conversationalTurn({ ...input, sharedNotes: false }, signal, delegate);
+  expect(result).toMatchObject({ kind: "answer", retention: "once", text: expect.stringContaining("notas") });
+  expect(delegate).not.toHaveBeenCalled();
+  expect(create).toHaveBeenCalledOnce();
+});
+
+it("clarifies without opening the general catalogue if the model selects unavailable notes", async () => {
+  const delegate = vi.fn();
+  create.mockResolvedValueOnce(ok({ ...inline, mode: "familyNotes", reply: null }))
+    .mockResolvedValueOnce(ok({ intent: "clarify", reply: "Qual informação procuras?" }));
+  const result = await conversationalTurn({ ...input, sharedNotes: false }, signal, delegate);
+  expect(result).toMatchObject({ kind: "answer", text: "Qual informação procuras?" });
+  expect(delegate).not.toHaveBeenCalled();
+  expect(create.mock.calls[1][0]).not.toHaveProperty("tools");
 });
 
 it("hands a profile field to the local reader without fetching the user's records", async () => {

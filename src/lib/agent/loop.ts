@@ -379,7 +379,8 @@ export function runLoop(actor: string, input: LoopInput): Promise<TurnDecision> 
         return planOverview(actor, request, turn.language, turn.overview, input.reads, signal);
       }
       const writable = canPropose(turn);
-      if (turn.mode === "household" && input.reads.familyContext) {
+      if (turn.mode === "familyNotes") {
+        if (!input.reads.familyContext) throw Error("Unavailable notes");
         // This is a closed read. The only tools are the scoped snapshot
         // and finish. Keep unrelated planner and web instructions out.
         return generate({

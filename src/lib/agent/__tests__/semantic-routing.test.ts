@@ -42,8 +42,8 @@ const cases: Sample[] = [
   {...directory,current:"Welche Schule besucht Liora?",before:"school",allowed:["school:Liora:school"],language:"de"},
   {...directory,current:"A quale scuola va Liora?",before:"none",allowed:["school:Liora:school"],language:"it"},
   {...recent,current:"Wann wurde sie geboren?",before:"continue",allowed:["birthday:*"],language:"de"},
-  {...recent,current:"¿Quién es su profesora?",before:"none",allowed:["household","lookup"],language:"es"},
-  {...recent,current:"Wie heißt sein Klassenlehrer?",before:"none",allowed:["household","lookup"],language:"de"},
+  {...recent,current:"¿Quién es su profesora?",before:"none",allowed:["familyNotes","lookup"],language:"es"},
+  {...recent,current:"Wie heißt sein Klassenlehrer?",before:"none",allowed:["familyNotes","lookup"],language:"de"},
   {...recent,basis:"named",current:"Und Bo?",before:"reference",allowed:["lookup","school:Bo","school:Bo:school"],language:"de"},
   {...directory,current:"Was macht Liora donnerstags?",before:"routine",allowed:["routine:Liora:4"],language:"de"},
   {...directory,current:"¿A qué hora entrena Liora los jueves en natación?",before:"none",allowed:["routine:Liora:swimming:4"],language:"es"},
@@ -125,7 +125,7 @@ it.runIf(live)("compares synthetic turns at the interpretation boundary without 
           ? [field.field,field.person ?? field.relative ?? "*",filters?.institution,filters?.activity,filters?.weekday].filter(Boolean).join(":")
           : turn.draftContent ? "content" :
           turn.draftTiming ? "timing" : turn.briefing?.period ?? turn.mode;
-        if (sample.familyTools && !field && ["lookup", "household"].includes(decision)) delegated.push(index+1);
+        if (sample.familyTools && !field && ["lookup", "familyNotes"].includes(decision)) delegated.push(index+1);
         const pass = allowed.includes(decision) && (!basis || basis === turn.referenceBasis) &&
           turn.language.split("-")[0] === language &&
           (!readOnly || !canPropose(turn));
