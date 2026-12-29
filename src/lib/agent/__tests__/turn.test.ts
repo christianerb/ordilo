@@ -592,3 +592,19 @@ it.each([
   expect(await resolveTurn({ ...input,current },signal,delegate)).toMatchObject({kind:"answer",retention:expected});
   expect(delegate).not.toHaveBeenCalled();
 });
+
+it.each(["Una precisión sobre la fiesta", "Au sujet de cette fête"])(
+  "retains only an explicit, clear link to the current calendar preview for %s", async current => {
+    const pending = { ...input, current, pending:true, pendingKind:"calendar" as const };
+    for (const [related,certainty,retention,expected] of [
+      [true,"clear","conversation",true],
+      [false,"clear","conversation",false],
+      [true,"ambiguous","conversation",false],
+      [true,"clear","once",false],
+    ] as const) {
+      create.mockResolvedValueOnce(ok({ ...inline, certainty, retention, calendarThread:related }));
+      const turn = await interpret(pending,signal);
+      expect(!!turn.calendarThread).toBe(expected);
+      expect(turn.mode).toBe("listen");
+    }
+  });

@@ -1,0 +1,64 @@
+# Wie Ordilo ein Gespräch in eine sichere Handlung übersetzt
+
+Das Modell beschreibt die aktuelle Absicht im Gesprächsverlauf. Der Server legt vor dem Aufruf die verfügbaren Fähigkeiten fest. Nach der Entscheidung prüft er Eingaben, Bezug, Berechtigung und Datenstand erneut. Eine Zusage im Chat ist keine Signatur für eine offene Karte.
+
+## Inventar der Bereinigung
+
+Ausgangsstand ist `fa4cc0d`. Die Tabelle benennt auch zurückgebaute Ausweichwege, die schon damals im Normalbetrieb inaktiv waren.
+
+| Bereich | Entfernter Gesprächsweg | Allgemeines Verhalten | Was der Server prüft |
+| --- | --- | --- | --- |
+| Aufgaben und Erinnerungen | `quick.ts` und sprachabhängiger Rückfall über `ORDILO_SEMANTIC_TURNS` | Ziel, Haltung und Sicherheit getrennt bestimmen. Berichte, Widerrufe und Fragen dürfen keine Aktion auslösen. | Freigaben, Zeitpunkt, Umfang, Vorschau und Wiederholungsschutz |
+| Reaktionen und Angebote | feste Antworten auf Dank, Überforderung und Zustimmung, Auswahl einzelner Wörter für den ersten Schritt | Auf den aktuellen Gedanken eingehen. Bei einer kurzen Antwort klären, welches Angebot noch gilt. | Ein angebotenes Tagesziel erneut aus der aktuellen Liste lesen |
+| Nachfragen und Korrekturen | feste Mengenfragen und deutsche Muster für Terminänderungen im Gespräch | Inhalt lesen, Zeitpunkt korrigieren und Auftrag wechseln sind getrennte Entscheidungen. Betroffenes Feld und Bezug angeben. | Ursprünglichen Vorschlag erneut laden, Gültigkeit und Zuordnung prüfen, nur erlaubte Felder ändern |
+| Begründungen und Übersicht | Sonderrechnung zu einer Reise, deutschsprachige Auswahl des Tages- oder Wochenberichts | Bei widersprüchlichen Zeitangaben die Machbarkeit prüfen. Zeitraum und Planungswunsch getrennt erfassen. | Kalendergrenzen in Berlin, zulässige Zeiträume und freigegebene Quellen |
+| Familienwissen | `family-local.ts`, Wortlisten zu Namen, Schule, Geburtstag und Wiederholungen | Person, Feld, Einschränkungen und Art der Antwort getrennt bestimmen. Eine neue Person ersetzt den bisherigen Bezug. | Name und Verwandtschaft auflösen, Mehrdeutigkeit abfangen, Stand und Sichtbarkeit der Daten prüfen |
+| Ablage und Erinnerung | direkte Ortsauskunft über `household-location.ts` | Einen Standort nennen, nach ihm fragen und etwas einkaufen sind verschiedene Absichten. | Freigaben, geprüfte Quelle, Aktualität und separate Prüfung der Speicherung |
+| Einkauf und Wochenplan | `candidate`, freie Zusagen als direkter Klick, deutsche Frageanfänge im Eingangsweg | Freie Nachrichten auch nach einer Karte über das Modell einordnen. Die Karte liefert nur den belegten Bezug. | Tag, Listenstand, Empfänger, Gültigkeit und Signatur der Auswahl |
+
+## Was lokal bleibt
+
+- Kontosteuerung, Einwilligung, Widerruf, Datenschutz, Freigaben und Fehlerbehandlung bleiben auch bei einem Modellausfall verfügbar.
+- Explizite Befehle und Karten haben ein eigenes Protokoll. Dazu gehören die Verknüpfung, Menüeinträge, beschriftete Eingaben wie `Familieneinkauf: …`, die Gastlinkverwaltung und signierte Knöpfe. Ein Teil der Befehle und der technischen Meldungen ist deutsch. Diese direkten Bedienwege haben eigene Regeln für Speicherung und Bestätigung.
+- Die Fachmodule im Wochenplaner verarbeiten Menüeingaben und Karten. Ihre Parser sind kein zweiter Eingang für beliebige freie Nachrichten. Eine Zahl allein bestätigt keine vorgeschlagene Änderung.
+- Kalender und Aufgaben haben zusätzliche Prüfungen für Datumsangaben, Zeitbelege und die Trennung von Termin und Aufgabe. Die Auswertung einzelner Belege und lokale Befehlsformate sind noch sprachabhängig. Ein Suchergebnis darf keine Uhrzeit oder zweite Aufgabe erfinden.
+- Für eine frühere Zeitangabe nennt der Kalenderplaner die Position der Nutzernachricht im noch gültigen Verlauf. Bei einer Ortssuche müssen die Zeiten dort oder in der aktuellen Nachricht belegt sein. Eine fehlende Zeitspanne lässt sich nur ergänzen, wenn die genannte Zeit der Person und die wiederholte Zeit der Antwort übereinstimmen. Ein Bezug zum offenen Entwurf erlaubt keine Ausführung.
+- Bei mehreren zusammenhängenden Nachrichten bestimmt das Modell, ob eine Ergänzung nur Hintergrund ist. Der Server verwendet dafür die tatsächlichen Nachrichtengrenzen. Ein Zeilenumbruch in einer Nachricht reicht nicht.
+- Die Freigabe zur Speicherung eines Familienhinweises bleibt enger als die Fähigkeit, eine Aussage zu verstehen. Fehlende Freigaben dürfen auch durch eine Umformulierung nicht umgangen werden.
+
+## Neue Fehler beheben
+
+1. Einen synthetischen Dialog mit gleichem Bezug, aber veränderter Wortwahl und Sprache ergänzen. Einen Gegenfall mit gleicher Wortwahl und anderer Absicht hinzufügen.
+2. Die erste falsche Entscheidung bestimmen. Mögliche Ursachen sind fehlender Kontext, eine unklare Auswahl von Werkzeugen, eine falsche Modellentscheidung, eine fehlende Quelle oder eine fehlerhafte Ausführung.
+3. Das allgemeine Verhalten an dieser Stelle korrigieren. Keine Nutzerzitate in Laufzeitverzweigungen übernehmen. Bei unklarer Zuordnung darf eine Rückfrage keine privaten Daten enthalten.
+4. Rechte, veraltete Karten, doppelte Klicks und widersprüchliche Entscheidungen auch mit absichtlich falschen Modellantworten testen.
+
+## Prüfen und vergleichen
+
+`semantic-boundaries.test.ts` gehört zur regulären Testsuite. Der Test inspiziert den TypeScript-Syntaxbaum ausgewählter Entscheidungsstellen. Er meldet neue Textvergleiche, Muster, Listenabfragen und ungenutzte Ausnahmen. Er sucht außerdem nach entfernten Einstiegspunkten. Er erkennt keine beliebig ausgelagerten Klassifikatoren und bewertet keine Antwortqualität. Neue Entscheidungsstellen in die Prüfliste eintragen.
+
+```sh
+npx vitest run src/lib/agent/__tests__/{semantic-boundaries,semantic-routing,handoff-boundary}.test.ts
+```
+
+Der folgende freiwillige Lauf verwendet den konfigurierten Modellschlüssel und kostet bis zu 72 Modellanfragen. Er übermittelt ausschließlich die 36 erfundenen Testeingaben und den zugehörigen synthetischen Kontext. Werkzeugzugriff und WhatsApp-Versand sind im Test gesperrt.
+
+```sh
+ORDILO_ROUTING_CHECK=1 npx vitest run src/lib/agent/__tests__/semantic-routing.test.ts
+```
+
+Die Spalte `before` hält fest, welcher alte Erkenner bei derselben Eingabe gegriffen hätte. 18 von 36 Eingaben passen zu einem historischen Muster. Die übrigen wären weitergegeben worden. Das ist keine frühere Erfolgsquote. Heute prüft der Lauf die erste Entscheidung, die Sprache, bei Familienfragen die Art des Personenbezugs und bei reinen Leseanfragen die Aktionsgrenze. Er weist Weitergaben an weitere Leser, abweichende Entscheidungen und technische Ausfälle getrennt aus. Eine Weitergabe kann zugleich vom erwarteten direkten Lesepfad abweichen. Die abschließende Antwortqualität braucht eine eigene [Gesprächsprüfung](dialogue-review.md). Die tatsächliche Ausführung prüfen die [signierten WhatsApp-Tests](whatsapp-qa.md).
+
+### Ergebnisse der beiden Vergleichsläufe
+
+Die Reihenfolge und die Erwartungen stehen im [Dialogsatz](../../src/lib/agent/__tests__/semantic-routing.test.ts). Beide Läufe verwendeten dieselben 36 Eingaben und prüften zusätzlich die Art des Personenbezugs. Je Lauf gab es 36 Modellanfragen ohne technische Ausfälle.
+
+| Fälle | Thema | Historischer Mustertreffer | Erwartete Erstentscheidung im ersten Lauf | Im zweiten Lauf |
+| --- | --- | --- | --- | --- |
+| 1–6 | Aufgaben und Erinnerung | 3/6 | 6/6 | 6/6 |
+| 7–14 | Reaktion, Angebot und Ablehnung | 4/8 | 8/8 | 8/8 |
+| 15–18 | Zeit und Inhalt eines Entwurfs | 2/4 | 4/4 | 4/4 |
+| 19–24 | Zeitvergleich, Tages- und Wochenplan | 3/6 | 6/6 | 6/6 |
+| 25–36 | Personen, Schule, Geburtstag und Routinen | 6/12 | 11/12 | 11/12 |
+
+Im ersten Lauf ging Fall 31 an einen weiteren Leser. Das Modell erkannte den indirekten Personenbezug, sollte aber direkt das Geburtsdatum anfordern. Im zweiten Lauf behandelte das Modell in Fall 34 einen neuen Namen als Fortsetzung der bisherigen Schulauskunft. Der lokale Leser verwirft so einen alten Bezug, wenn er eine andere bekannte Person in der Nachricht erkennt. Bei unbekannten Namen bleibt eine Fehlinterpretation möglich. Die Tests für den Personenwechsel prüfen diesen Schutz getrennt. Der strenge Modellvergleich blieb in beiden Läufen rot. Eine Stichprobe mit zwei Läufen belegt keine allgemeine Zuverlässigkeit.

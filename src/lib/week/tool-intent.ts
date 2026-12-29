@@ -4,6 +4,9 @@ import type { Context } from "./actions";
 import { suggestMeals } from "./alternatives";
 import { type Planner, WeekError, settingsFor, weekDays } from "./model";
 import { logistics } from "./plan";
+import { cookbook } from "./catalog";
+import { norm } from "./model";
+import { schoolMember } from "./school";
 import { product, quantity } from "./food";
 import { claim } from "./household";
 import { shopping } from "./shopping";
@@ -11,6 +14,37 @@ import { shoppingAnswer } from "./shopping-questions";
 import { claimIntent, plain, type Intent } from "./groceries";
 
 export function toolIntent(p: Planner, c: Context, tool: WeekTool, current: string, previousProduct?: string): Intent {
+  if (tool.kind === "weekPlan") {
+    const operation = tool.input.operation;
+    switch (operation.action) {
+      case "recipe": {
+        const { selection } = operation;
+        if (!groundedProducts(current,[selection])) throw new WeekError("Welches Rezept aus eurem Kochbuch meinst du?");
+        const key = norm(selection);
+        const recipes = cookbook(p).filter((recipe,i) => /^\d+$/.test(key)
+          ? i + 1 === Number(key) : norm(recipe.title).includes(key));
+        if (recipes.length !== 1) return {view:"cookbook", note:"Welches Rezept meinst du?"};
+        return {view:"recipe",recipe:recipes[0].id};
+      }
+      case "briefing":
+        return {view:"meals",cmd:{type:"briefing",enabled:operation.enabled}};
+      case "portions": {
+        const { day, people } = operation;
+        if (day < c.today || day !== c.start) throw new WeekError("Bitte prüfe den Tag im Essensplan.");
+        const existing = p.days.find(d => d.day === day);
+        const value = existing ?? { day, timeFromWeek:"normal" as const,
+          minutes:logistics(p,c.events,c.members,day).limit };
+        return {view:"day",cmd:{type:"day",value:{...value,people,peopleFromWeek:false}}};
+      }
+      case "school": {
+        const {person,from,start,end,subjects,pack} = operation;
+        if (from !== c.start || !groundedProducts(current,[person,...subjects,...pack]))
+          throw new WeekError("Bitte prüfe den Namen, die Fächer und die Packliste.");
+        const member = schoolMember(c.members,person);
+        return {view:"calendar",cmd:{type:"school",value:{member,from,start,end,subjects,pack}}};
+      }
+    }
+  }
   if (tool.kind === "mealPlan") {
     const { action, slot, onlyStock, diet, minutes, exclude } = tool.input;
     if (action === "suggest") {

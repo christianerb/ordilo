@@ -55,6 +55,7 @@ it("takes only the chosen prefix without exposing raw message identifiers or ema
   const read = sequenceReader({ rpc } as never, cfg, head, msg, "actor");
   expect(await read()).toEqual({ pause: undefined, once: false });
   expect(msg.fragmentCount).toBe(3);
+  expect(msg.contextTail).toBeUndefined();
   expect(msg.text.split("\n")).toEqual(["ich hol mia", "ach warte", "mañana mejor"]);
   expect(rpc.mock.calls[1][1]).toMatchObject({
     p_keys: parts.slice(0, 2).map((p) => p.event),
@@ -167,3 +168,12 @@ it.each(["timeout", "incomplete", "malformed", "read", "page"])(
     expect(JSON.stringify(vi.mocked(console.warn).mock.calls)).not.toContain("mia");
   },
 );
+
+it("keeps background messages visible and marks only their verified boundary", async () => {
+  const {head,msg} = fixture("Réserve demain");
+  const part = fixture("También es su cumpleaños").part;
+  const rpc = vi.fn().mockResolvedValueOnce({data:[part]}).mockResolvedValueOnce({data:true});
+  create.mockResolvedValue(classified({take:1,meaning:"context",reply:null}));
+  await sequenceReader({rpc} as never,cfg,head,msg,"actor")();
+  expect(msg).toMatchObject({text:"Réserve demain\nTambién es su cumpleaños",fragmentCount:2,contextTail:1});
+});

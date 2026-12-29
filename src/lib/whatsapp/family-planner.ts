@@ -4,8 +4,6 @@ import type { WeekTool, RideTool } from "@/lib/agent/household-tools";
 import { suggestedEdit } from "@/lib/week/actions";
 import { describeEdit } from "@/lib/week/edit-preview";
 import { toolIntent } from "@/lib/week/tool-intent";
-import { shoppingQuestion } from "@/lib/week/shopping-questions";
-import { shoppingCommand } from "@/lib/agent/shopping";
 import { linkedText } from "./week-presentation";
 import "server-only";
 import { z } from "zod";
@@ -16,13 +14,13 @@ import { calendarReadEnabled, conversationalPilot } from "@/lib/agent/capabiliti
 import { type Db, readWeek, saveWeek, Conflict } from "@/lib/week/store";
 import { WeekError, weekDays } from "@/lib/week/model";
 import { participants, schedule } from "@/lib/week/schedule";
-import { logisticsQuestion, acceptsOffer, candidate, clean, focus, type Focus } from "@/lib/week/talk";
+import { weekControl, focus, type Focus } from "@/lib/week/talk";
 import { draftRequest, draftCorrection } from "@/lib/week/draft";
 import { begin, converse } from "@/lib/week/conversation";
 import { mealLine, eventLines } from "@/lib/week/cards";
 import { profilesAllowed } from "./family";
 import { type Config, digest, equals } from "./config";
-import { readContext, readWeekFocus, resumeAfterLookup } from "./context";
+import { readWeekFocus, resumeAfterLookup } from "./context";
 import type { Inbound, Reply } from "./messages";
 
 type Job = { id: number; lease: string; binding: string; event_key: string; received_at: string };
@@ -42,9 +40,9 @@ const duplicate = message(
   "Diese Änderung ist schon gespeichert. Mit „Familienwoche“ siehst du den aktuellen Stand.",
 );
 
-function needsSchedule(text: string, choice?: string, prior?: Focus) {
+function needsSchedule(control: ReturnType<typeof weekControl>, choice?: string, prior?: Focus) {
   if (
-    (choice === "undo" || /^(?:mach das )?rückgängig[.!]?$/iu.test(text.trim())) &&
+    (choice === "undo" || control === "follow") &&
     prior &&
     ["home", "check", "calendar"].includes(prior.view)
   )
@@ -54,13 +52,7 @@ function needsSchedule(text: string, choice?: string, prior?: Focus) {
       ["home", "calendar", "tomorrow", "fill", "swap"].includes(choice) ||
       ((prior?.view === "calendar" || prior?.view === "check") && choice.startsWith("offset"))
     );
-  return (
-    /familiencheck|wochencheck|pausenbrot|stundenplan|schulfrei|ferien für|vorbereitung |einladung |ich (?:hole?|bringe?) |(?:diese|nächste) woche|familienwoche|fahrdienst|fahrplan|packliste|familienlogistik|wer (bringt|holt)|wann |plane? |erstelle |mach |tausch|wechsel|ändere|sind wir |haben wir |essen wir |(?:mittag|abend|brotdose|frühstück)|koch|wochenmenü|essensplan|wochenessen|mensa|schulessen/iu.test(
-      text,
-    ) ||
-    prior?.view === "calendar" ||
-    prior?.view === "check"
-  );
+  return control === "schedule" || (control === "follow" && (prior?.view === "calendar" || prior?.view === "check"));
 }
 
 export async function familyPlannerReply(
@@ -77,7 +69,7 @@ export async function familyPlannerReply(
   const button = msg.command === "button" && msg.button?.startsWith("fw:");
   const share = !tool &&
     msg.command === "text" &&
-    /^(?:einkaufsliste teilen|teile (?:unsere |die )?einkaufsliste|einkaufslink (?:erstellen|sperren|widerrufen)|einkaufsliste nicht mehr teilen)[.!]?$/iu.test(
+    /^(?:einkaufsliste teilen|einkaufslink (?:erstellen|sperren|widerrufen)|einkaufsliste nicht mehr teilen)[.!]?$/iu.test(
       msg.text.trim(),
     );
   const importing = !tool && msg.command === "text" && draftRequest(msg.text);
@@ -88,7 +80,7 @@ export async function familyPlannerReply(
       : correction
         ? "follow"
         : msg.command === "text"
-          ? candidate(msg.text)
+          ? weekControl(msg.text)
           : undefined;
   if (!button && !kind) return;
   if (
@@ -120,22 +112,14 @@ export async function familyPlannerReply(
     });
     if (error) throw new Error("Missing context");
     const prior = data ? readWeekFocus(config, job.binding, auth, data) : undefined;
-    // A question about an agreement in the active conversation is not a
-    // calendar-navigation command. Let the interpreter resolve the subject.
-    if (!tool && !button && !msg.context && !prior && data &&
-        logisticsQuestion.test(clean(msg.text).toLowerCase()) &&
-        readContext(config,job.binding,auth,data)?.exchange) return;
-    // Only the interpreter can distinguish an answer to a current ride
-    // question from a new topic. Do not consume it as calendar navigation.
-    // An exact list command never answers it and has to reach the week plan.
-    if (!shoppingCommand(clean(msg.text)) &&
-        !tool && !button && !msg.context && !share && !importing && prior?.rideQuestion &&
-        prior.asOf === berlinDay(new Date(job.received_at)) && Date.parse(prior.rideQuestion.until) > Date.now()) return;
     if (tool && msg.context && (prior?.view !== "shopping" || prior.asOf !== berlinDay(new Date(job.received_at))))
       return stale;
     if (correction && !prior?.draft) return;
-    if (!tool && !button && acceptsOffer(msg.text) && !prior?.choices.some((choice) => choice.startsWith("take ")))
-      return;
+    if (kind === "rows") {
+      if (prior?.view !== "shopping") return;
+      if (prior.asOf !== berlinDay(new Date(job.received_at))) return stale;
+      return message("Öffne die nummerierte Einkaufsliste und tippe auf den passenden Artikel. Ich habe nichts abgehakt.");
+    }
     if (!importing && !prior && (kind === "follow" || msg.context)) return button ? stale : undefined;
     let choice: string | undefined;
     if (button) {
@@ -198,35 +182,20 @@ export async function familyPlannerReply(
     const op = "wa:" + job.event_key;
     const snapshot = await readWeek(db, credentials, op);
     if (snapshot.duplicate) return duplicate;
-    const lookup = !tool &&
-      !button &&
-      !msg.context &&
-      !importing &&
-      !correction &&
-      shoppingQuestion(clean(msg.text), prior?.view, msg.text.trim().endsWith("?"));
-    if (
-      prior &&
-      !same(prior, snapshot) &&
-      (!tool || !!msg.context) &&
-      !lookup &&
-      !(
-        !msg.context &&
-        !button &&
-        prior.view === "shopping" &&
-        /^ich (?:übernehme|gebe|kaufe) /iu.test(msg.text)
-      ) &&
-      (button || kind === "follow" || msg.context || /^(?:einkauf |vorrat )\d+/iu.test(msg.text))
-    )
-      return stale;
+    if (prior && !same(prior,snapshot) && (button || kind === "follow" || msg.context)) return stale;
     const today = berlinDay(new Date(job.received_at));
     const ride = tool?.kind==="ridePlan" ? completeRide(tool.input,msg.text,
       prior?.asOf===today && same(prior,snapshot) ? prior.rideQuestion : undefined) : confirmRide?.input;
     if(tool?.kind==="ridePlan" && !ride)return stale;
     if(ride && (!calendarReadEnabled(job.binding) || !profilesAllowed(job.binding, msg.to)))return stale;
+    const operation = tool?.kind === "weekPlan" ? tool.input.operation : undefined;
+    const school = operation?.action === "school" || (offer && offer.edit.type === "school");
+    if (school && (!calendarReadEnabled(job.binding) || !profilesAllowed(job.binding, msg.to))) return stale;
+    const planDay = operation?.action === "portions" ? operation.day : operation?.action === "school" ? operation.from : undefined;
     const card = (offer || confirmRide) && prior ? {
       day: prior.day, slot: prior.slot, view: prior.view, offset: 0,
     } : tool ? {
-      day: tool.kind === "mealPlan" ? tool.input.day ?? today : ride?.day ?? today,
+      day: tool.kind === "mealPlan" ? tool.input.day ?? today : planDay ?? ride?.day ?? today,
       slot: tool.kind === "mealPlan" ? tool.input.slot : "Abend" as const,
       view: "home" as const, offset: 0,
     } : begin(importing ? "" : msg.text, today, prior, choice);
@@ -276,11 +245,13 @@ export async function familyPlannerReply(
       }
     }
     const allowed = calendarReadEnabled(job.binding);
-    const calendar = !lookup && allowed && (!!ride || (offer ? offer.edit.type === "fill" : tool ? tool.kind === "mealPlan" : needsSchedule(msg.text, choice, prior)));
+    const planSchedule = offer ? ["fill","day","school"].includes(offer.edit.type) :
+      tool ? tool.kind === "mealPlan" || !!planDay : needsSchedule(kind === "direct" ? undefined : kind, choice, prior);
+    const calendar = allowed && (!!ride || planSchedule);
     const names =
       !!tool || !!offer || calendar ||
       snapshot.plan.claims.length > 0 ||
-      /familienverlauf|geändert|wer kauft|ich (übernehme|kaufe)/iu.test(msg.text);
+      kind === "menu";
     const profiles = names && profilesAllowed(job.binding, msg.to);
     const dataForDay =
       choice === "tomorrow" ? new Date(Date.parse(card.day) + 86400000).toISOString().slice(0, 10) : card.day;
@@ -296,7 +267,7 @@ export async function familyPlannerReply(
     const scheduleVersion = calendar ? digest(config, "week-schedule", JSON.stringify(events)) : null;
     if (offer) {
       if (offer.schedule !== scheduleVersion) return stale;
-      intent = { view: offer.edit.type === "fill" ? "meals" : "shopping", cmd: offer.edit };
+      intent = { view: prior!.view, cmd: offer.edit };
     }
     // Compute the result on a copy. Nothing reaches saveWeek until a fresh,
     // authenticated button matches the exact normalized operation.
@@ -304,7 +275,6 @@ export async function familyPlannerReply(
     const out = converse(snapshot.plan, context, supplied ? "" : msg.text, allowed, prior,
       supplied ? undefined : choice, voice, intent, supplied ? card : undefined);
     if (!out) return;
-    if (lookup && out.changed) return stale;
     // The projected rows can change at Berlin midnight even without a write.
     // Never re-interpret an old checkout against today's list.
     if (

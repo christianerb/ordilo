@@ -85,6 +85,7 @@ export function correctRoute(test: Case, result: Result) {
       !!input.person && text.includes(input.person) && !!input.day && !!input.when && text.includes(input.when) &&
       (!input.event || text.includes(input.event));
     if (kind === "daycareDraft") return expected === kind && text.includes(input.child);
+    if (kind === "weekPlan") return expected === kind + "." + input.operation.action;
     if (expected !== kind + "." + input.action) return false;
     if (kind === "partnerRequest" && input.action === "ask")
       return !!input.person && !!input.excerpt && text.includes(input.person) && text.includes(input.excerpt);

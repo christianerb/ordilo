@@ -514,7 +514,7 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
         scriptedReply = { mode: "talk", reply: location + ". Die Feier ist von 14:30–16:30 Uhr.", language: "de" };
         await ask("Schau nach der Adresse vom Hüpfpark Hamburg. Uhrzeit ist 14:30 Uhr - 16:30 Uhr.");
         scriptedReply = undefined;
-        weekCall = ["calendarProposal", proposal];
+        weekCall = ["calendarProposal", { ...proposal, timeOrigin:1 }];
         const start = replies.length;
         await send({type:"text", text:{body:"Ja, trag das bitte ein"}});
         weekCall = undefined;
@@ -1494,7 +1494,13 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
       expect(fresh.plan.manual.some(i=>i.name==="Zimt")).toBe(true);
       apply(fresh.plan,{type:"add",items:[parseFood("Koriander")]},context);
       await saveWeek(admin,partner,fresh,"web:"+context.id);
-      await ask("Ich übernehme beim Einkauf Zimt");
+      weekCall = ["groceries", { action:"claim", items:[{name:"Zimt",amount:1,unit:"Stück"}] }];
+      try {
+        await ask("Ich übernehme beim Einkauf Zimt");
+        expect((await readWeek(admin,partner)).plan.claims).toHaveLength(0);
+        await clickProposal(replies.length);
+        expect((await readWeek(admin,partner)).plan.claims).toHaveLength(1);
+      } finally { weekCall = undefined; }
       await ask("Einkaufsliste teilen");
       const key=replies.at(-1)?.text?.body.match(/einkauf#([a-f0-9]{64})/u)?.[1];
       expect(key).toBeTruthy();

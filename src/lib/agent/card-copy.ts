@@ -65,6 +65,13 @@ const schedule = {
   stale: "Deine Einstellungen haben sich geändert. Ich habe sie so gelassen.",
 };
 const shopping = {
+  save: "Speichern",
+  mealCount: "Portionen für diesen Tag ändern?",
+  noMeal: "Alle ungekochten Mahlzeiten für diesen Tag entfernen?",
+  includeMeals: "Den Essensplan in dein Tagesbriefing aufnehmen?",
+  excludeMeals: "Den Essensplan aus deinem Tagesbriefing entfernen?",
+  schoolWeek: "Wöchentlichen Stundenplan ab diesem Datum speichern?",
+  bring: "Mitnehmen",
   plan: "Woche planen",
   fill: "Soll ich euren Essensplan für die Woche vom {start} bis {end} füllen?",
   noCalendar: "Dabei kann ich eure Termine nicht berücksichtigen.",
@@ -196,18 +203,20 @@ export const briefingLabels = {
   empty: "In diesem Zeitraum ist noch alles frei.",
   emptyTasks: "Keine offenen Aufgaben oder Routinen in diesem Zeitraum.",
 };
-const catalog = { briefing: briefingLabels, overview, reminder, timeline, style, schedule, shopping, partner, ride, task, step, family };
+const subject = { clarify: "Welche Person meinst du genau?" };
+const catalog = { subject, briefing: briefingLabels, overview, reminder, timeline, style, schedule, shopping, partner, ride, task, step, family };
 type Card = keyof typeof catalog;
 const buttons: Record<Card, string[]> = {
   briefing: [],
   overview: [],
   reminder: ["confirm", "cancel"],
   family: [],
+  subject: [],
   timeline: ["save", "replace", "remove", "cancel"],
   step: [],
   style: ["save", "cancel"],
   schedule: ["enable", "disable", "cancel"],
-  shopping: ["plan", "claim", "release", "buy", "add", "cancel"],
+  shopping: ["plan", "claim", "release", "buy", "add", "save", "cancel"],
   partner: ["send", "cancel"],
   ride: ["volunteer","release","cancel"],
   task: ["create", "edit", "done", "cancel"],

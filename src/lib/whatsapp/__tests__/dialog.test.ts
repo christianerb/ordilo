@@ -1390,7 +1390,7 @@ it("revises the same day-only preview after its venue lookup and a new explicit 
       await input.reads.searchWeb.read({ keywords: ["Hüpfpark", "Hamburg"] }, new AbortController().signal);
       return { kind: "answer", text: location + ". Die Feier ist von 14:30 bis 16:30 Uhr." };
     })
-    .mockResolvedValueOnce({kind: "calendarRevision", patch: {title: null, day: null, location, start: "14:30", end: "16:30"}});
+    .mockResolvedValueOnce({kind: "calendarRevision", timeOrigin: 1, patch: {title: null, day: null, location, start: "14:30", end: "16:30"}});
   const base = rpc.getMockImplementation()!;
   let history: { source: string; sealed: string } | undefined;
   let cipher: string;
