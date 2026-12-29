@@ -11,6 +11,8 @@ export async function POST(request: Request) {
   if (denied) return denied;
   const admin = createClient();
   const config = whatsappConfig();
-  await Promise.all([drainWhatsApp(admin), config && drainPartnerNotices(admin, config)]);
+  // Let both queues finish. An early exit would abandon the other one mid-send.
+  const results = await Promise.allSettled([drainWhatsApp(admin), config && drainPartnerNotices(admin, config)]);
+  for (const result of results) if (result.status === "rejected") throw result.reason;
   return new Response(null, { status: 204 });
 }

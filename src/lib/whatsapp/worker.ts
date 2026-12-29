@@ -577,7 +577,8 @@ async function processJob(client: Backend, config: Config, job: Job) {
     if (output.partnerNotice) {
       if (!job.binding || !recipient?.scopes.includes("tasks.read")) return drop("authorization");
       const consent = await client.rpc("wa_memory_read", { job: job.id, claim: job.lease });
-      if (consent.error || !consent.data) return drop("consent");
+      if (consent.error) throw Error("Consent unavailable");
+      if (!consent.data) return drop("consent");
       const { deliveryStatus, statusText } = await import("./partner");
       const { ticket, name } = output.partnerNotice;
       output.text += "\n" + await deliveryStatus(client, ticket, job.binding, name).catch(() => statusText(null, name));
@@ -657,7 +658,8 @@ async function processJob(client: Backend, config: Config, job: Job) {
       if (!job.binding || !output.personalLookup || !output.private || !output.expires ||
           !conversationalPilot(job.binding, output.to)) return drop("authorization");
       const check = await client.rpc("wa_memory_read", { job: job.id, claim: job.lease });
-      if (check.error || !check.data) return drop("consent");
+      if (check.error) throw Error("Consent unavailable");
+      if (!check.data) return drop("consent");
     }
     if (output.calendarRead && (!job.binding || !calendarReadEnabled(job.binding))) return drop("calendar_disabled");
     if (output.calendarWrite) {

@@ -51,6 +51,12 @@ export function requestHint(memory: Memory, graph: FamilyGraph, now: Date) {
   return changed ? "Bei deinen Familienanfragen gibt es etwas Neues. Schreib „Familienanfragen“.\n\n" : "";
 }
 
+// Requests keep the sender's words, including "morgen". Show what they refer to.
+export function askedOn(created: string, timezone = "Europe/Berlin") {
+  return new Intl.DateTimeFormat("de-DE", { weekday: "long", day: "numeric", month: "numeric", timeZone: timezone })
+    .format(new Date(created));
+}
+
 const help = "Sag mir einfach, wen ich was fragen soll. Zum Beispiel „Frag Ben, ob er Freitag Mia abholt.“";
 const stale = { text: "Diese Anfrage ist nicht verfügbar. Schreib „Familienanfragen“ für den aktuellen Stand." };
 
@@ -84,7 +90,7 @@ export function editRequests(memory: Memory, cmd: NonNullable<ReturnType<typeof 
       const mine = r.from.actor === graph.actor;
       const name = member(graph, mine ? r.to : r.from)!.name.slice(0, 70);
       const status = r.answer === "accepted" ? "zugesagt" : r.answer === "declined" ? "abgelehnt" : "offen";
-      return (mine ? "An " : "Von ") + name + " · " + status + "\n„" + r.text + "“";
+      return (mine ? "An " : "Von ") + name + " · " + askedOn(r.created) + " · " + status + "\n„" + r.text + "“";
     });
     return rows.join("\n\n").length < 3800 ? { text: rows.join("\n\n") } : stale;
   }

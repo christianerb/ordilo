@@ -1,7 +1,7 @@
 import "server-only";
 import type { Memory } from "@/lib/agent/memory";
 import type { Database } from "@/types/database";
-import { visibleRequests } from "@/lib/agent/family-requests";
+import { askedOn, visibleRequests } from "@/lib/agent/family-requests";
 import { proactiveFeatureEnabled } from "@/lib/agent/capabilities";
 import type { createClient } from "@/lib/supabase/admin";
 import { digest, equals, proactiveTemplates, type Config } from "./config";
@@ -44,35 +44,33 @@ export function deliveryKey(config: Config, r: Request) {
 }
 
 export function statusText(row: Pick<Delivery, "state" | "template"> | null, name: string) {
-  if (!row) return "Keine Zustellbestätigung. Bitte frag bei Bedarf selbst nach.";
-  if (row.state === "waiting") return "Für den Versand vorgemerkt. Während der Ruhezeit warte ich bis danach.";
-  if (row.state === "failed") return "Ich konnte " + name + " über WhatsApp nicht erreichen. Bitte frag direkt nach.";
-  if (row.state === "delivered") return row.template
+  if (row?.state === "waiting") return "Ich schicke die Nachricht noch. In der Ruhezeit warte ich bis danach.";
+  if (row?.state === "failed") return "Ich konnte " + name + " über WhatsApp nicht erreichen. Bitte frag direkt nach.";
+  if (row?.state === "delivered") return row.template
     ? "WhatsApp hat " + name + " nur den Hinweis zum Öffnen zugestellt."
     : "WhatsApp hat die Nachricht an " + name + " zugestellt.";
-  if (row.state === "accepted") return (row.template ? "Hinweis zum Öffnen" : "Nachricht") +
-    " an WhatsApp übergeben. Zustellung noch nicht bestätigt.";
-  return "Die Zustellung ist unklar. Bitte frag direkt nach.";
+  if (row?.state === "accepted") return "Ich habe " + (row.template ? "einen Hinweis zum Öffnen" : "die Nachricht") +
+    " geschickt. WhatsApp hat noch nicht bestätigt, dass " + name + " das bekommen hat.";
+  return "Ich weiß nicht, ob " + name + " die Nachricht bekommen hat. Bitte frag direkt nach.";
 }
 
 export async function deliveryStatus(client: Client, ticket: string, origin: string, name: string) {
   const { data } = await client.from("wa_partner_outbox").select("state,template")
     .eq("ticket", ticket).eq("origin", origin).maybeSingle();
+  // While the outcome is unclear a report is still queued. The confirmation
+  // stays provisional so the report, not this line, states the result.
+  if (data?.state === "sending" || data?.state === "unknown")
+    return "Ich bin noch nicht sicher, ob die Nachricht bei " + name +
+      " angekommen ist. Ich sage dir Bescheid, sobald ich mehr weiß.";
   return statusText(data, name);
 }
 
-// Evaluate local time afresh across DST transitions. Recheck at least once
-// per hour in case the recipient changes their preferences in the meantime.
-export function nextAttempt(now: Date, current: string, end: string) {
-  const minutes = (clock: string) => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3, 5));
-  const delay = Math.min(60, (minutes(end) - minutes(current) + 1440) % 1440 || 1);
-  return new Date(Math.floor(now.getTime() / 60000) * 60000 + delay * 60000).toISOString();
-}
+const inMinutes = (now: Date, minutes: number) => new Date(now.getTime() + minutes * 60000).toISOString();
 
 // The ticket is a digest of a specific, still-visible request or answer.
 // No phone number, request text or family profile is copied into the queue.
 async function dispatch(client: Client, config: Config, item: Delivery, now: Date) {
-  const { openRecipient, isWithinQuietHours, isSessionWindowOpen, localClock } = await import("./proactive");
+  const { openRecipient, isWithinQuietHours, isSessionWindowOpen, localClock, nextAttempt } = await import("./proactive");
   const { deliverWhatsAppMessage } = await import("./worker");
   const { decodeMergedMemory } = await import("./memory");
   const reporting = item.report;
@@ -85,14 +83,21 @@ async function dispatch(client: Client, config: Config, item: Delivery, now: Dat
   const cancel = () => adjust(reporting ? { report: false }
     : { state: "failed", report: now.getTime() - Date.parse(item.created_at) > 60000 });
   if (!binding || !proactiveFeatureEnabled(binding)) return cancel();
+  const postpone = () => adjust({ due: inMinutes(now, 15) });
   const { data: row, error } = await client.from("wa_proactive_current")
     .select("binding,actor_id,family_id,subject_digest,grants,sealed_recipient,quiet_start,quiet_end,timezone,last_inbound_at,family_sealed,updated_at")
     .eq("binding", binding).eq("nudges_enabled", true).maybeSingle();
   if (error) throw Error("Schedule unavailable");
+  if (reporting && !row) {
+    // Learning hides the schedule while it runs. Only a real opt-out ends the report.
+    const own = await client.from("wa_proactive_schedules").select("nudges_enabled").eq("binding", binding).maybeSingle();
+    if (own.error) throw Error("Schedule unavailable");
+    return own.data?.nudges_enabled ? postpone() : cancel();
+  }
   if (!row?.sealed_recipient || !row.family_sealed) {
     // Learning can hide a schedule briefly. Never change destinations.
     if (!reporting && now.getTime() - Date.parse(item.created_at) < 300000)
-      return adjust({ due: new Date(now.getTime()+60000).toISOString() });
+      return adjust({ due: inMinutes(now, 1) });
     return cancel();
   }
   const to = openRecipient(config, binding, row.sealed_recipient, row.subject_digest);
@@ -113,20 +118,33 @@ async function dispatch(client: Client, config: Config, item: Delivery, now: Dat
   const name = other.name.slice(0, 70);
   const template = process.env.WHATSAPP_TEMPLATE_FAMILY_REQUEST?.trim();
   const useTemplate = (!reporting && item.template) || !isSessionWindowOpen(row.last_inbound_at, now);
+  // Bad news waits until the sender writes again. A plain success does not need to.
+  if (useTemplate && reporting && item.state !== "delivered") return postpone();
   if (useTemplate && (reporting || !template)) return cancel();
+  // The quoted words may say "morgen". On a later day they only make sense with the asking date.
+  const asked = localClock(new Date(r.created), row.timezone).day !== localClock(now, row.timezone).day
+    ? askedOn(r.created, row.timezone) : undefined;
+  const quote = "\n„" + r.text + "“";
+  const datedQuote = (asked ? "\nFrage vom " + asked : "") + quote;
   const { data: won, error: lost } = await client.rpc("wa_partner_claim", {
     ticket_key: item.ticket, reporting, cipher: row.family_sealed, version_at: row.updated_at, use_template: useTemplate,
+    ...(reporting && { outcome: item.state }),
   });
   if (lost) throw Error("Delivery reservation unavailable");
-  if (!won) return adjust({ due: new Date(now.getTime()+60000).toISOString() });
+  if (!won) return adjust({ due: inMinutes(now, 1) });
 
   if (reporting) {
-    await deliverWhatsAppMessage(config, to, { private: true, text: statusText(item, name) + "\n„" + r.text + "“" });
+    // A receipt may have arrived since the claim. It brings its own report,
+    // which another worker may already have taken.
+    const latest = await client.from("wa_partner_outbox").select("state,template")
+      .eq("ticket", item.ticket).maybeSingle();
+    if (!latest.error && latest.data?.state !== item.state) return;
+    await deliverWhatsAppMessage(config, to, { private: true, text: statusText(latest.data ?? item, name) + datedQuote });
     return;
   }
   const message: Reply = r.answer
-    ? { private: true, text: name + (r.answer === "accepted" ? " hat zugesagt." : " kann leider nicht.") + "\n„" + r.text + "“" }
-    : { private: true, text: name + " fragt dich\n„" + r.text + "“\nKannst du das übernehmen?",
+    ? { private: true, text: name + (r.answer === "accepted" ? " hat zugesagt." : " kann leider nicht.") + datedQuote }
+    : { private: true, text: name + (asked ? " hat dich am " + asked + ", gefragt" : " fragt dich") + quote + "\nKannst du das übernehmen?",
         buttons: requestButtons(config, binding, r) };
   const send = (generic: boolean) => deliverWhatsAppMessage(config, to, generic
     ? { private: true, text: "", template: { name: template!, language: proactiveTemplates().language, params: [] } }
@@ -140,8 +158,10 @@ async function dispatch(client: Client, config: Config, item: Delivery, now: Dat
     if (error) throw Error("Template handoff unavailable");
     return;
   }
+  // After an unclear send, give Meta's receipt time to settle it before telling the sender.
   const patch = result.ok ? { state: "accepted" as const, sent_digest: result.sentDigest }
-    : { state: result.uncertain ? "unknown" as const : "failed" as const, report: !result.uncertain };
+    : result.uncertain ? { state: "unknown" as const, report: true, due: inMinutes(new Date(), 10) }
+    : { state: "failed" as const, report: true };
   // An early, verified delivery receipt wins over this HTTP response.
   const saved = await client.from("wa_partner_outbox").update(patch).eq("ticket", item.ticket).eq("state", "sending");
   if (saved.error) throw Error("Delivery checkpoint unavailable");
@@ -150,10 +170,16 @@ async function dispatch(client: Client, config: Config, item: Delivery, now: Dat
 export async function drainPartnerNotices(client: Client, config: Config, ticket?: string) {
   const now = new Date();
   let query = client.from("wa_partner_outbox").select("*").lte("due", now.toISOString())
-    .gt("created_at", new Date(now.getTime() - 86400000).toISOString()).or("state.eq.waiting,report.eq.true");
+    .gt("created_at", inMinutes(now, -48 * 60))
+    .or(`and(state.eq.waiting,created_at.gt."${inMinutes(now, -24 * 60)}"),report.eq.true`);
   if (ticket) query = query.eq("ticket", ticket);
   const { data, error } = await query.order("due").limit(8);
   if (error) throw Error("Partner queue unavailable");
-  await Promise.all((data ?? []).map(item => dispatch(client, config, item, now)
-    .catch(() => console.warn("whatsapp.request_notification_failed"))));
+  await Promise.all((data ?? []).map(item => dispatch(client, config, item, now).catch(async () => {
+    console.warn("whatsapp.request_notification_failed");
+    // Back off with age so failing rows cannot occupy the queue. A claimed row no longer matches.
+    const age = now.getTime() - Date.parse(item.created_at);
+    await client.from("wa_partner_outbox").update({ due: inMinutes(now, Math.min(15, Math.max(1, Math.ceil(age / 600000)))) })
+      .eq("ticket", item.ticket).eq("state", item.state).eq("report", item.report);
+  })));
 }

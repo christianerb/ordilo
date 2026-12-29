@@ -27,14 +27,21 @@ export async function answerChoice(client: ReturnType<typeof createClient>, conf
   const enabled = equals(msg.button, choice(config, job.binding, true));
   if (!enabled && !equals(msg.button, choice(config, job.binding, false))) return stale;
   const consent = await client.rpc("wa_memory_read", { job: job.id, claim: job.lease });
-  if (consent.error || !consent.data) return stale;
+  if (consent.error) throw Error("Consent unavailable");
+  if (!consent.data) return stale;
   // This offer may only initialize a preference. Replaying a pairing button
   // must never turn a later opt-out back on.
   const { data, error } = await client.from("wa_proactive_schedules").upsert({
     binding: job.binding, nudges_enabled: enabled, last_inbound_at: job.received_at,
     sealed_recipient: sealRecipient(config, job.binding, msg.to),
   }, { onConflict: "binding", ignoreDuplicates: true }).select("binding").maybeSingle();
-  if (error || !data) return stale;
+  if (error) throw Error("Schedule save failed");
+  if (!data) {
+    // A retry finds the row from its first attempt. Confirm it, but never change it.
+    const current = await client.from("wa_proactive_schedules").select("nudges_enabled").eq("binding", job.binding).maybeSingle();
+    if (current.error) throw Error("Schedule unavailable");
+    if (current.data?.nudges_enabled !== enabled) return stale;
+  }
   return { private: true, text: enabled
     ? "Familienhinweise sind an. Von 20 bis 8 Uhr ist Ruhezeit. Du kannst die Hinweise jederzeit ausschalten."
     : "Alles klar, Familienhinweise bleiben aus." };
