@@ -23,10 +23,6 @@ export function numericDates(text: string) {
 
 const datePattern = /\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b/gu;
 const due = /(?:^|\s)(?:bis(?: zum)?|spätestens am|(?:zahlungs)?frist|fällig(?: am)?|zahlbar bis|(?:due|payable)(?: date| by| on)?|deadline|by|no later than|hasta el|antes del|a más tardar el|vencimiento|au plus tard le|avant le|échéance|entro il|scadenza|até(?: o dia)?|vencimento|uiterlijk)\s*:?\s*$/iu;
-const metadata = /(?:^|\s)(?:rechnungsdatum|ausstellungsdatum|invoice date|date of issue|issued on|fecha de (?:emisión|factura)|date de (?:facture|la facture)|data (?:di emissione|fattura|de emissão)|factuurdatum)\s*:?\s*$/iu;
-const nonEvent = /(?:^|\s)(?:erstellt|ausgestellt|gebucht|bezahlt|geboren|versandt|bezahlen|fällig|nicht|due|paid|issued|sent|dated|not|émis|émise|pagado|emitida)\s+(?:am|on|le|el|il|op)\s*$/iu;
-const event = /(?:^|\s)(?:am|termin|datum|on|event date|appointment|le|rendez-vous|el|fecha|il|data|dia|op)\s*:?\s*$/iu;
-const alternatives = /\b(?:oder|alternativ|wahlweise|bzw|stattdessen|or|alternatively|instead|ou|soit|o|oppure|ofwel)\b/iu;
 
 function iso(m: RegExpMatchArray) {
   return z.iso.date().safeParse([m[3], m[2].padStart(2, "0"), m[1].padStart(2, "0")].join("-")).data;
@@ -39,8 +35,6 @@ export function deadline(text: string) {
 }
 
 const timeToken = /(?<![\d:])(\d{1,2})(?:(?::|h)(\d{2})(?![\d:])\s*(?:(?:uhr|hrs?|h|[ap]\.?m\.?)(?!\p{L}))?|\s*(?:uhr|h|[ap]\.?m\.?)(?!\p{L})|(?=\s*(?:bis|to|until|[-–—])\s*\d{1,2}(?::\d{2})?\s*(?:uhr|h|[ap]\.?m\.?)(?!\p{L})))/giu;
-const rangeSeparator = /^\s*(?:bis(?: um)?|to|until|[-–—]|a|al|à|às|alle|tot)\s*$/iu;
-const timePrefix = /^[\s,]*(?:(?:um|von|ab|at|from|de|à|a las|de las|dalle|alle|das|às|van)\s*)?$/iu;
 // A single AM/PM marker qualifies the whole range. Keep explicit markers
 // on each endpoint and reject reversed ranges instead of inferring a rollover.
 function clock(match: RegExpMatchArray, other?: RegExpMatchArray) {
@@ -54,76 +48,54 @@ function clock(match: RegExpMatchArray, other?: RegExpMatchArray) {
   return z.iso.time({ precision: -1 }).safeParse(String(hour).padStart(2, "0") + ":" + (match[2] ?? "00")).data;
 }
 
-// No time and a time we cannot parse are different states. Check what
-// remains after removing validated numeric tokens, including separate lines.
-const clockHint = /(?:^|[^\p{L}])(?:uhr|o[’']clock|noon|midnight|midday|mittag|mitternacht|midi|minuit|mediodía|medianoche|mezzogiorno|mezzanotte|meio-dia|meia-noite|halb|viertel (?:nach|vor)|half past|quarter (?:to|past)|heures?)(?!\p{L})/iu;
-const introducedTime = /(?:^|\s)(?:um|gegen|von|ab|at|from|around|vers|à|a las|dalle|alle|às)\s+(?:\d{1,2}|eins?|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|huit|ocho|otto|oito)\b/iu;
-export function unparsedDocumentTime(lines: { text: string }[]) {
-  return lines.some(({ text }) => {
-    const rest = numericDates(text).replace(datePattern, " ")
-      .replace(/\b\d+\s+(?:von|of|sur|de|di)\s+\d+\b/giu, " ")
-      .replace(timeToken, " ");
-    return clockHint.test(rest) || introducedTime.test(rest) || /\d\s*[:h]\s*\d/iu.test(rest);
-  });
+// Every full date printed in a quote. A two-digit year means this century.
+// A date without a year stays out, so it can never confirm a claimed day.
+export function quotedDays(quote: string) {
+  const days = [...numericDates(quote).matchAll(/(?<![\d.])(\d{1,2})\.\s?(\d{1,2})\.\s?(\d{4}|\d{2})(?![\d:])/gu)]
+    .map(match => { match[3] = match[3].padStart(4, "20"); return iso(match); });
+  return [...new Set(days)];
 }
 
-export type DocumentDate = { day: string; time: string; end?: string };
+const bareEnd = /(?:^|\s)(?:bis|to|until|a|à|al|às|alle|[-–—])\s*(?:um\s*)?\d/iu;
+const wordEnd = /(?:^|\s)(?:bis|until|till)\s+(?!(?:um |ca\.? |etwa |circa )*\|)\S/iu;
+function clockText(text: string) {
+  return numericDates(text).replace(/(?<![\d.])\d{1,2}\.\s?\d{1,2}\.\s?(?:\d{4}|\d{2})(?![\d:])/gu, " ")
+    .replace(/(?<![\d.])(\d{1,2})\.(\d{2})(?![\d.])/gu, "$1:$2");
+}
 
-// A range is a single interval only when the separator connects its two
-// endpoints. Neither an unrelated time nor an alternative is an end time.
-export function resolveDocumentDate(lines: { text: string; page?: number | null }[], calendar: boolean): DocumentDate | undefined {
-  if (calendar && unparsedDocumentTime(lines)) return;
-  const candidates = new Map<string, DocumentDate>();
-  let totalTimes = 0;
-  let attachedTimes = 0;
-  for (let index = 0; index < lines.length; index++) {
-    const line = lines[index];
-    let input = numericDates(line.text);
-    const next = lines[index + 1];
-    // OCR can separate a labelled field or split a range at the dot in
-    // "p.m.". Only join adjacent parts of the same field on the same page.
-    if (calendar && next && line.page === next.page) {
-      if (/\d{4}[.,]?$/u.test(input) && /^(?:uhrzeit|zeit|time|heure|hora|orario)\s*:\s*\d/iu.test(next.text)) {
-        input = input.replace(/[.,]$/u, "") + " " + next.text.replace(/^[^:]+:\s*/u, "");
-        index++;
-      } else if (/\d\s*[ap]\.?m\.$/iu.test(input) && /^(?:to|until|[-–—])\s*\d/iu.test(next.text)) {
-        input += " " + next.text;
-        index++;
-      }
-    }
-    const matches = [...input.matchAll(datePattern)];
-    const rest = input.replace(datePattern, "");
-    if (/\b\d{1,2}\.\d{1,2}\.|\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b/u.test(rest)) return;
-    if (alternatives.test(input) && (/\d/u.test(input) || /^(?:oder|alternativ|wahlweise|bzw|stattdessen|or|alternatively|instead)\b/iu.test(input))) return;
-    const times = [...input.matchAll(timeToken)];
-    totalTimes += times.length;
-    for (const match of matches) {
-      const prefix = input.slice(0, match.index);
-      const day = iso(match);
-      if (!day) return;
-      if (metadata.test(prefix)) continue;
-      if (calendar ? !event.test(prefix) || nonEvent.test(prefix) || due.test(prefix) : !due.test(prefix)) return;
-      const result: DocumentDate = { day, time: "" };
-      if (calendar) {
-        if (times.length) {
-          const [first, second] = times;
-          if (times.length > 2 || !timePrefix.test(input.slice(match.index + match[0].length, first.index))
-            || first.index < match.index) return;
-          const start = clock(first, second);
-          if (!start) return;
-          result.time = start;
-          if (!second && /^\s*(?:bis|to|until|[-–—])\s*\d/iu.test(input.slice(first.index + first[0].length))) return;
-          if (second) {
-            const end = clock(second, first);
-            if (!end || end <= start || !rangeSeparator.test(input.slice(first.index + first[0].length, second.index))) return;
-            result.end = end;
-          }
-          attachedTimes += times.length;
-        }
-      }
-      candidates.set(JSON.stringify(result), result);
-    }
-  }
-  if (candidates.size !== 1 || (calendar && attachedTimes !== totalTimes)) return;
-  return [...candidates.values()][0];
+// Two printed times are only one event when the words between them say so.
+const rangeSeparator = /^\s*(?:(?:bis(?: um)?|to|until|till|[-–—]|a(?: las)?|al|à|às|alle|tot)|[,;]?\s*(?:ende|ends?|fin|fine|fim|einde)\s*:?)\s*$/iu;
+
+// One start or one range, exactly as printed. Undefined for unrelated times,
+// a third time, an impossible time or an end without a readable unit.
+export function quotedClocks(quote: string) {
+  const text = clockText(quote);
+  const tokens = [...text.matchAll(timeToken)];
+  const [first, second] = tokens;
+  const rest = text.replace(timeToken, " | ");
+  if (!first || tokens.length > 2 || bareEnd.test(rest) || wordEnd.test(rest)) return;
+  const start = clock(first, second);
+  if (!second) return start && [start];
+  const end = clock(second, first);
+  if (!start || !end || end <= start || !rangeSeparator.test(text.slice(first.index + first[0].length, second.index))) return;
+  return [start, end];
+}
+
+// A quote that stops before "pm", or before the "am" of 12 am, reads as another
+// hour. Any other "am" changes nothing and is also a German word.
+export function cutsPeriod(quote: string, after: string) {
+  const tail = /\d{1,2}(?:[:.h]\d{2})?\s*(?:[ap]\.?)?\s*$/iu.exec(quote);
+  return !!tail && /^(?:12(?:[:.h]\d{2})?\s*a|(?!12)\d{1,2}(?:[:.h]\d{2})?\s*p)\.?\s?m(?!\p{L})/iu.test(tail[0] + after);
+}
+
+const clockWord = /(?:^|[^\p{L}])(?:uhr|o[’']clock|noon|midnight|midday|mittags?|mitternacht|midi|minuit|mediodía|medianoche|mezzogiorno|mezzanotte|meio-dia|meia-noite|halb|half past|quarter (?:to|past))(?!\p{L})/iu;
+const introducedClock = /(?:^|\s)(?:um|gegen|at|around|vers|a las|alle|às)\s+(?:\d{1,2}|eins?|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|huit|ocho|otto|oito)(?![\p{L}\d])/iu;
+const timeLabel = /(?<!\p{L})(?:uhrzeit|zeit|beginn|start|time|heure|horaire|début|hora|horario|inicio|orario|ora|inizio|horário|início|tijd|aanvang)(?!\p{L})[\s:|*–-]*(?:(?:um|ab|von|at|from|de|dalle|das|van)\s+)?(?=\d)(.{1,30})/giu;
+// "Uhrzeit: 14:30" belongs to the event wherever it stands in the letter.
+export function labelledClock(text: string) {
+  return [...clockText(text).matchAll(timeLabel)].some(match => mentionsClock(match[1]));
+}
+export function mentionsClock(text: string) {
+  const rest = clockText(text);
+  return clockWord.test(rest) || introducedClock.test(rest) || [...rest.matchAll(timeToken)].length > 0;
 }

@@ -189,6 +189,15 @@ vi.mock("@/lib/analytics/api-usage", () => ({
       expect(request.reasoning.effort).toBe("none");
       return Response.json({ object: "response", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({ ok: !request.input.includes("Medikamente") }) }] }] });
     }
+    if (request.text.format.name === "document_reading") {
+      const letter = message.pages[0].text;
+      const cancelled = "Der Elternabend muss leider ausfallen.";
+      const output = message.want === "deadline"
+        ? { status: "valid", statusQuote: null, dates: [{ day: "2027-01-11", dayQuote: "bis zum 11.01.2027", clock: "none", start: null, end: null, timeQuote: null }] }
+        : letter.includes(cancelled) ? { status: "cancelled", statusQuote: cancelled, dates: [] }
+        : { status: "valid", statusQuote: null, dates: [{ day: "2027-01-12", dayQuote: "am 12.01.2027", clock: "clear", start: "18:30", end: null, timeQuote: "um 18:30 Uhr" }] };
+      return Response.json({ object: "response", status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(output) }] }] });
+    }
     const first = { clearDue: false,
       action: "create", title: "TÜV", due: "2027-01-01", match: null, from: null, through: null,
     };
@@ -1128,12 +1137,22 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
     flow.passed("Dokumente befragen", 2);
     await ask("Aufgabe aus dem Brief: Formular abgeben", saved);
     expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("Formular abgeben");
+    expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("bis zum 11.01.2027");
     await admin.from("documents").update({ ocr_text: "Elternabend am 12.01.2027 um 18:30 Uhr" })
       .eq("family_id", family).throwOnError();
     vi.stubEnv("ORDILO_AGENT_CALENDAR_BINDING", binding.data);
     vi.stubEnv("ORDILO_AGENT_CALENDAR_WRITE_BINDING", binding.data);
     await ask("Termin aus dem Brief: Elternabend", saved);
     expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("18:30");
+    await ask("Mach daraus einen Termin", saved);
+    expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("Termin aus dem Brief");
+    await admin.from("documents").update({ ocr_text: "Elternabend am 12.01.2027 um 18:30 Uhr\nDer Elternabend muss leider ausfallen." })
+      .eq("family_id", family).throwOnError();
+    await ask("Trag den Termin aus dem Brief ein", saved);
+    expect(replies.at(-1)?.interactive).toBeUndefined();
+    expect(replies.at(-1)?.text?.body).toContain("muss leider ausfallen");
+    // One family walks through every flow here and would reach its daily limit.
+    await admin.from("chat_usage").delete().eq("family_id", family).throwOnError();
     vi.stubEnv("ORDILO_AGENT_CALENDAR_WRITE_BINDING", "");
     vi.stubEnv("ORDILO_AGENT_CALENDAR_BINDING", "");
     const file = await admin.from("documents").update({ ocr_text: null }).eq("family_id", family)
@@ -1516,7 +1535,7 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
         weekCall = ["daycareDraft", { child: "Mia", day: null }];
         await ask("Mia ist krank");
         const question = replies.at(-1)?.interactive;
-        expect(JSON.stringify(question)).toContain("Geht Mia");
+        expect(JSON.stringify(replies.at(-1))).toContain("Geht Mia");
         expect(JSON.stringify(question)).not.toContain("Guten Tag");
         await send({ type: "interactive", context: { id: "sent-" + replies.length },
           interactive: { type: "button_reply", button_reply: question!.action.buttons[0].reply } });

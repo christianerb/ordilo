@@ -24,7 +24,9 @@ export function passages(pages: Page[], question: string, localPlan = false) {
     // The local parser must see late corrections and short status labels too.
     // Only the model path is limited to a ranked set of displayable quotes.
     const excerpt = localPlan ? source : selectEvidenceWindow(source, question, 4000);
-    return mask(readableQuote(excerpt)).split(sentenceBreak)
+    // A link next to a date or a cancellation must not hide the passage.
+    const text = mask(readableQuote(excerpt));
+    return (localPlan ? text.replace(/(?:https?:\/\/|www\.)\S+/giu, "[Link]") : text).split(sentenceBreak)
       .map(line => line.replace(/[\p{Cf}\p{Cc}]/gu, " ").trim())
       .filter(line => line && (localPlan || (line.length >= 8 && line.length <= 550)))
       .flatMap(text => {

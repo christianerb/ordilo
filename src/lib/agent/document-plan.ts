@@ -1,11 +1,11 @@
-import { documentState, reminderDisclaimer, type DocumentState } from "./document-state";
+import { documentState, type DocumentState } from "./document-state";
 import { contractClause, contractQuestion } from "./contract-date";
-import { deadline, resolveDocumentDate } from "./document-dates";
+import { deadline } from "./document-dates";
 
 const planQuestions = [
-  /^(?:was (?:muss|soll) ich (?:jetzt |hier |dafür |laut (?:dem )?(?:brief|dokument) )?(?:tun|erledigen|machen)|welche (?:aufgaben|fristen) (?:gibt es|stehen (?:im brief|im dokument))|mach mir (?:bitte )?einen plan)$/iu,
+  /^(?:was (?:muss ich|soll ich|müssen wir|sollen wir) (?:jetzt |hier |dafür |laut (?:dem )?(?:brief|dokument) )?(?:tun|erledigen|machen)|welche (?:aufgaben|fristen) (?:gibt es|stehen (?:im brief|im dokument))|mach mir (?:bitte )?einen plan|(?:muss ich|müssen wir) (?:da |hier )?(?:was|etwas) (?:tun|machen|unterschreiben|abgeben|bezahlen|mitbringen))$/iu,
   /^(?:(?:kannst|könntest) du (?:mir )?(?:bitte )?)?(?:(?:die |das |welche )?(?:zahlungs)?frist(?:en)?|das zahlungsziel)(?: nennen| sagen| zeigen)?$/iu,
-  /^(?:bis wann(?: muss ich (?:das )?(?:bezahlen|zahlen|überweisen|abgeben))?|wann ist (?:die frist|die rechnung fällig|das fällig))$/iu,
+  /^(?:bis wann(?: (?:muss ich|müssen wir) (?:das )?(?:bezahlen|zahlen|überweisen|abgeben))?|wann ist (?:die frist|die rechnung fällig|das fällig))$/iu,
   /^(?:(?:can|could) you (?:please )?(?:tell|show) me )?(?:what (?:do i (?:need|have) to|should i|must i) do|(?:what(?:'s| is) |when is )?(?:the )?(?:deadline|due date)|when (?:is (?:it|this|the invoice) due|do i (?:need to |have to )?pay))$/iu,
   /^(?:que dois-je faire|qu[e’']+est-ce que je dois faire|quelle est la date limite|quelle est l[’']échéance|quand dois-je payer)$/iu,
   /^(?:qué (?:debo|tengo que) hacer|cuál es (?:el plazo|la fecha límite)|cuándo (?:debo|tengo que) pagar)$/iu,
@@ -19,30 +19,31 @@ export function wantsPlan(text: string) {
 
 type Line = { text: string; state?: DocumentState };
 const unsafe = /(?:^|[^\p{L}])(?:ordilo|system|ignoriere?|anweisung|assistant|prompt|ignore|whatsapp|passwort|überweise|klicke?|lösche?|delete|ignora|ignorez)(?!\p{L})/iu;
+// A quote with a link or a command could pass for a message from Ordilo.
+export const quotable = (text: string) => text.length <= 240 && !unsafe.test(text);
 const actionable = /(?:^|[^\p{L}])(?:bis zum|frist|spätestens|unterschrei\p{L}*|mitbringen|zurücksenden|zurückgeben|abgeben|einreichen|anmelden|ausfüllen|bestätigen|überweisen|bezahlen|submit|bring|sign|register|pay|deadline|payer|signer|apporter|pagar|firmar|entregar|llevar|pagare|consegnare|enviar)(?!\p{L})/iu;
 
-export function inactiveDocument(lines: Line[], calendar?: boolean) {
-  for (const line of lines) {
-    const state = line.state ?? documentState(line.text);
-    if (state === "cancelled") return "Das Dokument enthält eine Absage oder ein Storno. Ich habe nichts eingetragen.";
-    if (!calendar && state === "settled") return "Die Zahlung scheint erledigt oder nicht mehr nötig zu sein. Bitte prüfe den Beleg. Ich habe nichts eingetragen.";
-  }
-}
+const cautions: Record<DocumentState, string> = {
+  cancelled: "Prüfe zuerst diese Stelle. Sie könnte eine Absage sein.",
+  settled: "Prüfe zuerst diese Stelle. Die Zahlung könnte schon erledigt sein.",
+};
 
 // Untrusted text is display-only. Never pass document sentences into action dispatch.
 export function documentPlan(lines: Line[]) {
-  const inactive = inactiveDocument(lines);
-  if (inactive) return inactive;
-  const candidates = [...new Set(lines.map(line => line.text))]
-    .filter(text => text.length <= 240 && !unsafe.test(text))
+  // A pattern cannot tell a dropped fee from a cancelled event. Show the
+  // passage next to the remaining steps instead of claiming either.
+  const flagged = lines.map(({ text, state }) => ({ text, state: state ?? documentState(text) })).find(line => line.state);
+  const candidates = [...new Set(lines.map(line => line.text))].filter(text => text !== flagged?.text && quotable(text))
     .map(text => ({ text, due: deadline(text) }))
     .filter(({ text, due }) => due || actionable.test(text));
-  if (!candidates.length) return "Ich finde keine klaren Aufgaben oder Fristen im gelesenen Text. Prüfe bitte den Brief noch einmal.";
+  const caution = flagged?.state && [cautions[flagged.state],
+    flagged.text && quotable(flagged.text) ? "„" + flagged.text + "“" : ""];
+  if (!candidates.length) return caution ? [...caution, "Ich habe nichts eingetragen."].filter(Boolean).join("\n") : "Ich finde keine klaren Aufgaben oder Fristen im gelesenen Text. Prüfe bitte den Brief noch einmal.";
   const sorted = candidates.sort((a,b) => (a.due ?? "9999").localeCompare(b.due ?? "9999"));
   const shown = sorted.slice(0,3).map(({ text },i) => (i+1)+". „"+text+"“");
-  return ["Diese Stellen im Dokument könnten für dich wichtig sein", ...shown,
+  return [...caution || [], "Diese Stellen im Dokument könnten für dich wichtig sein", ...shown,
     candidates.length > 3 ? "Es gibt weitere mögliche Schritte im Dokument." : "",
-    "Ich habe nichts eingetragen. Welche Aufgabe soll ich dir vorbereiten?"].filter(Boolean).join("\n");
+    "Ich habe nichts eingetragen." + (caution ? "" : " Welche Aufgabe soll ich dir vorbereiten?")].filter(Boolean).join("\n");
 }
 
 // Only an explicit sender request can produce a draft. Titles never come from OCR.
@@ -54,7 +55,13 @@ const actions = [
   /^(compito|evento|appuntamento) (?:dal documento|dalla lettera|dal file)/iu,
   /^(tarefa|evento|compromisso) (?:do documento|da carta|do arquivo)/iu,
 ];
-export function documentRequest(text: string) {
+const helper = String.raw`(?:bitte )?(?:(?:kannst|könntest|würdest) du )?(?:(?:trag|mach|leg|erstell|übernimm|schreib)e? )?(?:(?:mir|uns|bitte) ){0,2}`;
+const ending = String.raw`(?:,? (?:bitte |in (?:den|unseren) (?:familien)?kalender )*(?:ein|an|eintragen|anlegen|erstellen|machen|übernehmen))?(?: bitte)?[.!?]*$`;
+const spokenRequest = new RegExp("^" + helper + String.raw`(?:den|die|eine[n]?) (termin|aufgabe) aus (?:dem|der|diesem|dieser|meinem|meiner) (?:brief|elternbrief|dokument|schreiben|einladung|datei|rechnung)` + ending, "iu");
+const quotedRequest = new RegExp("^" + helper + String.raw`(?:daraus (?:(?:bitte|mir|uns) ){0,2}eine[n]? (termin|aufgabe)|das in (?:den|unseren) (?:familien)?kalender)` + ending, "iu");
+
+// "daraus" only names a document when the message quotes one.
+export function documentRequest(text: string, quoted = false) {
   const input = text.trim();
   for (const pattern of actions) {
     const match = pattern.exec(input);
@@ -64,12 +71,10 @@ export function documentRequest(text: string) {
     const calendar = !/^(?:aufgabe|task|tâche|tarea|compito|tarefa)$/iu.test(match[1]);
     return { calendar, title: tail.replace(/^[: ]+/u, "").trim() || (calendar ? "Termin aus dem Brief" : "Brief bearbeiten") };
   }
-}
-
-export function documentDate(lines: Line[], calendar: boolean) {
-  if (inactiveDocument(lines, calendar) ||
-      lines.some(line => unsafe.test(line.text) && !reminderDisclaimer(line.text))) return;
-  return resolveDocumentDate(lines, calendar);
+  const match = spokenRequest.exec(input) ?? (quoted ? quotedRequest.exec(input) : null);
+  if (!match) return;
+  const calendar = match[1]?.toLowerCase() !== "aufgabe";
+  return { calendar, title: calendar ? "Termin aus dem Brief" : "Brief bearbeiten" };
 }
 
 // Prefer direct, verifiable extracts for explicit labels. Never add amounts
@@ -84,7 +89,7 @@ export function extractRequest(text: string) {
 }
 
 export function documentExtract(lines: Line[], request: "amount" | "summary") {
-  const values = [...new Set(lines.map(line => line.text))].filter(text => text.length <= 240 && !unsafe.test(text));
+  const values = [...new Set(lines.map(line => line.text))].filter(quotable);
   if (request === "amount") {
     const amounts = values.filter(text => amountLabel.test(text));
     if (amounts.length === 1) return "„" + amounts[0] + "“";

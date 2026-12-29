@@ -252,10 +252,14 @@ async function reply(config: Config, client: Backend, job: Job, msg: Inbound, au
       /^(?:meine freigaben|was darfst du|berechtigungen)[?!.]?$/iu.test(msg.text)) {
     return { private: true, permissionStatus: true, text: "" };
   }
-  if (msg.command === "text" && !msg.part && !msg.afterFile && documentRequest(msg.text)) {
-    if (!extendedPilot(job.binding, msg.to)) return info("Dokumente sind hier nicht freigegeben.");
-    return await fileDialog(client, config, { ...job, binding: job.binding }, auth, msg)
-      ?? info("Bitte antworte direkt auf die Ablagebestätigung.");
+  if (msg.command === "text" && !msg.part && !msg.afterFile) {
+    const explicit = documentRequest(msg.text);
+    if (explicit && !extendedPilot(job.binding, msg.to)) return info("Dokumente sind hier nicht freigegeben.");
+    if (explicit || (msg.context && documentRequest(msg.text, true) && extendedPilot(job.binding, msg.to))) {
+      const result = await fileDialog(client, config, { ...job, binding: job.binding }, auth, msg);
+      if (explicit) return result ?? info("Bitte antworte direkt auf die Ablagebestätigung.");
+      if (result !== undefined) return result;
+    }
   }
   const writableCalendar = calendarWrites(job.binding, msg.to, auth.scopes);
   if (writableCalendar) {

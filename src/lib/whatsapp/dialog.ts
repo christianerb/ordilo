@@ -205,6 +205,12 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
   }
   if (job.proposal_id) return prepare({});
   if (msg.command !== "text") return reply("Bitte schreib eine kurze Nachricht zu einer Aufgabe.");
+  // The document reader has already checked consent and reserved this job.
+  // A second reservation for the same job would be refused.
+  if (fileTask) {
+    if (!enabled || !conversational || !propose || !msg.context) return stale;
+    return prepare({ action: "tasks.create", values: fileTask });
+  }
   // A conversational reply never enters wa_decide. Only the legacy task
   // interface and isolated replies have a fixed button-only protocol.
   const legacyButtons = !enabled || !conversational || !!msg.context ||
@@ -1036,10 +1042,6 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     if (error) throw new Error("Budget unavailable");
     if (data?.limited) return reply("Euer KI-Limit für heute ist erreicht. „Offene Aufgaben“ geht weiter.");
     if (!data) return reply("Bitte sende deine Frage noch einmal.");
-    if (fileTask) {
-      if (!conversational || !propose || !msg.context) return stale;
-      return prepare({ action: "tasks.create", values: fileTask });
-    }
     const previous = !enabled && typeof data.context === "string"
       ? z.string().parse(open(config, "question:" + data.source, data.context)) : undefined;
     const quota = { familyId: auth.family, metric: "chat_answer" as const, operationKey: "wa:" + job.event_key };

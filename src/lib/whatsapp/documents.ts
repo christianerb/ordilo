@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { unparsedDocumentTime } from "@/lib/agent/document-dates";
 import { documentFollowup } from "@/lib/agent/document-followup";
 import { archiveEnabled } from "./selected-archive";
 import "server-only";
@@ -9,7 +8,8 @@ import { conversationalPilot } from "@/lib/agent/capabilities";
 import { filePassages, fileSearchTerm, refineFiles, searchFiles } from "./file-search";
 import { memoryCommand } from "@/lib/agent/memory";
 import { calendarWrites } from "./permissions";
-import { documentDate, documentRequest, documentPlan, documentExtract, extractRequest, inactiveDocument, wantsPlan } from "@/lib/agent/document-plan";
+import { documentRequest, documentPlan, documentExtract, extractRequest, quotable, wantsPlan } from "@/lib/agent/document-plan";
+import { checkReading, documentQuote, readDocument, readerPages, type CheckedReading, type DocumentLine } from "@/lib/agent/document-reading";
 import { answerFromFile } from "@/lib/agent/document-answer";
 import { hasAiDataSharingConsent } from "@/lib/ai/consent";
 import { DAILY_MESSAGE_LIMIT } from "@/lib/ai/rate-limit";
@@ -21,7 +21,7 @@ import type { Inbound, Reply } from "./messages";
 import { attachment, displayFilename, downloadMedia, extension, type Attachment } from "./media";
 
 type Client = ReturnType<typeof createClient>;
-type Job = { id: number; lease: string; event_key: string; binding: string; received_at: string; subject?: string; proposal_id?: string | null };
+type Job = { id: number; lease: string; event_key: string; binding: string; received_at: string; attempts?: number; subject?: string; proposal_id?: string | null };
 type Access = { actor: string; family: string; scopes?: string[] };
 type Lease = { job: number; claim: string };
 const reply = (text: string): Reply => ({ private: true, text });
@@ -99,8 +99,55 @@ export async function waitForFile(client: Client, config: Config, job: Job, msg:
   return data ? null : expired;
 }
 
+const unavailable = "Ich kann gerade keine weitere Frage beantworten.";
+// One reservation per job, released when the model fails.
+async function metered<T>(client: Client, auth: Access, lease: Lease, event: string, failed: string, run: () => Promise<T>) {
+  const budget = await client.rpc("wa_reserve", { ...lease, budget: DAILY_MESSAGE_LIMIT });
+  if (budget.error || !budget.data || budget.data.limited) return { stop: reply(unavailable) };
+  const quota = { familyId: auth.family, metric: "chat_answer" as const, operationKey: "wa:" + event };
+  const monthly = billingEntitlementsEnabled();
+  if (monthly && !(await reserveMonthlyUsage(quota, client)).allowed) return { stop: reply("Euer Monatslimit für Fragen ist erreicht.") };
+  try {
+    return { value: await run() };
+  } catch {
+    if (monthly) await releaseMonthlyUsage(quota, client);
+    return { stop: reply(failed) };
+  }
+}
+
+const missing = {
+  appointment: {
+    day: "Ich finde keinen eindeutigen Tag. Welches Datum gilt für den Termin? Wenn du die Uhrzeit noch nicht weißt, reicht der Tag.",
+    time: "Ich kann die Uhrzeit nicht sicher lesen. Schreib mir bitte die Uhrzeit in Ziffern, zum Beispiel 14:30 Uhr.",
+    status: "Ich kann nicht sicher erkennen, ob der Termin noch gilt. Prüfe bitte den Brief. Ich habe nichts eingetragen.",
+  },
+  deadline: {
+    day: "Ich finde keine eindeutige Frist. Für welchen Tag soll ich die Aufgabe vorbereiten?",
+    time: "Ich finde keine eindeutige Frist. Für welchen Tag soll ich die Aufgabe vorbereiten?",
+    status: "Ich kann nicht sicher erkennen, ob das noch offen ist. Prüfe bitte den Brief. Ich habe nichts eingetragen.",
+  },
+};
+const inactiveText = {
+  cancelled: "Im Dokument steht eine Absage.",
+  settled: "Laut Dokument ist das schon erledigt.",
+};
+const printed = (quote: string) => quotable(quote) ? "Im Dokument steht: " + documentQuote(quote) : "";
+
+function unresolved(result: Exclude<CheckedReading, { kind: "date" }>, calendar: boolean) {
+  if (result.kind === "ask") return reply(missing[calendar ? "appointment" : "deadline"][result.missing]);
+  return reply([inactiveText[result.state], printed(result.quote), "Ich habe nichts eingetragen."].filter(Boolean).join("\n"));
+}
+
+// The family compares the proposal with the letter before confirming it.
+function withEvidence(proposal: Reply, { quote, caution }: Extract<CheckedReading, { kind: "date" }>): Reply {
+  if (!proposal.buttons?.length) return proposal;
+  const check = caution && (quotable(caution) ? "Prüfe auch diese Stelle: " + documentQuote(caution)
+    : "Eine andere Stelle im Dokument könnte eine Absage sein. Prüfe bitte den Brief.");
+  return { ...proposal, text: [printed(quote), check, proposal.text].filter(Boolean).join("\n") };
+}
+
 async function question(client: Client, auth: Access, lease: Lease, event: string, doc: string, text: string, defer?: () => Promise<Reply | null>,
-  draft?: (lines: { text: string }[]) => Promise<Reply | null>) {
+  draft?: (lines: DocumentLine[]) => Promise<Reply | null>) {
   const access = await client.rpc("wa_file_access", { ...lease, doc });
   if (!access.data || access.error) return expired;
   const { data, error } = await client.from("documents").select("status,document_type,ocr_text,corrections_text")
@@ -124,17 +171,10 @@ async function question(client: Client, auth: Access, lease: Lease, event: strin
     choices = await filePassages(client, doc, data.ocr_text, text, signal);
     if (!choices.length) return reply("Dazu finde ich im Dokument keine eindeutige Stelle.");
   }
-  const budget = await client.rpc("wa_reserve", { ...lease, budget: DAILY_MESSAGE_LIMIT });
-  if (budget.error || !budget.data || budget.data.limited) return reply("Ich kann gerade keine weitere Frage beantworten.");
-  const quota = { familyId: auth.family, metric: "chat_answer" as const, operationKey: "wa:" + event };
-  const monthly = billingEntitlementsEnabled();
-  if (monthly && !(await reserveMonthlyUsage(quota, client)).allowed) return reply("Euer Monatslimit für Fragen ist erreicht.");
-  try {
-    return { ...reply(await answerFromFile(auth.actor, text, choices)), fileRef: doc };
-  } catch {
-    if (monthly) await releaseMonthlyUsage(quota, client);
-    return reply("Ich konnte die Stelle gerade nicht nachschlagen. Bitte versuch es noch einmal.");
-  }
+  const answer = await metered(client, auth, lease, event,
+    "Ich konnte die Stelle gerade nicht nachschlagen. Bitte versuch es noch einmal.",
+    () => answerFromFile(auth.actor, text, choices));
+  return answer.stop ?? { ...reply(answer.value), fileRef: doc };
 }
 
 export async function fileDialog(client: Client, config: Config, job: Job, auth: Access, msg: Inbound): Promise<Reply | null | undefined> {
@@ -146,9 +186,12 @@ export async function fileDialog(client: Client, config: Config, job: Job, auth:
     return result && { ...result, deferred: true, statusFile: msg.afterFile };
   }
   const searchable = conversationalPilot(job.binding, msg.to);
-  const request = msg.command === "text" && documentRequest(msg.text);
+  const explicit = msg.command === "text" && documentRequest(msg.text);
+  // "Mach daraus einen Termin" may refer to any quoted message.
+  const request = explicit || (msg.command === "text" && msg.context && searchable && !msg.forwarded &&
+    documentRequest(msg.text, true));
   const quote = reply("Antworte dafür direkt auf die Ablagebestätigung des Dokuments.");
-  if (request && (msg.forwarded || !msg.context || !searchable)) return quote;
+  if (explicit && (msg.forwarded || !msg.context || !searchable)) return quote;
   const term = msg.command === "text" && fileSearchTerm(msg.text);
   if (term) return searchable
     ? searchFiles(client, job, auth, term)
@@ -215,7 +258,7 @@ export async function fileDialog(client: Client, config: Config, job: Job, auth:
   }
   if (!data) {
     if (action) return expired;
-    if (request) return quote;
+    if (request) return explicit ? quote : undefined;
     if (continuation && wantsPlan(msg.text) && /brief|dokument/iu.test(msg.text)) return quote;
     if (asksAboutFile && !wants && !msg.context && job.subject && auth.scopes?.includes("tasks.read") &&
         archiveEnabled(job.binding)) {
@@ -240,28 +283,35 @@ export async function fileDialog(client: Client, config: Config, job: Job, auth:
       if (!job.subject || !scopes.includes("tasks.read") || !scopes.includes("tasks.propose") ||
           !await hasAiDataSharingConsent(auth.actor, client)) return reply("Bitte prüfe zuerst deine Freigaben in Ordilo.");
       const subject = job.subject;
+      const { calendar, title } = request;
+      if (calendar && !calendarWrites(job.binding, msg.to, scopes)) return reply("Der Kalender ist hier nicht freigegeben.");
+      const task = async (day: string) => {
+        const { dialog } = await import("./dialog");
+        return dialog(client, config, { ...job, subject }, { ...auth, scopes }, msg, { title, due_date: day });
+      };
       return question(client, auth, lease, job.event_key, doc, msg.text, undefined, async lines => {
-        const date = documentDate(lines, request.calendar);
-        const inactive = !date && inactiveDocument(lines, request.calendar);
-        if (inactive) return reply(inactive);
-        if (!date && request.calendar && unparsedDocumentTime(lines))
-          return reply("Ich sehe eine Zeitangabe, kann sie aber nicht sicher lesen. Schreib mir bitte die Uhrzeit in Ziffern, zum Beispiel 14:30 Uhr.");
-        if (!date) return reply(request.calendar
-          ? "Welches Datum gilt für den Termin? Wenn du die Uhrzeit noch nicht weißt, reicht der Tag."
-          : "Ich finde keine eindeutige Frist. Für welchen Tag soll ich die Aufgabe vorbereiten?");
+        // A retry after the checkpoint shows the stored proposal again.
+        if (job.proposal_id && !calendar) return task("");
+        if (calendar) {
+          const { resumeCalendar } = await import("./calendar-actions");
+          const resumed = await resumeCalendar(client, config, job, auth.family);
+          if (resumed) return { ...resumed, fileRef: doc, refs: undefined };
+        }
+        if (!readerPages(lines)?.length) return reply("Der Brief ist zu lang, um ihn sicher zu prüfen. Welches Datum soll ich nehmen?");
+        const read = await metered(client, auth, lease, job.event_key,
+          "Ich konnte den Brief gerade nicht prüfen. Ich habe nichts eingetragen. Bitte versuch es noch einmal.",
+          () => readDocument(auth.actor, lines, calendar));
+        if (read.stop) return read.stop;
+        const checked = checkReading(read.value, lines, calendar);
+        if (checked.kind !== "date") return unresolved(checked, calendar);
         let result;
-        if (request.calendar) {
-          if (!calendarWrites(job.binding, msg.to, scopes)) return reply("Der Kalender ist hier nicht freigegeben.");
+        if (calendar) {
           const { proposeCalendarAction } = await import("./calendar-actions");
           result = await proposeCalendarAction(client, config, job, auth.family, {
-            action: "create", title: request.title, day: date.day, start: date.time || null, end: date.end,
+            action: "create", title, day: checked.day, start: checked.start, end: checked.end ?? undefined,
           });
-        } else {
-          const { dialog } = await import("./dialog");
-          result = await dialog(client, config, { ...job, subject }, { ...auth, scopes }, msg,
-            { title: request.title, due_date: date.day });
-        }
-        return result ? { ...result, fileRef: doc, refs: undefined } : expired;
+        } else result = await task(checked.day);
+        return result ? { ...withEvidence(result, checked), fileRef: doc, refs: undefined } : expired;
       });
     }
     return question(client, auth, lease, job.event_key, doc, msg.text,
