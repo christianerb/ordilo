@@ -421,3 +421,37 @@ it("hands a profile field to the local reader without fetching the user's record
   expect(await resolveTurn(request, signal, delegate)).toMatchObject({ kind: "family", once: true });
   expect(delegate).not.toHaveBeenCalled();
 });
+
+it("decides document privacy before reading and ignores the reader's retention preference", async () => {
+  const { documentTurn } = await import("../turn");
+  const current = "手紙に何と書いてある？ この質問は覚えないでください。";
+  create.mockResolvedValueOnce(ok({ ...inline, language: "ja", mode: "lookup", reply: null, retention: "once" }));
+  const read = vi.fn(async (): Promise<Decision> => ({
+    kind: "answer", text: "private file contents", language: "de", retention: "eligible",
+  }));
+  expect(await documentTurn({ current }, signal, read)).toMatchObject({ language: "ja", once: true, retention: "once" });
+  expect(read).toHaveBeenCalledWith("ja");
+  expect(create).toHaveBeenCalledOnce();
+  expect(JSON.stringify(create.mock.calls)).not.toContain("private file contents");
+  create.mockResolvedValueOnce({ status: "incomplete" });
+  await expect(documentTurn({ current }, signal, read)).rejects.toThrow("Incomplete");
+  expect(read).toHaveBeenCalledOnce();
+  create.mockResolvedValueOnce(ok(inline));
+  await expect(documentTurn({ current }, signal, async () => ({ kind: "tasks" }))).rejects.toThrow("Unexpected");
+});
+
+it("previews only a clear lasting style request in scope, never a transient or reported preference", async () => {
+  const turn = { language: "ja", stance: "request", certainty: "clear", retention: "conversation",
+    action: { mode: "responseStyle", length: "short", emoji: "avoid", tone: null } };
+  const ask = { ...input, current: "今後は短く、絵文字なしで答えてください。", canSetStyle: true };
+  const tools = vi.fn();
+  for (const value of [turn, { ...turn, retention: "once" }, { ...turn, stance: "reported" }, turn])
+    create.mockResolvedValueOnce(ok(value));
+  expect(await resolveTurn(ask, signal, tools)).toEqual({
+    kind: "responseStyle", changes: { length: "short", emoji: "avoid", tone: null }, language: "ja",
+  });
+  expect(await resolveTurn(ask, signal, tools)).toMatchObject({ kind: "answer", retention: "once" });
+  await expect(resolveTurn(ask, signal, tools)).rejects.toThrow("Inconsistent action");
+  await expect(resolveTurn(input, signal, tools)).rejects.toThrow("Inconsistent action");
+  expect(tools).not.toHaveBeenCalled();
+});

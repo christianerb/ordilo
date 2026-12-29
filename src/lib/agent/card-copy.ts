@@ -33,6 +33,15 @@ const timeline = {
   full: "Dein persönlicher Speicher ist voll. Lösche zuerst einen alten Eintrag.",
   duplicate: "Das steht schon in deinem Verlauf.",
 };
+const style = {
+  preview: "Soll ich dir künftig so antworten? Das gilt nur für dich.",
+  direct: "Direkt zum Punkt", warm: "Locker und zugewandt", usual: "Gewohnter Ton",
+  short: "Kurz", normal: "Normale Länge",
+  allow: "Emojis, wenn sie passen", avoid: "Ohne Emojis", automatic: "Emojis wie gewohnt",
+  save: "Übernehmen", cancel: "Abbrechen",
+  saved: "Ich habe deinen Antwortstil angepasst.", cancelled: "Ich habe nichts geändert.",
+  full: "In deinem persönlichen Speicher ist kein Platz mehr.",
+};
 const schedule = {
   weekly: "Soll ich dir den Wochenüberblick jeden {day} um {time} Uhr ({zone}) schicken?",
   morning: "Soll ich dir jeden Morgen um {time} Uhr ({zone}) dein Morgenbriefing schicken?",
@@ -129,12 +138,23 @@ const reminder = {
   pending: "Geplante Erinnerungen in diesem Chat (bei Serien jeweils der nächste Termin)",
   more: "Es gibt weitere Erinnerungen.",
 };
-const catalog = { reminder, timeline, schedule, shopping, partner, ride, task, family };
+const overview = {
+  busyDays: "Belegte Kalendertage",
+  deadlines: "Fällige offene Aufgaben",
+  shoppingOverview: "Offene Einkäufe",
+  requestCounts: "Offene Familienanfragen",
+  requests: "Offene Familienanfragen · {incoming} an dich, {outgoing} von dir",
+  missing: "Konnte ich nicht prüfen",
+  minimum: "mindestens {count}",
+};
+const catalog = { overview, reminder, timeline, style, schedule, shopping, partner, ride, task, family };
 type Card = keyof typeof catalog;
 const buttons: Record<Card, string[]> = {
+  overview: [],
   reminder: ["confirm", "cancel"],
   family: [],
   timeline: ["save", "replace", "remove", "cancel"],
+  style: ["save", "cancel"],
   schedule: ["enable", "disable", "cancel"],
   shopping: ["plan", "claim", "release", "buy", "add", "cancel"],
   partner: ["send", "cancel"],

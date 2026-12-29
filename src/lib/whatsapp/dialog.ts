@@ -360,7 +360,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       const isolated = msg.forwarded || msg.afterFile || msg.context || msg.run || msg.part;
       const history = isolated ? undefined : await client.rpc("wa_agent_context", lease);
       const prior = history?.data && !history.error ? readContext(config, job.binding, auth, history.data) : undefined;
-      const { previous, recent, earlier, previousLookup, previousTerm } =
+      const { previous, recent, earlier, previousLookup, previousTerm, language } =
         conversationWindow(prior?.exchange, profile.contextRevision, job.received_at);
       const allowMemberDocs = profilesAllowed(job.binding, msg.to) && calendarReadEnabled(job.binding);
       const trace = lookupTrace();
@@ -368,6 +368,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       const matched = new Set<string>();
       const docQuerySchema = z.strictObject({ query: z.string().trim().min(2).max(160) });
       const decision = await runLoop(auth.actor, {
+        documentQuestion: isolated ? undefined : { current: masked(msg.text), language },
         allowDraft: !isolated,
         allowFamily: allowMemberDocs,
         allowFamilyDocuments: allowMemberDocs,
@@ -411,6 +412,8 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         message: JSON.stringify({ current: masked(msg.text), previous, earlier,
           previousLookup: previousLookup === "calendar" && !canMatch ? undefined : previousLookup }),
       }).catch(() => { throw new PlanningError("Document question unavailable"); });
+      // Legacy local safeguards can only tighten the semantic privacy decision.
+      once = !!decision.once || onceWish(msg.text);
       if (decision.kind === "familyDocument") return memberSearch(client, config, job, auth, msg.to, msg.text, decision.query);
       const { documentRead: searched, calendarRead } = trace;
       if (decision.kind === "answer" && (searched || (decision.draft && !isolated))) {
@@ -418,18 +421,16 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         // Redaction can expand short inputs. Do not retain an incomplete preview.
         if (decision.draft && masked(text).length > 900)
           return reply("Der Entwurf ist zu lang. Welchen Teil soll ich kurz formulieren?");
-        // This block never runs the turn interpreter, so the wish not to
-        // remember is recognized locally and nothing is stored from it.
-        const oneOff = onceWish(msg.text);
-        const refs = isolated || oneOff ? undefined : remember(msg.text, calendarRead || searched ? "" : text, profile.contextRevision);
+        const refs = isolated || once ? undefined : remember(msg.text, calendarRead || searched ? "" : text, profile.contextRevision);
         if (refs && matched.size === 1) refs.exchange.calendarDay = [...matched][0];
         if (refs) {
           refs.exchange.received = job.received_at;
+          if (decision.language) refs.exchange.language = decision.language;
           if (recent.length) refs.exchange.earlier = recent;
           trace.attach(refs.exchange);
         }
         return { private: true, conversational: true, fileSearch: true, calendarRead, text, refs,
-          ...(oneOff && { personalLookup: true }),
+          ...(once && { personalLookup: true }),
           memoryRevision: profile.personalRevision ?? undefined, contextRevision: profile.contextRevision ?? undefined };
       }
       return reply("Schick mir die Datei oder antworte direkt auf die Ablagebestätigung.");
@@ -660,6 +661,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           allowFamilyDocuments: archiveEnabled(job.binding) && calendarReadEnabled(job.binding),
           firstStepOffered: !!offered && !msg.context && !msg.forwarded && !msg.part && !msg.afterFile &&
             !msg.run && !job.research_parent && !sources.length && offered===berlinDay(new Date(job.received_at)),
+          allowStyle: canUseList && !msg.context && !msg.fragmentCount && !transcribed && auth.scopes.includes("tasks.propose"),
           allowTimeline:canUseList && !msg.context && !msg.fragmentCount && !transcribed,
           allowRecall:currentProfile.allowRecall,
           previousPlan:!!quotedPlan || !!context && !msg.context && (context.planFocus
@@ -743,6 +745,10 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         }
         if(answer?.offerStep && answer.refs && !msg.context && !sources.length){
           return {...answer, refs:{...answer.refs,social:{turn:"overwhelmed" as const,depth:1,firstStepDay:berlinDay(new Date(job.received_at))}}};
+        }
+        if (answer?.stylePreview) {
+          const { proposeStyle } = await import("./preferences");
+          return proposeStyle(client, config, job, auth, msg, answer.stylePreview, answer.cardLanguage);
         }
         if (answer?.timeline) {
           const { timeline } = await import("./preferences");
@@ -956,8 +962,10 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
         }
       }
     }
-    const memory = enabled && memoryCommand(msg.text);
-    if (memory) {
+    const memory = enabled && !unlinkedFileQuestion && memoryCommand(msg.text);
+    const semanticStyle = conversational && semanticTurnsEnabled() && memory &&
+      (memory.kind === "length" || memory.kind === "tone" || memory.kind === "style");
+    if (memory && !semanticStyle) {
       if (memory.kind === "familyRequest" && (!conversational || !profilesAllowed(job.binding, msg.to) ||
           !msg.messageId || msg.context || msg.part || msg.forwarded || msg.run || msg.afterFile || job.research_parent))
         return reply("Bitte schick Familienanfragen direkt als Text im verbundenen Chat mit freigegebenen Familienprofilen.");
