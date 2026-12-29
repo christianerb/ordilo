@@ -402,3 +402,21 @@ it("hands a profile field to the local reader without fetching the user's record
   expect(await resolveTurn(request, signal, delegate)).toMatchObject({ kind: "family", once: true });
   expect(delegate).not.toHaveBeenCalled();
 });
+
+it("decides document privacy before reading and ignores the reader's retention preference", async () => {
+  const { documentTurn } = await import("../turn");
+  const current = "手紙に何と書いてある？ この質問は覚えないでください。";
+  create.mockResolvedValueOnce(ok({ ...inline, language: "ja", mode: "lookup", reply: null, retention: "once" }));
+  const read = vi.fn(async (): Promise<Decision> => ({
+    kind: "answer", text: "private file contents", language: "de", retention: "eligible",
+  }));
+  expect(await documentTurn({ current }, signal, read)).toMatchObject({ language: "ja", once: true, retention: "once" });
+  expect(read).toHaveBeenCalledWith("ja");
+  expect(create).toHaveBeenCalledOnce();
+  expect(JSON.stringify(create.mock.calls)).not.toContain("private file contents");
+  create.mockResolvedValueOnce({ status: "incomplete" });
+  await expect(documentTurn({ current }, signal, read)).rejects.toThrow("Incomplete");
+  expect(read).toHaveBeenCalledOnce();
+  create.mockResolvedValueOnce(ok(inline));
+  await expect(documentTurn({ current }, signal, async () => ({ kind: "tasks" }))).rejects.toThrow("Unexpected");
+});
