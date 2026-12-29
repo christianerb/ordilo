@@ -32,8 +32,32 @@ it("does not infer a school change, a source or a need for advice from repetitio
     prior = response.next;
     return response.text;
   });
-  expect(answers).toEqual(Array(5).fill(fact));
+  expect(answers).toEqual([fact, ...Array(4).fill("Grundschule West.")]);
   expect(JSON.stringify(prior)).not.toContain("West");
+});
+
+it("only shortens a fresh, identical local read for the same person", () => {
+  const prior = familyDialogue(fact, focus, hash, undefined, 0).next;
+  const changed = "Nika besucht die Schule Süd.";
+  expect(familyDialogue(changed, focus, "b".repeat(64), prior, 1).text).toBe(changed);
+  expect(familyDialogue(fact, focus, hash, prior, 1_800_000).text).toBe(fact);
+  expect(familyDialogue(fact, {...focus, memory:"new"}, hash, prior, 1).text).toBe(fact);
+  const other = familyDialogue("Kim besucht die Schule Süd.", {...focus, person:"kim"}, "b".repeat(64), prior, 1);
+  expect(familyDialogue(fact, focus, hash, other.next, 2).text).toBe(fact);
+  for (const full of [fact + " Ich kann das nicht prüfen.", "Kim besucht die Schule Süd.", fact + "\nZweite Angabe."]) {
+    const first = familyDialogue(full, focus, hash, undefined, 0);
+    expect(familyDialogue(full, focus, hash, first.next, 1).text).toBe(full);
+  }
+});
+
+it("retains the activity unless that exact activity is already the focus", () => {
+  const text = "Nika hat donnerstags um 15:30 Uhr Schwimmen.";
+  const training = {...focus, field:"routine" as const, activity:"schwimmen"};
+  const first = familyDialogue(text, training, hash, undefined, 0);
+  expect(familyDialogue(text, training, hash, first.next, 1).text).toBe("Donnerstags um 15:30 Uhr.");
+  const day = {...training, activity:undefined, day:"donnerstags"};
+  expect(familyDialogue(text, day, hash, first.next, 1).text).toBe(text);
+  expect(familyDialogue(text, {...training, activity:"tennis"}, hash, first.next, 1).text).toBe(text);
 });
 
 it("remembers a gap across another topic and resets when data changes or expires", () => {

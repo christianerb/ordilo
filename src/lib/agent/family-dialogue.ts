@@ -1,3 +1,4 @@
+import { key } from "./family-graph";
 import type { Focus } from "./family-focus";
 
 // Missing fields share a conversational pattern across people. Only the
@@ -5,6 +6,18 @@ import type { Focus } from "./family-focus";
 export function dialogueIdentity(focus: Focus, text: string) {
   return JSON.stringify(focus.gap ? ["gap",focus.field,focus.field === "school" ? focus.institution ?? "schule" : ""] :
     ["answer",focus.person,focus.field,text]);
+}
+
+// Parse the local reader's output, never the incoming message. A qualifier,
+// extra sentence or mismatched subject must survive unchanged.
+export function localSchool(text: string, focus: Focus) {
+  const match = focus.field === "school" && /^(.+) besucht (?:die |das |den )?([^.!?]+)\.$/u.exec(text);
+  return match && key(match[1]) === focus.person ? match : undefined;
+}
+
+export function localRoutine(text: string, focus: Focus) {
+  const match = focus.field === "routine" && /^(.+) hat (\p{L}+) um (\d{1,2})(?::(\d\d))? Uhr ([\p{L} -]+)\.$/u.exec(text);
+  return match && key(match[1]) === focus.person ? match : undefined;
 }
 
 // Keep only a keyed fingerprint inside the encrypted, short-lived context.
@@ -18,7 +31,20 @@ export function familyDialogue(text: string, focus: Focus, fingerprint: string, 
     ...recent.filter(item => item.key !== fingerprint)].slice(0,12) };
   // Repetition can suppress an already asked question. It is not evidence
   // of a change, a source, a dispute or a new request.
-  if (!last || !focus.gap || text.length > 700 || text.includes("\n")) return { text, next };
+  if (!last || text.length > 700 || text.includes("\n")) return { text, next };
+  if (!focus.gap) {
+    // Only elide the subject on an immediate repeat of the very same read.
+    if (recent[0] !== last || previous?.person !== focus.person || previous.field !== focus.field ||
+        previous.gap || focus.evidence) return { text, next };
+    const school = localSchool(text, focus);
+    if (school) return { text: school[2] + ".", next };
+    const routine = localRoutine(text, focus);
+    if (routine && key(routine[5]) === focus.activity) {
+      const [, , day, hours, minutes] = routine;
+      return { text: day[0].toUpperCase() + day.slice(1) + " um " + hours + (minutes ? ":" + minutes : "") + " Uhr.", next };
+    }
+    return { text, next };
+  }
   const statement = text.split(/(?<=\.)\s+(?=[^.!?]+\?$)/u)[0];
   return { text: statement, next };
 }
