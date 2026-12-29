@@ -134,6 +134,7 @@ export function weekControl(text: string) {
   // A command payload must be introduced by a colon, an inventory
   // operator or a numeric row identifier from a prior card.
   const key = label.split(":",1)[0].trim();
+  if (/^rezept [1-9]\d{0,3}$/u.test(label)) return "menu";
   if (scheduleControls.has(key)) return "schedule";
   if (controls.has(key) || /^(?:einkauf|vorrat) [+-] /u.test(label)) return "menu";
   if (/^(?:einkauf|vorrat) \d+(?: |$)/u.test(label)) return "follow";

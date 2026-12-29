@@ -156,11 +156,20 @@ export function groceries(
       return { view: "shopping", cmd: { type: "remove", id: matches[0].id } };
     }
   }
-  if (button === "numbers")
-    return {
-      view: "shopping",
-      note: "Schick mir die Nummern, zum Beispiel „1, 3 und 4“. Ich hake genau diese ab.",
-    };
+  // Older signed cards can still carry the previous picker action.
+  if (button === "numbers" || button?.startsWith("pick ")) {
+    const offset = button === "numbers" ? 0 : Number(button.slice(5));
+    const rows = cart();
+    const page = rows.slice(offset,offset+2);
+    if (!page.length) throw new WeekError("Öffne die aktuelle Einkaufsliste.");
+    const choices: Choice[] = page.map((item,index) => [
+      ("✓ " + (offset+index+1) + " " + item.name).slice(0,20), "buy " + (offset+index),
+    ]);
+    choices.push(offset + page.length < rows.length
+      ? ["Weitere", "pick " + (offset + page.length)] : ["Zur Liste", "shopping"]);
+    return {view:"shopping",only:true,choices,
+      note:"Tippe auf den gekauften Artikel.\n"+page.map((item,i)=> (offset+i+1)+". "+quantity(item)).join("\n")};
+  }
   const buy = (items: Ingredient[]): Intent => ({
     view: "shopping",
     cmd: { type: "buy", items: items.map(plain) },

@@ -188,10 +188,14 @@ export async function familyPlannerReply(
       prior?.asOf===today && same(prior,snapshot) ? prior.rideQuestion : undefined) : confirmRide?.input;
     if(tool?.kind==="ridePlan" && !ride)return stale;
     if(ride && (!calendarReadEnabled(job.binding) || !profilesAllowed(job.binding, msg.to)))return stale;
+    const operation = tool?.kind === "weekPlan" ? tool.input.operation : undefined;
+    const school = operation?.action === "school" || (offer && offer.edit.type === "school");
+    if (school && (!calendarReadEnabled(job.binding) || !profilesAllowed(job.binding, msg.to))) return stale;
+    const planDay = operation?.action === "portions" ? operation.day : operation?.action === "school" ? operation.from : undefined;
     const card = (offer || confirmRide) && prior ? {
       day: prior.day, slot: prior.slot, view: prior.view, offset: 0,
     } : tool ? {
-      day: tool.kind === "mealPlan" ? tool.input.day ?? today : ride?.day ?? today,
+      day: tool.kind === "mealPlan" ? tool.input.day ?? today : planDay ?? ride?.day ?? today,
       slot: tool.kind === "mealPlan" ? tool.input.slot : "Abend" as const,
       view: "home" as const, offset: 0,
     } : begin(importing ? "" : msg.text, today, prior, choice);
@@ -241,7 +245,9 @@ export async function familyPlannerReply(
       }
     }
     const allowed = calendarReadEnabled(job.binding);
-    const calendar = allowed && (!!ride || (offer ? offer.edit.type === "fill" : tool ? tool.kind === "mealPlan" : needsSchedule(kind === "direct" ? undefined : kind, choice, prior)));
+    const planSchedule = offer ? ["fill","day","school"].includes(offer.edit.type) :
+      tool ? tool.kind === "mealPlan" || !!planDay : needsSchedule(kind === "direct" ? undefined : kind, choice, prior);
+    const calendar = allowed && (!!ride || planSchedule);
     const names =
       !!tool || !!offer || calendar ||
       snapshot.plan.claims.length > 0 ||
@@ -261,7 +267,7 @@ export async function familyPlannerReply(
     const scheduleVersion = calendar ? digest(config, "week-schedule", JSON.stringify(events)) : null;
     if (offer) {
       if (offer.schedule !== scheduleVersion) return stale;
-      intent = { view: offer.edit.type === "fill" ? "meals" : "shopping", cmd: offer.edit };
+      intent = { view: prior!.view, cmd: offer.edit };
     }
     // Compute the result on a copy. Nothing reaches saveWeek until a fresh,
     // authenticated button matches the exact normalized operation.

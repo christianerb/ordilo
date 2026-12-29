@@ -59,7 +59,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 const turn = (msg: Inbound, event_key = job.event_key) =>
   familyPlannerReply(db, cfg, { ...job, event_key }, auth, msg);
-async function list() {
+async function list(index=0) {
   const first = await turn(text("Familieneinkauf: Eier, Milch"));
   expect(first?.text).toContain("Eier");
   expect(first?.private).toBe(true);
@@ -72,7 +72,7 @@ async function list() {
   expect(prior.sealed).not.toContain("Milch");
   return {
     command: "button" as const,
-    button: first!.buttons![0].id,
+    button: first!.buttons![index].id,
     to: cfg.number,
     text: "",
     context: "sent",
@@ -587,4 +587,68 @@ it("keeps exact shopping commands on the shared week list while a ride question 
     expect((await turn(text("Einkaufsliste")))?.text).toContain("Milch");
     for(const free of ["Zum Einkaufen am Freitag","morgen"])expect(await turn(text(free))).toBeUndefined();
   }finally{mock.mockRestore();vi.useRealTimers()}
+});
+
+it.each(["portions","briefing","school"] as const)("previews and binds a %s change to the current plan", async action => {
+  const day = "2026-03-24";
+  const member = randomUUID();
+  const school = action === "school";
+  vi.stubEnv("ORDILO_AGENT_CALENDAR_BINDING",school ? "1" : "0");
+  vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING",school ? "1" : "0");
+  const calendar = await import("@/lib/week/schedule");
+  const schedule = vi.spyOn(calendar,"schedule").mockResolvedValue({
+    members:[{name:"Aya",id:member}], events:[],
+  });
+  const operation = action === "portions" ? { action, people:6, day } :
+    action === "briefing" ? {action, enabled:true} :
+    { action, person:"Aya",from:day,start:"08:00",end:"13:15",subjects:["Sport"],pack:["Bag"] };
+  const msg = text(action === "portions" ? "Somos seis el martes" :
+    action === "briefing" ? "Inclure les repas dans mon briefing" : "Aya on Tuesday 08:00–13:15 Sport, bring Bag");
+  try {
+    expect(await turn(msg)).toBeUndefined();
+    const card = await familyPlannerReply(db,cfg,job,auth,msg,false,{kind:"weekPlan",input:{operation}});
+    expect(card?.buttons).toHaveLength(2);
+    expect(card?.text).toContain(school ? "Aya" : action === "portions" ? "6" : "Essensplan");
+    expect(sealed).toBeNull();
+    prior = {source:job.event_key,sealed:storeContext(cfg,job.binding,job.event_key,auth,card!.refs!)};
+    const tap = {command:"button" as const, to:cfg.number, button:card!.buttons![0].id, context:"card",text:""};
+    if (school) {
+      vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING","0");
+      expect((await turn(tap))?.text).toContain("nicht mehr aktuell");
+      expect(sealed).toBeNull();
+      vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING","1");
+    }
+    await turn(tap,digest(cfg,"inbound","confirmed"));
+    const p = decode(family,{sealed,revision}).plan;
+    if (school) expect(p.lessons).toEqual([{ member, from:day,start:"08:00",end:"13:15",subjects:["Sport"],pack:["Bag"] }]);
+    else if (action === "portions") expect(p.days).toContainEqual(expect.objectContaining({day,people:6}));
+    else expect(p.briefings).toEqual([actor]);
+    expect((await turn(tap))?.text).toContain("nicht mehr aktuell");
+  } finally {schedule.mockRestore();}
+});
+
+it("opens the selected saved recipe from either the cookbook control or a multilingual lookup",async () => {
+  vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING","0");
+  const {cookbook} = await import("@/lib/week/catalog");
+  const recipe = cookbook(emptyPlan())[1];
+  expect((await turn(text("Rezept 2")))?.text).toContain(recipe.title);
+  const read = await familyPlannerReply(db,cfg,job,auth,text("Montre-moi la recette 2"),false,
+    {kind:"weekPlan",input:{operation:{action:"recipe",selection:"2"}}});
+  expect(read?.text).toContain(recipe.title);
+  expect(read?.refs?.week?.recipe).toBe(recipe.id);
+  expect(sealed).toBeNull();
+});
+
+it("offers authenticated checkouts for every displayed item, without asking for typed numbers", async () => {
+  const tap = await list(1);
+  const choice = digest(cfg,"inbound","choice");
+  const pick = await turn(tap,choice);
+  expect(pick?.text).not.toContain("Nummern");
+  expect(pick?.refs?.week?.choices).toContain("buy 1");
+  const old = sealed;
+  prior = {source:choice, sealed:storeContext(cfg,job.binding,choice,auth,pick!.refs!)};
+  await turn(text("2"));
+  expect(sealed).toBe(old);
+  await turn({...tap,button:pick!.buttons![1].id},digest(cfg,"inbound","checkout"));
+  expect(decode(family,{sealed,revision}).plan.manual).toHaveLength(1);
 });

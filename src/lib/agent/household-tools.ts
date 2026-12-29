@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ingredient, slot } from "@/lib/week/model";
+import { ingredient, slot, label, occasion, schoolDay } from "@/lib/week/model";
 
 // No actor, address, raw command, database key or confirmation can come from the model.
 const span = z.string().trim().min(1).max(86);
@@ -29,6 +29,18 @@ export const mealInput = z.strictObject({
   diet: z.enum(["vegetarisch", "vegan"]).nullable(),
   exclude: z.array(z.string().trim().min(1).max(56)).max(12),
 });
+const weekOperations = [
+  z.strictObject({ action:z.literal("portions"), day:z.iso.date(), people:occasion.shape.people }),
+  z.strictObject({ action:z.literal("briefing"), enabled:z.boolean() }),
+  z.strictObject({ action:z.literal("recipe"), selection:label.describe("Verbatim number or title from current for a saved cookbook recipe.") }),
+] as const;
+export const basicWeekInput = z.strictObject({ operation:z.union(weekOperations) });
+export const weekInput = z.strictObject({ operation:z.union([
+  ...weekOperations,
+  schoolDay.omit({member:true}).extend({
+    action:z.literal("school"), person:label.describe("Verbatim family member name in current, never a record ID."),
+  }),
+]) });
 export const requestInput = z.strictObject({
   action: z.enum(["ask", "list"]),
   person: z.string().trim().min(1).max(70).nullable(),
@@ -39,6 +51,7 @@ export const absenceInput = z.strictObject({
   day: z.iso.date().nullable(),
 });
 export type WeekTool =
+  | { kind: "weekPlan"; language?:string; input: z.infer<typeof weekInput> }
   | { kind: "groceries"; language?:string; input: z.infer<typeof groceriesInput> }
   | { kind: "mealPlan"; language?:string; input: z.infer<typeof mealInput> };
 export type HouseholdTool = WeekTool | RideTool

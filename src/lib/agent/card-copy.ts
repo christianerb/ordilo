@@ -65,6 +65,13 @@ const schedule = {
   stale: "Deine Einstellungen haben sich geändert. Ich habe sie so gelassen.",
 };
 const shopping = {
+  save: "Speichern",
+  mealCount: "Portionen für diesen Tag ändern?",
+  noMeal: "Alle ungekochten Mahlzeiten für diesen Tag entfernen?",
+  includeMeals: "Den Essensplan in dein Tagesbriefing aufnehmen?",
+  excludeMeals: "Den Essensplan aus deinem Tagesbriefing entfernen?",
+  schoolWeek: "Wöchentlichen Stundenplan ab diesem Datum speichern?",
+  bring: "Mitnehmen",
   plan: "Woche planen",
   fill: "Soll ich euren Essensplan für die Woche vom {start} bis {end} füllen?",
   noCalendar: "Dabei kann ich eure Termine nicht berücksichtigen.",
@@ -207,7 +214,7 @@ const buttons: Record<Card, string[]> = {
   step: [],
   style: ["save", "cancel"],
   schedule: ["enable", "disable", "cancel"],
-  shopping: ["plan", "claim", "release", "buy", "add", "cancel"],
+  shopping: ["plan", "claim", "release", "buy", "add", "save", "cancel"],
   partner: ["send", "cancel"],
   ride: ["volunteer","release","cancel"],
   task: ["create", "edit", "done", "cancel"],
