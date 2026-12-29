@@ -151,6 +151,7 @@ export const references = z.strictObject({
   calendarDraft: z.literal(true).optional(),
   calendarTask: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   calendarSource: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  draftLanguage: languageTag.optional(),
   draftTitle: z.string().min(1).max(200).optional(),
   suggestedPastime:z.literal(true).optional(),
   planFocus: z.strictObject({

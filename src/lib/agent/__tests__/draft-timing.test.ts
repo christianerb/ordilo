@@ -56,3 +56,11 @@ it("rejects partial edits when a half-day, range or target cannot be resolved", 
   expect(timingPatch("Paquet 15:00", local, "fr")).toEqual({ title: "Paquet 15:30", due_date: base.day });
   expect(timingPatch("Paquet", { ...base, time: null }, "fr")).toEqual({ due_date: base.day });
 });
+
+it("keeps the previous language for a clock alone and honors an actual language switch", async () => {
+  respond({}, { day: null });
+  respond();
+  const prior = { ...input, language: "ja" };
+  expect(await resolveTurn({ ...prior, current: "15:30" }, signal, tools)).toMatchObject({ language: "ja" });
+  expect(await resolveTurn(prior, signal, tools)).toMatchObject({ language: "es" });
+});

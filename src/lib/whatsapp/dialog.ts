@@ -190,7 +190,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     const translated = taskAccess && await localizedTask(p, taskAccess.language, auth.actor, assigneeName);
     const text = translated?.text ?? (enabled ? proposalText(p, job.received_at, assigneeName, msg.text) : lines.join("\n"));
     const refs: Reply["refs"] = conversational && p.action === "tasks.create" && p.values.title && !msg.part
-      ? { draftTitle: p.values.title, visible: [], more: false, filter: { match: null, from: null, through: null } }
+      ? { draftTitle: p.values.title, draftLanguage: taskAccess?.language, visible: [], more: false, filter: { match: null, from: null, through: null } }
       : conversational && p.action === "tasks.update" && p.title && p.title.length <= 200
         ? { undo: { ...(p.values.title && { title: p.title }), ...(p.values.due_date !== undefined && { due_date: p.due }) },
           visible: [], more: false, filter: { match: null, from: null, through: null } }
@@ -567,7 +567,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
       const current = masked(msg.text);
       const result = await runLoop(auth.actor, {
         conversation: { current, currentAt: messageTime(job.received_at), style: referenceDate(job.received_at),
-          pending: true, pendingKind: "task", taskDraft, hasPrivateContext: true },
+          pending: true, pendingKind: "task", taskDraft, language: context?.draftLanguage, hasPrivateContext: true },
         reads: {}, message: JSON.stringify({ current }), instructions: "Only interpret a quoted task proposal.",
       }).catch(() => { throw new PlanningError("Draft unavailable"); });
       once = !!result.once || (result.kind === "answer" && result.retention === "once");
@@ -714,6 +714,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
           allowCalendarProposal: canProposeCalendar,
           calendarDraft: pending?.command,
           taskDraft: pending ? undefined : taskDraft,
+          draftLanguage: taskDraft === "current" ? context?.draftLanguage : undefined,
           allowProactive: proactiveFeatureEnabled(job.binding) && !job.research_parent && !msg.part && !msg.afterFile && !msg.context,
           allowFamilyDetails:currentProfile.hasDetails,
           allowFamilySource:!!focus?.evidence && focusMatch,

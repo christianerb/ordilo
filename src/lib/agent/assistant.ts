@@ -47,6 +47,7 @@ export type ProactiveCommandDecision =
   | { kind: "status" };
 type Input = {
   taskDraft?: "current" | "earlier";
+  draftLanguage?: string;
   fragmentCount?: number;
   voiceNote?: boolean;
   firstStepOffered?: boolean;
@@ -337,7 +338,7 @@ export async function converse(input: Input) {
       // The immediately preceding exchange is already in previous.
       earlier: earlier && (dialogue?.slice(0, -1) ?? earlier),
       previousState: dialogue?.at(-1)?.state,
-      language,
+      language: input.taskDraft === "current" ? input.draftLanguage ?? language : language,
       familyTools: !!input.allowFamily,
       canSetStyle: !!input.allowStyle,
       profileTopic: hasSubject ? input.profileTopic : undefined,
