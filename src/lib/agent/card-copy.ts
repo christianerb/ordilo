@@ -166,9 +166,40 @@ const overview = {
   missing: "Konnte ich nicht prüfen",
   minimum: "mindestens {count}",
 };
-const catalog = { overview, reminder, timeline, style, schedule, shopping, partner, ride, task, step, family };
+export const briefingLabels = {
+  day: "Überblick für den {date}",
+  plan: "Plan für den {date}",
+  week: "Wochenüberblick ({range})",
+  reminders: "Deine Erinnerungen",
+  birthdays: "Geburtstage",
+  birthday: "{name} hat Geburtstag.",
+  age: "{name} wird {age}!",
+  tasks: "Offene Aufgaben",
+  noTasks: "Für diesen Tag ist keine Aufgabe offen.",
+  moreTasks: "Es gibt noch weitere Aufgaben.",
+  taskError: "Deine Aufgaben konnte ich gerade nicht prüfen.",
+  routines: "Deine gemerkten Routinen",
+  moreRoutines: "Weitere Routinen findest du in deinen Notizen.",
+  calendar: "Im Familienkalender",
+  missing: "Den Kalender habe ich nicht geprüft.",
+  calendarError: "Den Kalender konnte ich gerade nicht lesen.",
+  allDay: "Ganztägig",
+  moreEvents: "Weitere Termine findest du im Familienkalender.",
+  event: "Termin im Familienkalender",
+  busy: "Im Familienkalender steht mindestens ein Termin.",
+  clear: "Im Familienkalender steht kein Termin.",
+  plans: "Eure gemerkten Pläne",
+  overlap: "Mehrere Dinge überschneiden sich um {time}.",
+  noTime: "Für Aufgabe {index} fehlt eine eindeutige Uhrzeit.",
+  ordered: "Die Aufgaben sind nach Uhrzeit sortiert.",
+  unchanged: "Ich habe noch nichts geändert.",
+  empty: "In diesem Zeitraum ist noch alles frei.",
+  emptyTasks: "Keine offenen Aufgaben oder Routinen in diesem Zeitraum.",
+};
+const catalog = { briefing: briefingLabels, overview, reminder, timeline, style, schedule, shopping, partner, ride, task, step, family };
 type Card = keyof typeof catalog;
 const buttons: Record<Card, string[]> = {
+  briefing: [],
   overview: [],
   reminder: ["confirm", "cancel"],
   family: [],
@@ -221,7 +252,7 @@ async function translate(group: Card, target: string) {
         model,
         instructions,
         store: false,
-        max_output_tokens: 1000,
+        max_output_tokens: group === "briefing" ? 1600 : 1000,
         reasoning: { effort: "none" },
         input: JSON.stringify(data),
         text: {

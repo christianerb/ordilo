@@ -1,3 +1,4 @@
+import { briefingLabels, fillCopy } from "./card-copy";
 import { collision, handoff } from "./coordination";
 import "server-only";
 import {replyStyle} from "./voice";
@@ -10,7 +11,9 @@ import { displayDate, displayTitle, taskTools, type TaskReads } from "./tasks";
 
 export type BriefingBirthday = { name: string; age?: number };
 export type BriefingPlan = { person?: string; statement: string };
+type Copy = { locale:string; labels:typeof briefingLabels };
 export type BriefingExtras = {
+  copy?: Copy;
   calendarReminders?: (titles: string[]) => string[];
   coordinate?: boolean;
   birthdays?: BriefingBirthday[];
@@ -18,51 +21,19 @@ export type BriefingExtras = {
   resolveTaskAssignees?: (taskIds: readonly string[]) => Promise<ReadonlyMap<string, string>>;
 };
 
-function offsetBerlinDay(received: string, offset: number) {
+// Keep the read bounded to the same three nearby days or seven-day
+// windows regardless of the model's phrasing, locale or time zone.
+export function briefingDay(period: "today" | "tomorrow" | "dayAfterTomorrow", received: string) {
   let time = Date.parse(received);
-  for (let i = 0; i < offset; i++) time = nextBerlinMidnight(time);
+  if (period !== "today") time = nextBerlinMidnight(time);
+  if (period === "dayAfterTomorrow") time = nextBerlinMidnight(time);
   return berlinDay(new Date(time));
 }
 
-function dayOffset(word?: string) {
-  const lower = word?.toLowerCase();
-  if (lower === "morgen") return 1;
-  if (lower === "übermorgen") return 2;
-  return 0;
-}
-
-export function briefingRequest(text: string, received: string) {
-  const plan = planDay(text);
-  return { day: briefingDay(text, received, plan ?? ""), planning: !!plan };
-}
-
-export function briefingDay(text: string, received: string, plan = planDay(text) ?? "") {
-  if (plan) return offsetBerlinDay(received, dayOffset(plan));
-  const trimmed = text.trim();
-  const request = /^(?:(?:hey )?ordilo,? )?(?:(?:zeig|gib) mir (?:bitte )?(?:den |das |meinen |mein )?)?(tagesüberblick|morgenbriefing|abendbriefing|briefing|überblick|tagesplan|was (?:steht|liegt) (?:bei uns )?(?:heute|morgen|übermorgen) an|was ist (?:bei uns )?(?:heute|morgen|übermorgen) los|wie sieht (?:(?:mein|unser|der) tag(?: (?:heute|morgen|übermorgen))?|(?:heute|morgen|übermorgen)) aus)(?: (?:für )?(heute|morgen|übermorgen))?[.!?]*$/iu.exec(trimmed);
-  if (!request) return;
-  const topic = request[1].toLowerCase();
-  const trailing = request[2]?.toLowerCase();
-  if ((topic.startsWith("was ") || topic.startsWith("wie ")) && trailing) return;
-  if ((topic === "überblick" || topic === "tagesplan") && !trailing) return;
-  if (trailing) return offsetBerlinDay(received, dayOffset(trailing));
-  const embedded = /(?:^|\s)(heute|morgen|übermorgen)(?=$|\s)/iu.exec(topic)?.[1];
-  if (embedded) return offsetBerlinDay(received, dayOffset(embedded));
-  return offsetBerlinDay(received, topic === "abendbriefing" ? 1 : 0);
-}
-
-function planDay(text: string) {
-  return /^(?:plan(?:e)? (?:mir )?(?:bitte )?(?:meinen |den )?tag|mach mir (?:bitte )?einen (?:tages)?plan)(?: für)? (heute|morgen|übermorgen)[.!?]*$/iu.exec(text.trim())?.[1].toLowerCase();
-}
-
-export function weeklyBriefingRequest(text: string, received: string) {
-  const match = /^(?:(?:hey )?ordilo,? )?(?:(?:zeig|gib) mir (?:bitte )?(?:den |die |meinen |meine |unseren |unsere )?(?:wochenüberblick|wochenplan|(?:(diese|nächste) )?woche)|wochenüberblick|wochenplan|(?:was (?:steht|liegt) (?:bei uns )?|was ist (?:bei uns )?)(diese|nächste) woche (?:an|los)|wie sieht (?:meine|unsere|die) (?:(nächste) )?woche aus)(?: (?:für )?(diese|nächste) woche)?[.!?]*$/iu.exec(text.trim());
-  if (!match) return;
-  const when = (match[1] ?? match[2] ?? match[3] ?? match[4])?.toLowerCase();
+export function briefingWeek(nextWeek: boolean, received: string) {
   const today = berlinDay(new Date(received));
   const todayMs = Date.parse(today + "T00:00:00Z");
   if (!Number.isFinite(todayMs)) return;
-  const nextWeek = when === "nächste";
   let startMs = todayMs;
   if (nextWeek) {
     // Advance to next Monday (UTC weekday: 0=Sun, 1=Mon, ..., 6=Sat).
@@ -93,10 +64,15 @@ export function birthdaysOnDay(
   return matches;
 }
 
-function formatBirthday(b: BriefingBirthday) {
-  return b.age !== undefined
-    ? `${displayTitle(b.name)} wird ${b.age}!`
-    : `${displayTitle(b.name)} hat Geburtstag.`;
+function formatBirthday(b: BriefingBirthday, labels: typeof briefingLabels) {
+  const name = displayTitle(b.name);
+  return b.age !== undefined ? fillCopy(labels.age, { name, age:String(b.age) }) : fillCopy(labels.birthday, { name });
+}
+
+function formatDate(day: string, locale: string, withDay = false) {
+  return new Intl.DateTimeFormat(locale, {
+    weekday: withDay ? "short" : undefined, month:"short", day:"numeric", timeZone:"UTC", calendar:"gregory",
+  }).format(new Date(day));
 }
 
 function formatPlan(p: BriefingPlan) {
@@ -116,10 +92,10 @@ export function routinesForDay(notes: string[], day: string) {
   });
 }
 
-function formatCalendarEntry(entry: CalendarDayEntry) {
+function formatCalendarEntry(entry: CalendarDayEntry, labels: typeof briefingLabels, locale:string) {
   const title = displayTitle(entry.title);
-  if (entry.allDay || !entry.start || !entry.end) return `Ganztägig · ${title}`;
-  return `${entry.start}–${entry.end} Uhr · ${title}`;
+  if (entry.allDay || !entry.start || !entry.end) return labels.allDay + " · " + title;
+  return entry.start + "–" + entry.end + (locale === "de" ? " Uhr" : "") + " · " + title;
 }
 
 export async function dailyBriefing(
@@ -132,6 +108,7 @@ export async function dailyBriefing(
   preferences: Preferences = {},
   extras?: BriefingExtras,
 ) {
+  const { labels, locale } = extras?.copy ?? { locale:"de", labels:briefingLabels };
   const filter = { from: day, through: day, match: null };
   const [tasks, calendarResult] = await Promise.all([
     taskTools(reads, true).search(filter).catch(() => null),
@@ -145,46 +122,48 @@ export async function dailyBriefing(
   const style=replyStyle(preferences);
   const title=style.direct || style.compact ? (planning?"Plan für den ":"Überblick für den ") :
     planning ? "Mein Vorschlag für den " : "Dein Überblick für den ";
-  const lines = [style.warm && !style.compact ?
+  const lines = [locale !== "de"
+    ? fillCopy(planning ? labels.plan : labels.day, {date:formatDate(day, locale)})
+    : style.warm && !style.compact ?
     "Am "+displayDate(day)+(planning?" würde ich so anfangen.":" steht bei euch Folgendes an.") :
     title + displayDate(day)];
   if (extras?.calendarReminders) {
     const reminders = extras.calendarReminders((calendarEntries ?? []).map(item => item.title));
-    if (reminders.length) lines.push("", "Deine Erinnerungen", ...reminders.map(value => "• " + value));
+    if (reminders.length) lines.push("", labels.reminders, ...reminders.map(value => "• " + value));
   }
   if (extras?.birthdays?.length) {
-    lines.push("", "Geburtstage", ...extras.birthdays.slice(0, 6).map(b => "• " + formatBirthday(b)));
+    lines.push("", labels.birthdays, ...extras.birthdays.slice(0, 6).map(b => "• " + formatBirthday(b, labels)));
   }
   const taskAssignees = tasks?.visible.length && extras?.resolveTaskAssignees
     ? await extras.resolveTaskAssignees(tasks.visible.map(t => t.id)).catch(() => new Map<string, string>())
     : undefined;
-  if (!tasks) lines.push("Deine Aufgaben konnte ich gerade nicht prüfen.");
-  else if (!tasks.visible.length) lines.push("Für diesen Tag ist keine Aufgabe offen.");
+  if (!tasks) lines.push(labels.taskError);
+  else if (!tasks.visible.length) lines.push(labels.noTasks);
   else {
-    lines.push("", "Offene Aufgaben", ...tasks.visible.map((task, i) => {
+    lines.push("", labels.tasks, ...tasks.visible.map((task, i) => {
       const owner = taskAssignees?.get(task.id);
       return (i + 1) + ". " + displayTitle(task.title) + (owner ? " · " + displayTitle(owner) : "");
     }));
-    if (tasks.more) lines.push("Es gibt noch weitere Aufgaben.");
+    if (tasks.more) lines.push(labels.moreTasks);
     if (extras?.coordinate && taskAssignees) {
       const pickup = handoff(tasks.visible, taskAssignees);
       if (pickup) lines.push(pickup);
     }
   }
-  if (routines.length) lines.push("", "Deine gemerkten Routinen", ...routines.slice(0,6).map(note => "• " + displayTitle(note)));
-  if (routines.length > 6) lines.push("Weitere Routinen findest du in deinen Notizen.");
+  if (routines.length) lines.push("", labels.routines, ...routines.slice(0,6).map(note => "• " + displayTitle(note)));
+  if (routines.length > 6) lines.push(labels.moreRoutines);
   if (dates === undefined) {
-    lines.push("", "Den Kalender habe ich nicht geprüft.");
+    lines.push("", labels.missing);
   } else if (dates === null) {
-    lines.push("", "Den Kalender konnte ich gerade nicht lesen.");
+    lines.push("", labels.calendarError);
   } else if (calendarEntries?.length) {
-    lines.push("", "Im Familienkalender", ...calendarEntries.slice(0, 6).map(entry => "• " + formatCalendarEntry(entry)));
-    if (calendarEntries.length > 6) lines.push("Weitere Termine findest du im Familienkalender.");
+    lines.push("", labels.calendar, ...calendarEntries.slice(0, 6).map(entry => "• " + formatCalendarEntry(entry, labels, locale)));
+    if (calendarEntries.length > 6) lines.push(labels.moreEvents);
   } else {
-    lines.push("", dates.includes(day) ? "Im Familienkalender steht mindestens ein Termin." : "Im Familienkalender steht kein Termin.");
+    lines.push("", dates.includes(day) ? labels.busy : labels.clear);
   }
   if (extras?.plans?.length) {
-    lines.push("", "Eure gemerkten Pläne", ...extras.plans.slice(0, 3).map(p => "• " + formatPlan(p)));
+    lines.push("", labels.plans, ...extras.plans.slice(0, 3).map(p => "• " + formatPlan(p)));
   }
   const slots = calendarResult && !Array.isArray(calendarResult) ? calendarResult.events : [];
   const events = familyEvents(day, tasks?.visible.map(task => task.title) ?? [], routines, slots);
@@ -192,7 +171,9 @@ export async function dailyBriefing(
   const today = berlinDay(now);
   const clock = new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(now);
   const conflicts = conflictingTimes(events).filter(at => day > today || (day === today && at >= clock));
-  if (conflicts.length) {
+  if (conflicts.length && locale !== "de") {
+    lines.splice(1, 0, fillCopy(labels.overlap, { time: conflicts.join(", ") }));
+  } else if (conflicts.length) {
     const detail = collision(conflicts[0], [...(tasks?.visible.map(t => t.title) ?? []), ...routines.slice(0, 6)], calendarEntries?.slice(0, 6) ?? []);
     if (detail && conflicts.length > 1) lines.splice(1, 0, "Um " + conflicts[0] + " Uhr überschneiden sich " + detail + ".");
     const hint = "Um " + conflicts.join(" Uhr und um ") + " Uhr";
@@ -203,10 +184,11 @@ export async function dailyBriefing(
   if (planning) {
     if (!conflicts.length && tasks?.visible.length) {
       const first = tasks.visible.findIndex(task => !singleClockTime(task.title));
-      if (first >= 0) lines.push("Bei Aufgabe " + (first+1) + " erkenne ich keine eindeutige Uhrzeit. Sag mir zum Verschieben bitte die Nummer und den neuen Tag.");
+      if (locale !== "de") lines.push(first < 0 ? labels.ordered : fillCopy(labels.noTime, { index:String(first+1) }));
+      else if (first >= 0) lines.push("Bei Aufgabe " + (first+1) + " erkenne ich keine eindeutige Uhrzeit. Sag mir zum Verschieben bitte die Nummer und den neuen Tag.");
       else lines.push("Die Aufgaben sind nach Uhrzeit sortiert. Soll ich eine davon verschieben?");
     }
-    lines.push("Ich habe noch nichts geändert.");
+    lines.push(labels.unchanged);
   }
   return { text: lines.join("\n"), refs: tasks ? { ...tasks, filter } : undefined };
 }
@@ -223,25 +205,28 @@ export async function weeklyBriefing(
   routinesByDay: Record<string, string[]>,
   calendarBusy?: () => Promise<string[] | Record<string, CalendarDayEntry[]>>,
   extras?: {
+    copy?: Copy;
     birthdaysByDay?: Record<string, BriefingBirthday[]>;
     plans?: BriefingPlan[];
     resolveTaskAssignees?: (taskIds: readonly string[]) => Promise<ReadonlyMap<string, string>>;
   },
   preferences: Preferences = {},
 ) {
+  const { labels, locale } = extras?.copy ?? { locale:"de", labels:briefingLabels };
   const filter = { from: startDay, through: endDay, match: null };
   const [tasks, busyDates] = await Promise.all([
     taskTools(reads, true).search(filter).catch(() => null),
     calendarBusy?.().catch(() => null),
   ]);
   const style = replyStyle(preferences);
-  const rangeLabel = `${shortDate(startDay)} – ${shortDate(endDay)}`;
-  const header = style.direct || style.compact
+  const date = (day: string) => locale === "de" ? shortDate(day) : formatDate(day, locale);
+  const rangeLabel = `${date(startDay)} – ${date(endDay)}`;
+  const header = locale !== "de" ? fillCopy(labels.week, {range:rangeLabel}) : style.direct || style.compact
     ? `Wochenüberblick (${rangeLabel})`
     : `Dein Wochenüberblick (${rangeLabel})`;
   const lines = [header];
-  if (!tasks) lines.push("Deine Aufgaben konnte ich gerade nicht prüfen.");
-  if (busyDates === null) lines.push("Den Kalender konnte ich gerade nicht lesen.");
+  if (!tasks) lines.push(labels.taskError);
+  if (busyDates === null) lines.push(labels.calendarError);
 
   const busySet = new Set(Array.isArray(busyDates) ? busyDates : Object.keys(busyDates ?? {}));
   const entriesByDay = busyDates && !Array.isArray(busyDates) ? busyDates : undefined;
@@ -264,29 +249,29 @@ export async function weeklyBriefing(
     const hasCal = dayCalEntries.length > 0 || busySet.has(day);
     if (!dayTasks.length && !dayRoutines.length && !dayBirthdays.length && !hasCal) continue;
     activeDays++;
-    const label = `${shortWeekdays[new Date(ms).getUTCDay()]}, ${shortDate(day)}`;
+    const label = locale !== "de" ? formatDate(day,locale,true) : `${shortWeekdays[new Date(ms).getUTCDay()]}, ${shortDate(day)}`;
     lines.push("", label);
-    for (const birthday of dayBirthdays.slice(0, 4)) lines.push("• Geburtstag: " + formatBirthday(birthday));
+    for (const birthday of dayBirthdays.slice(0, 4)) lines.push((locale === "de" ? "• Geburtstag: " : "• ") + formatBirthday(birthday, labels));
     for (const task of dayTasks) {
       const owner = taskAssignees?.get(task.id);
       lines.push(`${taskIndex.get(task.id)}. ${displayTitle(task.title)}${owner ? " · " + displayTitle(owner) : ""}`);
     }
     for (const routine of dayRoutines.slice(0, 4)) lines.push("• " + displayTitle(routine));
     if (dayCalEntries.length) {
-      for (const entry of dayCalEntries.slice(0, 4)) lines.push("• " + formatCalendarEntry(entry));
+      for (const entry of dayCalEntries.slice(0, 4)) lines.push("• " + formatCalendarEntry(entry, labels, locale));
     } else if (hasCal) {
-      lines.push("• Termin im Familienkalender");
+      lines.push("• " + labels.event);
     }
   }
 
-  if (tasks && tasks.more) lines.push("", "Es gibt noch weitere Aufgaben in diesem Zeitraum.");
+  if (tasks && tasks.more) lines.push("", locale === "de" ? "Es gibt noch weitere Aufgaben in diesem Zeitraum." : labels.moreTasks);
   if (!activeDays && tasks && busyDates !== null) {
     lines.push("", busyDates === undefined
-      ? "Keine offenen Aufgaben oder Routinen in diesem Zeitraum. Den Kalender habe ich nicht geprüft."
-      : "In diesem Zeitraum ist noch alles frei.");
+      ? labels.emptyTasks + " " + labels.missing
+      : labels.empty);
   }
   if (extras?.plans?.length) {
-    lines.push("", "Eure gemerkten Pläne", ...extras.plans.slice(0, 3).map(p => "• " + formatPlan(p)));
+    lines.push("", labels.plans, ...extras.plans.slice(0, 3).map(p => "• " + formatPlan(p)));
   }
   return { text: lines.join("\n"), refs: tasks ? { ...tasks, filter } : undefined };
 }

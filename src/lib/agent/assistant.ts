@@ -67,6 +67,7 @@ type Input = {
     repeat?: string; responsibleMemberId?: string };
   allowHousehold?: boolean | "shopping";
   briefingTopic?: boolean;
+  canBrief?: boolean;
   birthdayTopic?: boolean;
   allowReminderStatus?: boolean;
   previousMealDay?: string;
@@ -345,6 +346,7 @@ export async function converse(input: Input) {
       canSetStyle: !!input.allowStyle,
       profileTopic: hasSubject ? input.profileTopic : undefined,
       sharedNotes: !!reads.familyContext,
+      ...(input.canBrief && { canBrief:true }),
       canPlanDay: aggregate && !!daySlots,
       ...(preferences.short && { compact: true }),
       canCompare: aggregate && !!(reads.busyDays || reads.shoppingOverview || reads.requestCounts),
@@ -447,6 +449,10 @@ Wenn die letzte Ferienauskunft in den Kalender soll, nutze direkt holidayProposa
     if (!input.taskDraft || input.pendingTasks !== 1 || input.isolated || input.researchOnly || calendarDraft)
       throw Error("Unexpected draft timing");
     return { draftTiming: decision.timing, cardLanguage: decision.language };
+  }
+  if (decision.kind === "briefing") {
+    if (!input.canBrief || input.isolated || input.researchOnly) throw Error("Unexpected briefing");
+    return { briefing: decision.request, cardLanguage: decision.language };
   }
   if (decision.kind === "draftContent") {
     if (input.taskDraft !== "current" || input.pendingTasks !== 1 || input.isolated || input.researchOnly || calendarDraft)

@@ -28,6 +28,26 @@ function ok(turn: object) {
   return { status: "completed", output_text: JSON.stringify({ ...rest, action }) };
 }
 const signal = new AbortController().signal;
+it.each([
+  ["Was steht heute an?", "today", false],
+  ["Planifie ma journée de demain", "tomorrow", true],
+  ["¿Qué tenemos pasado mañana?", "dayAfterTomorrow", false],
+  ["What does next week look like?", "nextWeek", false],
+] as const)("limits a general briefing to an authorized read · %s", async (current, period, planning) => {
+  const action = { mode:"briefing", period, planning };
+  const lookup = { action, language:"fr", stance:"question", certainty:"clear", retention:"once" };
+  const tools = vi.fn();
+  const request = { ...input, current, canBrief:true };
+  create.mockResolvedValue(ok(lookup));
+  expect(await resolveTurn(request, signal, tools)).toEqual({kind:"briefing",request:{period,planning},language:"fr",once:true});
+  await expect(resolveTurn({...request, canBrief:false}, signal, tools)).rejects.toThrow("Unclear overview");
+  for (const change of [{stance:"reported"}, {certainty:"unknown"}, {action:{...action, period:"week", planning:true}}]) {
+    create.mockResolvedValueOnce(ok({...lookup,...change}));
+    await expect(resolveTurn(request, signal, tools)).rejects.toThrow("Unclear overview");
+  }
+  expect(tools).not.toHaveBeenCalled();
+});
+
 it("listens in one request without showing tools or learning the disclosure", async () => {
   create.mockResolvedValueOnce(ok({ ...inline, retention: "eligible" }));
   const tools = vi.fn();
@@ -505,3 +525,25 @@ it.each(["statement", "reported", "tentative", "question", "request"] as const)(
     if (stance === "question" || stance === "request") await expect(result).resolves.toMatchObject(recall);
     else await expect(result).rejects.toThrow("Inconsistent action");
   });
+
+it("offers only relevant choices while keeping the server-side contract strict", async () => {
+  create.mockResolvedValue(ok(inline));
+  async function actions(state: Partial<typeof input> & Record<string,unknown>) {
+    await interpret({...input, ...state}, signal);
+    const variants = create.mock.calls.at(-1)![0].text.format.schema.properties.action.anyOf;
+    return variants.flatMap((v: { properties:{ mode: { const?:string; enum?:string[] } } }) => {
+      const mode = v.properties.mode;
+      return mode.enum ?? [mode.const];
+    });
+  }
+  const empty = await actions({});
+  for (const hidden of ["draftTiming","draftStatus","draftContent","accept","react","profile","briefing","responseStyle"])
+    expect(empty).not.toContain(hidden);
+  const offer = await actions({firstStepOffered:true});
+  expect(offer).toContain("accept");
+  expect(offer).not.toContain("offer");
+  const task = await actions({pending:true,pendingKind:"task",taskDraft:"current",canBrief:true});
+  expect(task).toEqual(expect.arrayContaining(["briefing","draftTiming","draftStatus","draftContent"]));
+  expect(task).not.toContain("accept");
+  expect(task).not.toContain("offer");
+});
