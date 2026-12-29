@@ -1,7 +1,10 @@
 -- Tell the sender about every unclear or expired delivery. A request itself
 -- never leaves after 24 hours, only the sender's status may follow later.
+-- A report is reserved for the outcome its worker has read. The default keeps
+-- calls from the previous release working while this one is rolled out.
+drop function if exists public.wa_partner_claim(text,boolean,text,timestamptz,boolean);
 create or replace function public.wa_partner_claim(
-  ticket_key text, reporting boolean, cipher text, version_at timestamptz, use_template boolean
+  ticket_key text, reporting boolean, cipher text, version_at timestamptz, use_template boolean, outcome text default null
 ) returns boolean language plpgsql security invoker set search_path='' as $$
 begin
   update public.wa_partner_outbox o
@@ -13,7 +16,7 @@ begin
        public.family_memberships m,public.user_consents u
   where o.ticket=ticket_key and o.due<=now()
     and o.created_at>now()-case when reporting then interval '48 hours' else interval '24 hours' end
-    and ((reporting and o.report) or (not reporting and o.state='waiting'))
+    and ((reporting and o.report and (outcome is null or o.state=outcome)) or (not reporting and o.state='waiting'))
     and a.id=o.origin and b.id=o.destination and b.subject_digest=o.recipient_digest
     and a.family_id=b.family_id and a.family_id=v.family_id
     and a.revoked_at is null and b.revoked_at is null and a.activated_at is not null and b.activated_at is not null
@@ -41,9 +44,9 @@ begin
   return found;
 end $$;
 
-revoke all on function public.wa_partner_claim(text,boolean,text,timestamptz,boolean),
+revoke all on function public.wa_partner_claim(text,boolean,text,timestamptz,boolean,text),
   public.wa_partner_receipt(text,text,text,boolean) from public,anon,authenticated;
-grant execute on function public.wa_partner_claim(text,boolean,text,timestamptz,boolean),
+grant execute on function public.wa_partner_claim(text,boolean,text,timestamptz,boolean,text),
   public.wa_partner_receipt(text,text,text,boolean) to service_role;
 
 create or replace function public.wa_cancel_partner_delivery()

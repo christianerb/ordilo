@@ -39,7 +39,7 @@ function fixture() {
     state: "waiting", report: false, created_at: job.received_at };
   const own = { nudges_enabled: true };
   const state = { filters: [] as string[], guards: [] as [string, unknown][], outbox, own, hidden: false, claimError: false,
-    latest: null as { state: string; template: boolean; report: boolean } | null, revision: null as string | null,
+    latest: null as { state: string; template: boolean } | null, revision: null as string | null,
     saves: 0, email: "anna@example.org", confirmed: true, role: "Tochter", won: true, patches, ticket, contacts: [contact], row: { ...schedule }, consent: true, source: job.event_key, sealed: "" };
   state.row.family_sealed = seal(familyMemoryCipherConfig(config), familyMemoryKey(auth.family), memory);
   const db = {
@@ -216,7 +216,7 @@ it("dates a request once its relative words cross midnight, in the local time of
   forSender(state);
   state.outbox.report = true;
   state.outbox.state = "failed";
-  state.latest = { state: "failed", template: false, report: false };
+  state.latest = { state: "failed", template: false };
   expect(await drain("2026-12-29T07:00:00Z")).toBe(
     "Ich konnte Ben über WhatsApp nicht erreichen. Bitte frag direkt nach.\nFrage vom Montag, 28.12.\n" + words);
   store(state, { ...asked, answer: "accepted", answered: "2026-12-29T07:00:00.000Z" } as typeof request);
@@ -255,13 +255,15 @@ it("never resends after an unclear send and tells the sender once a receipt had 
 
   forSender(state);
   Object.assign(state.outbox, { state: "unknown", report: true });
-  state.latest = { state: "unknown", template: false, report: false };
+  state.latest = { state: "unknown", template: false };
+  const claim = vi.spyOn(db, "rpc");
   await drainPartnerNotices(db, config);
   expect(send).toHaveBeenCalledTimes(2);
   expect(send.mock.calls[1][2]).toEqual({ private: true,
     text: "Ich weiß nicht, ob Ben die Nachricht bekommen hat. Bitte frag direkt nach.\n„Mia am Freitag abholen“" });
-  // The receipt overtook this report and is announced on its own.
-  state.latest = { state: "delivered", template: false, report: true };
+  expect(claim).toHaveBeenCalledWith("wa_partner_claim", expect.objectContaining({ reporting: true, outcome: "unknown" }));
+  // The receipt overtook this report. Another worker may already have announced it.
+  state.latest = { state: "delivered", template: false };
   await drainPartnerNotices(db, config);
   expect(send).toHaveBeenCalledTimes(2);
 });

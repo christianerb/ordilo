@@ -2034,7 +2034,7 @@ export type Database = {
         job: number; claim: string; expected: string | null; sealed_value: string | null; content: string;
         expected_family: string | null; family_sealed: string; target: string; ticket_key: string; asking: boolean;
       }; Returns: boolean };
-      wa_partner_claim: { Args: { ticket_key: string; reporting: boolean; cipher: string; version_at: string; use_template: boolean }; Returns: boolean };
+      wa_partner_claim: { Args: { ticket_key: string; reporting: boolean; cipher: string; version_at: string; use_template: boolean; outcome?: string }; Returns: boolean };
       wa_partner_receipt: { Args: { ticket_key: string; recipient: string; sent: string; delivered: boolean }; Returns: boolean };
       wa_memory_save: { Args: { job: number; claim: string; expected: string | null; sealed_value: string | null; content: string; expected_family?: string | null; family_sealed?: string | null; update_family?: boolean }; Returns: boolean };
       wa_revise: { Args: { job: number; claim: string; source_key: string; patch: Record<string, unknown>; reply_to?: string }; Returns: Record<string, unknown> | null };

@@ -83,7 +83,9 @@ begin
   assert not public.wa_partner_claim(expired,false,'shared',v,false);
   assert not public.wa_partner_claim(stuck,false,'shared',v,false);
   assert public.wa_partner_claim(expired,true,'shared',vx,false);
-  assert public.wa_partner_claim(stuck,true,'shared',vx,false);
+  -- Only the outcome a worker has read can be reserved.
+  assert not public.wa_partner_claim(stuck,true,'shared',vx,false,'delivered');
+  assert public.wa_partner_claim(stuck,true,'shared',vx,false,'unknown');
   reset role;
   execute cmd into result;
   assert result is null;

@@ -128,15 +128,17 @@ async function dispatch(client: Client, config: Config, item: Delivery, now: Dat
   const datedQuote = (asked ? "\nFrage vom " + asked : "") + quote;
   const { data: won, error: lost } = await client.rpc("wa_partner_claim", {
     ticket_key: item.ticket, reporting, cipher: row.family_sealed, version_at: row.updated_at, use_template: useTemplate,
+    ...(reporting && { outcome: item.state }),
   });
   if (lost) throw Error("Delivery reservation unavailable");
   if (!won) return adjust({ due: inMinutes(now, 1) });
 
   if (reporting) {
-    // A receipt may have arrived since the row was loaded. It then brings its own report.
-    const latest = await client.from("wa_partner_outbox").select("state,template,report")
+    // A receipt may have arrived since the claim. It brings its own report,
+    // which another worker may already have taken.
+    const latest = await client.from("wa_partner_outbox").select("state,template")
       .eq("ticket", item.ticket).maybeSingle();
-    if (!latest.error && (!latest.data || latest.data.report)) return;
+    if (!latest.error && latest.data?.state !== item.state) return;
     await deliverWhatsAppMessage(config, to, { private: true, text: statusText(latest.data ?? item, name) + datedQuote });
     return;
   }
