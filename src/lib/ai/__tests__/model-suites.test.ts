@@ -47,6 +47,16 @@ describe("live checks for model instructions", () => {
     expect(modelInputs(["src/lib/ai/extraction.ts"])).not.toContain("src/lib/analytics/api-usage.ts");
   });
 
+  it("runs again when cases or scoring outside the test file change", () => {
+    const read = (path: string) => readFileSync(path, "utf8");
+    for (const file of ["agent-routing.ts", "agent-routing-score.ts", "agent-dialogs.ts", "mixed-routing.ts"].map((name) => "src/lib/ai/evals/" + name)
+      .concat("docs/quality/model-routing-v1.json")) {
+      expect(affected([file]).run, file).toContain("conversation");
+      expect(suiteKey("conversation", (path) => read(path) + (path === file ? "\n" : ""))).not.toBe(suiteKey("conversation"));
+    }
+    expect(affected(["src/lib/ai/evals/incidental-memory.ts"]).run).toContain("observation");
+  });
+
   it("only reuses a result for identical instructions and cases", () => {
     const before = suiteKey("documents", () => "a");
     expect(suiteKey("documents", () => "a")).toBe(before);
