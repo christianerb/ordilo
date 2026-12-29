@@ -58,6 +58,15 @@ export async function familyCopy(text: string, focus: Focus, actor?: string, for
     if (!catalog || catalog.locale === "de") return text;
     return fillCopy(gap[1] === "Kita" ? catalog.labels.missingDaycare : catalog.labels.missingSchool, { name: gap[2] });
   }
+  // The authorized education reader returns a bare institution, not a
+  // sentence. Its evidence is bound to the current member by focusFor.
+  if (focus.field === "school" && focus.evidence?.kind === "school") {
+    if (form !== "verify" || !focus.display || key(focus.display) !== focus.person ||
+        focus.institution === "kita" || !/^[\p{L}][\p{L}\p{M}\p{N} .’'\-]{0,99}\.$/u.test(text)) return text;
+    const catalog = await copy(language, actor).catch(() => undefined);
+    if (!catalog || (!german && catalog.locale === "de")) return text;
+    return text + " " + catalog.labels.limited;
+  }
   const birthday = focus.field === "birthday" && /^(.+) hat am (\d\d)\.(\d\d)\.(\d{4}) Geburtstag\.$/u.exec(text);
   const age = focus.field === "age" && /^(.+) ist (\d+) Jahre? alt\.$/u.exec(text);
   const school = focus.field === "school" && /^(.+) besucht (?:die |das |den )?([^.!?]+)\.$/u.exec(text);

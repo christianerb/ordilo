@@ -560,10 +560,22 @@ describe("personal response style", () => {
   async function offer(changes: Parameters<typeof proposeStyle>[5] = change) {
     const result = await proposeStyle(client, config, job, auth, direct, changes, "de");
     record = { source: job.event_key, sealed: storeContext(config, job.binding, job.event_key, auth, result.refs!) };
+    expect(result.memoryRevision).toBe(row.revision);
     expect(result.refs?.preference?.action).toEqual({ kind: "style", changes, expected: row.revision });
     expect(JSON.stringify(result)).not.toContain("Désormais");
     return { result, tap: { command: "button" as const, text: "", to: msg.to, context: "sent", button: result.buttons![0].id } };
   }
+  it("uses the same personal snapshot for delivery and confirmation, including the first preview", async () => {
+    const { result } = await offer();
+    expect(result.conversational).toBe(true);
+    expect(result.memoryRevision).toBe(base.revision);
+    row.revision = randomUUID();
+    expect(result.memoryRevision).not.toBe(row.revision);
+    rpc.mockResolvedValueOnce({ data: { revision: null } });
+    const first = await proposeStyle(client, config, job, auth, direct, change, "de");
+    expect(first.memoryRevision).toBeUndefined();
+    expect(first.refs?.preference?.action.expected).toBeNull();
+  });
   it("shows all changes and saves only the speaker's settings on a matching tap", async () => {
     const { result, tap } = await offer();
     expect(result.text).toContain("Ohne Emojis");
