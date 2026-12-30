@@ -46,7 +46,7 @@ Die automatische Ferienauskunft hat derzeit eine geprüfte Quelle für Hamburg. 
 npx vitest run src/lib/agent/__tests__/{semantic-boundaries,semantic-routing,handoff-boundary}.test.ts
 ```
 
-Der folgende freiwillige Lauf verwendet den konfigurierten Modellschlüssel und kostet bis zu 72 Modellanfragen. Er übermittelt ausschließlich die 36 erfundenen Testeingaben und den zugehörigen synthetischen Kontext. Werkzeugzugriff und WhatsApp-Versand sind im Test gesperrt.
+Der folgende freiwillige Lauf verwendet den konfigurierten Modellschlüssel und kostet bis zu 78 Modellanfragen. Er übermittelt ausschließlich die 39 erfundenen Testeingaben und den zugehörigen synthetischen Kontext. Werkzeugzugriff und WhatsApp-Versand sind im Test gesperrt.
 
 ```sh
 ORDILO_ROUTING_CHECK=1 npx vitest run src/lib/agent/__tests__/semantic-routing.test.ts

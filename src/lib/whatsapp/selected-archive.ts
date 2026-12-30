@@ -273,6 +273,11 @@ function relevantPassages(body: string, query: string, terms: string[]) {
   return lines.filter((_, index) => selected.has(index)).map(line => line.text);
 }
 
+function matchesAny(line: string, terms: string[]) {
+  const lower = line.toLowerCase();
+  return terms.some(term => lower.includes(term));
+}
+
 const DATE_OR_NUMBER = /(?<![\p{L}\p{Nd}]|\p{Nd}[./-])(?:0?[1-9]|[12]\d|3[01])\.\s?(?:0?[1-9]|1[0-2])\.\s?(?:19|20)\d{2}(?![\p{L}\p{Nd}]|[./-]\p{Nd})|\p{Nd}{4,}/gu;
 const YEAR_LABEL = new RegExp("(?<!\\p{L})(?:" + [
   "\\p{L}*(?:bescheid|steuererklärung|rechnung|vertr[aä]g|zeugnis|police|bescheinigung)(?:e[sn]?|s|se)?(?: (?:für|aus|von|vom))?",
@@ -363,12 +368,12 @@ export async function searchFamilyArchive(
     // Prefer a separately verified passage for a missing query term over
     // unrelated padding. Never concatenate non-adjacent text into one quote.
     if (item.excerpt) {
-      const missing = terms.filter(t => t.length >= 4 && !extracted.some(line => line.toLowerCase().includes(t)));
+      const missing = terms.filter(t => t.length >= 4 && !extracted.some(line => matchesAny(line, [t])));
       if (missing.length) {
         for (const line of relevantPassages(body, query, missing)) {
-          if (!missing.some(t => line.toLowerCase().includes(t)) || extracted.includes(line)) continue;
+          if (!matchesAny(line, missing) || extracted.includes(line)) continue;
           if (extracted.length === 4) {
-            const padding = extracted.findIndex((s, i) => i > 0 && !terms.some(t => s.toLowerCase().includes(t)));
+            const padding = extracted.findIndex((s, i) => i > 0 && !matchesAny(s, terms));
             if (padding < 0) break;
             extracted.splice(padding, 1);
           }

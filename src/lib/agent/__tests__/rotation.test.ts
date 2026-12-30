@@ -30,8 +30,10 @@ it("can move an earlier assignment instead of taking a restricted slot twice", (
 
 it("rotates common weekdays when everyone is available", () => {
   const team = ["A","B"];
-  const result = distribute({weeks:2, people:team, slots:[1,6].map(day => ({day, eligible:team}))});
+  const anonymous = {weeks:2, people:team, slots:[1,6].map(day => ({day, eligible:team}))};
+  const result = distribute(anonymous);
   expect(result?.assignments).toEqual([0,1,1,0]);
+  expect(rotationReply(anonymous, "fr", ["Pour deux personnes, deux semaines."])).toContain("A 2×, B 2×");
 });
 
 it("does not invent a balanced schedule if impossible, ambiguous or out of bounds", () => {

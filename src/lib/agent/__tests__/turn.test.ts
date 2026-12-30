@@ -28,6 +28,7 @@ function ok(turn: object) {
   return { status: "completed", output_text: JSON.stringify({ ...rest, action }) };
 }
 const signal = new AbortController().signal;
+const validRotation = { wantsNewPlan:true, sameParticipants:true, sameDuration:true, allConstraintsRepresented:true };
 it("returns a calculated suggestion across a language switch without an external action", async () => {
   const people = ["Jo","Lou"];
   const action = { mode:"rotation", people, weeks:2, slots:[
@@ -37,14 +38,36 @@ it("returns a calculated suggestion across a language switch without an external
     current:"What if Lou is only free on Fridays?" };
   const data = {action, language:"en", stance:"question", certainty:"clear", retention:"conversation"};
   const delegate = vi.fn();
-  create.mockResolvedValueOnce(ok(data));
+  create.mockResolvedValueOnce(ok(data)).mockResolvedValueOnce(ok(validRotation));
   const answer = await resolveTurn(request, signal, delegate);
   expect(answer).toMatchObject({kind:"answer", text:expect.stringContaining("Total · Jo 2×, Lou 2×"), keepDialogue:true});
-  expect(create).toHaveBeenCalledOnce();
+  expect(create).toHaveBeenCalledTimes(2);
+  expect(create.mock.calls[1][0].text.format.name).toBe("rotation_check");
+  expect(create.mock.calls[1][0].tools).toBeUndefined();
   for (const change of [{stance:"withdrawal"},{certainty:"unknown"},{retention:"shared"}]) {
     create.mockResolvedValueOnce(ok({...data,...change}));
     await expect(resolveTurn(request,signal,delegate)).rejects.toThrow("Inconsistent action");
   }
+  expect(delegate).not.toHaveBeenCalled();
+});
+it.each([
+  ["Nur am zweiten Montag kann Jo nicht.", ["Jo","Lou"], {allConstraintsRepresented:false}],
+  ["Lou fällt aus, nimm Kim statt Lou.", ["Jo","Lou"], {sameParticipants:false}],
+  ["Die beiden Namen bitte beibehalten.", ["A","B"], {sameParticipants:false}],
+  ["Wir brauchen nur die erste Woche.", ["Jo","Lou"], {sameDuration:false}],
+  ["Wie oft kam jeder im alten Plan vor?", ["Jo","Lou"], {wantsNewPlan:false}],
+] as const)("falls back to the full request when a plan loses a constraint · %s", async (current, people, veto) => {
+  const action = { mode:"rotation", people, weeks:2, slots:[{day:1,eligible:people}] };
+  const previous = {question:"Verteile zwei Montage auf Jo und Lou.",answer:"Jo, dann Lou."};
+  const delegate = vi.fn();
+  create.mockResolvedValueOnce(ok({action, language:"de", stance:"question", certainty:"clear", retention:"conversation"}))
+    .mockResolvedValueOnce(ok({...validRotation, ...veto}))
+    .mockResolvedValueOnce({status:"completed",output_text:"Geprüfte Antwort"})
+    .mockResolvedValueOnce(ok({ outcome:"accept", issue:"none", revision:null }));
+  const result = await resolveTurn({...input,previous,current},signal,delegate);
+  expect(result).toMatchObject({kind:"answer", text:"Geprüfte Antwort"});
+  expect(JSON.parse(create.mock.calls[1][0].input)).toMatchObject({previous,current});
+  expect(JSON.stringify(create.mock.calls[2][0].input)).toContain(current);
   expect(delegate).not.toHaveBeenCalled();
 });
 it.each([
