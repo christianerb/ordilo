@@ -101,7 +101,7 @@ export function LetterCheck() {
           </Button>
         ))}
       </div>
-      <p className="hidden font-semibold print:block">
+      <p className="hidden font-semibold print:mt-2 print:block print:text-2xl">
         {mode === own ? "Mein Brief" : "Beispiel · " + mode}
       </p>
       {mode === own ? (
@@ -172,14 +172,14 @@ export function LetterCheck() {
           );
         })}
       </fieldset>
-      <p className="text-sm">
+      <p className="text-sm print:hidden">
         Halte für jede Rückgabe fest, wer sie bis wann übernimmt. Eine fehlende
         Frist klärst du mit der Einrichtung. Hier wird nichts verschickt.
       </p>
-      <div className="hidden space-y-6 print:block">
-        <p className="border-b">Wer übernimmt welche Rückgabe bis wann?</p>
-        <p className="border-b">Wann und wo ist der Termin?</p>
-        <p className="border-b">Wann hake ich nach?</p>
+      <div className="hidden space-y-4 print:block">
+        <p className="border-b pb-8">Wer übernimmt welche Rückgabe bis wann?</p>
+        <p className="border-b pb-8">Wann und wo ist der Termin?</p>
+        <p className="border-b pb-8">Wann hake ich nach?</p>
       </div>
       <details className="rounded-ordilo-sm bg-muted p-4 print:hidden">
         <summary className="focus-ring cursor-pointer font-semibold">
