@@ -70,7 +70,7 @@ export async function route(config: Config, client: Backend, job: Job, msg: Inbo
     return { private: true, personalLookup: true, text: "Bitte schick mir deine letzte Nachricht noch einmal." };
   }
   if (job.binding && msg.to) {
-    const { touchProactiveInbound } = await import("./proactive");
+    const { touchProactiveInbound } = await import("./proactive-schedule");
     await touchProactiveInbound(client, config, job.binding, msg.to, job.received_at);
   }
   const linked = { ...job, binding: job.binding };
@@ -133,13 +133,9 @@ export async function route(config: Config, client: Backend, job: Job, msg: Inbo
     if (result) return result;
   }
   if (msg.command === "text" && !msg.part && !msg.afterFile && !msg.context && !msg.forwarded && !msg.run && conversationalPilot(job.binding, msg.to)) {
-    const { parseProactiveCommand, handleProactiveCommand } = await import("./proactive");
-    const cmd = parseProactiveCommand(msg.text);
-    if (cmd && cmd.kind !== "status" && cmd.enabled) {
-      const { proposeSchedule } = await import("./preferences");
-      return proposeSchedule(client, config, linked, auth, msg, cmd, undefined, spokenWeek);
-    }
-    if (cmd) return handleProactiveCommand(client, config, job.binding, msg.to, job.received_at, cmd);
+    const { scheduleOptOut, stopSchedule } = await import("./proactive-schedule");
+    const cmd = scheduleOptOut(msg.text);
+    if (cmd) return stopSchedule(client, job.binding, cmd.kind);
   }
   if (msg.command === "text" && !msg.part && !msg.afterFile &&
       /^(?:meine freigaben|was darfst du|berechtigungen)[?!.]?$/iu.test(msg.text)) {

@@ -190,8 +190,8 @@ export async function routeAnswer(turn: DialogTurn, cards: Proposals, thread: Th
       const { proposeSchedule } = await import("./preferences");
       return proposeSchedule(client, config, job, auth, msg, answer.proactiveCommand, answer.cardLanguage, transcribed);
     }
-    const { handleProactiveCommand } = await import("./proactive");
-    return handleProactiveCommand(client, config, job.binding, msg.to, job.received_at, answer.proactiveCommand);
+    const { readSchedule } = await import("./proactive-schedule");
+    return readSchedule(client, job.binding, job.received_at, answer.cardLanguage, auth.actor);
   }
   if (answer.reminderStatus) return {
     ...await pendingReminders(client, job.binding, job.received_at, answer.cardLanguage, auth.actor),

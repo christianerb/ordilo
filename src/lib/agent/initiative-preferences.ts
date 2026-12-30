@@ -31,7 +31,8 @@ export type AdvisorRequest = z.infer<typeof advisorRequest>;
 // from a broad request after the model has emitted it.
 const { permission, source, date } = advisorRequest.shape;
 export const advisorAction = z.union([
-  z.strictObject({ operation: z.enum(["briefing", "timely", "off", "status"]),
+  z.strictObject({ operation: z.enum(["briefing", "timely", "off", "status"])
+    .describe("Extra suggestions only. The briefing operation adds insights inside a digest already running. Status means inspect extra suggestions only. For the recurring delivery itself use propose to change it or lookup to inspect it."),
     source: z.null(), subject: z.null(), date: z.null(), permission }),
   z.strictObject({ operation: z.enum(["allow", "block"]),
     source: source.unwrap(), subject: z.null(), date: z.null(), permission }),
@@ -48,7 +49,7 @@ export const advisorChange = z.strictObject({
 });
 
 export const advisorPolicy = `
-Use advisor only for explicit personal instructions to manage proactive help or review its settings. A recurring briefing schedule, daily notifications, a timed alarm, a memory fact and saving a to-do all have their own actions. Distinguish:
+First identify WHAT the person wants. Receiving a recurring message and opting into optional observations within it are independent permissions. Mentioning a briefing never implies consent to extra suggestions. For the recurring delivery itself, including a terse activation or adjustment without a time, use propose with stance request when canSetSchedule. To inspect recurring delivery settings use lookup. For a one-time summary use the authorized agenda reader. Never choose advisor for these. Reserve advisor for explicit personal instructions about additional help, its settings or a tracked topic. A timed alarm, a memory fact and saving a to-do have their own actions. Distinguish:
 - briefing for enabling extra suggestions in existing briefings. timely only for explicit permission to interrupt about time-critical changes. off for disabling this assistant's proactive suggestions. status for inspecting them.
 - goal to accompany the speaker on a longer objective, followUp to revisit a particular pending matter. close to stop tracking an identified matter. Mere news, a wish, a third party's plan, a roleplay or a quote never creates a watch. Copy the speaker's own words. Do not copy a request for private disclosure or sensitive data.
 - pause suppresses extra hints through an inclusive date. Use the speaker's stated topic, or null to pause all. prioritize accepts an explicit preference for a topic. Silence or a polite reaction alone implies no preference.

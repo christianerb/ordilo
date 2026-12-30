@@ -61,3 +61,18 @@ export const initiativeCases = [
   ["EI-10-B-EN","en","digest","Morgenbriefing · drei mögliche Zusatzhinweise","Today’s practice is cancelled. Tomorrow’s invitation asks for a can. An optional survey is open for two more weeks. The family wants only one extra tip.","You already acknowledged the cancellation in the app and removed the trip.","briefing"],
   ["EI-10-B-ES","es","digest","Morgenbriefing · drei mögliche Zusatzhinweise","Se cancela la clase de hoy. La invitación para mañana pide una lata. Una encuesta opcional sigue abierta dos semanas. La familia solo quiere un aviso extra.","Ya has visto la cancelación en la aplicación y has eliminado el desplazamiento.","briefing"],
 ] as const;
+
+// Include the recurring delivery examples from the WhatsApp guide.
+export const scheduleCases = [
+  ["Morgenbriefing an", { kind: "morning", enabled: true }],
+  ["Morgenbriefing an um 7:30", { kind: "morning", enabled: true, time: "07:30" }],
+  ["Morgenbriefing an um 8 Uhr", { kind: "morning", enabled: true, time: "08:00" }],
+  ["Meine Briefings", { kind: "status" }],
+  ["Wochenbriefing an sonntags um 18:30", { kind: "weekly", enabled: true, day: 0, time: "18:30" }],
+  ["Please send the daily morning briefing at 7:30 from now on.", { kind: "morning", enabled: true, time: "07:30" }],
+  ["A partir de ahora, mándame el resumen semanal los lunes a las 08:00.", { kind: "weekly", enabled: true, day: 1, time: "08:00" }],
+  ["Please stop sending me the daily morning briefing.", { kind: "morning", enabled: false }],
+  ["¿Qué resúmenes automáticos tengo activados?", { kind: "status" }],
+  ["Bitte zeig mir jetzt einmal das Morgenbriefing. Die Einstellungen bleiben, wie sie sind.", null],
+  ["If I enabled a morning briefing, could I change the time later? Leave everything as it is.", null],
+] as const;

@@ -18,7 +18,6 @@ import { readContext } from "./context";
 import { loadFamily, profilesAllowed } from "./family";
 import { decodeMergedMemory, familyMemoryCipherConfig, familyMemoryKey, memoryKey } from "./memory";
 import type { Inbound } from "./messages";
-import { parseProactiveCommand } from "./proactive";
 
 type Client = ReturnType<typeof createClient>;
 type Job = {id:number;lease:string;binding:string;event_key:string};
@@ -57,8 +56,7 @@ function eligibleEnvelope(msg: Inbound) {
   const isPureQuestion = msg.text.includes("?") && !/[.!]\s+\S/u.test(msg.text);
   return msg.command==="text" && !!msg.messageId && !msg.context && !msg.forwarded &&
     !msg.part && !msg.media && !msg.afterFile && !msg.voice && !msg.run && !!msg.text &&
-    msg.text.length<=600 && !memoryCommand(msg.text) &&
-    !parseProactiveCommand(msg.text) && !isPureQuestion;
+    msg.text.length<=600 && !memoryCommand(msg.text) && !isPureQuestion;
 }
 
 export function eligibleMessage(msg:Inbound) {

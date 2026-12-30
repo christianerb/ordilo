@@ -12,7 +12,8 @@ import { dialogTurn } from "../dialog-turn";
 import { memoryKey, decodePersonalBlob } from "../memory";
 import type { Inbound, Reply } from "../messages";
 import { decidePreference, type Client } from "../preferences";
-import { runProactiveWhatsApp, sealRecipient, type EligibleSchedule } from "../proactive";
+import { runProactiveWhatsApp } from "../proactive";
+import { sealRecipient, type EligibleSchedule } from "../proactive-schedule";
 
 vi.mock("@/lib/agent/initiative-decision", () => ({ assessInitiative: vi.fn() }));
 vi.mock("../family", async original => ({ ...await original<object>(), loadFamily: async () => undefined }));
@@ -32,7 +33,13 @@ const settings = changeAdvisor(base, { ...request, operation: "followUp", subjec
 const storage = (advisor?: AdvisorSettings) => seal(config, key, { version: 1, advisor, tone: "warm" });
 const msg: Inbound = { command: "text", text: "Revisa las " + subject, to: config.number, messageId: "a" };
 const rpc = vi.fn();
-const client = { rpc } as unknown as Client;
+function withSignal<A extends unknown[]>(run: (...args: A) => Promise<unknown>) {
+  return (...args: A) => {
+    const result = run(...args);
+    return Object.assign(result, { abortSignal: () => result });
+  };
+}
+const client = { rpc: withSignal(rpc) } as unknown as Client;
 const assess = vi.mocked(assessInitiative);
 const proposal: InitiativeChoice = {
   delivery: "briefing", timing: "notApplicable", need: "unmet", reason: "followUp",
@@ -82,7 +89,21 @@ beforeEach(() => {
     return { data: name === "wa_proactive_claim" };
   });
 });
-afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); vi.useRealTimers(); });
+
+function deadline(ms: number) {
+  const controller = new AbortController();
+  const timeout = AbortSignal.timeout;
+  vi.spyOn(AbortSignal, "timeout").mockImplementation(duration => duration === ms ? controller.signal : timeout(duration));
+  return controller;
+}
+
+function stalled<T>() {
+  let release!: (result: T) => void;
+  const wait = new Promise<T>(resolve => { release = resolve; });
+  const start = vi.fn(() => wait);
+  return { start, release };
+}
 
 it("previews a private setting, rejects cancellation and stale taps, saves once and preserves other fields", async () => {
   vi.useFakeTimers({ now: clock });
@@ -165,6 +186,52 @@ it("preserves the base briefing under outages and never starts a model outside t
   expect(assess).toHaveBeenCalledTimes(1);
 });
 
+it("times out a stalled source without a late reservation or model call", async () => {
+  const budget = deadline(14000);
+  const tasks = stalled<{ data: { tasks: []; nextOffset: null } }>();
+  rpc.mockResolvedValueOnce({ data: true }).mockImplementationOnce(tasks.start);
+  const pending = advise({ tasks: true });
+  await vi.waitFor(() => expect(tasks.start).toHaveBeenCalledOnce());
+  budget.abort();
+  expect(await pending).toBeUndefined();
+  tasks.release({ data: { tasks: [], nextOffset: null } });
+  await new Promise(resolve => setImmediate(resolve));
+  expect(guard("reserve")).toHaveLength(0);
+  expect(assess).not.toHaveBeenCalled();
+});
+
+it("keeps the original briefing when revalidation stalls and ignores a late approval", async () => {
+  const budget = deadline(14000);
+  const recheck = stalled<{ data: boolean }>();
+  assess.mockImplementationOnce(async () => {
+    rpc.mockImplementationOnce(recheck.start);
+    return proposal;
+  });
+  const send = sender();
+  const pending = runProactiveWhatsApp(client, clock, config, send);
+  await vi.waitFor(() => expect(recheck.start).toHaveBeenCalledOnce());
+  budget.abort();
+  expect(await pending).toMatchObject({ morning: 1 });
+  recheck.release({ data: true });
+  await new Promise(resolve => setImmediate(resolve));
+  expect(guard("deliver")).toHaveLength(0);
+  expect(send).toHaveBeenCalledOnce();
+  expect(send.mock.calls[0][2].text).not.toContain(proposal.note);
+});
+
+it("waits for a started atomic claim even when the optional review budget expires", async () => {
+  const budget = deadline(14000);
+  const delivery = stalled<{ data: boolean }>();
+  const extra = await advise();
+  rpc.mockResolvedValueOnce({ data: true }).mockImplementationOnce(delivery.start);
+  const pending = extra!.claim();
+  await vi.waitFor(() => expect(delivery.start).toHaveBeenCalledOnce());
+  budget.abort();
+  delivery.release({ data: true });
+  expect(await pending).toBe(true);
+  expect(guard("deliver")).toHaveLength(1);
+});
+
 it("does not copy the note into a template on definite session rejection", async () => {
   vi.stubEnv("WHATSAPP_TEMPLATE_BRIEFING", "daily");
   const send = sender().mockResolvedValueOnce({ ok: false, uncertain: false, outsideWindow: true });
@@ -174,12 +241,13 @@ it("does not copy the note into a template on definite session rejection", async
   expect(JSON.stringify(send.mock.calls[1])).not.toContain(proposal.note!);
 });
 
-it("never treats a follow-up review day as an urgent deadline", async () => {
+it("skips reservation and inference when only a follow-up review day is available", async () => {
   schedule = { ...row, morning_due: false, nudge_due: true, personal_sealed: storage({ ...settings, level: "timely" }) };
   assess.mockResolvedValueOnce({ ...proposal, delivery: "now", beforeNext: true });
   const send = sender();
   await runProactiveWhatsApp(client, clock, config, send);
-  expect(assess).toHaveBeenCalledTimes(1);
+  expect(assess).not.toHaveBeenCalled();
+  expect(guard("reserve")).toHaveLength(0);
   expect(guard("deliver")).toHaveLength(0);
   expect(send).not.toHaveBeenCalled();
 });
@@ -210,7 +278,7 @@ it("revalidates the full source snapshot and keeps IDs, calendar titles and docu
     ], nextOffset: null } };
     return rpc(name, args);
   });
-  const reader = { from, rpc: rpcRead } as unknown as Client;
+  const reader = { from, rpc: withSignal(rpcRead) } as unknown as Client;
   const prefs: AdvisorSettings = { ...base, level: "timely", tasks: true, documents: true };
   const urgent = () => scheduledSuggestion(reader, config, { ...row, morning_due: false, nudge_due: true,
     personal_sealed: storage(prefs) }, config.number, prefs, "nudge", "10:00");
@@ -226,20 +294,57 @@ it("revalidates the full source snapshot and keeps IDs, calendar titles and docu
   expect(guard("deliver")).toHaveLength(0);
   expect(await (await urgent())!.claim()).toBe(true);
   expect(guard("deliver")[0][1]).toMatchObject({ p_topic: expect.stringMatching(/^[0-9a-f]{64}$/) });
+  // A dated task in support cannot turn an ordinary follow-up into a deadline.
+  prefs.items = settings.items;
+  expect(await urgent()).toBeUndefined();
+  expect(assess.mock.calls.at(-1)?.[1].facts[0].source).toBe("followUp");
+  expect(guard("deliver")).toHaveLength(1);
 });
 
 it("never expands a missing document allowlist to all family records", async () => {
   const from = vi.fn();
-  expect(await collectRecords({ from } as unknown as Client, row, { ...base, documents: true }, day)).toEqual([]);
+  expect(await collectRecords({ from } as unknown as Client, row, { ...base, documents: true }, day, new AbortController().signal)).toEqual([]);
   expect(from).not.toHaveBeenCalled();
 });
 
-it("attaches an inline suggestion to a private answer only and keeps it out of history", async () => {
+function privateAnswer() {
   current.sealed = storage({ ...settings, items: [{ subject, kind: "goal", review: day, expires: "2099-01-01" }] });
   const turn = dialogTurn(client, config, job, auth, msg, { unlinkedFileQuestion: false, transcribed: false });
   const reply: Reply = { private: true, personalLookup: true, text: "Buena idea.", conversational: true,
     memoryRevision: rev, refs: { visible: [], more: false, filter: { match: null, from: null, through: null },
       exchange: { revision: rev, language: "es", question: msg.text, answer: "Buena idea." } } };
+  return { turn, reply };
+}
+
+it("returns the original private answer when the permission read hangs", async () => {
+  const { turn, reply } = privateAnswer();
+  const budget = deadline(6500);
+  const permission = stalled<{ data: typeof current }>();
+  rpc.mockImplementationOnce(permission.start);
+  const pending = inlineSuggestion(turn, reply);
+  expect(permission.start).toHaveBeenCalledOnce();
+  budget.abort();
+  expect(await pending).toBe(reply);
+  permission.release({ data: current });
+  await new Promise(resolve => setImmediate(resolve));
+  expect(assess).not.toHaveBeenCalled();
+});
+
+it("drops a chat suggestion when the person revokes consent during evaluation", async () => {
+  const { turn, reply } = privateAnswer();
+  let permitted: boolean | undefined;
+  assess.mockImplementationOnce(async (_actor, _input, _signal, authorize) => {
+    current = { revision: randomUUID(), sealed: storage() };
+    permitted = await authorize();
+    return { ...proposal, delivery: "inline", support: [1] };
+  });
+  expect(await inlineSuggestion(turn, reply)).toBe(reply);
+  expect(permitted).toBe(false);
+  expect(assess).toHaveBeenCalledOnce();
+});
+
+it("attaches an inline suggestion to a private answer only and keeps it out of history", async () => {
+  const { turn, reply } = privateAnswer();
   assess.mockResolvedValueOnce({ ...proposal, delivery: "inline", support: [1] });
   const extra = await inlineSuggestion(turn, reply);
   expect(extra.text).toContain(proposal.note);

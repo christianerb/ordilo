@@ -7,7 +7,7 @@ import { daycarePreview, decideDaycare } from "../daycare";
 import { familyMemoryCipherConfig, familyMemoryKey, memoryStore } from "../memory";
 import { decideRequest, previewRequest } from "../spoken-request";
 import { drainPartnerNotices, deliveryKey, deliveryStatus, statusText, buttonDecision } from "../partner";
-import { sealRecipient } from "../proactive";
+import { sealRecipient } from "../proactive-schedule";
 import { deliverWhatsAppMessage } from "../worker";
 import type { Memory } from "@/lib/agent/memory";
 

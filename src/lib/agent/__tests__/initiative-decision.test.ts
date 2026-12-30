@@ -31,6 +31,20 @@ it("can never execute a tool and requires authorisation before both stateless ca
   }
 });
 
+it("resolves citations and keeps uncited facts available to an independent reviewer", async () => {
+  const facts: InitiativeEvidence["facts"] = [
+    { source: "update", detail: "The meeting moved." }, ...input.facts,
+    { source: "context", detail: "Consent is a prerequisite." },
+  ];
+  create.mockResolvedValueOnce(ok({ ...choice, primary: 1, support: [2] })).mockResolvedValueOnce(ok(check));
+  await run({ ...input, facts });
+  const review = JSON.parse(create.mock.calls[1][0].input);
+  expect(review.proposal).toEqual({ delivery: choice.delivery, note: choice.note });
+  expect(review.input.facts).toEqual(facts.map((fact, i) => ({
+    ...fact, citation: ["uncited", "primary", "support"][i],
+  })));
+});
+
 it("stops after withdrawal, with no second model call", async () => {
   const authorize = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
   create.mockResolvedValueOnce(ok(choice));

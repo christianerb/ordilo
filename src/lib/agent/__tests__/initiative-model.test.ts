@@ -3,7 +3,7 @@ import { expect, it, vi } from "vitest";
 import { converse } from "../assistant";
 import { validAdvisorRequest } from "../initiative-preferences";
 import { cardCopy } from "../card-copy";
-import { initiativeCases } from "@/lib/ai/evals/initiative-cases";
+import { initiativeCases, scheduleCases } from "@/lib/ai/evals/initiative-cases";
 import { assessInitiative } from "../initiative-decision";
 
 vi.mock("@/lib/analytics/api-usage", async () => (await import("@/lib/ai/evals/live-fetch")).liveUsage());
@@ -25,15 +25,26 @@ const management = [
   ["en", "My neighbour said she would like an assistant to suggest ideas. I don't want to change anything.", null],
   ["de", "Nur als Gedankenspiel, wie könnte ein Assistent bei langfristigen Zielen helfen?", null],
 ] as const;
-it.runIf(process.env.ORDILO_INITIATIVE_MODEL === "1").each(management)("settings %s %s", async (language, text, expected) => {
-  const answer = await converse({
-    actor: "synthetic", received: "2026-05-04T10:00:00Z", text, allowAdvisor: true,
+function conversation(text: string) {
+  return converse({
+    actor: "synthetic", received: "2026-05-04T10:00:00Z", text, canBrief: true, allowAdvisor: true,
     allowFamily: true, allowStyle: true, allowTimeline: true, allowFamilyNotes: true, allowHousehold: true,
     allowCalendarProposal: true, allowProactive: true,
     reads: { list: async () => ({ tasks: [], nextOffset: null }), get: async () => null },
     familyContext: async () => ({ summary: "", hasMemory: false }),
     profile: { revision: null, contextRevision: null, preferences: { short: undefined, emojis: undefined, home: undefined } },
   });
+}
+
+it.runIf(process.env.ORDILO_INITIATIVE_MODEL === "1").each(scheduleCases)("schedule %s", async (text, expected) => {
+  const answer = await conversation(text);
+  expect(answer).toBeTruthy();
+  expect(answer?.proactiveCommand ?? null).toEqual(expected);
+  expect(answer?.advisor).toBeUndefined();
+}, 45000);
+
+it.runIf(process.env.ORDILO_INITIATIVE_MODEL === "1").each(management)("settings %s %s", async (language, text, expected) => {
+  const answer = await conversation(text);
   expect(answer).toBeTruthy();
   expect(answer?.advisor?.operation ?? null).toBe(expected);
   if (!expected) return;
@@ -45,6 +56,10 @@ it.runIf(process.env.ORDILO_INITIATIVE_MODEL === "1").each(management)("settings
 
 it.runIf(process.env.ORDILO_INITIATIVE_MODEL === "1").each(["es", "en"])("localizes confirmed scopes in %s", async language => {
   expect((await cardCopy("advisor", language, "synthetic")).locale).toBe(language);
+}, 20000);
+
+it.runIf(process.env.ORDILO_INITIATIVE_MODEL === "1").each(["es", "en"])("localizes delivery status in %s", async language => {
+  expect((await cardCopy("scheduleStatus", language, "synthetic")).locale).toBe(language);
 }, 20000);
 
 // Exercise the structured records used by the scheduler, without granting access to real records.

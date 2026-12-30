@@ -24,22 +24,23 @@ const command = z.union([
   externalTaskWriteSchema,
 ]);
 
-export async function invokeChannelTask(client: Backend, verified: z.input<typeof binding>, input: unknown) {
+export async function invokeChannelTask(client: Backend, verified: z.input<typeof binding>, input: unknown, signal?: AbortSignal) {
   const args = command.safeParse(input);
   if (!args.success) return { error: "INVALID_INPUT" };
   const op = args.data;
-  const { data, error } = await client.rpc("channel_tasks", {
+  const query = client.rpc("channel_tasks", {
     ...binding.parse(verified), operation: op.action,
     input: "input" in op ? op.input : "proposalId" in op ? { id: op.proposalId } : op,
   });
+  const { data, error } = await (signal ? query.abortSignal(signal) : query);
   return error || !data ? { error: "ACTION_FAILED" } : data;
 }
 
 // Capture only the verified identity. Each read still checks the live grant in channel_tasks.
-export function channelTaskReads(client: Backend, verified: z.input<typeof binding>) {
+export function channelTaskReads(client: Backend, verified: z.input<typeof binding>, signal?: AbortSignal) {
   const channel = binding.parse(verified);
   return {
-    list: (input: z.input<typeof taskListSchema>) => invokeChannelTask(client, channel, { action: "tasks.list", input }),
-    get: (input: z.input<typeof taskGetSchema>) => invokeChannelTask(client, channel, { action: "tasks.get", input }),
+    list: (input: z.input<typeof taskListSchema>) => invokeChannelTask(client, channel, { action: "tasks.list", input }, signal),
+    get: (input: z.input<typeof taskGetSchema>) => invokeChannelTask(client, channel, { action: "tasks.get", input }, signal),
   };
 }

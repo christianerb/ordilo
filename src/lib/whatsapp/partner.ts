@@ -70,7 +70,7 @@ const inMinutes = (now: Date, minutes: number) => new Date(now.getTime() + minut
 // The ticket is a digest of a specific, still-visible request or answer.
 // No phone number, request text or family profile is copied into the queue.
 async function dispatch(client: Client, config: Config, item: Delivery, now: Date) {
-  const { openRecipient, isWithinQuietHours, isSessionWindowOpen, localClock, nextAttempt } = await import("./proactive");
+  const { openRecipient, isWithinQuietHours, isSessionWindowOpen, localClock, nextAttempt } = await import("./proactive-schedule");
   const { deliverWhatsAppMessage } = await import("./worker");
   const { decodeMergedMemory } = await import("./memory");
   const reporting = item.report;

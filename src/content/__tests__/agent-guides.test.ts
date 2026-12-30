@@ -3,7 +3,8 @@ import { expect, it } from "vitest";
 import { agentGuides } from "../agent-guides";
 import { getGuide } from "../guides";
 import { masked } from "@/lib/agent/conversation";
-import { parseProactiveCommand } from "@/lib/whatsapp/proactive";
+import { scheduleCases } from "@/lib/ai/evals/initiative-cases";
+import { scheduleOptOut } from "@/lib/whatsapp/proactive-schedule";
 
 it("keeps the published WhatsApp examples usable by the agent", () => {
   const commands = agentGuides.flatMap((guide) =>
@@ -20,7 +21,8 @@ it("keeps the published WhatsApp examples usable by the agent", () => {
   expect(briefings).toHaveLength(6);
   for (const text of reminders) expect(masked(text)).toBe(text);
   for (const text of briefings) {
-    expect(parseProactiveCommand(text), text).toBeDefined();
+    expect(masked(text)).toBe(text);
+    if (!scheduleOptOut(text)) expect(scheduleCases.some(([input, expected]) => input === text && expected), text).toBe(true);
   }
 });
 

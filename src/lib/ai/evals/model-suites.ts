@@ -19,7 +19,8 @@ export const suites: Record<string, Suite> = {
   initiative: {
     tests: tests("initiative-model"),
     env: { ORDILO_INITIATIVE_MODEL: "1" },
-    files: [...agent("initiative-decision initiative-preferences turn assistant card-copy"), "src/lib/whatsapp/advisor.ts"],
+    files: [...agent("initiative-decision initiative-preferences turn assistant card-copy"),
+      "src/lib/whatsapp/advisor.ts", "src/lib/whatsapp/advisor-policy.ts", "src/lib/whatsapp/advisor-evidence.ts"],
   },
   conversation: {
     tests: tests("model-benchmark"),

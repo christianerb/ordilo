@@ -3,7 +3,7 @@ import { proactiveFeatureEnabled } from "@/lib/agent/capabilities";
 import type { createClient } from "@/lib/supabase/admin";
 import { digest, equals, type Config } from "./config";
 import { profilesAllowed } from "./family";
-import { sealRecipient } from "./proactive";
+import { sealRecipient } from "./proactive-schedule";
 import type { Inbound, Reply } from "./messages";
 
 const choice = (config: Config, binding: string, enabled: boolean) =>

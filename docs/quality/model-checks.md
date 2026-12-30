@@ -25,6 +25,8 @@ Pull Requests aus Forks und von Dependabot bekommen das Secret nicht. Ändern si
 
 ## Lokal
 
+Die App und dieser Modelltest lesen `OPENAI_API_KEY`. Die lokale WhatsApp-Simulation akzeptiert bei `--live` zusätzlich `OpenAIKey`. Umgebungsvariablen aus der Entwicklungsumgebung oder dem App-Deployment stehen GitHub Actions nicht automatisch zur Verfügung. Beim Fehler `OPENAI_API_KEY is missing` die Freigabe des Actions-Secrets für den aktuellen Job prüfen. Den Schlüsselwert dabei weder ausgeben noch ins Repository kopieren.
+
 ```sh
 npm run eval:changed:model   # nur, was sich gegenüber origin/main geändert hat
 npm run eval:all:model       # alles, zum Beispiel nach einem Modellwechsel

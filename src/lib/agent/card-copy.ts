@@ -85,6 +85,15 @@ const style = {
   saved: "Ich habe deinen Antwortstil angepasst.", cancelled: "Ich habe nichts geändert.",
   full: "In deinem persönlichen Speicher ist kein Platz mehr.",
 };
+const scheduleStatus = {
+  title: "Deine automatischen Briefings",
+  morning: "Morgenbriefing", weekly: "Wochenbriefing", nudges: "Familienhinweise",
+  on: "an", off: "aus", daily: "an ({time} Uhr)", weekday: "an ({day} {time} Uhr)",
+  none: "Gerade ist kein Briefing geplant.",
+  soon: "Kommt gleich: {name}, geplant für {time} Uhr.",
+  next: "Als Nächstes: {name} am {date} um {time} Uhr.",
+  edit: "Sag mir einfach Bescheid, wenn ich eine Zeit ändern oder etwas ein- oder ausschalten soll.",
+};
 const schedule = {
   weekly: "Soll ich dir den Wochenüberblick jeden {day} um {time} Uhr ({zone}) schicken?",
   morning: "Soll ich dir jeden Morgen um {time} Uhr ({zone}) dein Morgenbriefing schicken?",
@@ -281,7 +290,7 @@ const advisor = {
   digest: "Morgenbriefing und Chat", urgent: "Auch zeitkritische Hinweise im Tagescheck",
   paused: "Pausiert bis einschließlich {date}", preferred: "Bevorzugte Themen",
 };
-const catalog = { advisor, holidays, subject, briefing: briefingLabels, overview, reminder, timeline, notes, noteReplies, style, schedule, shopping, partner, ride, task, step, family };
+const catalog = { advisor, holidays, subject, briefing: briefingLabels, overview, reminder, timeline, notes, noteReplies, style, schedule, scheduleStatus, shopping, partner, ride, task, step, family };
 type Card = keyof typeof catalog;
 const buttons: Record<Card, string[]> = {
   advisor: ["save", "cancel"],
@@ -296,6 +305,7 @@ const buttons: Record<Card, string[]> = {
   timeline: ["save", "replace", "remove", "cancel"],
   step: [],
   style: ["save", "cancel"],
+  scheduleStatus: [],
   schedule: ["enable", "disable", "cancel"],
   shopping: ["plan", "claim", "release", "buy", "add", "save", "cancel"],
   partner: ["send", "cancel"],
