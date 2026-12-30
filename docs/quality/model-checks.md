@@ -14,6 +14,8 @@ Bei jedem Pull Request läuft deshalb der CI-Job „Real model checks“. Er ver
 
 Bestandene Tests werden im selben Pull Request nicht noch einmal bezahlt, solange Anweisungen und Testfälle gleich bleiben.
 
+Die Gruppe [Eigeninitiative](initiative.md) prüft die Auswahl zwischen Schweigen, Chat, Briefing, Aufschub und einem zeitkritischen Hinweis sowie die persönlichen Einstellungen.
+
 ## Einrichten
 
 1. In GitHub unter Settings → Secrets and variables → Actions das Secret `OPENAI_API_KEY` anlegen. Am besten ein eigener Schlüssel mit Ausgabenlimit nur für Tests.

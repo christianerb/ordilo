@@ -1,3 +1,5 @@
+import { scheduledSuggestion, type Suggestion } from "./advisor";
+import { initiativeMode } from "@/lib/agent/capabilities";
 import { caseCheckIn } from "@/lib/agent/cases";
 import "server-only";
 import { z } from "zod";
@@ -12,7 +14,7 @@ import {
 import { briefingCalendar, weeklyCalendarEntries } from "@/lib/agent/availability";
 import { remindersFor } from "@/lib/agent/calendar-rules";
 import { calendarReadEnabled, learningFeatureEnabled, proactiveFeatureEnabled } from "@/lib/agent/capabilities";
-import { followUp, preparation, weeklyPattern } from "@/lib/agent/coordination";
+import { followUp } from "@/lib/agent/coordination";
 import { plansAt } from "@/lib/agent/plan-history";
 import { currentDetails } from "@/lib/agent/personal-details";
 import { days, reviewRoutine } from "@/lib/agent/recall";
@@ -352,12 +354,14 @@ const schedulePage = z.array(z.object({
   personal_sealed: z.string().nullable(),
   family_sealed: z.string().nullable(),
   local_day: z.iso.date(),
+  morning_enabled: z.boolean().optional(),
+  morning_time: z.string().optional(),
   morning_due: z.boolean(),
   weekly_due: z.boolean(),
   nudge_due: z.boolean(),
   timezone: z.string(),
 })).max(25);
-type EligibleSchedule = z.infer<typeof schedulePage>[number];
+export type EligibleSchedule = z.infer<typeof schedulePage>[number];
 
 async function queuePushFallback(
   client: Client,
@@ -419,22 +423,31 @@ async function sendProactiveItem(
   text: string,
   now: Date,
   sender: typeof deliverWhatsAppMessage,
+  suggestion?: Suggestion,
 ): Promise<"whatsapp_text" | "whatsapp_template" | "push" | "skipped"> {
   const templates = proactiveTemplates();
   const templateName = kind === "morning" ? templates.briefing : kind === "weekly" ? templates.weekly : templates.nudge;
 
-  const claim = await client.rpc("wa_proactive_claim", {
-    p_binding: row.binding, p_kind: kind, p_day: day, p_version: row.updated_at,
-  });
-  if (claim.error) throw Error("Schedule reservation failed");
-  if (!claim.data) return "skipped";
+  const eligible = to && suggestion && isSessionWindowOpen(row.last_inbound_at, now)
+    && text.length + suggestion.note.length + 2 <= 4000;
+  const included = eligible && await suggestion.claim().catch(() => false);
+  if (!included) {
+    if (suggestion && kind === "nudge") return "skipped";
+    const claim = await client.rpc("wa_proactive_claim", {
+      p_binding: row.binding, p_kind: kind, p_day: day, p_version: row.updated_at,
+    });
+    if (claim.error) throw Error("Schedule reservation failed");
+    if (!claim.data) return "skipped";
+  }
 
   // Only retry a definite rejection. A timeout can hide a successful send.
   let useTemplate = !isSessionWindowOpen(row.last_inbound_at, now);
   if (to && !useTemplate) {
-    const res = await sender(config, to, { private: true, text });
+    const body = included && suggestion ? [text, suggestion.note].filter(Boolean).join("\n\n") : text;
+    const res = await sender(config, to, { private: true, text: body });
     if (res.ok) return "whatsapp_text";
     if (res.uncertain) throw Error("Unknown delivery outcome");
+    if (included && kind === "nudge") return "skipped";
     useTemplate = res.outsideWindow;
   }
   if (to && useTemplate && templateName) {
@@ -532,6 +545,12 @@ export async function runProactiveWhatsApp(
       // Proceed with empty memory if unreadable
     }
 
+    const mode = initiativeMode(raw.binding);
+    const advisor = mode && !memory.advisor?.suspended ? memory.advisor : undefined;
+    const suggest = (lane: "morning" | "nudge") =>
+      advisor && to && isSessionWindowOpen(raw.last_inbound_at, now)
+        ? scheduledSuggestion(client, config, raw, to, advisor, lane, localClock(now, raw.timezone).hhmm)
+        : undefined;
     const prefs = { short: memory.short, emojis: memory.emojis, tone: memory.tone };
     const reads = channelTaskReads(client, { provider: "whatsapp", binding: raw.binding, digest: raw.subject_digest });
     const family = to ? await loadFamily(client, config, raw.binding, to, auth).catch(() => undefined) : undefined;
@@ -569,7 +588,7 @@ export async function runProactiveWhatsApp(
         false,
         now,
         prefs,
-        { birthdays, plans: activePlans, resolveTaskAssignees, coordinate: memory.initiative,
+        { birthdays, plans: activePlans, resolveTaskAssignees,
           calendarReminders: titles => remindersFor(rules, titles, nextTitles) },
       );
       const hint = family ? requestHint(memory, family.graph, now) : "";
@@ -577,30 +596,17 @@ export async function runProactiveWhatsApp(
         ? { ...briefing, text: hint + briefing.text } : briefing;
       const review=family && learningFeatureEnabled(raw.binding)
         ? routineCheckIn(memory,family.graph,now,day,raw.timezone) : "";
-      const tomorrow = addDays(day, 1);
-      const learn = memory.initiative && calEnabled && family && learningFeatureEnabled(raw.binding)
-        && !memory.learningOff && !memory.disabledEveryday?.some(rule => rule.field === "routine");
-      const [history, pending] = await Promise.all([
-        memory.initiative && calEnabled
-          ? weeklyCalendarEntries(client, raw.family_id, learn ? addDays(day, -21) : tomorrow, tomorrow)
-              .catch(() => undefined) : undefined,
-        memory.initiative ? followUp(addDays(day, -1), reads) : "",
-      ]);
-      const prep = memory.initiative ? preparation([
-        ...mergeRoutinesForDay(memory, tomorrow, family, new Date(now.getTime()+86400000)),
-        ...(history?.[tomorrow] ?? []).map(entry => entry.title),
-      ]) : "";
+      const pending = memory.initiative && !(advisor && mode !== "shadow")
+        ? await followUp(addDays(day, -1), reads) : "";
       let text = result.text;
-      const pattern = learn && history ? weeklyPattern([0, -7, -14, -21].map(n => history[addDays(day, n)] ?? []),
-        WEEKDAY_NAMES[weekday], items) : "";
-      for (const hint of [review, prep, pending, pattern]) {
+      for (const hint of [review, pending]) {
         if (hint && text.length + hint.length + 2 <= 3800) text += "\n\n" + hint.trim();
       }
       const checkIn = raw.grants.includes("tasks.read") ? caseCheckIn(memory, day) : "";
       if (checkIn.length + text.length <= 4000) text = checkIn + text;
       const notice = text.length <= 3850 && raw.grants.includes("tasks.read")
         ? await monitorHint(client,config,{ binding:raw.binding,actor:auth.actor },now) : "";
-      const outcome = await sendProactiveItem(client, config, raw, to, "morning", day, notice + text, now, sender);
+      const outcome = await sendProactiveItem(client, config, raw, to, "morning", day, notice + text, now, sender, await suggest("morning"));
       if (outcome !== "skipped") {
         summary.morning++;
         if (outcome === "whatsapp_template") summary.templates++;
@@ -643,7 +649,9 @@ export async function runProactiveWhatsApp(
 
     if (raw.nudge_due) await attempt(async () => {
       const items = mergeRoutinesForDay(memory, day, family, now);
-      const hint = await watchHint(
+      const urgentOnly = mode === "active" && advisor?.level === "timely";
+      const urgent = await suggest("nudge");
+      const hint = urgentOnly ? "" : await watchHint(
         day,
         reads,
         items,
@@ -651,8 +659,8 @@ export async function runProactiveWhatsApp(
         calEnabled ? () => briefingCalendar(client, raw.family_id, day) : undefined,
         localClock(now, raw.timezone).hour >= 15,
       );
-      if (hint) {
-        const outcome = await sendProactiveItem(client, config, raw, to, "nudge", day, hint, now, sender);
+      if (hint || urgent) {
+        const outcome = await sendProactiveItem(client, config, raw, to, "nudge", day, hint ?? "", now, sender, urgent);
         if (outcome !== "skipped") {
           summary.nudges++;
           if (outcome === "whatsapp_template") summary.templates++;

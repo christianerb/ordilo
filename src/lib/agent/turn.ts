@@ -11,6 +11,7 @@ import type { Decision } from "./loop";
 
 import { familyIntent, type FamilyIntent } from "./family-intent";
 import { dialogueModel, reviewDialogue } from "./dialogue-review";
+import { advisorRequest, advisorPolicy, type AdvisorRequest } from "./initiative-preferences";
 import { familyNoteQuery, type FamilyNoteQuery } from "./family-notes";
 import { languageTag } from "./locale";
 import { overview, validateOverview } from "./overview";
@@ -74,6 +75,7 @@ const wireTurn = interpretation.omit({ mode: true, reply: true }).extend({
     // Structured output follows property order. Select the operation before
     // its payload, just like a read or a tool handoff.
     z.strictObject({ mode: z.literal("responseStyle"), ...responseStyle.shape }),
+    z.strictObject({ mode: z.literal("advisor"), ...advisorRequest.shape }),
     z.strictObject({ mode: z.literal("manageNotes"), ...familyNoteQuery.omit({ language: true }).shape }),
     familyIntent.extend({
       mode: z.literal("profile"),
@@ -112,7 +114,7 @@ function hasCalendar(input: ConversationInput) {
   return input.pending && (input.pendingKind === "calendar" || input.pendingKind === "both");
 }
 function scopedSchema(input: ConversationInput) {
-  const [content, timing, holidays, agenda, comparison, style, notes, profile, handoff, inline] = wireTurn.shape.action.options;
+  const [content, timing, holidays, agenda, comparison, style, advisor, notes, profile, handoff, inline] = wireTurn.shape.action.options;
   const task = input.pending && input.pendingKind === "task";
   const canAccept = input.firstStepOffered && !input.pending;
   const modes = handoff.shape.mode.options.filter(mode =>
@@ -135,6 +137,7 @@ function scopedSchema(input: ConversationInput) {
       ...(task && input.taskDraft ? [timing] : []),
       ...(input.canPlanDay || input.canCompare ? [comparison] : []),
       ...(input.canSetStyle ? [style.describe("Explicit ongoing preferences for your replies. Never for editing an individual text.")] : []),
+      ...(input.canAdvise ? [advisor.describe("Personal proactive assistance, topics and tracking. Direct instructions only.")] : []),
       ...(input.canManageNotes ? [notes.describe("Manage remembered facts and notes about the household, inventory the collection, erase memories or disable learning. The only route for these operations. The server finds matching notes and asks for confirmation.")] : []),
       handoff.extend({ mode: destination }),
       inline.extend({mode:z.enum(replies)}),
@@ -154,9 +157,10 @@ Use stance request for changes and question for listing. Use retention conversat
 const directoryPolicy = "\nFor directory questions, use the most specific authorized action. A single person plus one requested attribute goes directly to profile even with no previous conversation. Resolve the subject and field independently. A new named subject replaces the prior person entirely. If only the person changes, reuse the field through lookup. If only the field changes and hasProfileSubject is true, use profile with an implicit subject and both person and relative null. Supply the institution category for school, and the activity and ISO weekday for routines when specified. Use null for absent constraints. Use lookup for comparisons, summaries, chains and a change of person without an explicit field. Use familyNotes for staff and course details unless a specific source is requested.";
 
 export type ProfileForm = "brief" | "verify";
-export type Interpretation = z.infer<typeof interpretation> & { calendarThread?:true; schoolBreak?: BreakRequest; briefing?: BriefingRequest; draftContent?: { subject: string | null }; draftTiming?: DraftTiming; profile?: FamilyIntent; referenceBasis?: z.infer<typeof referenceBasis>; profileForm?: ProfileForm; responseStyle?: ResponseStyle; familyNote?: FamilyNoteQuery; overview?: z.infer<typeof overview> };
+export type Interpretation = z.infer<typeof interpretation> & { calendarThread?:true; schoolBreak?: BreakRequest; briefing?: BriefingRequest; draftContent?: { subject: string | null }; draftTiming?: DraftTiming; profile?: FamilyIntent; referenceBasis?: z.infer<typeof referenceBasis>; profileForm?: ProfileForm; advisor?: AdvisorRequest; responseStyle?: ResponseStyle; familyNote?: FamilyNoteQuery; overview?: z.infer<typeof overview> };
 export type ConversationInput = {
   style: string;
+  canAdvise?: boolean;
   canSetStyle?: boolean;
   canManageNotes?: boolean;
   canAskFamily?: boolean;
@@ -273,6 +277,9 @@ export function parseTurn(value: unknown) {
 
 export async function interpret(input: ConversationInput, signal: AbortSignal): Promise<Interpretation> {
   const { style, ...context } = input;
+  const sourceScope = input.lookupSources?.includes("shopping")
+    ? "Distinguish a read of an existing collection from a change. Use lookup for open shopping needs, the speaker recalling what to obtain, or outstanding household requests and their replies. Reserve tasks for actual to-do records. A question about requests never authorizes contacting anyone."
+    : "There is no shopping list tool in this conversation. Treat a statement about missing supplies or preparations as ordinary conversation (talk) unless the speaker actually requests a record or commits to an action. Do not silently substitute a task for an unavailable tool. Retain the speaker's own information for short follow-ups unless they ask for privacy.";
   async function infer(model: string): Promise<Interpretation> {
     const response = await chatClient(8000).responses.create(
       {
@@ -280,7 +287,7 @@ export async function interpret(input: ConversationInput, signal: AbortSignal): 
         store: false,
         reasoning: { effort: model === CHAT_MODEL && !input.pending && (input.canBrief || input.firstStepOffered || input.canManageNotes || input.canAskFamily) ? "low" : "none" },
         max_output_tokens: 950,
-        instructions: style + "\n" + instructions + (input.familyTools ? directoryPolicy : "") + (input.canCheckBreaks ? breakPolicy : "") + (input.canManageNotes ? notePolicy : ""),
+        instructions: style + "\n" + instructions + (input.familyTools ? directoryPolicy : "") + (input.canCheckBreaks ? breakPolicy : "") + (input.canManageNotes ? notePolicy : "") + (input.canAdvise ? advisorPolicy : "") + "\n" + sourceScope,
         input: messages(context),
         text: {
           format: {
@@ -349,6 +356,15 @@ export async function interpret(input: ConversationInput, signal: AbortSignal): 
         throw new UnsettledTurn(turn, "Inconsistent action");
       const language = input.language && !/\p{L}/u.test(input.current) ? input.language : turn.language;
       return { ...turn, language, draftTiming: { day, time, halfDayMissing, resumes } };
+    }
+    if (action.mode === "advisor") {
+      const reading = action.operation === "status";
+      const turn = parseTurn({ ...common, mode: reading ? "lookup" : "propose", reply: null });
+      if (!input.canAdvise || turn.certainty !== "clear" || action.permission !== "explicit" ||
+          !(reading ? ["request", "question"] : ["request", "correction"]).includes(turn.stance))
+        throw new UnsettledTurn(turn, "Inconsistent action");
+      const { operation, subject, date, permission, source } = action;
+      return { ...turn, advisor: { operation, subject, date, permission, source } };
     }
     if (action.mode === "manageNotes") {
       const reading = action.action === "show";
@@ -470,7 +486,7 @@ export function readOnly(d: Decision) {
 type ReplyDecision = Extract<Decision, { kind: "answer" }>;
 // Set for a lookup the speaker asked not to remember. The channel must not
 // store any context from its result.
-export type TurnDecision = (Decision | { kind: "familyNote"; query: FamilyNoteQuery } | { kind: "schoolBreak"; request: BreakRequest; language: string } | { kind: "briefing"; request: BriefingRequest; language: string } | { kind: "draftTiming"; timing: DraftTiming; language: string } | { kind: "draftStatus"; language: string } | { kind: "draftContent"; subject: string | null; language: string } | { kind: "responseStyle"; changes: ResponseStyle; language: string }) & { calendarThread?: true; once?: true; threadState?: ThreadState; profileForm?: ProfileForm };
+export type TurnDecision = (Decision | { kind: "advisor"; request: AdvisorRequest; language: string } | { kind: "familyNote"; query: FamilyNoteQuery } | { kind: "schoolBreak"; request: BreakRequest; language: string } | { kind: "briefing"; request: BriefingRequest; language: string } | { kind: "draftTiming"; timing: DraftTiming; language: string } | { kind: "draftStatus"; language: string } | { kind: "draftContent"; subject: string | null; language: string } | { kind: "responseStyle"; changes: ResponseStyle; language: string }) & { calendarThread?: true; once?: true; threadState?: ThreadState; profileForm?: ProfileForm };
 
 // A scoped archive read shares the conversation interpreter, but can never
 // acquire tools via its classification. The interpreter sees no file contents.
@@ -586,6 +602,7 @@ export async function resolveTurn(
     if (once.once) return needsMemory();
     return { kind: "draftTiming", timing: turn.draftTiming, language: turn.language };
   }
+  if (turn.advisor) return { kind: "advisor", request: turn.advisor, language: turn.language, ...once };
   if (turn.familyNote) return { kind: "familyNote", query: turn.familyNote, ...once };
   if (turn.responseStyle) return { kind: "responseStyle", changes: turn.responseStyle, language: turn.language };
   // Only the tool loop can revise a calendar draft.

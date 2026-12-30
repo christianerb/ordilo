@@ -8,7 +8,9 @@ export const selection = z.strictObject({
   index:z.number().int().nullable().describe("Which plan is the question ABOUT? Resolve pronouns from previousTopic. Keep its index even when the requested information is missing."),
   evidence:z.string().describe("Verbatim statement, including punctuation."),
   answer:z.string().describe("Your own brief reply to the user. Second person or a short phrase. No first-person narration or quoting. If a detail is missing, name that specific gap."),
-  day:z.string().nullable(), when:z.string().nullable(), hint:z.string().nullable(),
+  day:z.string().nullable().describe("ISO event date resolved relative to the selected record's observedDay, not the current day."),
+  when:z.string().nullable().describe("Exact date expression copied from the statement, including relative dates."),
+  hint:z.string().nullable().describe("If allowHint and day equals tomorrow, separately state any explicitly undecided detail about the event that the answer does not cover. Otherwise null."),
 });
 export type Selection = z.infer<typeof selection>;
 export const verification = z.strictObject({ relevant: z.boolean(), entailed: z.boolean(), timeConsistent: z.boolean(), dateSupported:z.boolean(), open:z.boolean(), repeatsAnswer:z.boolean() });

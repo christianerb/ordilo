@@ -4,11 +4,10 @@
 
 Mit „Morgenbriefing an“ und „Mitdenken an“ können im bestehenden WhatsApp-Briefing zusätzliche Hinweise erscheinen. Die Familie erhält dafür keine weiteren Nachrichten.
 
-- Ordilo erkennt Schwimmen, Fechten, Sport und Wandern in ausgewählten Routinen oder freigegebenen Kalendereinträgen für morgen und erinnert an die Ausrüstung.
 - Bei Überschneidungen nennt der Tagesüberblick nach Möglichkeit zwei bereits sichtbare Einträge. Gleiche Uhrzeiten sind ein Anlass zum Nachfragen. Zwei Personen können durchaus gleichzeitig an verschiedenen Orten sein.
 - Am nächsten Morgen kann Ordilo eine noch offene Aufgabe vom Vortag aufgreifen. Aus einem unverbindlichen Gespräch entsteht keine Aufgabe.
-- Bei einer zugewiesenen Fahrt fragt Ordilo nach der Übergabe. Die Zuordnung belegt weder eine Zusage noch die tatsächliche Abholung.
-- Wenn Lernen und Kalenderzugriff aktiviert sind, erkennt Ordilo ausgewählte Freizeitaktivitäten zum dritten Mal am selben Wochentag zur selben Uhrzeit. Erst eine Bestätigung per „Merk dir“ legt eine gemeinsame Notiz an.
+- Bei zugewiesenen Aufgaben zeigt Ordilo die eingetragene Person. Die Zuordnung belegt weder eine Zusage noch die tatsächliche Abholung.
+- Zusätzliche Vorschläge zur Vorbereitung oder zu offenen Absprachen gehören zum separat freigegebenen [Pilot für Eigeninitiative](initiative.md). Aus dem Namen einer Sportart entstehen keine Packlisten oder automatischen Routinen mehr.
 
 ## Lokale Tests
 

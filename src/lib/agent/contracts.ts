@@ -1,3 +1,4 @@
+import { advisorChange } from "./initiative-preferences";
 import { languageTag } from "./locale";
 import {episodeChange} from "./episodes";
 import { z } from "zod";
@@ -32,6 +33,7 @@ export const pendingPreference = z.strictObject({
   action:z.discriminatedUnion("kind",[
     episodeChange,
     familyNoteChange,
+    advisorChange,
     z.strictObject({ kind: z.literal("style"), changes: responseStyle, expected: z.uuid().nullable() }),
     z.strictObject({kind:z.literal("morning"),enabled:z.boolean(),time:clockTime,expected:scheduleSnapshot.nullable()}),
     z.strictObject({kind:z.literal("weekly"),enabled:z.boolean(),time:clockTime,day:weekday,expected:scheduleSnapshot.nullable()}),

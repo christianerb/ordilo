@@ -59,6 +59,7 @@ type Input = {
   actor: string; received: string; text: string; profile: Profile;
   canRepeatField?: boolean;
   allowTimeline?:boolean;
+  allowAdvisor?: boolean;
   allowStyle?: boolean;
   allowFamilyNotes?: boolean;
   allowRecall?:boolean;
@@ -335,6 +336,7 @@ export async function converse(input: Input) {
       language: input.taskDraft === "current" ? input.draftLanguage ?? language :
         hasSubject ? input.profileLanguage ?? language : input.pendingBreak?.language ?? language,
       familyTools: !!input.allowFamily,
+      ...(input.allowAdvisor && !input.isolated && !input.researchOnly && { canAdvise: true }),
       canSetStyle: !!input.allowStyle,
       canAskFamily: allowHousehold === true && !!input.allowFamily,
       canSetSchedule: allowProactive,
@@ -505,6 +507,10 @@ Bei Ideen für Geschenke oder Freizeit nutze vor der Empfehlung familyContext, s
   if (decision.kind === "draftStatus") {
     if (input.isolated || input.researchOnly) throw Error("Unexpected draft question");
     return { draftStatus: true as const, cardLanguage: decision.language };
+  }
+  if (decision.kind === "advisor") {
+    if (!input.allowAdvisor || input.isolated || input.researchOnly) throw Error("Unexpected advisor setting");
+    return { advisor: decision.request, cardLanguage: decision.language };
   }
   if (decision.kind === "familyNote") {
     if (!input.allowFamilyNotes || input.isolated || input.researchOnly) throw Error("Unexpected family note");

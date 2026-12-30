@@ -61,6 +61,11 @@ export async function routeAnswer(turn: DialogTurn, cards: Proposals, thread: Th
   if (answer.draftTiming) return reschedule(answer.draftTiming, answer.cardLanguage);
   if (answer.draftStatus || answer.draftContent)
     return readDraft(answer.cardLanguage, answer.draftContent, currentProfile.personalRevision ?? undefined);
+  if (answer.advisor) {
+    if (!canUseList || transcribed || once) return stale;
+    const { proposeAdvisor } = await import("./advisor-settings");
+    return proposeAdvisor(client, config, job, auth, msg, answer.advisor, answer.cardLanguage);
+  }
   if (answer.familyNote) {
     if (!canUseList || transcribed) return stale;
     const { familyNote } = await import("./family-notes");
@@ -210,5 +215,9 @@ export async function routeAnswer(turn: DialogTurn, cards: Proposals, thread: Th
       calendarSource: pending.ref.source_key, calendarTask: pending.command.taskSource } };
   }
   if (answer.taskAccess) turn.taskAccess = answer.taskAccess;
-  else return answer;
+  else {
+    if (!canUseList || !answer.text || !answer.refs?.exchange || sources.length || pending) return answer;
+    const { inlineSuggestion } = await import("./advisor");
+    return inlineSuggestion(turn, answer);
+  }
 }

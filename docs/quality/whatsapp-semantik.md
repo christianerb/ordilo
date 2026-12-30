@@ -73,3 +73,7 @@ Im ersten Lauf ging Fall 31 an einen weiteren Leser. Das Modell erkannte den ind
 ### Erneuter Vergleich mit der erweiterten Gesprächssteuerung
 
 Nach der Überarbeitung kurzer Sprachwechsel und der Ferienabfragen lief derselbe Dialogsatz mit denselben Erwartungen noch einmal. Zusätzlich stand dem Modell die Ferienfunktion zur Verfügung. 36 von 36 Erstentscheidungen passten, darunter beide zuvor abweichenden Fälle. Es gab keine technischen Ausfälle. Der Lauf prüft die erste Entscheidung. Er misst weder die Qualität der endgültigen Antwort noch die Zustellung über WhatsApp.
+
+## Eigeninitiative
+
+Die Prüfung der Gesprächslogik erfasst auch die Einstellungen, den Kontext und die Auswahl [zusätzlicher Hinweise](initiative.md). Ein Vergleich mit der aktuellen Nachricht stellt sicher, dass ein übernommenes Thema wörtlich von der Person stammt. Die Entscheidung über Absicht und Zeitpunkt trifft das Modell. Die Anwendung prüft Bestätigung, Zugriffsrechte, Versandfenster und die Aktualität der Belege.

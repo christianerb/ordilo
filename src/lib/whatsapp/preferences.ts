@@ -1,5 +1,8 @@
 import { cardCopy, fillCopy } from "@/lib/agent/card-copy";
 import "server-only";
+import { berlinDay } from "@/lib/berlin-date";
+import { changeAdvisor } from "@/lib/agent/initiative-preferences";
+import { initiativeMode } from "@/lib/agent/capabilities";
 
 import type { z } from "zod";
 import { scheduleSnapshot, pendingPreference, responseStyle, type ResponseStyle } from "@/lib/agent/contracts";
@@ -201,7 +204,7 @@ export async function decidePreference(
         ? await cardCopy("timeline", action.language)
         : action.kind === "familyNote"
           ? await cardCopy("notes", action.language)
-        : await cardCopy(action.kind === "style" ? "style" : "schedule", pending.language);
+        : await cardCopy(action.kind === "style" ? "style" : action.kind === "advisor" ? "advisor" : "schedule", pending.language);
     return message(ui.labels.cancelled);
   }
   if (!equals(msg.button, token(config, quoted.data.source, true))) return stale;
@@ -212,7 +215,7 @@ export async function decidePreference(
   }
   const { data, error } = await client.rpc("wa_memory_read", lease);
   if (error || !data) return stale;
-  if (action.kind !== "episode" && action.kind !== "style") {
+  if (action.kind !== "episode" && action.kind !== "style" && action.kind !== "advisor") {
     if (!proactiveFeatureEnabled(job.binding)) return stale;
     const { handleProactiveCommand } = await import("./proactive");
     const ui = await cardCopy("schedule", pending.language);
@@ -235,7 +238,15 @@ export async function decidePreference(
   let savedText: string;
   let full: string;
   const next = { ...(personal ?? { version: 1 as const }) };
-  if (action.kind === "style") {
+  if (action.kind === "advisor") {
+    if (!initiativeMode(job.binding) || action.day !== berlinDay(new Date())) return stale;
+    const change = changeAdvisor(personal?.advisor, action.request, action.language, action.day);
+    if (!change) return stale;
+    next.advisor = change.next;
+    const { labels } = await cardCopy("advisor", action.language);
+    savedText = change.next ? labels.saved : labels.disabled;
+    full = labels.full;
+  } else if (action.kind === "style") {
     const { tone, length, emoji } = action.changes;
     if (!tone && !length && !emoji) return stale;
     if (tone) next.tone = tone === "default" ? undefined : tone;

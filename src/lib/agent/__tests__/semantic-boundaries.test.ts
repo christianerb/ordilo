@@ -7,6 +7,8 @@ import { expect, it } from "vitest";
 // These modules choose conversation actions. Technical parsers and executors
 // are deliberately separate. Keep exceptions exact, narrow and reviewable.
 const routers = [
+  "agent/initiative-preferences", "agent/initiative-decision", "whatsapp/advisor-settings", "whatsapp/advisor",
+  "whatsapp/advisor-evidence", "agent/coordination",
   "agent/assistant", "agent/turn", "agent/run", "agent/loop", "agent/conversation",
   "agent/dialogue-review", "agent/family-intent", "agent/family-reference",
   "agent/family-selectors", "agent/voice", "agent/briefing", "agent/first-step",
@@ -16,6 +18,8 @@ const routers = [
   "whatsapp/holidays", "agent/school-holidays", "whatsapp/dialog", "whatsapp/worker", "whatsapp/family-planner",
 ];
 const reviewed: Record<string, string[]> = {
+  // Bind an extracted subject to the speaker's own words, never to an intent label.
+  "agent/initiative-preferences": ["current.includes(subject)"],
   "agent/turn": [
     // Use the previous locale for a value with no letters. Reject unsafe generated text.
     String.raw`/\p{L}/u.test(input.current)`,

@@ -50,7 +50,7 @@ const mask = (text: string) => redactPII(redactSecretsForStorage(text)).replace(
 
 // Optional allowlist: undefined/empty means all eligible confirmed family documents.
 // An explicit non-empty value must contain valid UUIDs, otherwise archive access is disabled.
-function configuredArchiveIds(): { restricted: boolean; ids: string[]; valid: boolean } {
+export function configuredArchiveIds(): { restricted: boolean; ids: string[]; valid: boolean } {
   const raw = process.env.ORDILO_AGENT_ARCHIVE_IDS;
   if (raw === undefined || raw.trim() === "") return { restricted: false, ids: [], valid: true };
   const parsed = z.array(z.uuid()).min(1).max(20).safeParse(raw.split(",").map(s => s.trim()));
