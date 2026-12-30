@@ -4,7 +4,7 @@ import { isNameToken } from "./family-names";
 
 const person = z.string().trim().min(1).max(20);
 export const rotation = z.strictObject({
-  weeks: z.number().int().min(1).max(12).describe("Use the requested duration, including from earlier turns. Never extend it to balance the totals."),
+  weeks: z.number().int().min(1).max(12).nullable().describe("Copy the requested duration, including from earlier turns. Never extend it to balance the totals. Use null only for an open-ended example with no requested duration."),
   people: z.array(person).min(2).max(8).describe("Single names from the speaker, or A, B, C etc. for anonymous participants."),
   slots: z.array(z.strictObject({
     day: z.number().int().min(0).max(7).describe("ISO weekday, 1 Monday to 7 Sunday. Zero for an unnamed slot."),
@@ -15,7 +15,7 @@ type Plan = z.infer<typeof rotation>;
 
 // Each slot needs one person and each person has the same capacity.
 // An augmenting path can move earlier picks when a later slot has fewer options.
-export function distribute({ weeks, people, slots }: Plan) {
+export function distribute({ weeks, people, slots }: Plan & { weeks: number }) {
   const capacity = weeks * slots.length / people.length;
   if (!Number.isInteger(capacity) || new Set(people.map(p => p.normalize().toLowerCase())).size !== people.length)
     return;
@@ -71,10 +71,16 @@ export function rotationReply(plan: Plan, language: string, questions: string[])
   const words = new Intl.Segmenter(locale, { granularity: "word" });
   const supplied = new Set(questions.flatMap(q => [...words.segment(q)]
     .filter(part => part.isWordLike).map(part => part.segment)));
-  const { people, weeks, slots } = plan;
+  const { people, slots } = plan;
   const anonymous = people.every((p,i) => p === String.fromCharCode(65 + i));
   if (!anonymous && !people.every(p => isNameToken(p) && supplied.has(p))) return;
-  const result = distribute(plan);
+  // With identical availability each week, any longer feasible cycle can
+  // be scaled down to the first integral capacity by bipartite matching.
+  let weeks = plan.weeks ?? 1;
+  if (plan.weeks === null && people.length && slots.length) {
+    while (weeks < people.length && (weeks * slots.length) % people.length !== 0) weeks++;
+  }
+  const result = distribute({ ...plan, weeks });
   if (!result) return;
   const days = new Intl.DateTimeFormat(locale, { weekday: "long", timeZone: "UTC" });
   const lines = Array.from({ length: weeks }, (_, w) =>

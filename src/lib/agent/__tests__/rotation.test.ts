@@ -7,6 +7,18 @@ const fixed = { day: 1, eligible: ["Jo", "Sam"] };
 const open = { day: 7, eligible: people };
 const plan = { weeks: 3, people, slots: [fixed, open] };
 
+it("uses the shortest equal cycle only when the duration is open", () => {
+  const team = ["A","B"];
+  const rota = { people:team, slots:[{day:5,eligible:team}] };
+  const open = rotation.parse({...rota,weeks:null});
+  const suggestion = rotationReply(open, "de", ["Wie könnten wir zu zweit jeden Freitag wechseln?"]);
+  expect(suggestion).toContain("Woche 2");
+  expect(suggestion).not.toContain("Woche 3");
+  expect(rotationReply({...rota,weeks:4}, "fr", ["Pour quatre semaines."])).toContain("Semaine 4");
+  expect(rotationReply({...rota,weeks:3}, "en", ["Only three weeks."])).toBeUndefined();
+  expect(rotationReply({...plan,weeks:null}, "en", ["Jo Lou Sam"])).toContain("Week 3");
+});
+
 it("preserves the period, counts the actual placements and respects availability", () => {
   const { assignments, counts } = distribute(plan)!;
   expect(assignments).toHaveLength(6);

@@ -178,7 +178,13 @@ vi.mock("@/lib/analytics/api-usage", () => ({
       const planningBreak = JSON.stringify(request.input).includes("verifiedBreak");
       if (planningBreak && completed === 1) {
         const output = request.input.filter((part: { type: string }) => part.type === "function_call_output").at(-1).output;
-        expect(JSON.parse(output)).toEqual({ from: "2027-10-11", through: "2027-10-22", occupied: ["2027-10-13"] });
+        const weekdays = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
+        const freeCalendarDays = [11,12,14,15,16,17,18,19,20,21,22].map(day => ({
+          date: "2027-10-" + day, weekday: weekdays[(day - 11) % 7],
+        }));
+        expect(JSON.parse(output)).toEqual({
+          from: "2027-10-11", through: "2027-10-22", occupied: ["2027-10-13"], freeCalendarDays,
+        });
       }
       const reminder = JSON.stringify(request.input).includes("Koffer packen");
       const background = /Recherchiere im Hintergrund|Hamburger Hafenpreise|Hamburger Fährzeiten/.test(JSON.stringify(request.input));
