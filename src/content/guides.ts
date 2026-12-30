@@ -121,20 +121,43 @@ Ein Scan ist außerdem kein pauschaler Grund, Papier wegzuwerfen. Klärt für da
   },
   {
     slug: "kita-schulbriefe-organisieren",
-    title: "Kita- und Schulbriefe organisieren: vom Zettel zur Aufgabe",
+    title: "Elternbriefe aus Kita und Schule – was muss zurück?",
     description:
-      "Elternbriefe aus Kita und Schule im Blick behalten: Termin, Rückmeldung und Zuständigkeit festhalten. Mit einem Beispiel für den nächsten Ausflug.",
+      "Kita- und Schulbriefe organisieren mit drei Musterbriefen. Was braucht eine Rückmeldung, wann ist die Rückgabefrist und was gehört nur in den Kalender?",
     topic: "Kita und Schule",
-    updated: "2026-12-28",
+    updated: "2026-12-30",
     answer:
-      "Um Kita- und Schulbriefe zu organisieren, halte pro Brief vier Dinge fest: für welches Kind er gilt, was zu tun ist, bis wann und wer es übernimmt. Bewahre den vollständigen Brief gemeinsam auffindbar auf. Ein Kalendereintrag allein reicht nicht, wenn eine Unterschrift, Zahlung oder Rückmeldung vorher fällig ist.",
+      "Suche im Elternbrief nach der Bitte an dich. Sollst du einen Abschnitt unterschreiben, in der App antworten oder nur einen Termin ändern? Notiere bei jeder Rückmeldung, wer sie bis wann und auf welchem Weg abgibt. Trage den Ausflug oder das Fest getrennt in den Kalender ein. Eine Lesebestätigung kann eine weitere Frage offenlassen.",
     sections: [
       {
-        id: "praxis",
-        title: "Was passiert, wenn der Zettel zwischen zwei Wohnungen reist?",
-        body: `Legt fest, bei wem der Abschnitt im Original bleibt und wer ihn am nächsten Schultag abgibt. Falls beide ihn lesen dürfen, genügt für die Abstimmung oft die Nachricht „Ausflug am 14. Mai, Jo gibt die Unterschrift am Dienstag ab“. Namen und Angaben zu anderen Kindern gehören nicht in die Nachricht.
+        id: "musterbriefe",
+        title: "Was würdest du bei diesen drei Elternbriefen tun?",
+        body: `Es ist Montag, der 18. Januar 2027. In der Postmappe liegt ein Brief, auf dem Handy warten zwei Nachrichten. Welche Antwort muss zuerst raus? Lies die drei erfundenen Ausschnitte und notiere jeweils die nächste Handlung und das Datum. [Direkt zu den Lösungen](/ratgeber/kita-schulbriefe-organisieren#loesungen)
 
-Wenn das Kind schon gewechselt hat und der Abschnitt noch am Kühlschrank hängt, fragt die Schule, welche Form der Rückgabe sie akzeptiert. Schickt eine kurze Bestätigung, sobald die Rückgabe erledigt ist.`,
+**1 · Kita, Nachricht zum Bauernhof**
+
+„Am Mittwoch, 20. Januar, treffen wir uns schon um 8:10 Uhr am Gartentor. Die bisherige Uhrzeit von 8:30 Uhr entfällt. Wir haben bereits alle Einverständniserklärungen. Eine Antwort ist nicht nötig.“
+
+**2 · Grundschule, Einladung in der App**
+
+„Am Freitag, 22. Januar, feiern wir von 15 bis 17 Uhr unser Lesefest in der Aula. Bitte bestätigt den Erhalt und wählt bis Dienstag, 19. Januar, 18 Uhr in der Umfrage ‚Wir kommen‘ oder ‚Wir kommen nicht‘.“
+
+Den Erhalt hast du schon bestätigt. Wegen deines Spätdienstes am Freitag könnt ihr nicht kommen.
+
+**3 · Schule, Brief mit einem Abschnitt zum Abtrennen**
+
+„Die Klassenfahrt findet vom 7. bis 9. Juni statt. Bitte geben Sie die unterschriebene Erklärung zur Teilnahme und zur Übernahme der Kosten von 95 Euro bis Freitag, 22. Januar, im Original bei der Klassenleitung ab. Die Angaben zur Überweisung folgen in einem zweiten Brief.“`,
+      },
+      {
+        id: "loesungen",
+        title: "Welche Rückmeldung kommt zuerst?",
+        body: `**Zuerst die Umfrage zum Lesefest.** Wähle bis Dienstag um 18 Uhr „Wir kommen nicht“ und schicke die Antwort ab. Prüfe, ob die App deine Auswahl anzeigt. Der Klick auf „Gelesen“ allein sagt der Schule noch nicht, wie viele Plätze sie braucht. Für Freitag brauchst du keinen Termin fürs Fest.
+
+**Für den Bauernhof reicht die Änderung im Kalender.** Öffne den vorhandenen Termin für Mittwoch und ersetze 8:30 Uhr durch 8:10 Uhr. Ergänze das Gartentor und prüfe die Erinnerung für den Aufbruch. Bringt jemand anderes dein Kind, lass dir die neue Zeit kurz bestätigen. Die Kita braucht hier keine zweite Unterschrift.
+
+**Für die Klassenfahrt muss Papier zurück.** Lies die Erklärung und kläre offene Fragen vor der Unterschrift mit der Schule. Das Original soll bis Freitag bei der Klassenleitung sein. Mit der Unterschrift sagst du zu, die 95 Euro zu übernehmen. Wann du überweisen sollst, steht noch aus. Notiere „Zweiten Brief zur Zahlung prüfen“ und halte die Fahrt im Juni getrennt fest.
+
+Die Beispiele gelten für diese drei Schreiben. In Nordrhein-Westfalen muss die Schule bei mehrtägigen Fahrten vor Vertragsabschluss eine schriftliche Erklärung einholen. Das steht in Nummer 5.2 der [Richtlinien für Schulfahrten](https://bass.schule.nrw/288.htm). Wie und bis wann du sie abgeben sollst, steht im Schreiben deiner Schule. Fehlt eine Angabe, frag dort nach.`,
       },
       {
         id: "vier-fragen",
@@ -152,16 +175,27 @@ Im ersten Schulbrief steht, wann der Unterricht endet. Der Essensplan nennt nur 
       },
       {
         id: "beispiel",
-        title: "Wie sieht das bei einem Ausflug konkret aus?",
-        body: `Dieses Beispiel ist erfunden: Milas Kita fährt am Donnerstag um 8:30 Uhr zum Bauernhof. Die Einverständniserklärung soll schon am Dienstag zurück sein. Am Ausflugstag braucht Mila einen Rucksack und Regenkleidung.
+        title: "Wie sieht die Woche im Familienkalender aus?",
+        body: `Hier siehst du einen möglichen Plan für die drei Briefe. Sam kümmert sich um die App und die Klassenfahrt. Jo bringt das Kita-Kind. Wenn du allein planst, kannst du die beiden Rückmeldungen gleich am Montag vorbereiten.
 
-| Aus dem Brief | Nächster Schritt | Zuständig |
-| --- | --- | --- |
-| Rückgabe bis Dienstag | Erklärung unterschreiben und abgeben | Sam |
-| Donnerstag, 8:30 Uhr | Treffpunkt mit Adresse im Kalender festhalten | Alex |
-| Rucksack und Regenkleidung | Am Vorabend anhand des Briefs packen | Alex |
+- **Montag, 18. Januar.** Sam sagt in der App ab und prüft die gespeicherte Antwort. So muss am Dienstag niemand mehr an die Umfrage denken.
+- **Mittwoch, 20. Januar, 8:10 Uhr.** Im [Familienkalender](/ratgeber/familienkalender-organisieren) steht jetzt „Kita · Bauernhof · Gartentor · Jo bringt“. Bei 20 Minuten Fußweg und fünf Minuten Puffer geht Jo um 7:45 Uhr los.
+- **Donnerstag, 21. Januar.** Sam gibt die unterschriebene Erklärung bei der Klassenleitung ab. So bleibt ein Tag Reserve bis zur Frist am Freitag, 22. Januar.
+- **Montag, 25. Januar.** Sam prüft, ob der zweite Brief da ist, und fragt sonst nach. Das ist ein selbst gewählter Zeitpunkt zum Nachsehen. Eine Zahlungsfrist ist noch offen.
+- **7. bis 9. Juni.** „Klassenfahrt“ steht als mehrtägiger Termin im Kalender. Abfahrt und Rückkehr ergänzt Sam, sobald die Schule die Zeiten mitteilt.`,
+      },
+      {
+        id: "praxis",
+        title: "Was tun, wenn der Abschnitt im anderen Haushalt liegt?",
+        body: `Das Kind wechselt am Mittwoch zu Jo. Der unterschriebene Abschnitt hängt noch bei Sam am Kühlschrank. Kann Sam ihn selbst abgeben, reicht eine klare Absprache zwischen den Erwachsenen.
 
-Der Kalendertermin ersetzt die Rückgabe-Aufgabe nicht. Speichert deshalb den Brief so, dass sich beide Erwachsene auf dieselbe Fassung beziehen können. Wenn die Kita später den Treffpunkt ändert, aktualisiert den Termin und kennzeichnet das neue Schreiben eindeutig.`,
+**„Das Original ist bei mir. Ich gebe es am Donnerstag bei der Klassenleitung ab und melde mich danach. Du brauchst keinen zweiten Ausdruck.“**
+
+Bist du bis Freitag im Frühdienst und schaffst es nicht zur Schule? Frag vor Ablauf der Frist über den üblichen Kontaktweg nach. Diese Nachricht kannst du anpassen.
+
+**„Die Erklärung zur Klassenfahrt liegt noch im anderen Haushalt. Reicht Ihnen bis Freitag ein Scan? Das Original könnte ich am Montag nachreichen. Welchen Weg soll ich dafür nutzen?“**
+
+Lass die Aufgabe offen, bis die Schule den Weg bestätigt hat und die Erklärung abgegeben ist. Ist die [Rückgabefrist schon vorbei](/ratgeber/familienorganisation-was-tun-wenn#frist-verpasst), kläre direkt, ob du noch nachreichen kannst. Schicke den Abschnitt mit den persönlichen Angaben nicht in die Elterngruppe.`,
       },
       {
         id: "eingang",
@@ -193,9 +227,19 @@ Wenn ihr erst eine gemeinsame Ablage aufbauen wollt, beginnt mit der [Papierkram
     ],
     sources: [
       {
+        title: "Schulmanager Online · Elternbriefe",
+        url: "https://www.schulmanager-online.de/module.elternbriefe.html",
+        note: "Der Anbieter beschreibt die Bestätigung des Erhalts und eine zusätzliche Umfrage als getrennte Funktionen. Andere Apps können anders aufgebaut sein.",
+      },
+      {
+        title: "Land Nordrhein-Westfalen · Richtlinien für Schulfahrten",
+        url: "https://bass.schule.nrw/288.htm",
+        note: "Nummer 5.2 regelt die schriftliche Erklärung zu Teilnahme und Kosten in NRW. Fristen, Betrag und Abgabeweg in den Musterbriefen sind erfunden.",
+      },
+      {
         title: "Ordilo: Dokumente und Familienaufgaben",
         url: "/",
-        note: "Quelle für die beschriebenen App-Funktionen. Ausflugsbeispiel und Routine sind eigene Vorschläge, keine Vorgaben einer Kita oder Schule.",
+        note: "Quelle für die beschriebenen App-Funktionen. Der Wochenplan ist ein eigenes Beispiel von Ordilo.",
       },
       {
         title: "Ordilo: Datenschutz",
