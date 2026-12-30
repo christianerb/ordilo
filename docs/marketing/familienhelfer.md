@@ -64,6 +64,12 @@ node scripts/render-family-social.mjs
 
 Prüft die Druckansicht jeder Seite, die Anzahl der Seiten und die Linkziele. Prüft die [Vorschau der ersten 15 Motive](familienhelfer-social/uebersicht.png) vor dem Teilen. Jeder Ordner enthält die Bilder in der vorgesehenen Reihenfolge, die Bildbeschreibungen und einen Textentwurf. Die Entwürfe sind für die Zeit nach dem Deployment gedacht.
 
+### Elternpost aus Kita und Schule
+
+Das [Arbeitsheft für Elternbriefe](../../public/ratgeber/vorlagen/elternbriefe.pdf) ergänzt `kita-schulbriefe-organisieren`. Seite 1 kann allein für drei eigene Briefe verwendet werden. Seite 2 enthält die erfundenen Schreiben aus dem Ratgeber, Seite 3 die Auflösung. Die Rückgabefrist am 22. Januar bezieht sich auf die Erklärung. Der 25. Januar ist ein eigener Termin zum Nachfragen. Die Zahlungsfrist bleibt offen.
+
+`python3 -B scripts/render-letters-workbook.py` erzeugt PDF und WebP aus dem Projektverzeichnis mit den Werkzeugen für den Schichtplan. Prüft in einer Kopie alle 21 Textfelder, drei Kästchen und drei Links. Markiert testweise nur die Absage zum Lesefest als erledigt. Kontrolliert nach erneutem Öffnen und in der Druckvorschau, dass die anderen Kästchen leer bleiben. Gebt nur die leere Vorlage weiter.
+
 ### Schichtplan für Eltern
 
 Das [Arbeitsheft für zwei Schichtwochen](../../public/ratgeber/vorlagen/schichtplan-eltern.pdf) gehört zum Ratgeber `wochenplanung-berufstaetige-eltern`. Seite 1 führt durch die Rechnung mit dem Fahrplan. Die Wochen A und B auf den Seiten 2 und 3 sind unabhängig voneinander ausfüllbar. Seite 4 hilft beim Schichttausch. Die Felder enthalten keine Berechnungen und senden keine Daten.

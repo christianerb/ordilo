@@ -35,3 +35,32 @@ it("links the exercise to its solutions and keeps payment separate from the retu
     /22. Januar.*25. Januar.*Zahlungsfrist ist noch offen/,
   );
 });
+
+it("offers the same three-page workbook in the library, article and metadata", async () => {
+  const path = "/ratgeber/vorlagen/elternbriefe.pdf";
+  const index = render(<GuidesPage />);
+  const selector = `a[download][href="${path}"]`;
+  const links = index.container.querySelectorAll("#vorlagen " + selector);
+  expect(links).toHaveLength(1);
+  expect(links[0]).toHaveTextContent("Elternpost aus Kita und Schule");
+  index.unmount();
+
+  const { container } = render(
+    await GuidePage({ params: Promise.resolve({ slug }) }),
+  );
+  expect(container.querySelector("article " + selector)).toHaveTextContent(
+    "3 Seiten",
+  );
+  const data = JSON.parse(
+    container.querySelector('script[type="application/ld+json"]')!.textContent!,
+  );
+  expect(data["@graph"]).toContainEqual(
+    expect.objectContaining({
+      "@type": "BlogPosting",
+      hasPart: expect.objectContaining({
+        url: "https://ordilo.de" + path,
+        encodingFormat: "application/pdf",
+      }),
+    }),
+  );
+});

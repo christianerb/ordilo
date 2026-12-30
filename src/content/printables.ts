@@ -16,6 +16,14 @@ export const printables = [
     pages: 1,
   },
   {
+    guide: "kita-schulbriefe-organisieren",
+    href: "/ratgeber/vorlagen/elternbriefe.pdf",
+    name: "Elternpost aus Kita und Schule",
+    description:
+      "Trage für drei Briefe ein, wer bis wann antwortet und was in den Kalender gehört. Seite 1 ist die ausfüllbare Vorlage. Auf Seite 2 und 3 kannst du üben und die Lösungen nachlesen.",
+    pages: 3,
+  },
+  {
     guide: "wechselmodell-uebergabe",
     href: "/ratgeber/vorlagen/uebergabe-zwei-haushalte.pdf",
     name: "Übergabe im Wechselmodell",
