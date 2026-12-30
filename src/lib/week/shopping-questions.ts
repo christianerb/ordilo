@@ -106,7 +106,9 @@ export function shoppingAnswer(p: Planner, c: Context, q: ShoppingQuestion, grou
     if (!owner) return answer("Um " + quantity(row) + " kümmert sich bisher niemand.");
     return answer(buyer(c, owner.actor, row));
   }
-  if (!rows.length) return answer(q.kind === "all" || q.kind === "mine"
+  const scope = "Auf der Liste sieht man nur, wer einzelne Dinge besorgt. Wer den ganzen Wocheneinkauf übernimmt, steht dort nicht.";
+  if (!rows.length && q.kind === "all") return answer("Eure Einkaufsliste ist leer. " + scope);
+  if (!rows.length) return answer(q.kind === "mine"
     ? "Eure Einkaufsliste ist leer. Für einzelne Produkte ist daher niemand eingeteilt."
     : "Eure Einkaufsliste ist leer.");
   const mine = rows.filter((row) => claim(p, c.today, row.key)?.actor === c.actor);
@@ -135,8 +137,8 @@ export function shoppingAnswer(p: Planner, c: Context, q: ShoppingQuestion, grou
     const owner = claim(p, c.today, row.key);
     return (owner ? who(c.members, c.actor, owner.actor) : "Noch offen") + " · " + quantity(row);
   });
-  while (lines.join("\n").length > 760) lines.pop();
+  while (lines.join("\n").length + scope.length + 1 > 760) lines.pop();
   return answer(
-    lines.join("\n") + (rows.length > lines.length ? "\nDen Rest siehst du auf der Einkaufsliste." : ""),
+    lines.join("\n") + (rows.length > lines.length ? "\nDen Rest siehst du auf der Einkaufsliste." : "") + "\n" + scope,
   );
 }

@@ -114,6 +114,11 @@ describe("proactive WhatsApp commands and scheduling helpers", () => {
       },
     } as unknown as Parameters<typeof handleProactiveCommand>[0];
 
+    const disabled = await handleProactiveCommand(client, config, binding, to, "2026-06-13T06:00:00Z", {kind:"status"});
+    expect(disabled.text).toContain("Morgenbriefing: aus");
+    expect(disabled.text).toContain("wenn du es einschaltest, kommt es täglich, auch am Wochenende");
+    expect(disabled.text).toContain("kein Briefing geplant");
+    expect(stored).toBeUndefined();
     const on = await handleProactiveCommand(client, config, binding, to, "2026-06-14T06:00:00Z", {
       kind: "morning", enabled: true, time: "07:15",
     });
@@ -126,6 +131,8 @@ describe("proactive WhatsApp commands and scheduling helpers", () => {
     });
     expect(status.refs?.briefingTopic).toBe(true);
     expect(status.text).toContain("Morgenbriefing: an (07:15 Uhr)");
+    expect(status.text).toContain("täglich, auch am Wochenende");
+    expect(status.text).not.toContain("wenn du es einschaltest");
     expect(status.text).toContain("Wochenbriefing: aus");
     expect(status.text).toContain("\nAls Nächstes: Morgenbriefing am 15.06.2026 um 07:15 Uhr.\n");
     for (const [minute, active] of [[16,true],[43,true],[44,false]] as const) {

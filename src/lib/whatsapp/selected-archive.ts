@@ -239,7 +239,8 @@ function verifiedExcerpt(doc: EligibleDoc, excerpt: string | null | undefined) {
         break;
       }
     }
-    return start - left <= 160 && right - end <= 160 ? source.slice(left, right) : excerpt;
+    // A long lead-in must not suppress a short continuation at the other end.
+    return source.slice(start - left <= 160 ? left : start, right - end <= 160 ? right : end);
   }
   if (!cleanOcrForEmbedding(source).includes(excerpt)) return;
   // Only return unchanged source lines, never join text across a removed image.
@@ -356,8 +357,25 @@ export async function searchFamilyArchive(
 
   const hits: ArchiveSearchHit[] = [];
   for (const item of ranked.slice(0, 4)) {
-    const body = item.excerpt ?? docBody(item.doc);
-    const extracted = body ? relevantPassages(body, query, terms) : [];
+    const body = docBody(item.doc);
+    const extracted = relevantPassages(item.excerpt || body, query, terms);
+    // A semantic hit can cover the topic but omit the actual qualification.
+    // Prefer a separately verified passage for a missing query term over
+    // unrelated padding. Never concatenate non-adjacent text into one quote.
+    if (item.excerpt) {
+      const missing = terms.filter(t => t.length >= 4 && !extracted.some(line => line.toLowerCase().includes(t)));
+      if (missing.length) {
+        for (const line of relevantPassages(body, query, missing)) {
+          if (!missing.some(t => line.toLowerCase().includes(t)) || extracted.includes(line)) continue;
+          if (extracted.length === 4) {
+            const padding = extracted.findIndex((s, i) => i > 0 && !terms.some(t => s.toLowerCase().includes(t)));
+            if (padding < 0) break;
+            extracted.splice(padding, 1);
+          }
+          extracted.push(line);
+        }
+      }
+    }
     const safeSummary = item.doc.summary ? mask(item.doc.summary).slice(0, 260) : null;
     if (!extracted.length && !item.facts.length && !safeSummary) continue;
     hits.push({

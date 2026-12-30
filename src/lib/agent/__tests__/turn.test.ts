@@ -28,6 +28,25 @@ function ok(turn: object) {
   return { status: "completed", output_text: JSON.stringify({ ...rest, action }) };
 }
 const signal = new AbortController().signal;
+it("returns a calculated suggestion across a language switch without an external action", async () => {
+  const people = ["Jo","Lou"];
+  const action = { mode:"rotation", people, weeks:2, slots:[
+    { day:1, eligible:["Jo"] }, { day:5, eligible:people },
+  ] };
+  const request = { ...input, previous:{question:"Teile zwei Wochen mit Montag und Freitag auf Jo und Lou auf.",answer:"Ein Vorschlag."},
+    current:"What if Lou is only free on Fridays?" };
+  const data = {action, language:"en", stance:"question", certainty:"clear", retention:"conversation"};
+  const delegate = vi.fn();
+  create.mockResolvedValueOnce(ok(data));
+  const answer = await resolveTurn(request, signal, delegate);
+  expect(answer).toMatchObject({kind:"answer", text:expect.stringContaining("Total · Jo 2×, Lou 2×"), keepDialogue:true});
+  expect(create).toHaveBeenCalledOnce();
+  for (const change of [{stance:"withdrawal"},{certainty:"unknown"},{retention:"shared"}]) {
+    create.mockResolvedValueOnce(ok({...data,...change}));
+    await expect(resolveTurn(request,signal,delegate)).rejects.toThrow("Inconsistent action");
+  }
+  expect(delegate).not.toHaveBeenCalled();
+});
 it.each([
   ["Was steht heute an?", "today", false],
   ["Planifie ma journée de demain", "tomorrow", true],

@@ -2,6 +2,7 @@ import { expect, it, vi } from "vitest";
 import { MockLanguageModelV3 } from "ai/test";
 import { z } from "zod";
 import { decide } from "../loop";
+import { InvalidCalendarFilter } from "../matching-days";
 
 const call = (toolName: string, input = {}) => ({
   content: [{ type: "tool-call" as const, toolName, toolCallId: crypto.randomUUID(), input: JSON.stringify(input) }],
@@ -16,6 +17,19 @@ const input = { instructions: "Test", message: "Was steht an?",
   reads: { count: { description: "Zählen", input: z.strictObject({}), read } } };
 const run = (...steps: ReturnType<typeof call>[]) =>
   decide(new MockLanguageModelV3({ doGenerate: steps }), input, new AbortController().signal);
+
+it.each([
+  [new InvalidCalendarFilter("term"), "needsLiteralTitle"],
+  [new InvalidCalendarFilter("period"), "maxDaysInclusive"],
+  [new Error("do not expose"), "unavailable"],
+] as const)("keeps calendar validation separate from a failed read", async (failure, keyword) => {
+  const model = new MockLanguageModelV3({ doGenerate: [call("matchingDays"), call("finish", {text:"OK"})] });
+  const matchingDays = { ...input.reads.count, read: async () => { throw failure; } };
+  await decide(model, { ...input, reads: { matchingDays } }, new AbortController().signal);
+  const result = JSON.stringify(model.doGenerateCalls[1].prompt);
+  expect(result).toContain(keyword);
+  expect(result).not.toContain("do not expose");
+});
 
 it("uses the SDK to read and finish explicitly", async () => {
   await expect(run(call("count"), call("finish", { text: "Zwei sind noch offen." })))

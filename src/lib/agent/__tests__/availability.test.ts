@@ -66,7 +66,9 @@ it("returns only matching calendar dates including recurrence exceptions and rej
     or:vi.fn().mockReturnThis(),limit:vi.fn().mockResolvedValue({data:[row,{...row,title:"Andere",recurrence_exceptions:[]}]})};
   const client = {from:()=>chain} as unknown as Parameters<typeof matchingDays>[0];
   const ask = (term:string)=>matchingDays(client,"family","Wann ist das Konzert?",term,"2026-03-01","2026-03-17");
-  await expect(ask("Andere")).rejects.toThrow();
+  await expect(ask("Andere")).rejects.toMatchObject({field:"term"});
+  await expect(matchingDays(client,"family","Concert ce mois-ci ?", "Concert","2026-03-01","2026-05-01"))
+    .rejects.toMatchObject({ field:"period" });
   expect(chain.select).not.toHaveBeenCalled();
   expect(await ask("konzert")).toEqual(["2026-03-03","2026-03-17"]);
   expect(chain.eq).toHaveBeenCalledWith("family_id","family");
