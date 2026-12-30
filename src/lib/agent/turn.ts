@@ -117,6 +117,11 @@ function scopedSchema(input: ConversationInput) {
   const canAccept = input.firstStepOffered && !input.pending;
   const modes = handoff.shape.mode.options.filter(mode =>
     (mode !== "accept" || canAccept) && (mode !== "draftStatus" || task));
+  // With no earlier exchange, a location question has no inherited source.
+  // In a thread the speaker may be continuing a specific shared note.
+  const destination = input.localRecall && !input.previous && !input.earlier?.length
+    ? z.enum(modes).describe("Use lookup for a physical storage location. This scoped reader covers both personal and shared belongings. Choose familyNotes for a location only when the speaker explicitly asks about a shared note.")
+    : z.enum(modes);
   const replies = inline.shape.mode.options.filter(mode =>
     (mode !== "offer" || (!input.firstStepOffered && !input.pending)) &&
     (mode !== "react" || !!input.previous?.answer));
@@ -131,7 +136,7 @@ function scopedSchema(input: ConversationInput) {
       ...(input.canPlanDay || input.canCompare ? [comparison] : []),
       ...(input.canSetStyle ? [style.describe("Explicit ongoing preferences for your replies. Never for editing an individual text.")] : []),
       ...(input.canManageNotes ? [notes.describe("Manage remembered facts and notes about the household, inventory the collection, erase memories or disable learning. The only route for these operations. The server finds matching notes and asks for confirmation.")] : []),
-      handoff.extend({mode:z.enum(modes)}),
+      handoff.extend({ mode: destination }),
       inline.extend({mode:z.enum(replies)}),
     ]),
   }));
