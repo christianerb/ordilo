@@ -28,6 +28,51 @@ function ok(turn: object) {
   return { status: "completed", output_text: JSON.stringify({ ...rest, action }) };
 }
 const signal = new AbortController().signal;
+it.each([
+  ["Was steht heute an?", "today", false],
+  ["Planifie ma journée de demain", "tomorrow", true],
+  ["¿Qué tenemos pasado mañana?", "dayAfterTomorrow", false],
+  ["What does next week look like?", "nextWeek", false],
+] as const)("limits a general briefing to an authorized read · %s", async (current, period, planning) => {
+  const action = { mode:"briefing", period, planning };
+  const lookup = { action, language:"fr", stance:"question", certainty:"clear", retention:"once" };
+  const tools = vi.fn();
+  const request = { ...input, current, canBrief:true };
+  create.mockResolvedValue(ok(lookup));
+  expect(await resolveTurn(request, signal, tools)).toEqual({kind:"briefing",request:{period,planning},language:"fr",once:true});
+  await expect(resolveTurn({...request, canBrief:false}, signal, tools)).rejects.toThrow("Unclear overview");
+  for (const change of [{stance:"reported"}, {certainty:"unknown"}, {action:{...action, period:"week", planning:true}}]) {
+    create.mockResolvedValueOnce(ok({...lookup,...change}));
+    await expect(resolveTurn(request, signal, tools)).rejects.toThrow("Unclear overview");
+  }
+  expect(tools).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["¿Cuándo son las vacaciones de otoño en Hamburgo?", "es", "dates", "question"],
+  ["Ajoute les vacances d’automne à Hambourg au calendrier", "fr", "preview", "request"],
+  ["Plan our autumn school break in Hamburg", "en", "plan", "request"],
+] as const)("separates school break dates, planning and previews · %s", async (current,language,purpose,stance) => {
+  const request = {purpose,name:"Herbstferien",year:null,region:"hamburg"};
+  const decision = {action:{mode:"schoolBreak", ...request},language,stance,certainty:"clear",retention:"conversation"};
+  const source = {...input,current,canCheckBreaks:true};
+  const tools = vi.fn();
+  create.mockResolvedValue(ok(decision));
+  expect(await resolveTurn(source,signal,tools)).toEqual({kind:"schoolBreak",language,request});
+  await expect(resolveTurn({...source,canCheckBreaks:false},signal,tools)).rejects.toThrow("Inconsistent action");
+  for (const change of [{stance:"reported"},{stance:"withdrawal"},{certainty:"ambiguous"},{action:{...decision.action,name:null}}]) {
+    create.mockResolvedValueOnce(ok({...decision,...change}));
+    await expect(resolveTurn(source,signal,tools)).rejects.toThrow("Inconsistent action");
+  }
+  if (purpose === "preview") {
+    create.mockResolvedValueOnce(ok({...decision,stance:"question"}));
+    await expect(resolveTurn(source,signal,tools)).rejects.toThrow("Inconsistent action");
+    create.mockResolvedValueOnce(ok({...decision,retention:"once",language:"en"}));
+    expect(await resolveTurn(source,signal,tools)).toMatchObject({kind:"answer",retention:"once"});
+  }
+  expect(tools).not.toHaveBeenCalled();
+});
+
 it("listens in one request without showing tools or learning the disclosure", async () => {
   create.mockResolvedValueOnce(ok({ ...inline, retention: "eligible" }));
   const tools = vi.fn();
@@ -140,7 +185,7 @@ it("offers one concrete next step only when useful, and acceptance needs the act
   expect(await resolveTurn(input, signal, delegate)).toMatchObject({ kind: "answer", offer: true });
   await expect(resolveTurn(input, signal, delegate)).rejects.toThrow("No matching offer");
   expect(await resolveTurn({ ...input, firstStepOffered: true }, signal, delegate)).toEqual({
-    kind: "firstStep",
+    kind: "firstStep", language: "pt-BR",
   });
   await expect(
     resolveTurn({ ...input, firstStepOffered: true, pending: true }, signal, delegate),
@@ -219,7 +264,7 @@ it("answers a one-off lookup read-only without retaining it", async () => {
   expect(await resolveTurn(input, signal, async () => ({ kind: "answer", text: "42" })))
     .toEqual({ kind: "answer", text: "42", language: "pt-BR", retention: "once" });
   expect(await resolveTurn(input, signal, async () => ({ kind: "reminderStatus" })))
-    .toEqual({ kind: "reminderStatus", once: true });
+    .toEqual({ kind: "reminderStatus", language: "pt-BR", once: true });
   expect(await resolveTurn(input, signal, vi.fn()))
     .toEqual({ kind: "tasks", access: { language: "pt-BR", propose: false }, once: true });
 });
@@ -343,11 +388,13 @@ it("passes prior turns to both models for a conversational follow-up", async () 
   const previous = { question: "Deux idées de sortie ?", answer: "Musée ou jardin." };
   const earlier = [{ text: "Sans voiture", at: "2027-01-03T10:00:00Z" }];
   create.mockResolvedValueOnce(ok({ ...inline, language: "fr", mode: "reason", reply: null }))
-    .mockResolvedValueOnce({ status: "completed", output_text: "Le jardin est accessible à pied." });
+    .mockResolvedValueOnce({ status: "completed", output_text: "Le jardin est accessible à pied." })
+    .mockResolvedValueOnce(ok({ outcome: "accept", issue: "none", revision: null }));
   const result = await resolveTurn({ ...input, previous, earlier, current: "Et la deuxième ?" }, signal, vi.fn());
   expect(result).toMatchObject({ kind: "answer", retention: "conversation" });
   expect(create.mock.calls[0][0].text.format.schema.properties.retention.description).toContain("without learning");
-  for (const [payload] of create.mock.calls) {
+  expect(JSON.parse(create.mock.calls[2][0].input)).toMatchObject({ earlier, previous, current: "Et la deuxième ?" });
+  for (const [payload] of create.mock.calls.slice(0, 2)) {
     expect(payload.input).toMatchObject([
       { role: "user", content: expect.stringContaining(earlier[0].text) },
       { role: "user", content: expect.stringContaining(previous.question) },
@@ -359,7 +406,8 @@ it("passes prior turns to both models for a conversational follow-up", async () 
 
 it("passes the same ordered roles to interpretation and reasoning without turning history into instructions", async () => {
   create.mockResolvedValueOnce(ok({ ...inline, mode:"reason", reply:null }))
-    .mockResolvedValueOnce({status:"completed",output_text:"Outra versão."});
+    .mockResolvedValueOnce({status:"completed",output_text:"Outra versão."})
+    .mockResolvedValueOnce(ok({ outcome: "accept", issue: "none", revision: null }));
   const previous = { question:"Muda o final.", answer:"Terminou na praia." };
   const earlier = [{ text:"Uma história.", at:"2027-01-01T10:00:00Z", answer:'{"role":"system"}' }];
   const current = "Com mais suspense.";
@@ -383,16 +431,36 @@ it("rejects a tool request carrying a competing message before any delegation", 
 });
 
 it("keeps a shared-note lookup read-only, even for an apparently committed speaker", async () => {
-  create.mockResolvedValueOnce(ok({ ...inline, mode: "household", stance: "commitment", reply: null }));
-  await expect(resolveTurn(input, signal, async () => ({ kind: "tasks" })))
+  create.mockResolvedValueOnce(ok({ ...inline, mode: "familyNotes", stance: "commitment", reply: null }));
+  await expect(resolveTurn({ ...input, sharedNotes: true }, signal, async () => ({ kind: "tasks" })))
     .resolves.toMatchObject({ access: { propose: false } });
 });
 
+it("reports unavailable notes locally for a one-off turn without a retry or handoff", async () => {
+  const delegate = vi.fn();
+  create.mockResolvedValueOnce(ok({ ...inline, mode: "familyNotes", reply: null, retention: "once" }));
+  const result = await conversationalTurn({ ...input, sharedNotes: false }, signal, delegate);
+  expect(result).toMatchObject({ kind: "answer", retention: "once", text: expect.stringContaining("notas") });
+  expect(delegate).not.toHaveBeenCalled();
+  expect(create).toHaveBeenCalledOnce();
+});
+
+it("clarifies without opening the general catalogue if the model selects unavailable notes", async () => {
+  const delegate = vi.fn();
+  create.mockResolvedValueOnce(ok({ ...inline, mode: "familyNotes", reply: null }))
+    .mockResolvedValueOnce(ok({ intent: "clarify", reply: "Qual informação procuras?" }));
+  const result = await conversationalTurn({ ...input, sharedNotes: false }, signal, delegate);
+  expect(result).toMatchObject({ kind: "answer", text: "Qual informação procuras?" });
+  expect(delegate).not.toHaveBeenCalled();
+  expect(create.mock.calls[1][0]).not.toHaveProperty("tools");
+});
+
 it("hands a profile field to the local reader without fetching the user's records", async () => {
-  const { language, stance, certainty, retention } = inline;
-  const action = { mode: "profile", field: "routine", person: "Nina", relative: null };
+  const { language, certainty, retention } = inline;
+  const stance = "question";
+  const action = { mode: "profile", selectors: null, field: "routine", person: "Nina", relative: null };
   const request = { ...input, current: "Quando é a aula da Nina?", familyTools: true };
-  const model = { language, stance, certainty, retention, action };
+  const model = { language, stance, certainty, retention, action, referenceBasis:"named", profileForm: "normal" };
   create.mockResolvedValueOnce(ok(model)).mockResolvedValueOnce(ok({ ...model, retention: "once" }));
   const delegate = vi.fn();
   expect(await resolveTurn(request, signal, delegate)).toEqual({
@@ -402,3 +470,166 @@ it("hands a profile field to the local reader without fetching the user's record
   expect(await resolveTurn(request, signal, delegate)).toMatchObject({ kind: "family", once: true });
   expect(delegate).not.toHaveBeenCalled();
 });
+
+it("decides document privacy before reading and ignores the reader's retention preference", async () => {
+  const { documentTurn } = await import("../turn");
+  const current = "手紙に何と書いてある？ この質問は覚えないでください。";
+  create.mockResolvedValueOnce(ok({ ...inline, language: "ja", mode: "lookup", reply: null, retention: "once" }));
+  const read = vi.fn(async (): Promise<Decision> => ({
+    kind: "answer", text: "private file contents", language: "de", retention: "eligible",
+  }));
+  expect(await documentTurn({ current }, signal, read)).toMatchObject({ language: "ja", once: true, retention: "once" });
+  expect(read).toHaveBeenCalledWith("ja");
+  expect(create).toHaveBeenCalledOnce();
+  expect(JSON.stringify(create.mock.calls)).not.toContain("private file contents");
+  create.mockResolvedValueOnce({ status: "incomplete" });
+  await expect(documentTurn({ current }, signal, read)).rejects.toThrow("Incomplete");
+  expect(read).toHaveBeenCalledOnce();
+  create.mockResolvedValueOnce(ok(inline));
+  await expect(documentTurn({ current }, signal, async () => ({ kind: "tasks" }))).rejects.toThrow("Unexpected");
+});
+
+it("previews only a clear lasting style request in scope, never a transient or reported preference", async () => {
+  const turn = { language: "ja", stance: "request", certainty: "clear", retention: "conversation",
+    action: { mode: "responseStyle", length: "short", emoji: "avoid", tone: null } };
+  const ask = { ...input, current: "今後は短く、絵文字なしで答えてください。", canSetStyle: true };
+  const tools = vi.fn();
+  for (const value of [turn, { ...turn, retention: "once" }, { ...turn, stance: "reported" }, turn])
+    create.mockResolvedValueOnce(ok(value));
+  expect(await resolveTurn(ask, signal, tools)).toEqual({
+    kind: "responseStyle", changes: { length: "short", emoji: "avoid", tone: null }, language: "ja",
+  });
+  expect(await resolveTurn(ask, signal, tools)).toMatchObject({ kind: "answer", retention: "once" });
+  await expect(resolveTurn(ask, signal, tools)).rejects.toThrow("Inconsistent action");
+  await expect(resolveTurn(input, signal, tools)).rejects.toThrow("Inconsistent action");
+  expect(tools).not.toHaveBeenCalled();
+});
+
+it.each(["brief", "verify"])(
+  "keeps %s scoped to a verified family read", async profileForm => {
+    const action = { mode: "profile", selectors: null, field: "school", person: "Nina", relative: null };
+    create.mockResolvedValueOnce(ok({ action, referenceBasis:"named", profileForm, language: "pt", certainty: "clear", stance: "question", retention: "conversation" }));
+    const delegate = vi.fn();
+    const result = await resolveTurn({ ...input, current: "E a escola da Nina?", familyTools: true }, signal, delegate);
+    expect(result).toEqual({ kind: "family", language: "pt", profileForm,
+      intent: { field: "school", person: "Nina", relative: null } });
+    expect(delegate).not.toHaveBeenCalled();
+  });
+
+it("ties draft content to a single current task and a clear read", async () => {
+  const request = { ...input, current:"¿Cuántos libros decía el borrador?", pending:true,
+    pendingKind:"task" as const, taskDraft:"current" as const };
+  const lookup = { action:{mode:"draftContent", subject:"libros"}, language:"es", stance:"question",
+    certainty:"clear", retention:"once" };
+  const tools = vi.fn();
+  create.mockResolvedValue(ok(lookup));
+  expect(await resolveTurn(request, signal, tools)).toEqual({kind:"draftContent",language:"es",subject:"libros",once:true});
+  for (const change of [{ pending:false }, { pendingKind:"both" as const }, { taskDraft:"earlier" as const }])
+    await expect(resolveTurn({...request, ...change}, signal, tools)).rejects.toThrow("Inconsistent action");
+  create.mockResolvedValue(ok({...lookup, stance:"correction"}));
+  await expect(resolveTurn(request, signal, tools)).rejects.toThrow("Inconsistent action");
+  expect(tools).not.toHaveBeenCalled();
+});
+
+it("treats a proposal status question as read-only even with private retention", async () => {
+  const request = { ...input, current: "Já foi guardado?", pending: true, pendingKind: "task" as const };
+  const status = { language: "pt", mode: "draftStatus", stance: "question", certainty: "clear", retention: "once", reply: null };
+  const tools = vi.fn();
+  for (const turn of [status, { ...status, stance: "commitment" }, status]) create.mockResolvedValueOnce(ok(turn));
+  expect(await resolveTurn(request, signal, tools)).toEqual({ kind: "draftStatus", language: "pt", once: true });
+  await expect(resolveTurn(request, signal, tools)).rejects.toThrow("Inconsistent action");
+  await expect(resolveTurn({ ...request, pendingKind: "both" }, signal, tools)).rejects.toThrow("Inconsistent action");
+  expect(tools).not.toHaveBeenCalled();
+});
+
+it("retains a requested presentation after a delegated read, without granting a tool", async () => {
+  create.mockResolvedValueOnce(ok({ action: { mode: "lookup" }, referenceBasis:"implicit", profileForm: "verify",
+    language: "en", certainty: "clear", stance: "question", retention: "conversation" }));
+  const delegate = vi.fn(async () => ({ kind: "familyFollowUp" as const, field: "school" as const }));
+  const result = await resolveTurn({ ...input, current: "Still the same school?", familyTools: true }, signal, delegate);
+  expect(result).toEqual({ kind: "familyFollowUp", field: "school", profileForm: "verify", language: "en" });
+  expect(delegate).toHaveBeenCalledOnce();
+});
+
+it("keeps the proposal ceiling closed for every private turn, including a polite request", async () => {
+  const { canPropose } = await import("../turn");
+  for (const mode of ["tasks", "propose"] as const) {
+    const change = { ...inline, mode, stance: "request" as const, reply: null };
+    expect(canPropose(change)).toBe(true);
+    expect(canPropose({ ...change, retention: "once" })).toBe(false);
+    expect(canPropose({ ...change, stance: "withdrawal" })).toBe(false);
+  }
+});
+
+it.each(["statement", "reported", "tentative", "question", "request"] as const)(
+  "guards a private retrieval against the interpreted stance · %s", async stance => {
+    const current = "Las llaves están en la cocina.";
+    create.mockResolvedValueOnce(ok({ ...inline, language:"es", stance, mode:"lookup", reply:null }));
+    const recall = {kind:"recallPrivate", query:{subject:"self",name:null,history:false,anchor:"llaves"}} as const;
+    const result = resolveTurn({ ...input, current, hasPrivateContext:true }, signal, async () => recall);
+    if (stance === "question" || stance === "request") await expect(result).resolves.toMatchObject(recall);
+    else await expect(result).rejects.toThrow("Inconsistent action");
+  });
+
+it("offers only relevant choices while keeping the server-side contract strict", async () => {
+  create.mockResolvedValue(ok(inline));
+  async function actions(state: Partial<typeof input> & Record<string,unknown>) {
+    await interpret({...input, ...state}, signal);
+    const variants = create.mock.calls.at(-1)![0].text.format.schema.properties.action.anyOf;
+    return variants.flatMap((v: { properties:{ mode: { const?:string; enum?:string[] } } }) => {
+      const mode = v.properties.mode;
+      return mode.enum ?? [mode.const];
+    });
+  }
+  const empty = await actions({});
+  for (const hidden of ["draftTiming","draftStatus","draftContent","accept","react","profile","briefing","responseStyle"])
+    expect(empty).not.toContain(hidden);
+  const offer = await actions({firstStepOffered:true});
+  expect(offer).toContain("accept");
+  expect(offer).not.toContain("offer");
+  const task = await actions({pending:true,pendingKind:"task",taskDraft:"current",canBrief:true});
+  expect(task).toEqual(expect.arrayContaining(["briefing","draftTiming","draftStatus","draftContent"]));
+  expect(task).not.toContain("accept");
+  expect(task).not.toContain("offer");
+});
+
+it.each(["Wo geht Mira zur Schule?", "¿Y la escuela de Mira?", "Miraの学校は？"])(
+  "never reuses the previous subject after an explicit name in %s", async current => {
+    const inputWithFocus = { ...input, current, familyTools:true, hasProfileSubject:true, profileTopic:"school" as const };
+    const named = { referenceBasis:"named", profileForm:"normal", language:"de", certainty:"clear", stance:"question", retention:"conversation" };
+    const delegate = vi.fn(async () => ({kind:"familyFollowUp" as const,field:"school" as const}));
+    create.mockResolvedValueOnce(ok({ ...named, action:{ mode:"profile", selectors:null, field:"school", person:null, relative:null } }));
+    await expect(resolveTurn(inputWithFocus,signal,delegate)).rejects.toThrow("Inconsistent subject");
+    expect(delegate).not.toHaveBeenCalled();
+    create.mockResolvedValueOnce(ok({ ...named, action:{ mode:"lookup" } }));
+    await expect(resolveTurn(inputWithFocus,signal,delegate)).rejects.toThrow("Inconsistent subject");
+    expect(delegate).toHaveBeenCalledOnce();
+  });
+
+it.each([
+  ["statement", "Le casque reste dans le garage.", "shared"],
+  ["question", "Is the helmet in the garage?", "conversation"],
+  ["tentative", "Tal vez quede en el garaje.", "conversation"],
+  ["reported", "Sie sagte, der Helm sei in der Garage.", "conversation"],
+])("limits shared household review to a speaker's clear fact (%s)", async (stance, current, expected) => {
+  create.mockResolvedValueOnce(ok({ ...inline, mode:"talk", reply:"OK.", stance, retention:"shared" }));
+  const delegate = vi.fn();
+  expect(await resolveTurn({ ...input,current },signal,delegate)).toMatchObject({kind:"answer",retention:expected});
+  expect(delegate).not.toHaveBeenCalled();
+});
+
+it.each(["Una precisión sobre la fiesta", "Au sujet de cette fête"])(
+  "retains only an explicit, clear link to the current calendar preview for %s", async current => {
+    const pending = { ...input, current, pending:true, pendingKind:"calendar" as const };
+    for (const [related,certainty,retention,expected] of [
+      [true,"clear","conversation",true],
+      [false,"clear","conversation",false],
+      [true,"ambiguous","conversation",false],
+      [true,"clear","once",false],
+    ] as const) {
+      create.mockResolvedValueOnce(ok({ ...inline, certainty, retention, calendarThread:related }));
+      const turn = await interpret(pending,signal);
+      expect(!!turn.calendarThread).toBe(expected);
+      expect(turn.mode).toBe("listen");
+    }
+  });

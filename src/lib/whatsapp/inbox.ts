@@ -62,7 +62,7 @@ async function stage(client: Backend, config: Config, job: LinkedJob, auth: Acce
       const button=await stageLearning(client,config,job,auth,msg,transcript, initial => {
         if (response.conversational && !response.memoryRevision && !response.contextRevision)
           response.initialMemoryDigest = initial;
-      });
+      }, response.householdCandidate);
       if (button && !response.buttons) {
         response.private=true;
         response.text+="\n\nHabe ich dich richtig verstanden? „"+transcript+"“ Zum Lernen bitte innerhalb von zehn Minuten bestätigen.";
@@ -99,7 +99,7 @@ async function continueFamilyThread(client: Backend, config: Config, job: Linked
   const fingerprint = digest(config,"family-answer",dialogueIdentity(focus,output.text));
   const turn = familyDialogue(output.text,focus,fingerprint,prior,Date.now());
   refs.familyFocus = turn.next;
-  // Repetition prompts and shortening rules are German only.
+  // Only shorten the German local reader’s own output.
   if (!refs.familyFocus.language || /^de(?:-|$)/i.test(refs.familyFocus.language)) output.text = turn.text;
 }
 

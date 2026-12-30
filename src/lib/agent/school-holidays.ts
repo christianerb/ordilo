@@ -3,31 +3,34 @@ import { z } from "zod";
 import { berlinDay } from "@/lib/berlin-date";
 
 export const hamburgCalendar = "https://www.hamburg.de/leben-in-hamburg/ferien-feiertage-termine-378818";
-const season = /\b(?:schul[ -]?)?(herbst|sommer|frühjahrs|mai|weihnachts)ferien\b/giu;
 export const holidayRequest = z.strictObject({
   name: z.enum(["Herbstferien", "Sommerferien", "Frühjahrsferien", "Maiferien", "Weihnachtsferien"]),
   year: z.number().int().min(2000).max(2099).nullable(), write: z.boolean(),
 });
 export type HolidayRequest = z.infer<typeof holidayRequest>;
 
-export function holidayIntent(text: string, received: string) {
-  const matches = [...text.matchAll(season)];
-  if (!matches.length) return;
-  const years = [...text.matchAll(/\b20\d\d\b/g)];
-  if (new Set(matches.map(match => match[1].toLowerCase())).size !== 1 || years.length > 1 || /\b(?:löschen|lösch|entfern\w*|verschieb\w*|nicht|jedes|jährlich|erinner\w*|aufgabe|urlaub)\b/i.test(text))
-    return { question: "Ich kann einen Ferienzeitraum nachschlagen. Welche Ferien und welches Jahr meinst du genau?" };
-  const year = Number(berlinDay(new Date(received)).slice(0, 4));
-  const month = matches[0][1].toLowerCase();
-  const request = holidayRequest.parse({
-    name: month[0].toUpperCase() + month.slice(1) + "ferien",
-    year: years.length ? Number(years[0][0]) : /nächstes jahr|nächsten jahr/i.test(text) ? year + 1 :
-      /dieses jahr|diesem jahr/i.test(text) ? year : null,
-    write: /\b(?:trag(?:e|en)?|eintragen|einplanen|plan|plane|hinzufügen|kalender ein|leg|lege|speicher|speichere)\b/i.test(text),
-  });
-  const withoutCalendar = text.replace(/\b(?:in|für) (?:meinen|unseren|den|meinem|unserem|dem) (?:familien)?kalender\b/giu, " ");
-  const city = /\b(?:in|für|aus)\s+(?!die\b|den\b|uns\b|unser\w*\b|mich\b|das\b|dies\w*\b|nächst\w*\b)(\p{L}+)/iu.exec(withoutCalendar)?.[1]?.toLowerCase();
-  const other = (city && city !== "hamburg") || /\b(?:Bayern|Berlin|Bremen|Hessen|Sachsen|NRW|Brandenburg|Niedersachsen|Thüringen|Saarland|Schleswig|Westfalen|Pfalz|Mecklenburg|Württemberg|Lübeck|München|Köln)\b/i.test(text);
-  return { request, hamburg: !other && /\bHamburg(?:er)?\b/i.test(text), other: !!other };
+export const period = holidayRequest.omit({ write: true });
+export type Period = z.infer<typeof period>;
+export const schoolBreak = z.strictObject({
+  purpose: z.enum(["dates","plan","preview","region"]),
+  name: period.shape.name.nullable().describe("Official season. Null only to continue the last verified period or answer a pending location question."),
+  year: period.shape.year.describe("Explicit start year, resolving relative years at the receipt date. Null if omitted."),
+  region: z.enum(["hamburg","other","unspecified"]).describe("Region in CURRENT only. Any named region outside Hamburg is other. Do not infer the speaker's home."),
+});
+export type BreakPeriod = Period & {purpose:"dates"|"preview"|"plan"};
+export type BreakRequest =
+  | { purpose:"region"; region:"hamburg"|"other" }
+  | (BreakPeriod & { region:z.infer<typeof schoolBreak>["region"] });
+
+// A previous period has already been checked against the municipal source.
+// Changing the region invalidates it. A new named season starts from scratch.
+export function resolveBreak(input:z.infer<typeof schoolBreak>, previous?:Period, awaitingRegion?:boolean):BreakRequest | undefined {
+  const {purpose, name, year, region} = input;
+  if (purpose === "region")
+    return awaitingRegion && !name && year === null && region !== "unspecified" ? {purpose,region} : undefined;
+  if (name) return {purpose,name,year,region};
+  if (!previous) return;
+  return {purpose,name:previous.name,year:year ?? previous.year,region:region === "unspecified" ? "hamburg" : region};
 }
 
 export function knownHamburg(notes: string[]) {

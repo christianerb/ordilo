@@ -6,11 +6,17 @@ import { runAgentTurn, PlanningError } from "../run";
 const input = { received, text: "Was steht morgen an?", scopes: ["tasks.read", "tasks.propose"] };
 const task = { action: "list", from: tomorrow, through: tomorrow, match: null, title: null, due: null, clearDue: false };
 
-it.each([["Danke!", "Gerne"], ["Erinnere mich um zwölf", "Uhrzeit"], ["Hi", "Hey!"]])("handles %s locally", async (text, expected) => {
-  const plan = vi.fn();
-  expect(await runAgentTurn({ ...input, text }, { plan, list: vi.fn(), get: vi.fn() }))
-    .toMatchObject({ kind: "answer", text: expect.stringContaining(expected) });
-  expect(plan).not.toHaveBeenCalled();
+it.each([
+  ["Danke!", {kind:"courtesy", text:"De nada."}, "De nada."],
+  ["Hi", {kind:"courtesy", text:"Salut !"}, "Salut !"],
+  ["Erinnere mich um zwölf", [{...task, action:"clarify", purpose:"clock"}], "Uhrzeit"],
+] as const)("uses the task planner for %s without reading records", async (text, decision, expected) => {
+  const plan = vi.fn(async () => decision);
+  const list = vi.fn();
+  const answer = await runAgentTurn({ ...input, text }, { plan, list, get:vi.fn() });
+  expect(plan).toHaveBeenCalledWith(expect.objectContaining({text}));
+  expect(list).not.toHaveBeenCalled();
+  expect(answer).toMatchObject({kind:"answer", text:expect.stringContaining(expected)});
 });
 
 it.each(["why", "priority", "unsupported", "clock"])("cannot turn %s into a write", async purpose => {

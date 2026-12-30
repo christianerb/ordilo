@@ -13,6 +13,18 @@ async function processJob(client: Backend, config: Config, job: Job) {
     const { data, error } = await client.rpc("wa_finish", { job: job.id, claim: job.lease, outcome, content });
     if (error || data !== true) throw new Error("Checkpoint failed");
   }
+  // A transient failure after delivery can hide a committed write. Retry
+  // only the terminal checkpoint with the same lease, never the Meta POST.
+  async function terminal(outcome: "sent" | "dead", content?: string) {
+    let result;
+    try {
+      result = await client.rpc("wa_finish", { job: job.id, claim: job.lease, outcome, content });
+    } catch {
+      return finish(outcome, content);
+    }
+    if (result.error) return finish(outcome, content);
+    if (result.data !== true) throw Error("Lost delivery lease");
+  }
   let result: Outcome | undefined;
   try {
     const payload = open(config, job.phase + ":" + job.event_key, job.payload);
@@ -25,12 +37,14 @@ async function processJob(client: Backend, config: Config, job: Job) {
   // requeue the job, or the family would get the same message twice.
   if (!result) return;
   if ("drop" in result) {
-    await finish("dead");
+    if (result.drop === "delivery_unknown" || result.drop === "outside_window") await terminal("dead");
+    else await finish("dead");
     console.info("whatsapp.reply_dropped", { reason: result.drop, phase: job.phase });
     return;
   }
   if (result.finish === "retry") return finish("retry");
-  await finish(result.finish, result.content);
+  if (result.finish === "outbox") return finish("outbox", result.content);
+  await terminal("sent", result.content);
   // A delayed confirmation can land inside the dispatch window. The clock is
   // read after the checkpoint, because the write itself can take that long.
   return result.reminderDue !== undefined && result.reminderDue <= Date.now() + 30000 ? "wake" as const : undefined;

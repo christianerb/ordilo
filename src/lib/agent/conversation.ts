@@ -125,7 +125,23 @@ export function conversationWindow(history: Exchange | undefined, revision: stri
   // Match a legacy answer by identity before projecting the turns. Timestamps
   // can coincide and trimming may have removed the original question.
   const source = history.replyToEarlier === undefined ? turns.at(-1) : history.earlier?.[history.replyToEarlier];
-  const dialogue = turns.map(turn => turn === source && history.answer ? { ...turn, answer: history.answer } : turn);
+  const dialogue = turns.map(turn => ({
+    ...turn,
+    ...(turn === source && history.answer && { answer: history.answer }),
+    ...(turn === turns.at(-1) && history.state && { state: history.state }),
+  }));
+  // Reserve one of the six dialogue slots for the latest correction or
+  // withdrawal across asides. Keep its original clock and only the speaker's
+  // masked text. The tool planner and private lookups keep the recent suffix.
+  const oldest = history.earlier?.[0];
+  if (oldest && history.earlier?.length === 6 && turns.length === 6 && oldest !== turns[0] &&
+      (oldest.state === "withdrawal" || oldest.state === "correction") &&
+      !dialogue.some(t => t.state === "correction" || t.state === "withdrawal") &&
+      Date.parse(received) - Date.parse(oldest.at) < 30 * 60_000 &&
+      Date.parse(oldest.at) <= Date.parse(turns[0].at) &&
+      oldest.text.length + turns.slice(1).reduce((size, t) => size + t.text.length, 0) <= 3600) {
+    dialogue[0] = { text: oldest.text, at: oldest.at, state: oldest.state };
+  }
   return { ...window, dialogue };
 }
 
@@ -135,7 +151,7 @@ export function retainReplies(turns: Dialogue) {
   let remaining = replyLimit;
   let start = turns.length;
   while (start && (remaining -= turns[start - 1].answer?.length ?? 0) >= 0) start--;
-  return [...userTurns(turns.slice(0, start)), ...turns.slice(start)];
+  return turns.map((turn, i) => i < start ? { text: turn.text, at: turn.at, state: turn.state } : turn);
 }
 
 // Keep only previously masked user text across an intervening local profile read.

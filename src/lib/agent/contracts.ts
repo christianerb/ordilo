@@ -9,11 +9,21 @@ export const scheduleSnapshot = z.strictObject({
   morning_enabled:z.boolean(),morning_time:clockTime,weekly_enabled:z.boolean(),
   weekly_day:weekday,weekly_time:clockTime,nudges_enabled:z.boolean(),timezone:z.string().min(1).max(64),
 });
+// A speaker can choose delivery preferences only. No free text, identities or grants.
+export const responseStyle = z.strictObject({
+  tone: z.enum(["direct", "warm", "default"]).nullable().describe(
+    "Only for an explicit lasting change in interpersonal tone. Brevity and emoji use are independent. If the request is about length or emoji alone, tone must be null."
+  ),
+  length: z.enum(["short", "default"]).nullable(),
+  emoji: z.enum(["allow", "avoid", "default"]).nullable(),
+});
+export type ResponseStyle = z.infer<typeof responseStyle>;
 export const pendingPreference = z.strictObject({
   language:languageTag.optional(),
   expires:z.iso.datetime(),
   action:z.discriminatedUnion("kind",[
     episodeChange,
+    z.strictObject({ kind: z.literal("style"), changes: responseStyle, expected: z.uuid().nullable() }),
     z.strictObject({kind:z.literal("morning"),enabled:z.boolean(),time:clockTime,expected:scheduleSnapshot.nullable()}),
     z.strictObject({kind:z.literal("weekly"),enabled:z.boolean(),time:clockTime,day:weekday,expected:scheduleSnapshot.nullable()}),
     z.strictObject({kind:z.literal("nudges"),enabled:z.boolean(),expected:scheduleSnapshot.nullable()}),
@@ -62,11 +72,21 @@ export const plannedIntent = taskIntent.extend({
 });
 export type Intent = z.infer<typeof plannedIntent>;
 
+// A courtesy in the task-only interface cannot carry a plan or control.
+export const taskCourtesy = z.strictObject({
+  kind: z.literal("courtesy"),
+  text: z.string().trim().min(1).max(240).refine(t => !/https?:|www\./iu.test(t)),
+});
+
 export const replyLimit = 3000;
 const userTurn = z.strictObject({ text: z.string().max(1500), at: z.iso.datetime({ offset: true }) });
-const dialogueTurn = userTurn.extend({ answer: z.string().max(replyLimit).optional() });
+// Only a hint about the speaker's own words, never a fact or a permission.
+const threadState = z.enum(["reported", "tentative", "commitment", "correction", "withdrawal"]);
+export type ThreadState = z.infer<typeof threadState>;
+const dialogueTurn = userTurn.extend({ state: threadState.optional(), answer: z.string().max(replyLimit).optional() });
 
 export const exchange = z.strictObject({
+  state: threadState.optional(),
   // Never retain private results. A search term must originate in masked user text.
   lookup: z.enum(["latestDocument", "searchDocuments", "calendar"]).optional(),
   language: languageTag.optional(),
@@ -134,9 +154,14 @@ export const references = z.strictObject({
     memory: z.uuid().nullable(),
   }).optional(),
   undo: z.strictObject({ title: z.string().min(1).max(200).optional(), due_date: z.iso.date().nullable().optional() }).optional(),
+  holidayPlace: z.strictObject({
+    language: languageTag,
+    plan: userTurn.extend({revision:exchange.shape.revision}).optional(),
+  }).optional(),
   calendarDraft: z.literal(true).optional(),
   calendarTask: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   calendarSource: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  draftLanguage: languageTag.optional(),
   draftTitle: z.string().min(1).max(200).optional(),
   suggestedPastime:z.literal(true).optional(),
   planFocus: z.strictObject({

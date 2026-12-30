@@ -1,7 +1,7 @@
 import "server-only";
 import { watchDispatch } from "@/lib/agent/watch";
 import type { Config } from "./config";
-import { deliver } from "./delivery";
+import { deliverWhatsAppMessage } from "./delivery";
 import { proposalHint } from "./initiative";
 import { authority, type Backend, type Job, type Outcome } from "./job";
 import { fillBriefing } from "./outbox-briefing";
@@ -35,8 +35,12 @@ export async function processOutbox(client: Backend, config: Config, job: Job, p
     }
   }
   if (output.expires && Date.parse(output.expires) <= Date.now()) return { drop: "expired" };
-  const sent = await deliver(config, output.to, output, job.attempts);
-  if (!sent) return { finish: "retry" };
-  return { finish: "sent", content: sent,
+  const delivery = await deliverWhatsAppMessage(config, output.to, output, job.attempts);
+  if (!delivery.ok) {
+    if (delivery.uncertain) return { drop: "delivery_unknown" };
+    if (delivery.outsideWindow) return { drop: "outside_window" };
+    return { finish: "retry" };
+  }
+  return { finish: "sent", content: delivery.sentDigest,
     reminderDue: output.reminder && !output.buttons && !output.expires ? reminderDue : undefined };
 }

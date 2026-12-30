@@ -6,16 +6,19 @@ import { CHAT_MODEL, GENERAL_MODEL } from "@/lib/ai/models";
 import { withUsageScope } from "@/lib/analytics/api-usage";
 import { weekContext } from "./voice";
 import { berlinDay } from "@/lib/berlin-date";
-import { plannedIntent } from "./contracts";
+import { plannedIntent, taskCourtesy } from "./contracts";
 import type { AgentServices } from "./run";
 
-const batch = z.strictObject({ requests: z.array(plannedIntent.required()) });
+const batch = z.strictObject({
+  requests: z.array(plannedIntent.required()),
+  courtesy: z.string().nullable(),
+});
 
-export async function planTurn(actor: string, input: Parameters<AgentServices["plan"]>[0], simple = false) {
+export async function planTurn(actor: string, input: Parameters<AgentServices["plan"]>[0]) {
   const { text, received, previous, pendingCount } = input;
   const ai = chatClient(15_000);
   const response = await withUsageScope({ userId: actor, operation: "chat" }, () => ai.responses.create({
-    model: simple ? GENERAL_MODEL : CHAT_MODEL, store: false, reasoning: { effort: simple ? "none" : "low" }, max_output_tokens: 1000,
+    model: CHAT_MODEL, store: false, reasoning: { effort: "low" }, max_output_tokens: 1000,
     instructions: `Du bist Ordilo. Heute ist ${berlinDay(new Date(received))} in Berlin. ${weekContext(received)}
 Plane nur die aktuelle Nachricht zu offenen Familienaufgaben. previous dient nur als Kontext.
 Verstehe die Bedeutung unabhängig von der Sprache oder Schrift. Erhalte Schreibweise, Eigennamen und Sprache des Titels. Beachte Negation, Unsicherheit und indirekte Rede.
@@ -33,10 +36,11 @@ Zeitraum Montag bis Sonntag. Sonst inherit false. Niemals eine Position raten.
 Nur bei list: dueFilter undated für Aufgaben ohne Datum, dated für Aufgaben mit Frist, all zum Aufheben dieses Filters, sonst null. Bei undated sind from und through null. Bei anderen Aktionen dueFilter null.
 Bei einer Teilmenge der vorherigen Liste (auch leere Treffer) subset true, inherit true, die weiteren Filter angeben. Sonst subset false. Bei explizitem neuen Zeitraum diesen verwenden. Bei einer eigenständigen neuen Frage keine vorherigen Filter übernehmen.
 Nur bei list: ownership mine für mir zugeteilte Aufgaben, unassigned für Aufgaben ohne Zuständigkeit, all für alle, sonst null. Ohne Zeitraum from und through null lassen, auch für persönliche Aufgaben. Bei einem Wechsel der Zuständigkeit die neue Auswahl verwenden. Bei anderen Aktionen ownership immer null.
-Gruß und Dank neben einem Auftrag sind kein eigenes Anliegen.
+Nur bei einem reinen Gesprächsbeitrag ohne Auftrag (etwa Begrüßung, Dank oder eine persönliche Reaktion) antworte in courtesy kurz und individuell in der Sprache und im Ton des Gegenübers. Höchstens 240 Zeichen. Keine Links, Behauptungen über Daten oder Aktionen, keine Folgeaufträge. requests bleibt dann leer.
+Bei jedem sachlichen Anliegen ist courtesy null. Gruß und Dank neben einem Auftrag sind kein eigenes Anliegen.
 Pro Anliegen ein Eintrag in Reihenfolge, bei mehr als fünf ein leeres Array.
 Bei reinen Mengenfragen zur Aufgabenliste tone count und action list. Keine Nummernposition für eine Anzahl. Wähle tone compact für knappe Listen oder agenda für Tagesfragen. purpose task für Aufgaben.
-Für Dank (thanks), Begrüßung (hello), Prioritäten (priority), Herkunft (why), Uhrzeiterinnerungen (clock)
+Für Prioritäten (priority), Herkunft (why), Uhrzeiterinnerungen (clock)
 und nicht unterstützte Themen (unsupported) immer action clarify und den passenden purpose setzen.
 Eine Uhrzeit allein ist kein Erinnerungswunsch. Bei einer ausdrücklich gewünschten Aufgabe mit Uhrzeit
 purpose task, action create, Uhrzeit im Titel erhalten und nur das Datum in due. Beispiel „Was steht heute an?
@@ -51,7 +55,10 @@ Daten YYYY-MM-DD. Ungenutzte Felder null. Erfinde keine Angaben.\n${input.taskAc
     input: JSON.stringify({ text, previous, pendingCount }),
     text: { format: { type: "json_schema", name: "ordilo_plan", strict: true, schema: z.toJSONSchema(batch) } },
   }));
-  return batch.parse(JSON.parse(response.output_text)).requests;
+  const { requests, courtesy } = batch.parse(JSON.parse(response.output_text));
+  if (courtesy === null) return requests;
+  if (requests.length) throw Error("Conflicting task plan");
+  return taskCourtesy.parse({ kind: "courtesy", text: courtesy });
 }
 
 const check = z.strictObject({ ok: z.boolean() });

@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { converse, begin } from "./conversation";
-import { candidate, type Focus } from "./talk";
+import { weekControl, type Focus } from "./talk";
 import { emptyPlan, planner, type PlanEvent } from "./model";
 import { mealAt } from "./plan";
 import { shopping } from "./shopping";
@@ -24,7 +24,6 @@ function chat() {
   let prior: Focus | undefined,
     plan = emptyPlan();
   function send(text: string, button?: string, voice = false) {
-    if (!button) expect(candidate(text), text).toBeTruthy();
     const day = begin(text, today, prior, button).day;
     const answer = converse(
       plan,
@@ -173,7 +172,7 @@ it("uses the actual speaker and the correct child's attendance for ride commitme
     ],
   };
   const input = "Ich hole Mia am Dienstag vom Training ab";
-  expect(candidate(input)).toBe("direct");
+  expect(weekControl(input)).toBeUndefined();
   const result = converse(emptyPlan(), c, input, true)!;
   expect(result.plan.rides[0]).toMatchObject({ event: training.id, collect: parent });
   expect(() => converse(emptyPlan(), { ...c, actor: "foreign" }, input, true)).toThrow(/Familienprofile/);
@@ -301,4 +300,18 @@ it("warns about new food exclusions without calendar access", () => {
   );
   expect(result?.text).toContain("bitte tauschen");
   expect(result?.text).not.toContain("Training");
+});
+
+it.each(["Ja, mach ich.", "Was brauchen wir noch?", "Ich kaufe das morgen", "Und das zweite?",
+  "Kannst du mir ein Rezept erklären?", "Ich hole Mia am Dienstag vom Training ab", "¿Quién recoge a Mia?",
+  "Was steht auf unserer Einkaufsliste?", "Who bought the milk?", "Doch lieber später."])(
+  "leaves free text to the interpreter: %s", text => {
+    expect(weekControl(text)).toBeUndefined();
+  });
+
+it("keeps explicit local menu entries and row controls separate", () => {
+  expect(weekControl("Familienwoche")).toBe("schedule");
+  expect(weekControl("Einkaufsliste")).toBe("list");
+  expect(weekControl("Familieneinkauf: Milch, Eier")).toBe("list");
+  expect(weekControl("1, 2")).toBe("rows");
 });

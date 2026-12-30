@@ -16,3 +16,11 @@ it("keeps all optional reads inside the response budget",async()=>{
     expect(routines).toHaveBeenCalledOnce();
   } finally {vi.useRealTimers();}
 });
+
+it("skips a cold translated hint before reading family data", async () => {
+  routines.mockClear();
+  const args=[{}, {}, {binding:"test"}, {scopes:["tasks.read"]},"recipient",
+    {day:"2099-01-01",at:"15:00",language:"nl"}] as unknown as Parameters<typeof proposalHint>;
+  await expect(proposalHint(...args)).resolves.toBeUndefined();
+  expect(routines).not.toHaveBeenCalled();
+});

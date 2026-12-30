@@ -1,25 +1,14 @@
-import { socialReply, socialTurn } from "./voice";
 import { berlinDay } from "@/lib/berlin-date";
 import { displayTitle, displayDate } from "./tasks";
 import type { Intent, references } from "./contracts";
 import type { z } from "zod";
 
-export const smallTalk = {
-  thanks: socialReply("thanks"),
-  hello: socialReply("hello"),
+export const taskHelp = {
   priority: "Ich weiß nicht, welche Fristen fest sind. Was würdest du gern verschieben?",
   why: "Ich sehe Titel, Status und Datum. Warum die Aufgabe eingetragen wurde, weiß ich nicht.",
   clock: "Meinst du eine Aufgabe mit Uhrzeit im Titel oder eine eigene Erinnerung?",
   unsupported: "Hier kann ich dir bei offenen Aufgaben helfen. Was möchtest du dazu wissen?",
 };
-
-// Skip the conversational handoff only for an explicit, timed task request.
-export function timedTaskRequest(text: string) {
-  return /\baufgabe\b/iu.test(text) &&
-    /\b(?:anlegen|erstellen|eintragen|einstellen|hinzufügen|notieren|leg[e]?|erstell[e]?|trag[e]?|stell[e]?|mach[e]?)\b/iu.test(text) &&
-    /\buhr\b|\b\d{1,2}:\d{2}\b/iu.test(text) &&
-    !/erinner|weck|benachrichtig|kalender|termin|recherch|suche? im (?:web|internet)/iu.test(text);
-}
 
 function clockTimes(text: string) {
   return Array.from(text.matchAll(/\b([01]?\d|2[0-3])(?::([0-5]\d)(?:\s*Uhr)?|\s*Uhr)\b/giu),
@@ -31,14 +20,6 @@ export function missingTaskTime(text: string, title: string) {
   if (!requested.length || !/\baufgabe\b/iu.test(text)) return false;
   const proposed = clockTimes(title);
   return requested.length !== proposed.length || requested.some((time, index) => time !== proposed[index]);
-}
-
-export function directReply(text: string) {
-  const social = socialTurn(text);
-  if (social) return socialReply(social);
-  if (!/(?:\b(?:und|auch|außerdem|sowie|dann)\b|[,;.!?\n])\s*\S/iu.test(text) &&
-    /erinner|weck|benachrichtig/i.test(text) &&
-    /\b(uhr|mittags|abends|morgens)\b|\d+:\d\d|\bum\s+(?:\d|halb|viertel|eins|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf)/i.test(text)) return smallTalk.clock;
 }
 
 export function renderList(

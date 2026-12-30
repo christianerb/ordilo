@@ -6,7 +6,10 @@ import { conversationWindow, earlierUserTurns } from "../conversation";
 import { references, type Exchange } from "../contracts";
 import { range } from "@/lib/ai/evals/dialogue-range";
 
-const create = vi.hoisted(() => vi.fn());
+const create = vi.hoisted(() => vi.fn((request: { text: { format: { name: string } }; input: { role: string; content: string }[] }) => {
+  if (request.text?.format?.name !== "dialogue_review") throw Error("Unexpected request");
+  return Promise.resolve({ status: "completed", output_text: JSON.stringify({ outcome: "accept", issue: "none", revision: null }) });
+}));
 vi.mock("@/lib/ai/chat-client", () => ({ chatClient: () => ({ responses: { create } }) }));
 vi.mock("@/lib/analytics/api-usage", () => ({
   meteredOpenAIFetch: vi.fn(),
@@ -18,10 +21,10 @@ const actor = randomUUID();
 const at = (seconds: number) => new Date(Date.parse("2027-03-17T10:00:00Z") + seconds * 1000).toISOString();
 async function send(
   previous: Exchange | undefined, seconds: number, text: string, mode: string, reply: string,
-  language = "de", retention = "conversation",
+  language = "de", retention = "conversation", stance = "statement",
 ) {
   create.mockResolvedValueOnce({ status: "completed", output_text: JSON.stringify({
-    action: { mode, reply }, language, retention, certainty: "clear", stance: "statement",
+    action: { mode, reply }, language, retention, certainty: "clear", stance,
   }) });
   const result = await converse({
     actor, previous, text, received: at(seconds), reads: { list: vi.fn(), get: vi.fn() },
@@ -31,7 +34,7 @@ async function send(
 }
 const [question, reaction, edit] = range[0].questions;
 const original = "1. Der Wecker klingelte. 2. Die Klingel verstummte.";
-const lastInput = (): { role: string; content: string }[] => create.mock.calls.at(-1)![0].input;
+const lastInput = (): { role: string; content: string }[] => create.mock.calls.slice().reverse().find(([r]) => r.text.format.name === "conversation_turn")![0].input;
 const transcript = () => lastInput().map(({ role, content }) =>
   role === "user" ? { role, ...JSON.parse(content) } : { role, content });
 
@@ -153,4 +156,44 @@ it.each([
   ]);
   expect(conversationWindow(second, randomUUID(), at(3)).recent).toHaveLength(0);
   expect(conversationWindow(second, revision, at(1801)).recent).toHaveLength(0);
+});
+
+it("tracks the status of separate thoughts without treating an aside as a decision", async () => {
+  const idea = await send(undefined, 0, "Peut-être Rome cet été.", "talk", "On verra.", "fr", "conversation", "tentative");
+  const aside = await send(idea, 10, "Çok teşekkür ederim!", "acknowledge", "Rica ederim.", "tr", "conversation", "other");
+  expect(aside).toMatchObject({ received: at(0), state: "tentative", language: "tr" });
+  const report = await send(aside, 20, "Ada says she is moving.", "talk", "Oh.", "en", "conversation", "reported");
+  const correction = await send(report, 30, "Merci, mais pas Rome, plutôt Turin.", "acknowledge",
+    "D’accord.", "fr", "conversation", "correction");
+  await send(correction, 40, "Qu’est-ce qui est décidé ?", "talk", "Rien de ferme.");
+  expect(transcript().filter(m => m.role === "user")).toMatchObject([
+    { state: "tentative", text: "Peut-être Rome cet été." },
+    { state: "reported", text: "Ada says she is moving." },
+    { state: "correction", text: "Merci, mais pas Rome, plutôt Turin." },
+    { current: "Qu’est-ce qui est décidé ?" },
+  ]);
+  const window = conversationWindow(correction, revision, at(1800));
+  expect(window.dialogue?.map(t => t.state)).toEqual(["reported", "correction"]);
+  expect(JSON.stringify(window.recent)).not.toContain("state");
+  expect(JSON.stringify(earlierUserTurns(correction, revision, at(31)))).not.toContain("state");
+  expect(conversationWindow(correction, randomUUID(), at(31)).dialogue).toBeUndefined();
+});
+
+it("retains the original draft through a recovered reaction and a later edit", async () => {
+  const draft = await send(undefined, 0, question, "talk", original);
+  create.mockResolvedValueOnce({ status: "completed", output_text: JSON.stringify({
+    action: { mode: "react", reply: "Soll ich es ändern?" }, stance: "statement",
+    language: "de", retention: "conversation", certainty: "clear",
+  }) }).mockRejectedValueOnce(Error("review unavailable")).mockResolvedValueOnce({
+    status: "completed", output_text: JSON.stringify({ intent: "acknowledge", reply: "Das Ende geht dir nah." }),
+  });
+  const result = await converse({
+    actor, previous: draft, text: reaction, received: at(1), reads: { list: vi.fn(), get: vi.fn() },
+    profile: { revision, preferences: { home: undefined, short: true, emojis: false } },
+  });
+  expect(result?.text).toBe("Das Ende geht dir nah.");
+  const kept = references.parse(result?.refs).exchange;
+  expect(kept?.answer).toBe("");
+  await send(kept, 2, edit, "talk", "Sie klingelte wieder.");
+  expect(lastInput().filter(m => m.role === "assistant").map(m => m.content)).toEqual([original]);
 });

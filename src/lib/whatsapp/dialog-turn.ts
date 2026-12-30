@@ -1,6 +1,6 @@
 import "server-only";
 import type { createClient } from "@/lib/supabase/admin";
-import { conversationalPilot, semanticTurnsEnabled, whatsappPilot } from "@/lib/agent/capabilities";
+import { conversationalPilot, whatsappPilot } from "@/lib/agent/capabilities";
 import type { TaskAccess } from "@/lib/agent/contracts";
 import { resolveFamilyAssignee } from "@/lib/agent/family-names";
 import { channelTaskReads } from "@/lib/channels/tasks";
@@ -58,15 +58,14 @@ export function dialogTurn(client: ReturnType<typeof createClient>, config: Conf
   }
   // A conversational reply never enters wa_decide. Only the legacy task
   // interface and isolated replies have a fixed button-only protocol.
-  const legacyButtons = !enabled || !conversational || !!msg.context ||
-    !semanticTurnsEnabled();
-  const shortAck = legacyButtons && /^(ja|ok|nein)[.!]?$/i.test(msg.text);
+  const buttonOnly = (!enabled || !conversational || !!msg.context) &&
+    /^(ja|ok|nein|abbrechen|bestätigen)[.!]?$/i.test(msg.text);
   const buttonHint = enabled
     ? "Tippe bitte direkt unter meinem Vorschlag auf den passenden Button. So weiß ich, welchen du meinst."
     : "Bitte tippe auf den Button unter dem Vorschlag.";
   return {
     client, config, job, auth, msg, ...options, reads, enabled, conversational, lease, propose, button,
-    getFamily, resolveAssignee, resolveTaskAssignees, legacyButtons, shortAck, buttonHint,
+    getFamily, resolveAssignee, resolveTaskAssignees, buttonOnly, buttonHint,
     control: researchCommand(msg.text),
     // A sealed child inherits the language and ceiling, never a grant.
     // The dialog checks the actor's current scopes on every attempt.

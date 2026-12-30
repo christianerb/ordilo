@@ -174,8 +174,8 @@ export async function route(config: Config, client: Backend, job: Job, msg: Inbo
     const response = await fileDialog(client, config, linked, auth, msg);
     if (response !== undefined) return response;
   }
-  const holiday = await holidays(client, config, linked, auth, msg);
-  if (holiday) return holiday;
+  if (msg.command === "button" && msg.button?.startsWith("holiday:"))
+    return await holidays(client, config, linked, auth, msg) ?? null;
   if (!/^offene aufgaben[?!.]?$/i.test(msg.text)) {
     const { dialog } = await import("./dialog");
     const { sequenceReader } = await import("./fragments");

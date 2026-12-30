@@ -1,3 +1,4 @@
+import { selectors } from "./family-selectors";
 import { z } from "zod";
 import { key, partnerRole, type FamilyGraph } from "./family-graph";
 import { mentionsName, namesOtherPerson } from "./family-names";
@@ -41,6 +42,7 @@ export const subject = z.strictObject({
 });
 export const familyPath = subject.extend({
   steps: subject.shape.steps.min(1),
+  selectors: selectors.optional(),
   field: z.enum(["names","birthday","age","school","routine","relationship"]),
 });
 

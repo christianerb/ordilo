@@ -1,6 +1,4 @@
-import { collectivePlacement } from "@/lib/agent/household-location";
 import { maxFamilyCipher } from "@/lib/family-memory/limits";
-import { socialTurn } from "@/lib/agent/voice";
 import {observePlan,planSubject} from "@/lib/agent/observe-plan";
 import "server-only";
 import { z } from "zod";
@@ -59,7 +57,7 @@ function eligibleEnvelope(msg: Inbound) {
   const isPureQuestion = msg.text.includes("?") && !/[.!]\s+\S/u.test(msg.text);
   return msg.command==="text" && !!msg.messageId && !msg.context && !msg.forwarded &&
     !msg.part && !msg.media && !msg.afterFile && !msg.voice && !msg.run && !!msg.text &&
-    msg.text.length<=600 && !memoryCommand(msg.text) && !socialTurn(msg.text) &&
+    msg.text.length<=600 && !memoryCommand(msg.text) &&
     !parseProactiveCommand(msg.text) && !isPureQuestion;
 }
 
@@ -73,20 +71,20 @@ export function eligibleHouseholdMessage(msg: Inbound) {
 }
 
 // Stage only an encrypted copy of the user's own eligible turn. No model in the delivery path.
-export async function stageLearning(client:Client, config:Config, job:Job, auth:Auth, message:Inbound, transcript?:string, onInitial?: (digest: string) => void) {
+export async function stageLearning(client:Client, config:Config, job:Job, auth:Auth, message:Inbound, transcript?:string, onInitial?: (digest: string) => void, shared = false) {
   if (!enabled(job.binding,message.to)) return;
   const controller=new AbortController();
   const timeout=setTimeout(()=>controller.abort(),750);
   try {
     return await Promise.race([
-      prepareLearning(client,config,job,auth,message,controller.signal,transcript,onInitial),
+      prepareLearning(client,config,job,auth,message,controller.signal,transcript,onInitial,shared),
       new Promise<undefined>(resolve=>controller.signal.addEventListener("abort",()=>resolve(undefined),{once:true})),
     ]);
   } finally {clearTimeout(timeout);}
 }
 
 async function prepareLearning(client:Client, config:Config, job:Job, auth:Auth, message:Inbound,
-  signal:AbortSignal, transcript?:string, onInitial?: (digest: string) => void) {
+  signal:AbortSignal, transcript?:string, onInitial?: (digest: string) => void, shared = false) {
   const voice=!!message.voice;
   if (voice && !transcript) return;
   const msg:Inbound=voice ? {...message,voice:undefined,text:transcript!,command:"text"} : message;
@@ -103,9 +101,10 @@ async function prepareLearning(client:Client, config:Config, job:Job, auth:Auth,
   if (!family) return;
   const names = family.graph.members.map(m=>m.name);
   const named = householdPhoneOnly ? [] : family.graph.members.filter(m=>mentionsProfile(msg.text,m.name,names));
-  // Collective storage statements describe the household, not the speaker's personal routine.
-  const storage = named.length===0 && collectivePlacement(msg.text);
-  const householdRoute = householdPhoneOnly || storage;
+  // A shared candidate can only narrow staging to the household reviewer.
+  // Never promote a named personal detail or bypass the ordinary grants.
+  if (shared && (named.length || !isEligibleHouseholdText(msg.text))) return;
+  const householdRoute = householdPhoneOnly || shared;
   const plan = householdRoute ? undefined : planSubject(family.graph,memory,msg.text);
   let target = named.length===1 ? named[0] : undefined;
   let prior:string|undefined;
@@ -239,7 +238,13 @@ async function proposal(client:Client,config:Config,job:z.infer<typeof queueEntr
     }
     ranModel = true;
     const updated=await observePlan({actor:job.actor,graph:family.graph,memory,member:plan.id,
-      text:turn.text,source,observed,event:job.event},new Date());
+      text:turn.text,source,observed,event:job.event,
+      onCandidate: () => { personalCandidate = true; },
+      reauthorize: async () => {
+        const check = await client.rpc("wa_check_learning", checkArgs);
+        return !check.error && !!check.data && enabled(job.binding, turn.to);
+      },
+    },new Date());
     if (updated && speakerName && updated.plans) {
       next = {
         ...updated,

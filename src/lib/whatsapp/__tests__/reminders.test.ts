@@ -47,3 +47,33 @@ it("schedules one briefing with a signed preview and no stored task data", async
   expect(proposal.text).toContain("einmalig");
   expect(proposal.buttons).toHaveLength(2);
 });
+
+it("keeps a verified translation through delivery and authenticates its locale on tap", async () => {
+  const { cardCopy } = await import("@/lib/agent/card-copy");
+  const chat = await import("@/lib/ai/chat-client");
+  const create = vi.fn().mockImplementationOnce(async ({ input }) => ({
+    status: "completed", output_text: JSON.stringify({ ...JSON.parse(input).original,
+      ask: "¿Te recuerdo «{subject}» el {when}?", confirm: "Sí", cancel: "Cancelar",
+      saved: "Te avisaré.", due: "A las {time}" }),
+  })).mockResolvedValueOnce({ status: "completed", output_text: '{"approved":true}' });
+  const spy = vi.spyOn(chat, "chatClient").mockReturnValue({ responses: { create } } as unknown as ReturnType<typeof chat.chatClient>);
+  try {
+    const rpc = vi.fn().mockResolvedValue({ data: true });
+    const client = { rpc } as unknown as Parameters<typeof offerReminder>[0];
+    const text = "Llamar a Jacinta";
+    const copy = await cardCopy("reminder", "es-MX", "synthetic");
+    await offerReminder(client, config, job, msg.to, { at: new Date(Date.now() + 3600000).toISOString(), text }, copy);
+    const args = rpc.mock.calls[0][1];
+    const preview = replySchema.parse(open(config, "outbox:" + job.event_key, args.content));
+    expect(preview.text).toContain("¿Te recuerdo «" + text + "»");
+    expect(preview.buttons?.map(b => b.title)).toEqual(["Sí", "Cancelar"]);
+    expect(open(config, "outbox:" + args.next_event, args.body)).toMatchObject({ text: expect.stringMatching(/^A las /) });
+    const button = preview.buttons![0].id;
+    await decideReminder(client, config, job, { ...msg, button: button.replace("es-MX", "fr") });
+    expect(rpc).toHaveBeenCalledOnce();
+    await decideReminder(client, config, job, { ...msg, button });
+    expect(open(config, "outbox:" + job.event_key, rpc.mock.calls[1][1].content)).toMatchObject({ text: "Te avisaré." });
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(create.mock.calls)).not.toContain(text);
+  } finally { spy.mockRestore(); }
+});

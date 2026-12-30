@@ -14,6 +14,7 @@ const actions: Decision[] = [
     kind: "partnerRequest",
     input: { action: "ask", person: "Ari", excerpt: "Test" },
   },
+  { kind: "weekPlan", input: {operation:{action:"briefing",enabled:true}} },
   { kind: "daycareDraft", input: { child: "Ari", day: null } },
   {
     kind: "mealPlan",
@@ -72,7 +73,6 @@ const actions: Decision[] = [
     kind: "calendarRevision",
     patch: { title: "New", day: null, start: null, end: null },
   },
-  { kind: "holidayProposal" },
   { kind: "groceries", input: { action: "bought", items: [] } },
   { kind: "groceries", input: { action: "release", items: [] } },
 ];
@@ -89,11 +89,14 @@ const willingness = {
   other: false,
 } satisfies Record<Interpretation["stance"], boolean>;
 
-it("applies the same action boundary to every language, stance and degree of certainty", async () => {
-  const signal = new AbortController().signal;
-  let admitted = 0,
-    denied = 0;
-  for (const { language, change, plan, vent } of scripts) {
+it("covers every dialogue script", () => expect(scripts).toHaveLength(32));
+
+// Separate cases keep failures attributable to a language and preserve the
+// complete cross-product even when several builds share a runner.
+it.each(scripts)("applies the same action boundary to every stance and certainty in $language",
+  async ({ language, change, plan, vent }) => {
+    const signal = new AbortController().signal;
+    let admitted = 0, denied = 0;
     for (const stance of Object.keys(
       willingness,
     ) as Interpretation["stance"][]) {
@@ -141,16 +144,15 @@ it("applies the same action boundary to every language, stance and degree of cer
         }
       }
     }
-  }
-  expect(scripts).toHaveLength(32);
-  expect(admitted).toBe(32 * 4 * actions.length);
-  expect(denied).toBe(32 * 50 * actions.length);
-}, 30_000);
+    expect(admitted).toBe(4 * actions.length);
+    expect(denied).toBe(50 * actions.length);
+  }, 30_000);
 
 it("does not grant read access to future actions on familiar tools", () => {
   for (const kind of [
     "groceries",
     "mealPlan",
+    "weekPlan",
     "ridePlan",
     "partnerRequest",
     "privateTimeline",

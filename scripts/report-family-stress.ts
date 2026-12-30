@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { familyYear } from "../src/lib/ai/evals/family-year.ts";
-import { reportedFact } from "../src/lib/agent/household-location.ts";
+import { reportedFact } from "../src/lib/ai/evals/location-baseline.ts";
 
 const digest = createHash("sha256").update(readFileSync("src/lib/ai/evals/family-stress.ts")).digest("hex");
 const schema = z.object({

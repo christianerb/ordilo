@@ -21,6 +21,8 @@ Ohne Argumente prüft der Lauf den Personenwechsel, Geburtstage, Schule, eine pr
 
 Jeder Aufruf erzeugt eine neue lokale Supabase-Instanz mit den Projektmigrationen. Signierte Nachrichten durchlaufen den echten Webhook, die Warteschlange und den Worker. Ausgehende Meta-Nachrichten werden lokal abgefangen. Es gibt keine echte Nummer, keine Zustellung auf einem Handy und keine Messung der Meta-Laufzeit. Der Test beendet die Instanz beim normalen Schließen ohne Backup. Das bestehende `npm run eval:agent` prüft zusätzlich die SQL-Verträge und die 100 Fragen zum Familienwissen.
 
+Im eingebauten Offline-Beispiel sind vier Modellentscheidungen festgelegt. Eigene Nachrichten und interaktive Läufe verwenden diese Antworten nicht. Auch für die 100 Familienfragen gibt es im Offline-Lauf vorgegebene Lesepläne. Damit lassen sich Rechte, Datenzugriff, Folgefragen und Ausgabe prüfen. Die Trefferquote beschreibt nicht die Modellqualität. Das höhere Anfragebudget gilt nur in diesem Test. Der [Vergleich der ersten Modellentscheidung](whatsapp-semantik.md) ist davon getrennt.
+
 ## Termine und Aufgaben zusammen prüfen
 
 `npm run eval:agent` führt auch die [Kalendertests](../../src/app/api/whatsapp/__tests__/calendar-lab.test.ts) aus. Sie laufen bei jedem Pull Request in der WhatsApp-Prüfung. Je Fall gibt es eine neue Testfamilie und zwei getrennte Chats. Der Test liest nach jedem Schritt Termine und Aufgaben aus der Datenbank. Die Verläufe und die Ergebnisse stehen in `test-results/ordilo/calendar-lab.json`.
@@ -71,3 +73,22 @@ Ein Agent mit Shell-Zugang kann direkt die npm-Befehle nutzen. Für interaktives
 | `run_test_suite` | `{}` für die Familienchecks oder `{"story":"S001"}` für eine Geschichte. Der laufende Chat bleibt erhalten. |
 
 Eine MCP-Sitzung nutzt eine gemeinsame Warteschlange und führt die Befehle nacheinander aus. Nach einer Stunde endet der Test. Für unabhängige parallele Läufe getrennte Cloud-Umgebungen verwenden.
+
+## Absicht und Sprache mit dem Modell prüfen
+
+`npm run eval:behavior` prüft zwölf erfundene Äußerungen in sechs Sprachen mit dem
+echten Gesprächsmodell. Mit `OPENAI_API_KEY` oder `OpenAIKey` entstehen Kosten
+für höchstens 24 Modellanfragen inklusive Wiederholungen. Es gibt keine Werkzeuge,
+echten Konten oder WhatsApp-Zustellungen. Die normale Testsuite prüft die Bewertung offline.
+
+Der Bericht in `test-results/ordilo/behavior.md` zeigt die gewählte Sprache und
+Absicht als gemeinsame Trefferquote. Beim Wunsch, nichts zu behalten, muss die
+Entscheidung auch diese Einschränkung tragen. Drei technische Fehler in Folge
+brechen den Test ab. Die Stichprobe misst weder die tatsächliche Speicherung
+noch den Sprachstil. Dafür die signierten Tests und den Blindvergleich nutzen.
+
+## Längere Gespräche und Sprachwechsel
+
+Der reguläre Testlauf prüft 1.024 synthetische Verläufe in 32 Ausgangssprachen mit 20 bis 50 Nachrichten. Die insgesamt 35.616 Nachrichten durchlaufen die Auswahl des Gesprächskontexts. An der späten Rückfrage prüft der Test die Übergabe an den Assistenten, das Auslassen privater Antworten, Zeitablauf und geänderte Rechte. Die Entscheidungen sind simuliert. Der Test misst keine sprachliche Qualität.
+
+Für die getrennte, verblindete Bewertung kann die bestehende [Gesprächsprüfung](dialogue-review.md) mit `ORDILO_DIALOGUE_SUITE=endurance` laufen. Jeder Fall hat mehrere Themen und Sprachen. Die Variante mit Modell braucht mindestens zwei Anfragen je Nachricht. Nur mit bewusst gewähltem Kostenlimit ausführen. Unvollständige Verläufe bleiben als Fehler sichtbar.

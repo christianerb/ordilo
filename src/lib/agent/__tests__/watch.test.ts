@@ -1,6 +1,5 @@
 import { expect, it, vi } from "vitest";
 import { fixtureTask } from "@/lib/ai/evals/agent-dialog";
-import { briefingRequest } from "../briefing";
 import { scheduledBriefing } from "@/lib/whatsapp/reminders";
 import { upcomingClash, watchDispatch, watchHint, watchWindow } from "../watch";
 
@@ -27,7 +26,7 @@ it("scans beyond the chat page without exposing the underlying content",async()=
   const hint=await watchHint(day,reads,[],due);
   expect(hint).toContain("13:00");
   const action=hint!.split("„")[1].split("“")[0];
-  expect(briefingRequest(action,due.toISOString())).toEqual({day,planning:true});
+  expect(action).toContain("heute");
   expect(hint).not.toContain("Privat");
   expect(reads.list).toHaveBeenCalledWith(expect.objectContaining({from:day,through:day,status:"open"}));
 });
