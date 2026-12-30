@@ -24,7 +24,7 @@ export function dialogueModel(input: ConversationInput) {
     hasRevision(input) ? CHAT_MODEL : GENERAL_MODEL;
 }
 
-function canCheckConversation(input: ConversationInput, turn: Interpretation) {
+export function canCheckConversation(input: ConversationInput, turn: Interpretation) {
   return turn.retention === "conversation" && !input.pending && !input.hasPrivateContext &&
     !input.previousLookup && (!input.previous || !!input.previous.answer);
 }

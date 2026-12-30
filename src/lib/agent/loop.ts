@@ -140,7 +140,8 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
         catch (error) {
           if (error instanceof InvalidCalendarFilter) {
             return error.field === "term"
-              ? { rejectedFilter: "term", needsLiteralTitle: true }
+              ? { rejectedFilter: "term", needsLiteralTitle: true,
+                retry: "Use a distinctive unchanged fragment of at least four characters from the current message. Report only possible matches for a fragment." }
               : { rejectedFilter: "period", maxDaysInclusive: 56 };
           }
           return { unavailable: true };

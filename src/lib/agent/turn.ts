@@ -10,7 +10,7 @@ import { cardCopy } from "./card-copy";
 import type { Decision } from "./loop";
 
 import { familyIntent, type FamilyIntent } from "./family-intent";
-import { dialogueModel, reviewDialogue, verifiesRotation } from "./dialogue-review";
+import { canCheckConversation, dialogueModel, reviewDialogue, verifiesRotation } from "./dialogue-review";
 import { languageTag } from "./locale";
 import { rotation, rotationReply } from "./rotation";
 import { overview, validateOverview } from "./overview";
@@ -62,7 +62,7 @@ export type BriefingRequest = z.infer<typeof briefing>;
 
 const wireTurn = interpretation.omit({ mode: true, reply: true }).extend({
   action: z.union([
-    rotation.extend({ mode: z.literal("rotation") }),
+    z.strictObject({ mode: z.literal("rotation"), ...rotation.shape }),
     z.strictObject({
       mode: z.literal("draftContent"),
       subject: z.string().trim().min(1).max(80).nullable()
@@ -222,7 +222,7 @@ An acknowledgement without new content, including gratitude, always uses acknowl
 Use offer sparingly for an overwhelmed speaker who wants practical help picking where to start. Offer to pick just one live task for today in a short question. Never when venting, pending, or already offered. Only if firstStepOffered is true and the speaker clearly accepts that exact help, choose accept without a reply. Respect a decline with a brief acknowledgement, without another offer or selection. A new problem or a change of topic is not acceptance.
 For a comparison or prioritization across private domains that does not fit overview, choose lookup so each source can be checked. Use tasks for a request specifically about the to-do list, including task references, revisions and a task with a time in its title. A time alone does not make it an alarm. Choose tasks for a clear task request, progress check on a saved task or a direct selection after a task question. Use draftStatus only for a question about whether a proposal has been applied. Use propose for an actual alarm, schedule or calendar appointment.
 A first-hand statement of something open now also asks for a one-tap proposal, even without a request: an own or shared obligation is tasks, a product that ran out, a finished purchase, a child sick today or a fixed appointment is propose, with stance request or commitment. Not so for a wish only to tell or vent, a narrative, an agreed role at an event, a quote, reported speech, a hypothetical, a joke or a translation.
-Use rotation before reason or talk for a hypothetical equal-share schedule with a known number of weeks, participants and identical duties and availability each week. Preserve unchanged constraints. This is a calculation only. Use reason for a single-week exception, varying availability, further constraints, or counting an existing plan. Tally the exact prior slots as shown before any alternative. Do not use rotation for actual assignments, commitments, one-off events or drafts.
+For a fair hypothetical repeating schedule use rotation before reason or talk, including when revising a single restriction. Reuse participants, duration, slots and eligibility until changed. A participant available on just one weekday need not cover that day every week. Use the same eligible sets each week, not the same assignments. If asked how to rotate without a duration, suggest the shortest equal cycle unless another constraint requires clarification. This is a calculation only. Use reason for a single-week exception, further constraints, or counting an existing plan. Tally the exact prior slots as shown before any alternative. Do not use rotation for actual assignments, commitments, one-off events or drafts.
 reason is for nuanced advice, calculations, careful analysis, creative work or specialist knowledge that needs more thought but no private or live evidence. Use it when an answer depends on combining constraints, checking a proposed conclusion or reconciling quantities across turns. For an explicit request to keep, correct or forget an entry in the speaker’s own private timeline choose propose, with conversation retention. To retrieve a personal timeline entry choose lookup. Do not equate telling a story with asking to remember it. lookup needs tools or fresh evidence, including public research, family, tasks, calendar and private follow-ups. If canSuggestPastime is true, an open invitation for an idea about the speaker’s own free time can use lookup for a locally personalized suggestion. When previousPastimeIdea is true and the speaker declines, offer a fresh self-contained idea guided by the latest request without repeating the private suggestion or asking what it was. When hasPrivateContext or pending is true, a follow-up may refer to a local result you cannot see. Delegate instead of inventing or asking for details already provided. propose is a direct request for an action, an unambiguous actionable commitment or such a first-hand statement. A polite request framed as a question can be a request. Uncertainty, a retraction of intent, questions about status, a quote, a joke and a bystander's opinion do not commit anyone. An explicit request to remove an existing record is a request, not a withdrawal. Acknowledgment alone never authorizes an action. If the intended action itself is unclear, clarify.
 A report about somebody else's plans, including a change of driver, passenger, pickup or destination, is conversation. Use talk. When the preceding messages identify who is involved, answer a factual follow-up about that arrangement directly. Checking feasibility against time, distance or quantity constraints always requires reason, even in a short conversational follow-up. Only use lookup for the status of an actual scheduled ride in the planner, propose for an unambiguous personal commitment or release. A direct response to rideQuestion can supply one missing field. Maintain the prior intent only if the answer clearly continues it. Ignore it on topic change. No passenger, event details or schedules are available here. Do not invent them.
 For a message containing multiple fragments, use the final meaning of the whole sequence. Never carry a withdrawn commitment into a replacement. Preserve independent requests. If separate goals conflict, clarify.
@@ -612,28 +612,45 @@ export async function resolveTurn(
       reaction: turn.mode === "react" || undefined,
     };
   if (turn.mode === "reason") {
-    if (turn.rotation && !once.once) {
+    const calculate = async (plan: NonNullable<Interpretation["rotation"]>) => {
       const questions = [input.current, input.previous?.question ?? "", ...(input.earlier ?? []).map(t => t.text)];
-      const plan = rotationReply(turn.rotation, turn.language, questions);
-      if (plan) {
-        const verified = await verifiesRotation(input, turn, signal).catch(() => false);
-        signal.throwIfAborted();
-        if (verified) return answer(plan);
-      }
+      const reply = rotationReply(plan, turn.language, questions);
+      if (!reply) return;
+      const verified = await verifiesRotation(input, { ...turn, rotation: plan }, signal).catch(() => false);
+      signal.throwIfAborted();
+      if (verified) return answer(reply);
+    };
+    if (turn.rotation && !once.once) {
+      const direct = await calculate(turn.rotation);
+      if (direct) return direct;
     }
+    // Reasoning can also discover an allocation after resolving a follow-up.
+    // Never retry a vetoed plan or offer a tool for private or one-off input.
+    const offer = !turn.rotation && canCheckConversation(input, turn) && turn.certainty === "clear" &&
+      ["request", "question", "correction"].includes(turn.stance);
     const { style, ...context } = input;
-    const ask = (effort: "medium" | "low", timeout: number) => chatClient(timeout).responses.create(
+    const ask = (effort: "medium" | "low", timeout: number, withCalculation = offer) => chatClient(timeout).responses.create(
       {
         model: CHAT_MODEL,
         store: false,
         reasoning: { effort },
+        ...(withCalculation && {
+          parallel_tool_calls: false,
+          tools: [{
+            type: "function" as const, name: "balanceWeeklyDuties", strict: true,
+            description: "Use for a new or revised hypothetical fair schedule with known duration, people and recurring slots. List everyone available per slot. Availability repeats weekly, assignments can vary. Not for counting, drafts, one-off exceptions or actual commitments.",
+            parameters: z.toJSONSchema(rotation),
+          }],
+        }),
         // Includes the hidden reasoning.
         max_output_tokens: 5000,
         instructions:
           style +
           "\nAnswer in " +
           turn.language +
-          ". Think carefully about the request, adapt depth to the user. For quantitative claims, work from the speaker's latest facts and units. Treat prior answers as fallible. Check the result independently, including time boundaries, unstated gaps and lower or upper bounds. For allocations, preserve earlier fairness goals. Count each slot in the final schedule, check that totals equal the number of slots and that each assignment respects availability. Correct discrepancies before replying. State any assumption that changes the conclusion. No tools, fresh sources or access to private records. Do not claim actions or invent evidence. Plain text only, no Markdown, LaTeX, headings or tables. Up to 2800 characters.",
+          ". Think carefully about the request, adapt depth to the user. For quantitative claims, work from the speaker's latest facts and units. Treat prior answers as fallible. Check the result independently, including time boundaries, unstated gaps and lower or upper bounds. For allocations, preserve earlier fairness goals. Count each slot in the final schedule, check that totals equal the number of slots and that each assignment respects availability. Correct discrepancies before replying. State any assumption that changes the conclusion. No fresh sources, real assignments or access to private records." +
+          (withCalculation ? " Use balanceWeeklyDuties for equal recurring allocations, including follow-ups with revised availability. Being available on only one day does not require covering that day every week." : "") +
+          " When asked for counts, tally actual entries from the most recent relevant plan before proposing any changes. Do not claim actions or invent evidence. Plain text only, no Markdown, LaTeX, headings or tables. Up to 2800 characters.",
         input: turn.retention === "once"
           ? JSON.stringify({ current: input.current, currentAt: input.currentAt })
           : messages(context),
@@ -647,6 +664,17 @@ export async function resolveTurn(
     // Recover once with less reasoning. The outer signal still bounds the turn.
     if (!result || (result.status === "incomplete" && result.incomplete_details?.reason !== "content_filter")) {
       result = await ask("low", 10000);
+      signal.throwIfAborted();
+    }
+    const calls = result.output?.filter(item => item.type === "function_call") ?? [];
+    if (calls.length) {
+      if (!offer || result.status !== "completed" || calls.length !== 1 || calls[0].name !== "balanceWeeklyDuties")
+        throw Error("Unexpected calculation");
+      const plan = rotation.parse(JSON.parse(calls[0].arguments));
+      const computed = await calculate(plan);
+      if (computed) return computed;
+      // A regular answer may still explain an uneven split or an exception.
+      result = await ask("low", 10000, false);
       signal.throwIfAborted();
     }
     const text = result.status === "completed" ? result.output_text?.trim() : undefined;

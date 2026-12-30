@@ -70,6 +70,9 @@ it("returns only matching calendar dates including recurrence exceptions and rej
   await expect(matchingDays(client,"family","Concert ce mois-ci ?", "Concert","2026-03-01","2026-05-01"))
     .rejects.toMatchObject({ field:"period" });
   expect(chain.select).not.toHaveBeenCalled();
+  const typo = (term:string)=>matchingDays(client,"family","¿Cuándo es el Konzerx?",term,"2026-03-01","2026-03-17");
+  await expect(typo("Konzert")).rejects.toMatchObject({field:"term"});
+  await expect(typo("Konzer")).resolves.toEqual(["2026-03-03","2026-03-17"]);
   expect(await ask("konzert")).toEqual(["2026-03-03","2026-03-17"]);
   expect(chain.eq).toHaveBeenCalledWith("family_id","family");
   const repeat = (term: string) => matchingDays(client, "family", "Im März?", term,
