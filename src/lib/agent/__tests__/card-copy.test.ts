@@ -16,7 +16,7 @@ afterEach(() => {
 function translation(patch: Record<string, string | undefined>, approved = true) {
   create
     .mockImplementationOnce(async ({ input }) => result({ ...JSON.parse(input).original, ...patch }))
-    .mockResolvedValueOnce(result({ approved }));
+    .mockResolvedValueOnce(result({ approved, issue: approved ? null : "Inverted action" }));
 }
 it("verifies the static copy once for concurrent requests, then inserts values locally", async () => {
   translation({
@@ -68,6 +68,19 @@ it("abandons unverified or inverted copy and never caches the failure", async ()
   expect((await cardCopy("timeline", "ja", actor)).labels.save).toBe("保存");
   expect(create).toHaveBeenCalledTimes(4);
 });
+it("places dates locally in the translated order and rejects inconsistent verdicts", async () => {
+  translation({ until: "{date} tarihine kadar" });
+  const { labels } = await cardCopy("timeline", "tr", actor);
+  expect(fillCopy(labels.until, { date: "11.02.2027" })).toBe("11.02.2027 tarihine kadar");
+  for (const [request] of create.mock.calls) {
+    expect(request.input).toContain("{date}");
+    expect(request.input).not.toContain("11.02.2027");
+  }
+  create.mockImplementationOnce(async ({ input }) => result(JSON.parse(input).original))
+    .mockResolvedValueOnce(result({ approved: true, issue: "Ambiguous scope" }));
+  expect((await cardCopy("timeline", "es", actor)).locale).toBe("de");
+});
+
 it("cannot expand inserted values or substitute missing fields", () => {
   expect(fillCopy("{name}", { name: "{time} $&", time: "never" })).toBe("{time} $&");
   expect(() => fillCopy("{name}", {})).toThrow();
