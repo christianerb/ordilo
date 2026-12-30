@@ -35,21 +35,21 @@ it("refuses a missing quote or lost read permission before planning", async () =
 it("inherits a search term without carrying over old dates", () => {
   const filtered: Context = { ...context, filter: { ...context.filter, match: "Schule" } };
   const filter = { ...move, position: null, action: "list" as const, inherit: true, from: "2026-12-21", through: "2026-12-27" };
-  expect(followUp(filter, filtered, "Und nächste Woche?", false)?.intent)
+  expect(followUp(filter, filtered, false)?.intent)
     .toMatchObject({ from: filter.from, through: filter.through, match: "Schule" });
 });
 
-it("resolves neither a conflicting position nor a date as a selection", () => {
-  expect(followUp(move, context, "Die erste auf Freitag", false)).toBeNull();
-  expect(followUp({ ...move, position: 0 }, context, "Verschieb das", true)).toBeNull();
+it("rejects unavailable positions and keeps a target date separate from a selection", () => {
+  expect(followUp({ ...move, position: 3 }, context, false)).toBeNull();
+  expect(followUp({ ...move, position: 0 }, context, true)).toBeNull();
   const named = { ...move, position: null, match: "TÜV" };
-  expect(followUp(named, context, "TÜV auf den 18. Dezember", false)).toEqual({ intent: named });
-  expect(followUp(named, { ...context, visible: [day[0]] }, "TÜV verschieben", true)).toBeNull();
+  expect(followUp(named, context, false)).toEqual({ intent: named });
+  expect(followUp(named, { ...context, visible: [day[0]] }, true)).toBeNull();
 });
 
 it("keeps a pending choice as structured data only", () => {
   const pending = { ...move, position: null };
-  expect(followUp({ ...move, action: "clarify" }, { ...context, pending }, "die zweite", false))
+  expect(followUp({ ...move, action: "clarify" }, { ...context, pending }, false))
     .toEqual({ intent: pending, target: day[1] });
 });
 
@@ -100,27 +100,27 @@ it("rejects ambiguous, invalid and unauthorized proposal changes", async () => {
 it("does not widen a dated subset and carries undated filters across owner changes", () => {
   const request: Intent = {...move,action:"list",position:null,inherit:true,due:null,ownership:"mine"};
   const undated: Context = {...context,filter:{match:null,from:null,through:null,dueFilter:"undated"}};
-  expect(followUp({...request,dueFilter:"undated"},context,"Ohne Datum davon?",false)).toBeNull();
-  expect(followUp({...request,dueFilter:"dated"},undated,"Davon mit Frist?",false)).toBeNull();
-  expect(followUp(request,undated,"Meine davon?",false)?.intent).toMatchObject({ownership:"mine",dueFilter:"undated"});
-  expect(followUp({...request,dueFilter:"all"},undated,"Alle?",false)?.intent.dueFilter).toBe("all");
-  expect(followUp({...request,from:tomorrow},undated,"Ab morgen?",false)?.intent.dueFilter).toBeNull();
+  expect(followUp({...request,dueFilter:"undated"},context, false)).toBeNull();
+  expect(followUp({...request,dueFilter:"dated"},undated, false)).toBeNull();
+  expect(followUp(request,undated, false)?.intent).toMatchObject({ownership:"mine",dueFilter:"undated"});
+  expect(followUp({...request,dueFilter:"all"},undated, false)?.intent.dueFilter).toBe("all");
+  expect(followUp({...request,from:tomorrow},undated, false)?.intent.dueFilter).toBeNull();
 });
 
 it("retains count hints for filtering but never exposes an unlisted position", () => {
   const counted = {...context,visible:[],countedTasks:12};
   expect(hint(counted)?.count).toBe(12);
-  expect(followUp(move,counted,"Die zweite",false)).toBeNull();
-  expect(followUp({...move,action:"list",inherit:true,position:null,ownership:"mine"},counted,"Meine davon?",false)?.intent)
+  expect(followUp(move,counted, false)).toBeNull();
+  expect(followUp({...move,action:"list",inherit:true,position:null,ownership:"mine"},counted, false)?.intent)
     .toMatchObject({from:tomorrow,through:tomorrow,ownership:"mine"});
 });
 
 it("intersects task filters without widening a subset or treating unrelated context as tasks", () => {
   const subset: Intent = { ...move, action: "list", position: null, due: null, subset: true, ownership: "mine" };
-  expect(followUp(subset, context, "", false)?.intent).toMatchObject({ from: tomorrow, through: tomorrow, ownership: "mine" });
-  expect(followUp(subset, { ...context, visible: [] }, "", false)).toBeNull();
-  expect(followUp({ ...subset, dueFilter: "undated" }, context, "", false)).toBeNull();
-  expect(followUp({ ...subset, action: "complete" }, context, "", false)).toBeNull();
+  expect(followUp(subset, context, false)?.intent).toMatchObject({ from: tomorrow, through: tomorrow, ownership: "mine" });
+  expect(followUp(subset, { ...context, visible: [] }, false)).toBeNull();
+  expect(followUp({ ...subset, dueFilter: "undated" }, context, false)).toBeNull();
+  expect(followUp({ ...subset, action: "complete" }, context, false)).toBeNull();
 });
 
 it("keeps an empty selection empty while a new question still refreshes the list", async () => {

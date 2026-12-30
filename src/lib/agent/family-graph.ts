@@ -25,25 +25,12 @@ export function relatives(graph: FamilyGraph, wanted: string) {
       ["mutter","vater","elternteil"].includes(key(e.role)))));
 }
 
-export function profileQuestion(text: string) {
-  const q = key(text).replace(/[?!.]+$/, "");
-  if (/^(wer gehört zu (meiner|unserer) familie|welche familienmitglieder sind (in ordilo )?hinterlegt|wer ist in (meiner|unserer) familie)$/.test(q))
-    return { type: "list" } as const;
-  if (/^wer hat (bei uns )?als nächstes geburtstag$/.test(q)) return { type: "next" } as const;
-  if (/^welche geburtstage (kennst du|sind eingetragen)( aus (meiner|unserer) familie)?$/.test(q)) return { type: "dates" } as const;
-  if (/^wer ist das jüngste familienmitglied$/.test(q)) return { type: "youngest" } as const;
-  const age = /^wie alt ist ([\p{L}-]+)(?: (?:jetzt|heute|ungefähr|aktuell))?$/u.exec(q);
-  if (age && !/^(?:er|sie|es|mein|meine|unser|unsere)$/.test(age[1]))
-    return { type: "age", name: age[1] } as const;
-  const born = /^wann wurde ([\p{L} -]+) geboren$/u.exec(q);
-  if (born && !/^(?:er|sie|es)$/.test(born[1])) return { type: "birthday", name: born[1] } as const;
-  const birthday = /^(?:wann hat ([\p{L} -]+) geburtstag|welches geburtsdatum ist für ([\p{L} -]+) eingetragen)$/u.exec(q);
-  if (birthday) return { type: "birthday", name: birthday[1] ?? birthday[2] } as const;
-  const compare = /^wer ist älter,? ([\p{L} -]+) oder ([\p{L} -]+)$/u.exec(q);
-  if (compare) return { type: "compare", names: compare.slice(1) } as const;
-}
+export type ProfileQuery =
+  | { type: "list" | "dates" | "next" | "youngest" | "oldest" | "nextWithAge" }
+  | { type: "age" | "birthday"; name: string }
+  | { type: "compare"; names: string[] };
 
-export function profileAnswer(graph: FamilyGraph, query: NonNullable<ReturnType<typeof profileQuestion>> | { type: "oldest" } | { type: "nextWithAge" }, now: Date, observed = now) {
+export function profileAnswer(graph: FamilyGraph, query: ProfileQuery, now: Date, observed = now) {
   const { members } = graph;
   if (!members.length) return "Ich finde hier noch keine Familienprofile.";
   if (query.type === "list") return "In euren Familienprofilen finde ich " + members.map(m => m.name).join(", ") + ".";

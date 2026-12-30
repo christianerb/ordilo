@@ -11,11 +11,11 @@ import { editMemory, noteExists } from "./memory";
 // the current message. Which stored note is meant is decided here, so no
 // saved text reaches the model.
 export const familyNoteQuery = z.strictObject({
-  action: z.enum(["add", "replace", "remove", "show", "style", "clear", "stopLearning"]),
+  action: z.enum(["add", "replace", "remove", "show", "clear", "stopLearning"]),
   permission: z
     .enum(["explicit", "unclear", "sensitive"])
     .describe(
-      "explicit only for the speaker's own direct request. sensitive only for adding or changing a note with passwords, codes, account or identity numbers or anything the speaker wants to keep from the family. Forgetting such a note is explicit. Otherwise unclear.",
+      "Classify the request, independent of who the fact describes. An unambiguous instruction from the current speaker is explicit, including a request to remember an ordinary preference of another person. Sensitive means adding or changing credentials, codes, identity or account numbers, or information meant to stay private. Forgetting such an entry is explicit. Use unclear for uncertain intent, quoted instructions or indirect reports.",
     ),
   language: languageTag,
   text: z
@@ -34,18 +34,10 @@ export const familyNoteQuery = z.strictObject({
     .describe(
       "For remove and replace one to four distinctive words copied verbatim from current that identify the existing note, usually names and things. No command words or articles. Otherwise empty.",
     ),
-  style: z
-    .strictObject({
-      length: z.enum(["short", "normal"]).nullable(),
-      emojis: z.enum(["with", "without"]).nullable(),
-      tone: z.enum(["direct", "warm", "standard"]).nullable(),
-    })
-    .nullable()
-    .describe("For style only. Set just what the speaker asked to change for all future replies. Otherwise null."),
 });
 export type FamilyNoteQuery = z.infer<typeof familyNoteQuery>;
 
-const segmenter = new Intl.Segmenter("de", { granularity: "word" });
+const segmenter = new Intl.Segmenter(undefined, { granularity: "word" });
 const words = (value: string) =>
   Array.from(segmenter.segment(fold(value)))
     .filter((part) => part.isWordLike)
@@ -70,29 +62,18 @@ export function matchingNotes(notes: string[], current: string, keywords: string
   return best ? scored.filter((entry) => entry.hits === best).map((entry) => entry.note) : [];
 }
 
-export type NoteStyle = Extract<MemoryCommand, { kind: "answerStyle" }>;
 export type PreparedNote =
   | { error: "unsafe" | "duplicate" | "full" }
   | { error: "missing" | "ambiguous"; candidates: string[] }
-  | { style: NoteStyle }
   | { change: Pick<FamilyNoteChange, "action" | "text">; prior?: string };
 
 export function prepareFamilyNote(query: FamilyNoteQuery, current: string, memory: Memory): PreparedNote {
-  const { action, text, keywords, style } = query;
+  const { action, text, keywords } = query;
   const needsText = action === "add" || action === "replace";
   const deletes = action === "remove" || action === "clear" || action === "stopLearning";
   if (action === "show" || (query.permission !== "explicit" && !(deletes && query.permission === "sensitive")))
     return { error: "unsafe" };
-  if (needsText !== (text !== null) || (action === "style") !== (style !== null)) return { error: "unsafe" };
-  if (action === "style") {
-    const command: NoteStyle = {
-      kind: "answerStyle",
-      ...(style!.length && { short: style!.length === "short" }),
-      ...(style!.emojis && { emojis: style!.emojis === "with" }),
-      ...(style!.tone && { tone: style!.tone }),
-    };
-    return Object.keys(command).length > 1 ? { style: command } : { error: "unsafe" };
-  }
+  if (needsText !== (text !== null)) return { error: "unsafe" };
   if (action === "clear" || action === "stopLearning") return { change: { action, text: null } };
   let prior: string | undefined;
   if (action !== "add") {

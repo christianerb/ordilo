@@ -24,3 +24,26 @@ it.runIf(process.env.ORDILO_RETENTION_MODEL === "1")("distinguishes an ordinary 
     expect(["talk", "reason"]).toContain(turn.mode);
   }
 }, 40000);
+
+it.runIf(process.env.ORDILO_SOURCE_MODEL === "1")("distinguishes notes from live household records", async () => {
+  if (!process.env.OPENAI_API_KEY || process.env.OPENAI_API_KEY.startsWith("placeholder")) throw Error("Missing model key");
+  for (const [current, expected, localRecall] of [
+    ["Wo hatten wir den Ersatzschlüssel hingelegt?", "familyNotes"],
+    ["Wo hatten wir den Ersatzschlüssel hingelegt?", "lookup", true],
+    ["Sind im Vorratsschrank noch Linsen da?", "lookup"],
+    ["Who is getting the lentils on the grocery list?", "lookup"],
+    ["Was steht in den abgelegten Unterlagen zum Schwimmkurs?", "lookup"],
+    ["Est-ce qu’on a gardé le courrier de la crèche ?", "lookup"],
+    ["Welche Farbe hatten wir uns als Lieblingsfarbe gemerkt?", "familyNotes"],
+  ] as const) {
+    const turn = await interpret({
+      current, style: "Antworte kurz.", pending: false, hasPrivateContext: false, familyTools: true,
+      sharedNotes: true, localRecall, lookupSources: ["documents", "shopping", "pantry", "calendar"],
+    }, AbortSignal.timeout(18000));
+    expect(turn.mode).toBe(expected);
+    if (expected === "lookup") {
+      expect(turn.profile).toBeUndefined();
+      expect(turn.overview).toBeUndefined();
+    }
+  }
+}, 135000);

@@ -3,19 +3,16 @@ import { z } from "zod";
 import type { createClient } from "@/lib/supabase/admin";
 import { hasAiDataSharingConsent } from "@/lib/ai/consent";
 import { DAILY_MESSAGE_LIMIT } from "@/lib/ai/rate-limit";
-import { directReply } from "@/lib/agent/replies";
 import { PlanningError } from "@/lib/agent/run";
 import { webSearchEnabled } from "@/lib/agent/capabilities";
 import { billingEntitlementsEnabled, releaseMonthlyUsage, reserveMonthlyUsage } from "@/lib/billing/quota";
 import { researchJob } from "./background";
 import { digest, open, type Config } from "./config";
 import { decideTask } from "./dialog-decision";
-import { aboutPerson, localFamily } from "./dialog-family";
 import { memoryRequest } from "./dialog-memory";
 import { paused } from "./dialog-paused";
 import { pilot } from "./dialog-pilot";
 import { proposals } from "./dialog-proposals";
-import { socialMoment } from "./dialog-social";
 import { taskIntent } from "./dialog-tasks";
 import { dialogTurn, reply, stale, type DialogAuth, type DialogJob, type DialogOptions } from "./dialog-turn";
 import { understand } from "./intent";
@@ -27,7 +24,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
   fileTask?: { title: string; due_date: string }, unlinkedFileQuestion = false, transcribed = false,
   refresh?: DialogOptions["refresh"]): Promise<Reply | null> {
   const turn = dialogTurn(client, config, job, auth, msg, { unlinkedFileQuestion, transcribed, refresh });
-  const { enabled, conversational, propose, lease, control, shortAck, legacyButtons, buttonHint } = turn;
+  const { enabled, conversational, propose, lease, control, buttonOnly, buttonHint } = turn;
   if (msg.command === "button") return decideTask(turn);
   const cards = proposals(turn);
   if (job.proposal_id) return cards.prepare({});
@@ -38,8 +35,7 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     if (!enabled || !conversational || !propose || !msg.context) return stale;
     return cards.prepare({ action: "tasks.create", values: fileTask });
   }
-  const buttonOnlyWord = legacyButtons && /^(abbrechen|bestätigen)[.!]?$/i.test(msg.text);
-  if (buttonOnlyWord || (shortAck && (!enabled || !conversational || !!msg.context))) return reply(buttonHint);
+  if (buttonOnly) return reply(buttonHint);
   if (msg.part?.action === "calendar.create") {
     if (!msg.partAccess?.propose || !calendarWrites(job.binding, msg.to, auth.scopes) ||
         job.research_parent || msg.forwarded || msg.context || msg.run || msg.afterFile ||
@@ -66,17 +62,8 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     if (!await hasAiDataSharingConsent(auth.actor, client)) {
       return reply("Für freie Texte braucht Ordilo deine KI-Einwilligung. „Offene Aufgaben“ und „Stopp“ gehen ohne KI.");
     }
-    const family = await localFamily(turn);
-    if (family !== undefined) return family;
     const memory = await memoryRequest(turn);
-    if (memory && "reply" in memory) return memory.reply;
-    const uncertainProfile = memory?.uncertainProfile;
-    const person = await aboutPerson(turn);
-    if (person) return person;
-    const social = await socialMoment(turn);
-    if (social) return social;
-    const local = enabled && !conversational && directReply(msg.text);
-    if (local) return reply(local);
+    if (memory !== undefined) return memory;
     const { data, error } = await client.rpc("wa_reserve", { ...lease, budget: DAILY_MESSAGE_LIMIT,
       reply_to: msg.context ? digest(config, "sent", msg.context) : undefined,
     });
@@ -94,11 +81,11 @@ export async function dialog(client: ReturnType<typeof createClient>, config: Co
     }
     if (enabled) {
       try {
-        if(refresh && conversational && !msg.context && !msg.forwarded && !msg.afterFile && !msg.run && !transcribed && !control && !uncertainProfile){
+        if(refresh && conversational && !msg.context && !msg.forwarded && !msg.afterFile && !msg.run && !transcribed && !control){
           const arrived=await refresh().catch(()=>{throw new PlanningError("Sequence unavailable")});
           if(arrived?.pause)return await paused(turn, arrived.pause,arrived.once);
         }
-        const answer = await pilot(turn, uncertainProfile);
+        const answer = await pilot(turn);
         return answer && turn.once ? { ...answer, refs: undefined, buttons: undefined, personalLookup: true } : answer;
       } catch (error) {
         if (!(error instanceof PlanningError)) throw error;

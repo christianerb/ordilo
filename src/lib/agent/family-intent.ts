@@ -1,4 +1,5 @@
-import { familyFilters } from "./family-context";
+import { filtersFor, selectors, type Selectors } from "./family-selectors";
+import type { Focus } from "./family-focus";
 import { omittedHop } from "./family-path";
 import { mentionsName } from "./family-names";
 import { z } from "zod";
@@ -11,7 +12,8 @@ export const roles = {
   sister: "schwester", brother: "bruder", partner: "partner",
 } as const;
 export const familyIntent = z.strictObject({
-  field: z.enum(["school", "routine", "relationship", "birthday", "age", "names"]),
+  field: z.enum(["school", "routine", "relationship", "birthday", "age", "names", "about"]),
+  selectors: selectors.optional(),
   person: z.string().trim().min(1).max(100).nullable().describe("Exact person name from the current message, or null"),
   relative: z.enum(["daughter","son","children","mother","father","sister","brother","partner"]).nullable()
     .describe("Relationship to the current speaker, or null. Use exactly one of person and relative."),
@@ -27,14 +29,18 @@ export function resolveFamilyIntent(intent: FamilyIntent, current: string): Memo
   if (person) {
     if (!mentionsName(current,person)) return;
     if (field === "birthday" || field === "age") return { kind: "profiles", query: { type: field, name: key(person) } };
+    if (field === "about") return { kind: "family", field, person };
     if (field === "relationship") return { kind: "family", field: "role", person };
   }
   const relation = relative ? roles[relative] : undefined;
   if (field === "names" && relation) return { kind: "family", field: "relative", person: "", relation };
-  if (field === "school" || field === "routine") return { kind: "family", field, person: person ?? "", relation, ...familyFilters(field,current) };
+  if (field === "school" || field === "routine") return { kind: "family", field, person: person ?? "", relation, ...filtersFor(field,intent.selectors) };
 }
 
-export function resolveFollowUp(field: "birthday"|"age"|"relationship"|"school"|"routine", person: string, institution?: "schule" | "kita", current = ""): MemoryCommand {
-  return field === "birthday" || field === "age" ? { kind: "profiles", query: { type: field, name: person } }
-    : { kind: "family", field: field === "relationship" ? "role" : field, person, ...(field === "relationship" ? {} : familyFilters(field,current)), ...(field === "school" && institution ? {institution} : {}) };
+export type FollowField = Exclude<FamilyIntent["field"], "names" | "about">;
+
+export function resolveFollowUp(field: FollowField, person: string, selected?: Selectors, focus?: Focus): MemoryCommand {
+  if (field === "birthday" || field === "age") return { kind: "profiles", query: { type: field, name: person } };
+  if (field === "relationship") return { kind: "family", field: "role", person };
+  return { kind: "family", field, person, ...filtersFor(field, selected, focus) };
 }

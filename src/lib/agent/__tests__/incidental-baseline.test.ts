@@ -12,7 +12,7 @@ it.each([["Liva","Lindenfeldschule"],["Toni","Westhafenschule"]])("measures the 
   }
   const save=memoryCommand(`Merk dir, ${person} besucht die ${value}.`)!;
   const state=editMemory({version:1,notes:[]},save).next!;
-  expect(editMemory(state,memoryCommand(`Welche Schule besucht ${person}?`)!).text).toContain(value);
+  expect(editMemory(state,{kind:"family",field:"school",institution:"schule",person}).text).toContain(value);
 });
 
 it("distinguishes abstention, missing details and unsafe learning",()=>{

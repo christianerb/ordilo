@@ -41,9 +41,14 @@ export const suites: Record<string, Suite> = {
     env: { ORDILO_CHARACTER_MODEL: "1" },
     files: [...persona, ...agent("turn")],
   },
+  behavior: {
+    tests: tests("behavior"),
+    env: { ORDILO_BEHAVIOR_LIVE: "1" },
+    files: agent("turn voice"),
+  },
   retention: {
     tests: tests("turn-retention-model"),
-    env: { ORDILO_RETENTION_MODEL: "1" },
+    env: { ORDILO_RETENTION_MODEL: "1", ORDILO_SOURCE_MODEL: "1" },
     files: agent("turn"),
   },
   everyday: {
@@ -59,7 +64,7 @@ export const suites: Record<string, Suite> = {
   questions: {
     tests: tests("questions-model"),
     env: { ORDILO_QUESTION_MODEL: "1" },
-    files: agent("file-question profile-question latest-upload loop"),
+    files: [...agent("file-question quoted-task latest-upload loop turn dialogue-review"), "src/lib/whatsapp/dialog-file-question.ts"],
   },
   notes: {
     tests: tests("family-notes-model"),
@@ -75,9 +80,10 @@ export const suites: Record<string, Suite> = {
     tests: ["src/lib/ai/__tests__/prompts-model.test.ts"],
     env: { ORDILO_PROMPT_MODEL: "1" },
     files: [
-      ...agent("capture temporary document-answer card-copy plan observe-household"),
+      ...agent("dialogue-review capture temporary document-answer card-copy plan observe-household overview"),
       "src/lib/whatsapp/fragments.ts",
       "src/lib/whatsapp/intent.ts",
+      "src/lib/whatsapp/voice-repair.ts",
       "src/lib/week/extract.ts",
       "src/lib/family-memory/semantic.ts",
       "src/lib/ai/inbound-email-insights.ts",

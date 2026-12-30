@@ -1,9 +1,9 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { interpretQuotedTask } from "../quoted-task";
 import { answerFileQuestion } from "../file-question";
 import { latestDescription, latestUpload } from "../latest-upload";
-import { profilePerson } from "../profile-question";
 
 vi.mock("@/lib/analytics/api-usage", async () => (await import("@/lib/ai/evals/live-fetch")).liveUsage());
 
@@ -29,13 +29,24 @@ async function ask(text: string, previous?: unknown) {
   return { decision, calls };
 }
 
-describe.runIf(live)("file and profile questions with the real model", () => {
-  it.each(["Wie lange ist die Kündigungsfrist in unserem Mietvertrag?", "What notice period does our rental contract say?",
-    "Kira sözleşmemizde ihbar süresi ne kadar?"])("reads the saved file: %s", async (text) => {
+describe.runIf(live)("file questions with the real model", () => {
+  it.each([
+    ["de", "Wie lange ist die Kündigungsfrist in unserem Mietvertrag?", /(?:drei|3)\s+Monat/iu],
+    ["en", "What notice period does our rental contract say?", /(?:three|3)\s+months/iu],
+    ["tr", "Kira sözleşmemizde ihbar süresi ne kadar?", /(?:üç|3)\s+ay/iu],
+  ] as const)("reads the saved file in %s", async (language, text, period) => {
     const { decision, calls } = await ask(text);
     expect(calls).toContain("search");
-    expect(decision).toMatchObject({ kind: "answer", text: expect.stringMatching(/\b(?:drei|3|three|üç)\b/iu) });
+    expect(decision).toMatchObject({ kind: "answer", language, text: expect.stringMatching(period) });
     expect(JSON.stringify(decision)).not.toMatch(/banane/iu);
+  }, 60000);
+
+  it.each([
+    ["Has that already been saved?", "draftStatus"],
+    ["¿Qué título tiene la tarea propuesta?", "draftContent"],
+  ])("reads a quoted proposal without approving it: %s", async (text, kind) => {
+    const result = await interpretQuotedTask("synthetic", text, "2027-03-01T10:00:00Z");
+    expect(result.kind).toBe(kind);
   }, 60000);
 
   it("uses the upload order for the newest file", async () => {
@@ -50,14 +61,9 @@ describe.runIf(live)("file and profile questions with the real model", () => {
     expect(decision).toMatchObject({ kind: "answer", draft: true });
   }, 60000);
 
-  it.each(["Wann hat Lou denn jetzt nochmal Geburtstag?", "Wann hat unsere Lou eigentlich genau Geburtstag?"])(
-    "finds only the name: %s", async (text) => {
-      expect(await profilePerson("synthetic", text, "birthday"))
-        .toMatchObject({ kind: "family", intent: { field: "birthday", person: "Lou" } });
-    }, 60000);
-
-  it("follows an explicit relationship to a school", async () => {
-    expect(await profilePerson("synthetic", "Auf welche Schule geht der Bruder von Lou?", "school"))
-      .toMatchObject({ kind: "familyPath", query: { field: "school", anchor: "Lou" } });
+  it("keeps a temporary lookup out of the conversation history", async () => {
+    const { decision, calls } = await ask("Just this once, without remembering this: how much notice does the lease require?");
+    expect(calls).toContain("search");
+    expect(decision).toMatchObject({ kind: "answer", once: true });
   }, 60000);
 });

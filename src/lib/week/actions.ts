@@ -33,6 +33,9 @@ import type { Schedule } from "./schedule";
 
 const position = { day: z.iso.date(), slot };
 export const suggestedEdit = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("briefing"), enabled: z.boolean() }),
+  z.strictObject({ type: z.literal("day"), value: occasion }),
+  z.strictObject({ type: z.literal("school"), value: schoolDay }),
   z.strictObject({ type: z.literal("fill") }),
   z.strictObject({
     type: z.literal("claim"),
@@ -48,7 +51,6 @@ export const suggestedEdit = z.discriminatedUnion("type", [
 ]);
 export const command = z.discriminatedUnion("type", [
   ...suggestedEdit.options,
-  z.strictObject({ type: z.literal("briefing"), enabled: z.boolean() }),
   z.strictObject({ type: z.literal("replace"), id: label, item: ingredient }),
   z.strictObject({ type: z.literal("remove"), id: label }),
   z.strictObject({
@@ -75,9 +77,7 @@ export const command = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("deleteOffer"), id: label }),
   z.strictObject({ type: z.literal("planWeek"), rules: weekly, days: z.array(occasion).max(7) }),
   z.strictObject({ type: z.literal("schoolLunch") }),
-  z.strictObject({ type: z.literal("day"), value: occasion }),
   z.strictObject({ type: z.literal("settings"), value: foodRules }),
-  z.strictObject({ type: z.literal("school"), value: schoolDay }),
   z.strictObject({ type: z.literal("forgetSchool"), member: z.uuid(), day: z.iso.date() }),
   z.strictObject({ type: z.literal("holiday"), value: schoolBreak, remove: z.boolean() }),
   z.strictObject({ type: z.literal("ride"), value: transport }),

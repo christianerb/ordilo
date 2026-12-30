@@ -33,7 +33,7 @@ const message = (text: string, patch: Partial<Inbound> = {}): Inbound =>
 const send = (text: string, patch?: Partial<Inbound>, transcribed = false) =>
   dialog(client, config, job, auth, message(text, patch), undefined, false, transcribed);
 const understood = (patch: Partial<FamilyNoteQuery>) => converse.mockResolvedValueOnce({ familyNote:
-  { action: "add", permission: "explicit", language: "de", text: null, keywords: [], style: null, ...patch } });
+  { action: "add", permission: "explicit", language: "de", text: null, keywords: [], ...patch } });
 const saves = () => rpc.mock.calls.filter(([name]) => name === "wa_memory_save");
 const notes = () => row.family_sealed
   ? sharedFamilyMemorySchema.parse(open(config, familyMemoryKey(auth.family), row.family_sealed)).notes : [];
@@ -55,7 +55,6 @@ beforeEach(() => {
   for (const name of ["ORDILO_AGENT_WHATSAPP", "ORDILO_AGENT_LOOP"]) vi.stubEnv(name, "1");
   vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", job.binding);
   vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", config.number);
-  vi.stubEnv("ORDILO_SEMANTIC_TURNS", "1");
   vi.stubEnv("BILLING_ENTITLEMENTS_ENABLED", "0");
   store({ notes: ["Oma mag keine Nüsse", "Schulmappe im Flur"] });
   rpc.mockReset().mockImplementation(async (name, args) => {
@@ -174,18 +173,19 @@ describe("family notes in any wording", () => {
     expect(converse.mock.calls[0][0].allowFamilyNotes).toBe(false);
   });
 
-  it("changes the reply style at once and says so", async () => {
-    understood({ action: "style", style: { length: "short", emojis: "without", tone: null } });
-    expect(await send("Fass dich bitte in Zukunft kürzer, ohne Smileys")).toBeNull();
-    expect(open(config, memoryKey(job.binding, auth), row.sealed!)).toMatchObject({ short: true, emojis: false });
-    expect(sent?.text).toBe("Ich fasse mich ab jetzt kürzer. Ich lasse Emojis weg.");
+  it("uses the existing signed preview for style changes", async () => {
+    converse.mockResolvedValueOnce({ stylePreview: { length: "short", emoji: "avoid", tone: null }, cardLanguage: "de" });
+    const preview = await send("Fass dich bitte in Zukunft kürzer, ohne Smileys");
+    expect(preview?.refs?.preference?.action).toMatchObject({ kind: "style", changes: { length: "short", emoji: "avoid" } });
+    expect(preview?.buttons).toHaveLength(2);
+    expect(saves()).toHaveLength(0);
   });
 
   it("answers in the speaker's language without sending a note to the translator", async () => {
     create.mockImplementation(async ({ input }: { input: string }) => {
       const data = JSON.parse(input);
-      return { status: "completed", output_text: JSON.stringify(data.result ? { approved: true }
-        : { ...data.original, list: "Esto es lo que he guardado", askAdd: "¿Lo guardo para tu familia?", add: "Guardar" }) };
+      return { status: "completed", output_text: JSON.stringify(data.result ? { issue: null, approved: true }
+        : "list" in data.original ? { ...data.original, list: "Esto es lo que he guardado", askAdd: "¿Lo guardo para tu familia?", add: "Guardar" } : data.original) };
     });
     understood({ action: "show", language: "es" });
     const list = await send("Enséñame todo lo que has guardado");

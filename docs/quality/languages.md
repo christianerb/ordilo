@@ -1,8 +1,8 @@
 # Verstehen in jeder Sprache
 
-Regel: **Das Modell versteht, der Code prüft.** Feste Muster bleiben nur für Eindeutiges, also Buttons, „Stopp“ und Befehle mit klarer Form wie „Merk dir: …“.
+**Das Modell versteht, der Code prüft.** Feste Muster bleiben nur für Eindeutiges, also Buttons, „Stopp“ und Befehle mit klarer Form wie „Merk dir: …“.
 
-## Messung
+## Ausgangslage vor der Umstellung
 
 Gemessen am Code, nicht an echten Nachrichten. Nutzungszahlen je Sprache gibt es nicht. Zwölf alltägliche Wünsche liefen je einmal durch die festen Muster: als deutscher Standardsatz, umgangssprachlich auf Deutsch und auf Englisch, Spanisch, Italienisch, Französisch, Türkisch und Polnisch.
 
@@ -18,19 +18,19 @@ Gemessen am Code, nicht an echten Nachrichten. Nutzungszahlen je Sprache gibt es
 
 Zwei Fehler auf Deutsch kamen dazu. „Vergiss nicht, dass Mia morgen Turnen hat“ galt als Löschbefehl. „Merk dir bitte nichts mehr von allein“ wurde als Notiz gespeichert.
 
-Deshalb kommt das Familiengedächtnis mit dem Antwortstil zuerst: acht der zwölf Wünsche, bisher ohne Weg über das Modell.
+Der Antwortstil läuft mittlerweile über eine eigene, bestätigungspflichtige Vorschau. Die Notizverwaltung nutzt dieselbe erste Auswertung der Nachricht.
 
 ## So läuft es jetzt
 
 1. Das Modell erkennt den Wunsch und zeigt auf Wörter aus der aktuellen Nachricht. Gespeicherte Notizen bekommt es dabei nicht.
 2. Der Code prüft den Wortlaut, sucht die passende Notiz und lehnt Zugangsdaten und Nummern ab. Passt mehr als eine Notiz, fragt er nach.
-3. Die Vorschau zeigt den genauen Text. Erst ein Tipp speichert oder löscht. Nur der Antwortstil ändert sich sofort.
+3. Die Vorschau zeigt den genauen Text. Erst ein Tipp speichert oder löscht. Auch Änderungen am Antwortstil brauchen eine Bestätigung.
 
 Wer das automatische Lernen ausgeschaltet hat, behält diese Wahl auch nach „Vergiss alles“.
 
 „Merk dir: …“ mit Doppelpunkt und „Vergiss“ mit dem genauen Text einer Notiz gehen weiter ohne Modell. Ohne Doppelpunkt entscheidet das Modell, was gemeint ist. Das zählt zum KI-Limit und braucht einen Tipp.
 
-Noch nicht dabei: Sprachnachrichten, zitierte und weitergeleitete Nachrichten. Einzelne Angaben zu Personen, die Ordilo selbst gelernt hat, löscht man weiter in der App oder mit dem deutschen Befehl.
+Die freie Notizverwaltung ist auf selbst geschriebene Einzelmitteilungen ohne Zitat beschränkt. Einzelne Angaben zu Personen, die Ordilo selbst gelernt hat, löscht man weiter in der App oder mit dem deutschen Befehl.
 
 ## Nächste Kandidaten
 

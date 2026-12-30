@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { languages, wishes } from "@/lib/ai/evals/family-note-cases";
 import { familyNoteQuery, matchingNotes, prepareFamilyNote, type FamilyNoteQuery } from "../family-notes";
-import { editMemory, markedNote, memoryCommand, type Memory } from "../memory";
+import { markedNote, memoryCommand, type Memory } from "../memory";
 
 const query = (patch: Partial<FamilyNoteQuery>): FamilyNoteQuery =>
-  ({ action: "add", permission: "explicit", language: "en", text: null, keywords: [], style: null, ...patch });
+  ({ action: "add", permission: "explicit", language: "en", text: null, keywords: [], ...patch });
 const memory: Memory = { version: 1, notes: ["Oma mag keine Nüsse", "Oma kommt gern sonntags", "Schulmappe im Flur"] };
 
 // The reason for this module, kept as numbers. See docs/quality/languages.md.
@@ -21,6 +21,9 @@ describe("what local patterns understand", () => {
       expect(["add", "remove"]).toContain(memoryCommand(text)?.kind);
       expect(markedNote(text)).toBe(false);
     });
+  it("does not mistake punctuation inside a sentence for a command", () => {
+    expect(markedNote("Merk dir bitte nichts mehr: Ich möchte das nicht.")).toBe(false);
+  });
   it.each(["Merk dir: Schulmappe im Flur", "Bitte merk dir bitte: Test", "Vergiss: Test", "Antworte bitte kurz. Merk dir: Test"])(
     "keeps a marked command local: %s", (text) => expect(markedNote(text)).toBe(true));
 });
@@ -75,14 +78,7 @@ describe("what a wish may change", () => {
     const full = { ...memory, notes: Array.from({ length: 200 }, (_, i) => "Notiz Nummer " + i) };
     expect(prepareFamilyNote(query({ text: "Oma mag Tee" }), "Remember Oma mag Tee", full)).toEqual({ error: "full" });
   });
-  it("changes only the requested part of the reply style", () => {
-    const style = { length: "short", emojis: null, tone: "standard" } as const;
-    const draft = prepareFamilyNote(query({ action: "style", style }), "shorter and normal tone", memory);
-    if (!("style" in draft)) throw Error("Missing style");
-    const { next } = editMemory({ ...memory, emojis: false, tone: "warm" }, draft.style);
-    expect(next).toMatchObject({ short: true, emojis: false, notes: memory.notes });
-    expect(next?.tone).toBeUndefined();
-    expect(prepareFamilyNote(query({ action: "style", style: { length: null, emojis: null, tone: null } }), "x", memory))
-      .toEqual({ error: "unsafe" });
+  it("rejects a second route for style changes", () => {
+    expect(familyNoteQuery.safeParse({ ...query({}), action: "style", style: { length: "short" } }).success).toBe(false);
   });
 });

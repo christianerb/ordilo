@@ -4,7 +4,6 @@ import {
   noteCommand,
   prepareFamilyNote,
   type FamilyNoteQuery,
-  type NoteStyle,
 } from "@/lib/agent/family-notes";
 import type { FamilyNoteChange } from "@/lib/agent/contracts";
 import { digest, type Config } from "./config";
@@ -28,16 +27,6 @@ async function read(client: Client, job: Job) {
   return error || !data || data.family_revision === undefined ? undefined : data;
 }
 
-function styleText(style: NoteStyle, l: Record<string, string>) {
-  return [
-    style.short !== undefined && (style.short ? l.short : l.normal),
-    style.emojis !== undefined && (style.emojis ? l.emojis : l.plain),
-    style.tone && l[style.tone],
-  ]
-    .filter(Boolean)
-    .join(" ");
-}
-
 export async function familyNote(
   client: Client,
   config: Config,
@@ -49,6 +38,7 @@ export async function familyNote(
   if (!allowed(job, auth, msg) || !msg.messageId || msg.command !== "text" || msg.context || msg.fragmentCount) return stale;
   const store = memoryStore(client, config, job, auth);
   if (request.action === "show") {
+    if (request.permission !== "explicit") return stale;
     const { labels: l, locale } = await noteCopy(request.language, auth.actor);
     // The German list also explains the typed commands, which only exist in German.
     const shown = await store.handle({ kind: "show" }, msg.to, undefined, "", undefined,
@@ -59,10 +49,6 @@ export async function familyNote(
   if (!row) return stale;
   const memory = decodeMergedMemory(config, memoryKey(job.binding, auth), auth.family, row);
   const draft = prepareFamilyNote(request, msg.text, memory);
-  if ("style" in draft) {
-    const { labels } = await cardCopy("style", request.language, auth.actor);
-    return store.handle(draft.style, msg.to, undefined, "", undefined, { text: styleText(draft.style, labels) });
-  }
   const { labels: l, locale } = await noteCopy(request.language, auth.actor);
   const answer = (text: string): Reply => ({
     ...message(text),

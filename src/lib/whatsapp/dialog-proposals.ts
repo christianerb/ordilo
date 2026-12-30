@@ -4,7 +4,6 @@ import type { Intent } from "@/lib/agent/contracts";
 import { pointTime } from "@/lib/agent/initiative";
 import type { CalendarProposal } from "@/lib/agent/loop";
 import { localizedTask, proposalText } from "@/lib/agent/task-copy";
-import { correction } from "@/lib/agent/voice";
 import { digest, seal } from "./config";
 import { clean, date, reply, stale, type DialogTurn } from "./dialog-turn";
 import type { Inbound, Reply } from "./messages";
@@ -31,7 +30,7 @@ export function proposals(turn: DialogTurn) {
     if (!data) return stale;
     return renderProposal(data);
   }
-  async function renderProposal(data: unknown, corrected = false): Promise<Reply> {
+  async function renderProposal(data: unknown): Promise<Reply> {
     const p = preview.parse(data);
     // Revisions can retain an assignment even when the patch only changes
     // the date. Resolve from the actual preview on every rendering path.
@@ -52,7 +51,7 @@ export function proposals(turn: DialogTurn) {
     const translated = turn.taskAccess && await localizedTask(p, turn.taskAccess.language, auth.actor, assigneeName);
     const text = translated?.text ?? (enabled ? proposalText(p, job.received_at, assigneeName, msg.text) : lines.join("\n"));
     const refs: Reply["refs"] = conversational && p.action === "tasks.create" && p.values.title && !msg.part
-      ? { draftTitle: p.values.title, visible: [], more: false, filter: { match: null, from: null, through: null } }
+      ? { draftTitle: p.values.title, draftLanguage: turn.taskAccess?.language, visible: [], more: false, filter: { match: null, from: null, through: null } }
       : conversational && p.action === "tasks.update" && p.title && p.title.length <= 200
         ? { undo: { ...(p.values.title && { title: p.title }), ...(p.values.due_date !== undefined && { due_date: p.due }) },
           visible: [], more: false, filter: { match: null, from: null, through: null } }
@@ -60,8 +59,8 @@ export function proposals(turn: DialogTurn) {
     const at=p.action==="tasks.create" && p.values.title && p.values.due_date && conversational &&
       !msg.forwarded && !msg.part && !msg.afterFile && !job.research_parent && watchesEnabled(job.binding,msg.to)
       ? pointTime(p.values.title) : undefined;
-    const proposedSlot=at && p.values.due_date ? {at,day:p.values.due_date} : undefined;
-    return { proposedSlot,...reply(corrected ? correction(text) : text), refs, expires: p.expires, buttons: [
+    const proposedSlot=at && p.values.due_date ? {at,day:p.values.due_date,language:translated?.locale} : undefined;
+    return { proposedSlot,...reply(text), refs, expires: p.expires, buttons: [
       { id: button("confirm", job.event_key, translated?.locale), title: translated?.label ?? label },
       { id: button("reject", job.event_key, translated?.locale), title: translated?.cancel ?? "Abbrechen" },
     ] };

@@ -1,7 +1,8 @@
 import "server-only";
+import { cardCopy, fillCopy } from "@/lib/agent/card-copy";
 import { watchWindow, watchTime } from "@/lib/agent/watch";
 import { conversationalPilot, proactiveFeatureEnabled } from "@/lib/agent/capabilities";
-import { reminderTime } from "@/lib/agent/quick";
+import { reminderTime } from "@/lib/agent/date-math";
 import { briefingDay } from "@/lib/agent/briefing";
 import type { createClient } from "@/lib/supabase/admin";
 import { digest, equals, seal, type Config } from "./config";
@@ -10,35 +11,38 @@ import type { Inbound, Reply } from "./messages";
 type Client = ReturnType<typeof createClient>;
 type Job = { id: number; lease: string; received_at: string; event_key: string };
 const stale = { private: true, text: "Der Vorschlag ist abgelaufen oder die Zeit ist zu knapp. Nenn mir bitte eine neue Uhrzeit." };
-const label = (when: Date) => new Intl.DateTimeFormat("de-DE", {
+type Copy = Awaited<ReturnType<typeof cardCopy<"reminder">>>;
+const label = (when: Date, locale = "de") => new Intl.DateTimeFormat(locale, {
   timeZone: "Europe/Berlin", weekday: "short", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit",
 }).format(when);
 
 // Only timestamps leave the database. Neither the payload nor timing is sent to the model.
-export async function pendingReminders(client: Client, binding: string, received: string): Promise<Reply> {
+export async function pendingReminders(client: Client, binding: string, received: string, language?: string, actor?: string): Promise<Reply> {
+  const { labels, locale } = await cardCopy("reminder", language, actor);
   const { data, error } = await client.from("wa_reminders").select("send_at,ack:wa_jobs!wa_reminders_confirmed_by_fkey!inner()")
     .eq("binding", binding).eq("is_watch", false)
     .eq("ack.binding", binding).eq("ack.phase", "sent").not("ack.sent_digest", "is", null)
     .gt("send_at", received)
     .order("send_at", { ascending: true }).limit(9);
-  const text = error || !data ? "Ich konnte deine Erinnerungen gerade nicht prüfen."
-    : !data.length ? "In diesem Chat sind keine bestätigten Erinnerungen mehr geplant."
-    : ["Geplante Erinnerungen in diesem Chat (bei Serien jeweils der nächste Termin)", ...data.slice(0, 8).map(row => label(new Date(row.send_at))),
-      ...(data.length > 8 ? ["Es gibt weitere Erinnerungen."] : [])].join("\n");
+  const text = error || !data ? labels.failed
+    : !data.length ? labels.empty
+    : [labels.pending, ...data.slice(0, 8).map(row => label(new Date(row.send_at), locale)),
+      ...(data.length > 8 ? [labels.more] : [])].join("\n");
   return { private: true, conversational: true, text };
 }
 
-function sign(config: Config, action: string, event: string, watch=false) {
-  const name = (watch?"watch:":"remind:") + action + ":" + event;
+function sign(config: Config, action: string, event: string, watch=false, language?: string) {
+  const name = (watch?"watch:":"remind:") + action + ":" + event + (language ? ":" + language : "");
   return name + ":" + digest(config, "button", name);
 }
 
-function preview(config: Config, job: Job, to: string, when: Date, text: string, watch=false) {
+function preview(config: Config, job: Job, to: string, when: Date, text: string, watch=false, copy?: Copy) {
+  const locale = copy?.locale === "de" ? undefined : copy?.locale;
   return {
     private: true, to, deferred: true, reminder: true, text, watch:watch||undefined,
     expires: new Date(Math.min(Date.parse(job.received_at) + 900000, when.getTime())).toISOString(),
-    buttons: [{ id: sign(config, "confirm", job.event_key,watch), title: watch?"Ja, prüf das":"Ja, erinner mich" },
-      { id: sign(config, "cancel", job.event_key,watch), title: "Abbrechen" }],
+    buttons: [{ id: sign(config, "confirm", job.event_key, watch, locale), title: watch ? "Ja, prüf das" : copy?.labels.confirm ?? "Ja, erinner mich" },
+      { id: sign(config, "cancel", job.event_key, watch, locale), title: copy?.labels.cancel ?? "Abbrechen" }],
   };
 }
 
@@ -47,7 +51,7 @@ export function scheduledBriefing(text: string, received: string, watch=false) {
   if (!match) return;
   const at = watch && match[5] ? watchTime(received,match[4],match[5],match[6]) : reminderTime(Date.parse(received),match[2],match[3],match[4],match[5],match[6]);
   if (!at) return null;
-  const day = briefingDay(match[1], at);
+  const day = briefingDay(match[1].toLowerCase() === "abendbriefing" ? "tomorrow" : "today", at);
   if (!day) return null;
   return { at, text: match[1], briefing: day };
 }
@@ -77,45 +81,52 @@ export async function watchRequest(client:Client,config:Config,job:Job & {bindin
 }
 
 export async function offerReminder(client: Client, config: Config, job: Job, to: string,
-  reminder: { at: string; text: string; briefing?: string; watch?:boolean }): Promise<Reply | null> {
+  reminder: { at: string; text: string; briefing?: string; watch?:boolean }, copy?: Copy): Promise<Reply | null> {
+  const ui = copy ?? await cardCopy("reminder", undefined);
+  const { labels, locale } = ui;
   const when = new Date(reminder.at);
   const start = Date.parse(job.received_at);
   if (!Number.isFinite(when.getTime()) || when.getTime() <= Date.now() ||
       when.getTime() > start + 23 * 3600000) {
-    return { private: true, text: "Ich kann dich hier nur innerhalb der nächsten 23 Stunden erinnern. Welche Uhrzeit passt?" };
+    return { private: true, text: fillCopy(labels.range, { hours: "23" }) };
   }
   if (when.getTime() <= Date.now() + 30000) {
-    return { private: true, text: "Das ist zu knapp. Nenn mir bitte eine Uhrzeit mit etwas mehr Vorlauf." };
+    return { private: true, text: labels.soon };
   }
   const next = digest(config, "reminder", job.event_key);
   const proposal = preview(config, job, to, when,
     reminder.watch ? "Soll ich am "+label(when)+" Uhr einmal nachsehen, ob offene Aufgaben und Routinen für später am Tag zur gleichen Zeit anstehen? Nur dann schreibe ich dir hier. Mit „Tagescheck aus“ stoppst du den Check." :
     reminder.briefing ? "Soll ich dir am "+label(when)+" Uhr einmalig deine offenen Aufgaben und Routinen für den "+
       reminder.briefing.split("-").reverse().join(".")+" hier schicken?" :
-    "Soll ich dich am " + label(when) + " Uhr hier an „" + reminder.text + "“ erinnern?",reminder.watch);
+    fillCopy(labels.ask, { when: label(when, locale), subject: reminder.text }), reminder.watch, ui);
+  const time = new Intl.DateTimeFormat(locale, {
+    timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit",
+  }).format(when);
   const { data, error } = await client.rpc(reminder.watch?"wa_watch":"wa_remind", {
     job: job.id, claim: job.lease, operation: "prepare", due_at: when.toISOString(), next_event: next,
     content: seal(config, "outbox:" + job.event_key, proposal),
     body: seal(config, "outbox:" + next, { private: true, to, reminder: true, deferred: true,
-      watch:reminder.watch, briefing: reminder.briefing, expires: when.toISOString(), text: reminder.briefing ? "" : "Gleich um " + new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit" }).format(when) + " Uhr\n" + reminder.text }),
+      watch:reminder.watch, briefing: reminder.briefing, expires: when.toISOString(), text: reminder.briefing ? "" : fillCopy(labels.due, { time }) + "\n" + reminder.text }),
   });
   if (error) throw Error("Reminder checkpoint failed");
-  return data ? null : reminder.watch ? expired : stale;
+  return data ? null : reminder.watch ? expired : { private: true, text: labels.stale };
 }
 
 export async function decideReminder(client: Client, config: Config, job: Job & {binding?:string|null}, msg: Inbound) {
   const watch=msg.button?.startsWith("watch:")??false;
   if (watch && (msg.forwarded || !job.binding || !watchesEnabled(job.binding,msg.to))) return unavailable;
-  const match = /^(?:remind|watch):(confirm|cancel):([a-f0-9]{64}):[a-f0-9]{64}$/.exec(msg.button ?? "");
-  if (!match || !msg.context || !equals(msg.button!, sign(config, match[1], match[2],watch))) return stale;
-  const text = watch ? (match[1]==="confirm"?"Mach ich. Ich melde mich nur, wenn sich etwas überschneidet. Mit „Tagescheck aus“ kannst du das stoppen.":"Alles klar, ich lasse den Check weg.") : match[1] === "confirm" ? "Alles klar, ich erinnere dich hier." : "Okay, ich lasse die Erinnerung weg.";
+  const match = /^(?:remind|watch):(confirm|cancel):([a-f0-9]{64})(?::([A-Za-z0-9-]{2,30}))?:[a-f0-9]{64}$/.exec(msg.button ?? "");
+  if (!match || !msg.context || !equals(msg.button!, sign(config, match[1], match[2], watch, match[3]))) return stale;
+  // Only reuse previously checked copy on a tap. Never send a receipt to a model.
+  const { labels } = await cardCopy("reminder", match[3]);
+  const text = watch ? (match[1]==="confirm"?"Mach ich. Ich melde mich nur, wenn sich etwas überschneidet. Mit „Tagescheck aus“ kannst du das stoppen.":"Alles klar, ich lasse den Check weg.") : match[1] === "confirm" ? labels.saved : labels.cancelled;
   const { data, error } = await client.rpc(watch?"wa_watch":"wa_remind", {
     job: job.id, claim: job.lease, operation: match[1], original: match[2],
     reply_to: digest(config, "sent", msg.context),
     content: seal(config, "outbox:" + job.event_key, { private: true, to: msg.to, text, deferred: true, reminder: match[1] === "confirm" }),
   });
   if (error) throw Error("Reminder decision failed");
-  return data ? null : watch ? expired : stale;
+  return data ? null : watch ? expired : { private: true, text: labels.stale };
 }
 
 export async function offerSeries(client: Client, config: Config, job: Job, msg: Inbound,

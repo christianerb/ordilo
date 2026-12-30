@@ -15,7 +15,7 @@ const access = z.object({ actor: z.uuid(), family: z.uuid(), scopes: scopesSchem
 export type Access = z.infer<typeof access>;
 
 export type DropReason =
-  | "personal_revision" | "family_revision" | "family_graph" | "plan_guard" | "consent"
+  | "delivery_unknown" | "outside_window" | "personal_revision" | "family_revision" | "family_graph" | "plan_guard" | "consent"
   | "recipient" | "authorization" | "expired" | "file_access" | "archive" | "deadline"
   | "watch_disabled" | "briefing" | "quiet" | "research_disabled" | "calendar_disabled" | "pilot_disabled";
 // What a phase decided. Only the worker writes it to the queue. Nothing means

@@ -21,7 +21,7 @@ export async function fileQuestion(turn: DialogTurn): Promise<Reply | null> {
   const isolated = msg.forwarded || msg.afterFile || msg.context || msg.run || msg.part;
   const history = isolated ? undefined : await client.rpc("wa_agent_context", lease);
   const prior = history?.data && !history.error ? readContext(config, job.binding, auth, history.data) : undefined;
-  const { previous, recent, earlier, previousLookup, previousTerm } =
+  const { previous, recent, earlier, previousLookup, previousTerm, language } =
     conversationWindow(prior?.exchange, profile.contextRevision, job.received_at);
   const allowMemberDocs = profilesAllowed(job.binding, msg.to) && calendarReadEnabled(job.binding);
   const trace = lookupTrace();
@@ -29,7 +29,7 @@ export async function fileQuestion(turn: DialogTurn): Promise<Reply | null> {
   const matched = new Set<string>();
   const docQuerySchema = z.strictObject({ query: z.string().trim().min(2).max(160) });
   const decision = await answerFileQuestion(auth.actor, {
-    text: msg.text, received: job.received_at, previous, earlier, isolated: !!isolated, allowMemberDocs,
+    text: msg.text, received: job.received_at, language, previous, earlier, isolated: !!isolated, allowMemberDocs,
     previousLookup: previousLookup === "calendar" && !canMatch ? undefined : previousLookup,
     reads: {
       ...(canMatch && {
@@ -66,6 +66,8 @@ export async function fileQuestion(turn: DialogTurn): Promise<Reply | null> {
       },
     },
   });
+  // Legacy local safeguards can only tighten the semantic privacy decision.
+  turn.once = !!decision.once || onceWish(msg.text);
   if (decision.kind === "familyDocument") return memberSearch(client, config, job, auth, msg.to, msg.text, decision.query);
   const { documentRead: searched, calendarRead } = trace;
   if (decision.kind === "answer" && (searched || (decision.draft && !isolated))) {
@@ -73,18 +75,16 @@ export async function fileQuestion(turn: DialogTurn): Promise<Reply | null> {
     // Redaction can expand short inputs. Do not retain an incomplete preview.
     if (decision.draft && masked(text).length > 900)
       return reply("Der Entwurf ist zu lang. Welchen Teil soll ich kurz formulieren?");
-    // This block never runs the turn interpreter, so the wish not to
-    // remember is recognized locally and nothing is stored from it.
-    const oneOff = onceWish(msg.text);
-    const refs = isolated || oneOff ? undefined : remember(msg.text, calendarRead || searched ? "" : text, profile.contextRevision);
+    const refs = isolated || turn.once ? undefined : remember(msg.text, calendarRead || searched ? "" : text, profile.contextRevision);
     if (refs && matched.size === 1) refs.exchange.calendarDay = [...matched][0];
     if (refs) {
       refs.exchange.received = job.received_at;
+      if (decision.language) refs.exchange.language = decision.language;
       if (recent.length) refs.exchange.earlier = recent;
       trace.attach(refs.exchange);
     }
     return { private: true, conversational: true, fileSearch: true, calendarRead, text, refs,
-      ...(oneOff && { personalLookup: true }),
+      ...(turn.once && { personalLookup: true }),
       memoryRevision: profile.personalRevision ?? undefined, contextRevision: profile.contextRevision ?? undefined };
   }
   return reply("Schick mir die Datei oder antworte direkt auf die Ablagebestätigung.");

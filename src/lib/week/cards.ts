@@ -207,7 +207,7 @@ export function display(p: Planner, c: Context, card: Card, calendar: boolean): 
         ...(first
           ? ([
               ["✓ " + first.name.slice(0, 16), "buy " + offset],
-              ["Gekauft nach Nr.", "numbers"],
+              ["Artikel wählen", "pick 0"],
             ] as Choice[])
           : []),
         week,

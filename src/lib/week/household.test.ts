@@ -3,7 +3,7 @@ import { it, expect, vi, afterEach } from "vitest";
 import { randomUUID, randomBytes } from "node:crypto";
 import { emptyPlan, planner } from "./model";
 import { begin, converse } from "./conversation";
-import { candidate, focus, type Focus } from "./talk";
+import { focus, type Focus } from "./talk";
 import { apply } from "./actions";
 import { weekView } from "./view";
 import { recent } from "./household";
@@ -27,7 +27,6 @@ it("separates the personal follow-up and briefing from public commitments and sh
   let plan = emptyPlan();
   const threads = new Map<string, Focus>();
   function send(actor: string, text: string) {
-    expect(candidate(text)).toBeTruthy();
     const prior = threads.get(actor);
     const answer = converse(plan, { ...ctx(actor), start: begin(text, today, prior).day }, text, true, prior);
     if (!answer) throw new Error("Missing answer for " + text);

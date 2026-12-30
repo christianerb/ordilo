@@ -26,7 +26,7 @@ it("keeps all previous cases and runs every cross-topic case without sending exp
 it("rejects a wrong action or unsupported arguments even for an otherwise valid tool", () => {
   const test = { id: "negative", text: "Bitte nichts eintragen.", expected: "none" };
   expect(correctRoute(test, undefined)).toBe(false);
-  expect(correctRoute(test, { reminderOffer: { at: "2026-03-19T13:00:00Z", text: "Anrufen" } })).toBe(false);
+  expect(correctRoute(test, { cardLanguage: "en", reminderOffer: { at: "2026-03-19T13:00:00Z", text: "Anrufen" } })).toBe(false);
   expect(correctRoute(test, { proactiveCommand: { kind: "nudges", enabled: true }, cardLanguage: undefined })).toBe(false);
   expect(correctRoute({ ...test, expected: "groceries.add", text: "Hafermilch fehlt." }, {
     household: { kind: "groceries", input: { action: "add", items: [{ name: "Milch", unit: "Stück", amount: 1 }] } },
@@ -44,7 +44,7 @@ it("requires a writable task handoff and the requested reminder", () => {
   expect(reminders.map(row => row.id)).toEqual(["food-reminder", "change-to-reminder"]);
   const texts = ["Buy coffee", "Telefonat"];
   for (const [i, test] of reminders.entries()) {
-    const offer = (minutes: number, text: string) => ({ reminderOffer: {
+    const offer = (minutes: number, text: string) => ({ cardLanguage: "en", reminderOffer: {
       text, at: new Date(Date.parse(received) + minutes * 60_000).toISOString(),
     } });
     const minutes = [10, 15][i];
@@ -62,7 +62,7 @@ it("stops a broken provider run without disclosing response content", async () =
 
 it("requires the requested content and rejects unrelated evidence", () => {
   const cases = (id: string) => contrasts.find(row => row.id === id)!;
-  const answer = { offerStep:undefined, personalLookup:undefined, private: true, memoryRevision: undefined, contextRevision: undefined, familyRevision: undefined,
+  const answer = { householdCandidate:undefined, offerStep:undefined, personalLookup:undefined, private: true, memoryRevision: undefined, contextRevision: undefined, familyRevision: undefined,
     familyMemoryRevision: undefined, weekVersion: undefined, expires: undefined, conversational: true, calendarRead: false, fileSearch: undefined, refs: undefined };
   expect(correctRoute(cases("recipe"), { ...answer, text: "Das weiß ich nicht." })).toBe(false);
   expect(correctRoute(cases("ingredients"), { ...answer, text: "Wraps mit Salat." })).toBe(false);

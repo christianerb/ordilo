@@ -125,8 +125,8 @@ it("passes cancellation status through selection and verification to the final a
   const [trip] = scopedPlans(memory, graph, "Tour?", { ...q, subject: "self" }, now);
   const completed = (output: object) => ({ status: "completed", output_text: JSON.stringify(output) });
   responses.mockResolvedValueOnce(completed({ index: 0, evidence: statement, answer, day: null, when: null, hint: null }))
-    .mockResolvedValueOnce(completed({ relevant: true, entailed: true, dateSupported: false, open: false, repeatsAnswer: false }));
-  const result = await searchPlans(actor, "Findet die Tour statt?", [{ ...trip, statement, cancelled: true }]);
+    .mockResolvedValueOnce(completed({ relevant: true, entailed: true, timeConsistent: true, dateSupported: false, open: false, repeatsAnswer: false }));
+  const result = await searchPlans(actor, "Findet die Tour statt?", [{ ...trip, statement, cancelled: true, observed: new Date().toISOString(), expires: new Date(Date.now()+60000).toISOString() }]);
   expect(JSON.parse(responses.mock.calls[0][0].input).options[0].cancelled).toBe(true);
   expect(JSON.parse(responses.mock.calls[1][0].input).cancelled).toBe(true);
   expect(result).toMatchObject({ text: answer, watch: false });

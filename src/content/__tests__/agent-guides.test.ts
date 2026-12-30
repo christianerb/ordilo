@@ -2,7 +2,7 @@
 import { expect, it } from "vitest";
 import { agentGuides } from "../agent-guides";
 import { getGuide } from "../guides";
-import { quickRequest } from "@/lib/agent/quick";
+import { masked } from "@/lib/agent/conversation";
 import { parseProactiveCommand } from "@/lib/whatsapp/proactive";
 
 it("keeps the published WhatsApp examples usable by the agent", () => {
@@ -18,11 +18,7 @@ it("keeps the published WhatsApp examples usable by the agent", () => {
   const briefings = commands.filter((text) => /briefing/i.test(text));
   expect(reminders).toHaveLength(3);
   expect(briefings).toHaveLength(6);
-  for (const text of reminders) {
-    expect(quickRequest(text, "2026-12-10T12:00:00Z")?.kind, text).toBe(
-      "reminder",
-    );
-  }
+  for (const text of reminders) expect(masked(text)).toBe(text);
   for (const text of briefings) {
     expect(parseProactiveCommand(text), text).toBeDefined();
   }

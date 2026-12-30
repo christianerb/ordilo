@@ -7,8 +7,8 @@ import {currentDetails,activeDetails,noteKey,detailSchema,detailCommand,editDeta
 import { familyRequests, requestCommand, editRequests } from "./family-requests";
 import { authorizedMember, controlLearning, learningCommand, learningSchema, recallEducation } from "./learning";
 import { topicCommand, topicSchema, topicTurn } from "./topics";
-import { key, profileAnswer, type FamilyGraph } from "./family-graph";
-import { type KnowledgeGap, familyAnswer, familyQuestion } from "./family-context";
+import { key, profileAnswer, type FamilyGraph, type ProfileQuery } from "./family-graph";
+import { type KnowledgeGap, familyAnswer, type Question } from "./family-context";
 import { shoppingCommand, shoppingList, editShopping } from "./shopping";
 import { z } from "zod";
 
@@ -189,8 +189,6 @@ export function memoryCommand(input: string) {
   if (shopping) return shopping;
   const topic = topicCommand(text);
   if (topic) return topic;
-  const family = familyQuestion(text);
-  if (family) return family;
   const lookup = /^(?:was hast du dir (?:noch )?(?:über|zu|zum thema)|was steht in meinen notizen (?:über|zu|zum thema)|such(?:e)? in meinen notizen nach) (.{2,100}?)\s*(?: gemerkt)?[?!.]*$/iu.exec(text);
   if (lookup) return { kind: "lookup", topic: lookup[1],
     ...(/\bzum thema\b/iu.test(text) ? { includeTopic:true } : {}) } as const;
@@ -209,12 +207,15 @@ export function memoryCommand(input: string) {
   const note = /^(?:antworte? bitte kurz[.!] +(?=merke? dir:))?(merk(?:e)? dir(?: bitte(?=:))?|vergiss)\b[\s:,]*([\s\S]*)$/i.exec(text);
   if (note) return { kind: /^v/i.test(text) ? "remove" : "add", note: note[2].trim() } as const;
 }
-// Only a colon separates a typed command from its content. "Vergiss nicht, dass"
-// or "Merk dir nichts davon" start the same way and mean the opposite.
-export const markedNote = (text: string) =>
-  /^\s*(?:bitte +)?(?:antworte? bitte kurz[.!] +)?(?:merke? dir(?: bitte)?|vergiss)\s*:/iu.test(text);
-export type MemoryCommand = NonNullable<ReturnType<typeof memoryCommand>> |
-  { kind: "answerStyle"; short?: boolean; emojis?: boolean; tone?: "direct" | "warm" | "standard" } |
+// Recognize the delimiter on the parsed payload. A colon inside the
+// speaker's sentence does not turn it into a structured command.
+export function markedNote(text: string, command = memoryCommand(text)) {
+  if (!command || (command.kind !== "add" && command.kind !== "remove") || !command.note) return false;
+  const raw = text.trimEnd();
+  return raw.endsWith(command.note) && raw.slice(0, -command.note.length).trimEnd().endsWith(":");
+}
+
+export type MemoryCommand = NonNullable<ReturnType<typeof memoryCommand>> | Question | { kind: "profiles"; query: ProfileQuery } |
   { kind: "cases"; action: "selection"; titles: string[] };
 
 export const noteExists = ({ notes }: Memory, note: string) => notes.some(n => noteKey(n) === noteKey(note));
@@ -389,10 +390,6 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
       next:{...current,initiative:command.enabled}};
     case "tone": return {text:command.tone==="direct"?"Ich komme direkt zum Punkt.":command.tone==="warm"?"Klar, machen wir’s ein bisschen lockerer.":"Ich antworte wieder wie gewohnt.",
       next:{...current,tone:command.tone}};
-    case "answerStyle": return { text: "Deine Antwortwünsche sind gespeichert.", next: { ...current,
-      ...(command.short !== undefined && { short: command.short }),
-      ...(command.emojis !== undefined && { emojis: command.emojis }),
-      ...(command.tone && { tone: command.tone === "standard" ? undefined : command.tone }) } };
     case "length": return { text: command.short ? "Klar, ich halte Bestätigungen kurz." : "Klar, ich bestätige wieder wie gewohnt.",
       next: { ...current, short: command.short } };
     case "style": return { text: command.emojis ? "Gerne, ab und zu mit Emoji." : "Alles klar, ich lasse Emojis weg.",

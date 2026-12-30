@@ -1,71 +1,90 @@
 import "server-only";
-import type { z } from "zod";
-import type { revisionPatch } from "@/lib/agent/contracts";
-import { draftDay } from "@/lib/agent/quick";
-import { draftFollowUp, resolveDraftClock, retimeTitle } from "@/lib/agent/task-clock";
-import { draftQuantity } from "@/lib/agent/task-copy";
-import { readContext } from "./context";
-import type { Proposals } from "./dialog-proposals";
-import type { Thread } from "./dialog-thread";
-import { reply, stale, type DialogTurn } from "./dialog-turn";
+import { timingPatch, type DraftTiming } from "@/lib/agent/draft-timing";
+import { z } from "zod";
 import type { Reply } from "./messages";
+import { type revisionPatch } from "@/lib/agent/contracts";
+import { cardCopy } from "@/lib/agent/card-copy";
+import { draftContent } from "@/lib/agent/task-copy";
+import { readContext } from "./context";
+import { reply, stale, type DialogTurn } from "./dialog-turn";
+import { type Proposals } from "./dialog-proposals";
+import { type Thread } from "./dialog-thread";
+import { interpretQuotedTask } from "@/lib/agent/quoted-task";
 
-// Exact edits to one open task card. The database accepts a patch only for
-// the card it belongs to.
-export async function revise(turn: DialogTurn, cards: Proposals, thread: Thread,
-  patch: z.infer<typeof revisionPatch>, corrected = false): Promise<Reply> {
-  const { client, propose } = turn;
-  const { source, sources } = thread;
-  if (sources.length !== 1 || !propose) return stale;
-  const { data, error } = await client.rpc("wa_revise", {
-    ...source, source_key: sources[0], patch,
-  });
-  if (error) throw new Error("Revision failed");
-  return data ? cards.renderProposal(data, corrected) : reply("Ich konnte den Vorschlag nicht ändern. Bitte prüfe ihn noch einmal.");
-}
-
-export async function draftReply(turn: DialogTurn, cards: Proposals, thread: Thread,
-  clock: ReturnType<typeof draftFollowUp>): Promise<Reply | undefined> {
-  const { client, config, job, auth, msg, conversational, propose, lease } = turn;
-  const { source, row, sources, context } = thread;
-  if (conversational && !msg.part && !job.research_parent && /^(?:bitte )?(?:rückgängig|mach das rückgängig|undo)[.!]?$/iu.test(msg.text)) {
-    if (!source.reply_to) return reply("Antworte mit „Rückgängig“ direkt auf meinen ursprünglichen Änderungsvorschlag.");
-    if (!propose || !context?.undo || !row) return stale;
-    const undo = await client.rpc("wa_undo_update", {
-      ...lease, reply_to: source.reply_to, source_key: row.source, prior: context.undo,
+// An open proposal is always checked again after a model round trip.
+export function drafts(turn: DialogTurn, cards: Proposals, thread: Thread) {
+  const { client, config, job, auth, msg, lease, conversational, propose, buttonHint } = turn;
+  const { source, sources, row, context } = thread;
+  const { renderProposal } = cards;
+  async function revise(patch: z.infer<typeof revisionPatch>) {
+    if (sources.length !== 1 || !propose) return stale;
+    const { data, error } = await client.rpc("wa_revise", {
+      ...source, source_key: sources[0], patch,
     });
-    if (undo.error || !undo.data) return reply("Ich konnte die Änderung nicht sicher zurücknehmen. Die Aufgabe bleibt so.");
-    const preview = await cards.renderProposal(undo.data);
-    return { ...preview, text: "Zurück zum vorherigen Stand? " + preview.text };
+    if (error) throw new Error("Revision failed");
+    return data ? renderProposal(data) : reply("Ich konnte den Vorschlag nicht ändern. Bitte prüfe ihn noch einmal.");
   }
-  if (!msg.fragmentCount && conversational && propose && !msg.part && !msg.forwarded && !msg.run && !msg.afterFile &&
-      !job.research_parent && context?.draftTitle && sources.length === 1 && row?.source === sources[0]) {
-    if (/^(?:(?:ist (?:das|es) )?schon gespeichert(?: oder muss ich (?:das |es )?noch bestätigen)?|muss ich (?:das |es )?noch bestätigen)\?$/iu.test(msg.text.trim()))
-      return reply("Der Vorschlag ist noch offen. Tippe auf den Button unter dem Vorschlag, um ihn zu bestätigen.");
-    const quantity = draftQuantity(msg.text, context.draftTitle);
-    if (quantity) return reply(quantity);
-    const due = draftDay(msg.text, job.received_at);
-    if (due) return revise(turn, cards, thread, { due_date: due });
+  async function resumeTaskDraft() {
+    if (sources.length !== 1 || msg.context || !propose) return;
+    // Re-open only the live proposal through the authorized quote path.
+    const sent = await client.from("wa_jobs").select("sent_digest")
+      .eq("event_key", sources[0]).eq("binding", job.binding).eq("phase", "sent").maybeSingle();
+    if (sent.error || !sent.data?.sent_digest) return;
+    const prior = await client.rpc("wa_agent_context", { ...lease, reply_to: sent.data.sent_digest });
+    if (prior.error || prior.data?.source !== sources[0]) return;
+    return readContext(config, job.binding, auth, prior.data)?.draftTitle;
   }
-  if (clock && (context?.draftTitle || clock.resume)) {
-    if (sources.length > 1) return reply("Ich habe mehrere Vorschläge offen. Antworte direkt auf den, den du ändern möchtest.");
-    if (!sources.length) return stale;
-    let draft = context?.draftTitle;
-    if (clock.resume && !msg.context && row?.source !== sources[0]) {
-      // Only use the live proposal selected by wa_revision_sources. Re-check
-      // access and the short retention window through the normal quoted path.
-      const sent = await client.from("wa_jobs").select("sent_digest")
-        .eq("event_key",sources[0]).eq("binding",job.binding).eq("phase","sent").maybeSingle();
-      if (!sent.data?.sent_digest) return stale;
-      const prior = await client.rpc("wa_agent_context", { ...lease, reply_to: sent.data.sent_digest });
-      if (prior.error || prior.data?.source !== sources[0]) return stale;
-      draft = readContext(config,job.binding,auth,prior.data)?.draftTitle;
-    } else if (row?.source !== sources[0]) return stale;
-    if (!draft) return stale;
-    const time = resolveDraftClock(clock,draft);
-    if (!time) return reply("Welche Uhrzeit meinst du genau? Schreib sie mir bitte im 24-Stunden-Format.");
-    const title = retimeTitle(draft, time);
-    if (!title) return reply("Wie soll die Aufgabe mit der neuen Uhrzeit genau heißen?");
-    return revise(turn, cards, thread, clock.due ? { title, due_date: clock.due } : { title }, true);
+  const taskDraft = conversational && propose && !msg.fragmentCount &&
+    !msg.forwarded && !msg.run && !msg.afterFile && !msg.part && !job.research_parent && sources.length === 1
+    ? context?.draftTitle && row?.source === sources[0] ? "current" as const :
+      !msg.context && !context?.draftTitle ? "earlier" as const : undefined
+    : undefined;
+  async function readDraft(language: string, content?: { subject: string | null }, revision?: string): Promise<Reply> {
+    // Only generic labels leave this process. Recheck the same proposal
+    // after both interpretation and optional translation have finished.
+    const { labels } = await cardCopy("task", language, auth.actor);
+    const status = (text: string): Reply => ({
+      private:true, personalLookup:true, conversational:true, text, memoryRevision:revision,
+    });
+    if (taskDraft !== "current" || !context?.draftTitle) return status(labels.unknown);
+    const check = await client.rpc("wa_revision_sources", source);
+    if (check.error || check.data?.length !== 1 || check.data[0] !== sources[0]) return status(labels.unknown);
+    if (!content) return status(labels.pending);
+    return status(draftContent(msg.text, context.draftTitle, content.subject, labels.content) ?? labels.unknown);
   }
+  async function reschedule(timing: DraftTiming, language: string) {
+    if (!taskDraft || turn.once || sources.length !== 1 || !propose) return stale;
+    let title = context?.draftTitle;
+    if (taskDraft === "earlier") {
+      if (!timing.resumes || msg.context) return stale;
+      title = await resumeTaskDraft();
+    }
+    if (!title) return stale;
+    // The speaker may have decided the proposal while we interpreted the turn.
+    const fresh = await client.rpc("wa_revision_sources", source);
+    if (fresh.error || fresh.data?.length !== 1 || fresh.data[0] !== sources[0]) return stale;
+    const patch = timingPatch(title, timing, language);
+    if (!patch) return reply((await cardCopy("task", language, auth.actor)).labels.clarifyTime);
+    turn.taskAccess = { language, propose: true };
+    return revise(patch);
+  }
+  async function quotedDraft() {
+    // A quoted task must never open unrelated family, calendar or web tools.
+    if (msg.context && taskDraft === "current") {
+      const result = await interpretQuotedTask(auth.actor, msg.text, job.received_at, context?.draftLanguage);
+      turn.once = !!result.once || (result.kind === "answer" && result.retention === "once");
+      if (result.kind === "draftContent") return readDraft(result.language, result);
+      if (result.kind === "draftStatus") return readDraft(result.language);
+      if (result.kind === "draftTiming") return reschedule(result.timing, result.language);
+      // A clarification about the proposed edit is safe inline. It carries
+      // no previous draft, tools, confirmation or new conversational state.
+      if (result.kind === "answer" && !result.offer && !result.draft &&
+          (result.retention === "once" || (result.retention === "conversation" && !result.acknowledge)))
+        return reply(result.text);
+      if (result.kind !== "tasks" || !result.access) return reply(buttonHint);
+      turn.taskAccess = result.access;
+    }
+  }
+  return { taskDraft, revise, reschedule, readDraft, quotedDraft };
 }
+export type Drafts = ReturnType<typeof drafts>;

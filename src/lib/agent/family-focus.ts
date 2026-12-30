@@ -68,3 +68,15 @@ export function validContinuation(focus: Focus, current: string, family: Snapsho
   if (!names.has(focus.person)) return false;
   return !namesOtherPerson(current,names,focus.person);
 }
+
+// An unbound person is different from a missing fact about a known person.
+// Conflicting records for a known subject still need the reader's full reply.
+export function unresolvedSubject(command: MemoryCommand, notes: string[], family: Snapshot) {
+  const name = command.kind === "profiles" && "name" in command.query ? command.query.name :
+    command.kind === "family" && !command.relation ? command.person : undefined;
+  if (!name) return false;
+  const person = key(name);
+  const matches = family.graph.members.filter(member => key(member.name) === person);
+  if (matches.length || command.kind === "profiles") return matches.length !== 1;
+  return !familyFacts(notes).some(fact => key(fact.person) === person);
+}

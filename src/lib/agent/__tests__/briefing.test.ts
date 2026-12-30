@@ -1,12 +1,13 @@
 import { expect, it, vi } from "vitest";
-import { birthdaysOnDay, briefingDay, briefingRequest, dailyBriefing, routinesForDay, weeklyBriefing, weeklyBriefingRequest } from "../briefing";
+import { birthdaysOnDay, briefingDay, dailyBriefing, routinesForDay, weeklyBriefing, briefingWeek } from "../briefing";
+import { briefingLabels } from "../card-copy";
 import { fixtureTask } from "@/lib/ai/evals/agent-dialog";
 
 it("resolves relative days across Berlin midnight", () => {
   const now = "2026-12-16T23:10:00Z";
-  expect(briefingDay("Was steht heute an?", now)).toBe("2026-12-17");
-  expect(briefingDay("Abendbriefing", now)).toBe("2026-12-18");
-  expect(briefingDay("Was steht heute an? Trag mir Brot ein.", now)).toBeUndefined();
+  expect(briefingDay("today", now)).toBe("2026-12-17");
+  expect(briefingDay("tomorrow", now)).toBe("2026-12-18");
+  expect(briefingDay("dayAfterTomorrow", "2026-03-28T22:30:00Z")).toBe("2026-03-30");
 });
 
 it("limits local routines to the right weekday and flags matching clocks", async () => {
@@ -35,7 +36,7 @@ it("never claims a free day on failed reads", async () => {
 
 it("plans in time order and preserves numbered task references", async () => {
   const date = "2026-12-17";
-  expect(briefingDay("Mach mir einen Plan für morgen", "2026-12-16T15:00:00Z")).toBe(date);
+  expect(briefingDay("tomorrow", "2026-12-16T15:00:00Z")).toBe(date);
   const list = vi.fn().mockResolvedValue({ tasks: [fixtureTask(1,"Paket holen"),fixtureTask(2,"15 Uhr Hanna abholen"),
     fixtureTask(3,"09 Uhr Zahnarzt")], nextOffset: null });
   const result = await dailyBriefing(date,{ list, get: vi.fn() },[],undefined,true);
@@ -72,16 +73,19 @@ it.each([
     if (expected === "16:00") expect(hints[0]).not.toContain("14:00");
   } else expect(hints).toEqual([]);
 });
-it("recognizes natural German day phrasings including übermorgen and rejects compound requests", () => {
-  const now = "2026-12-16T12:00:00Z";
-  expect(briefingDay("Wie sieht mein Tag aus?", now)).toBe("2026-12-16");
-  expect(briefingDay("Wie sieht unser Tag morgen aus?", now)).toBe("2026-12-17");
-  expect(briefingDay("Was ist morgen los?", now)).toBe("2026-12-17");
-  expect(briefingDay("Was steht übermorgen an?", now)).toBe("2026-12-18");
-  expect(briefingDay("Überblick übermorgen", now)).toBe("2026-12-18");
-  expect(briefingRequest("Plan meinen Tag für übermorgen", now)).toEqual({ day: "2026-12-18", planning: true });
-  expect(briefingDay("Überblick", now)).toBeUndefined();
-  expect(briefingDay("Wie sieht mein Tag aus? Trag mir Brot ein.", now)).toBeUndefined();
+it("localizes static labels without translating private task titles", async () => {
+  const title = "Caja 6 · Liv";
+  const list = vi.fn().mockResolvedValue({ tasks:[fixtureTask(1,title)], nextOffset:null });
+  const copy = {locale:"es", labels:{...briefingLabels, tasks:"Pendientes", day:"Resumen del {date}",
+    week:"Esta semana ({range})", missing:"No consulté el calendario."}};
+  const tasks = {list, get:vi.fn()};
+  const day = await dailyBriefing("2026-12-17", tasks, [], undefined, false, undefined, {}, {copy});
+  expect(day.text).toContain("Resumen del 17 dic");
+  expect(day.text).toContain("Pendientes\n1. " + title);
+  const week = await weeklyBriefing("2026-12-16", "2026-12-22", tasks, {}, undefined, {copy});
+  expect(week.text).toContain("Esta semana");
+  expect(week.text).toContain("1. " + title);
+  expect(week.refs?.visible).toEqual(day.refs?.visible);
 });
 
 it("includes family birthdays and active learned plans in daily briefings", async () => {
@@ -105,12 +109,9 @@ it("includes family birthdays and active learned plans in daily briefings", asyn
 it("parses and renders a 7-day family weekly overview with numbered task refs", async () => {
   // 2026-12-16 is a Wednesday; next Monday is 2026-12-21.
   const now = "2026-12-16T12:00:00Z";
-  expect(weeklyBriefingRequest("Wochenüberblick", now)).toEqual({ startDay: "2026-12-16", endDay: "2026-12-22", nextWeek: false });
-  expect(weeklyBriefingRequest("Was steht diese Woche an?", now)).toEqual({ startDay: "2026-12-16", endDay: "2026-12-22", nextWeek: false });
-  expect(weeklyBriefingRequest("Was steht nächste Woche an?", now)).toEqual({ startDay: "2026-12-21", endDay: "2026-12-27", nextWeek: true });
-  expect(weeklyBriefingRequest("Wie sieht die nächste Woche aus?", now)).toEqual({ startDay: "2026-12-21", endDay: "2026-12-27", nextWeek: true });
-  expect(weeklyBriefingRequest("Zeig mir die Woche", now)).toEqual({ startDay: "2026-12-16", endDay: "2026-12-22", nextWeek: false });
-  expect(weeklyBriefingRequest("nächste Woche", now)).toBeUndefined();
+  expect(briefingWeek(false, now)).toEqual({startDay:"2026-12-16", endDay:"2026-12-22", nextWeek:false});
+  expect(briefingWeek(true, now)).toEqual({startDay:"2026-12-21", endDay:"2026-12-27", nextWeek:true});
+  expect(briefingWeek(true, "2026-12-20T23:10:00Z")).toMatchObject({startDay:"2026-12-28", endDay:"2027-01-03"});
 
   const tasks = [
     { ...fixtureTask(1, "Brot kaufen"), due_date: "2026-12-16" },

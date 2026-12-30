@@ -5,7 +5,8 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { createClient } from "@supabase/supabase-js";
 import { expect, it, vi } from "vitest";
 import { CHAT_MODEL, GENERAL_MODEL, EMBEDDINGS_MODEL } from "@/lib/ai/models";
-import { reportedFact } from "@/lib/agent/household-location";
+import { byName, byRole } from "@/lib/ai/evals/family-plans";
+import { reportedFact } from "@/lib/ai/evals/location-baseline";
 import { profiles, stressYear } from "@/lib/ai/evals/family-stress";
 import { familyYear, yearEvidence } from "@/lib/ai/evals/family-year";
 import { householdObservation, observeHouseholdNote, applyHouseholdNote } from "@/lib/agent/observe-household";
@@ -71,6 +72,32 @@ const smoke: Story = { id: "smoke", group: "local", turns: [
   ["Und Bo?", /07.08.2019/], ["Welche Schule besucht Tilda?", /Lindenwald/],
 ] };
 
+// Only the built-in offline smoke conversation has a recorded interpreter.
+// Keep the signed webhook, authorization, subject validation and readers real.
+// Arbitrary input, selected stories, stress runs, MCP and live calls never use it.
+const replaySmoke = !live && process.env.ORDILO_STRESS !== "1" &&
+  (process.env.ORDILO_STORIES === "smoke" || (qa && !process.env.ORDILO_QA_SOCKET &&
+   !process.env.ORDILO_QA_STORY && (process.env.ORDILO_QA_MESSAGES ?? "[]") === "[]"));
+const plans = [
+  {kind:"family",intent:byRole("daughter")},
+  {kind:"familyFollowUp",field:"birthday"},
+  {kind:"familyReference",query:{person:"Bo",field:"previous"}},
+  {kind:"family",intent:byName("Tilda","school")},
+] as const;
+let stepIndex = 0;
+vi.mock("@/lib/agent/loop", async original => {
+  const agent = await original<typeof import("@/lib/agent/loop")>();
+  const runLoop: typeof agent.runLoop = async (actor,input) => {
+    if (!replaySmoke || stepIndex >= plans.length) return agent.runLoop(actor,input);
+    expect(input.conversation?.current).toBe(smoke.turns[stepIndex][0]);
+    expect(input.allowFamily).toBe(true);
+    const plan = plans[stepIndex++];
+    if (plan.kind !== "family") expect(input.allowFamilyFollowUp).toBe(true);
+    return { ...plan, language:"de" };
+  };
+  return { ...agent, runLoop };
+});
+
 it.runIf(process.env.ORDILO_WA_LOCAL === "1" && (qa || live || process.env.ORDILO_STORIES === "smoke"))(
   "evaluates signed conversations with isolated families", async () => {
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -104,6 +131,7 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1" && (qa || live || process.env.ORDIL
     vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", "*");
     vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", "*");
     vi.stubEnv("ORDILO_AGENT_LEARNING_BINDING", "*");
+    if (replaySmoke) process.stdout.write("Offline family smoke uses four recorded model decisions.\n");
     if (!live) vi.stubEnv("OPENAI_API_KEY", randomUUID());
     const config = whatsappConfig()!;
     type Delivery = { text: string; proposal: boolean; at: number; id: string; buttons: { id: string; title: string }[] };

@@ -34,7 +34,7 @@ Before rollout run the following with a Meta test device and synthetic data.
 
 ## Dokumente über WhatsApp
 
-Für den Dokumententest den Agenten auf die Testverbindung begrenzen. Erst Migration 0109 nach 0108 anwenden. Ab 0110 gilt ausschließlich die zusätzliche Einzelfreigabe für Dokumente und Ferien über das Server-Secret `ORDILO_WHATSAPP_PILOT_RECIPIENT`. Beide Schalter des [Agentenpiloten](whatsapp-agent-pilot.md) müssen aktiv sein. Ab Migration 0135 gilt die automatische Ablage für Verbindungen mit Lesefreigabe und KI-Einwilligung. Vor der Umstellung bestehende Nutzer über die automatische Familienablage informieren.
+Für den Dokumententest den Agenten auf die Testverbindung begrenzen. Erst Migration 0109 nach 0108 anwenden. Das Server-Secret `ORDILO_WHATSAPP_PILOT_RECIPIENT` beschränkt bei gesetztem Wert die Empfängernummer. Für Ferien gelten zusätzlich die [Freigaben der jeweiligen Aktion](whatsapp-agent-pilot.md#hamburger-schulferien). Beide Schalter des [Agentenpiloten](whatsapp-agent-pilot.md) müssen aktiv sein. Ab Migration 0135 gilt die automatische Ablage für Verbindungen mit Lesefreigabe und KI-Einwilligung. Vor der Umstellung bestehende Nutzer über die automatische Familienablage informieren.
 
 1. Eine erfundene PDF-, JPG- oder PNG-Datei bis 4 MiB im Einzelchat senden. Ohne Begleittext oder mit einem klaren Ablagewunsch bestätigt Ordilo den Empfang. „Bitte speichere das nicht“ oder „Please don’t save this“ müssen schon den Download verhindern, auch bei Weiterleitungen. Bei einem unklaren Begleittext muss zuerst die signierte Auswahl „Ja, ablegen“ bestätigt werden. „Abbrechen“ und ein fremder Button dürfen keinen Download auslösen.
 2. Dieselbe Webhook-ID erneut zustellen. Es bleibt bei einem Download. Bei einer neuen Nachricht mit gleichem Inhalt prüft der Server die Bytes erneut. Seit Migration `0153` erkennt ein geschützter Prüfwert identische neue Uploads derselben Verknüpfung. Es entsteht kein zweiter OCR-Auftrag. Für eine andere Person gilt ein anderer Prüfwert. Unbedenkliche Dateinamen bleiben als Anzeigetext erhalten. Im privaten Speicher bleibt der Name neutral. Ablage, Prüfwert und OCR-Auftrag werden gemeinsam in der Datenbank gespeichert.
@@ -75,3 +75,17 @@ Start ist die erste Aufnahme in die Datenbankwarteschlange. Die Messung endet mi
 Die App-Oberfläche und die verbindliche Textvorlage bleiben auf Deutsch. Für den ausdrücklich mehrsprachigen WhatsApp-Chat gilt eine eng begrenzte Ausnahme. Dort gehören Rückfragen und die zugehörigen Antwortknöpfe zum Gespräch. Sie dürfen gemeinsam in der Sprache der aktuellen Unterhaltung erscheinen. Wer auf Spanisch gefragt wird, ob Ordilo eine Nachricht schicken soll, soll auch die beiden Antworten auf Spanisch verstehen können.
 
 Für die Übersetzung erhält das Modell ausschließlich feste deutsche Vorlagen mit Platzhaltern und das Sprachkürzel. Ein zweiter Aufruf prüft die Bedeutung samt Verneinungen und Knöpfen. Erst danach setzt der Server etwa Uhrzeiten ein. Bei einer fehlenden oder deutschen Sprachangabe, einer ungültigen Antwort, einer Zeitüberschreitung oder mit `ORDILO_TRANSLATE_CARDS=0` verwendet Ordilo den ganzen deutschen Satz an Vorlagen. Beim Antippen zählt ausschließlich die signierte Aktion. Der Text auf dem Knopf kann keine Berechtigung erteilen.
+
+## Unklarer Versand einer Chatantwort
+
+Wenn die Verbindung abbricht, Meta mit HTTP 408 oder 5xx antwortet oder der
+Erfolgsbeleg fehlt, bleibt unklar, ob die Nachricht angekommen ist. Der Worker
+beendet den Auftrag mit `dead` und meldet `delivery_unknown` ohne Inhalt oder
+Empfänger. Das vermeidet einen zweiten Versand auf Verdacht. Die Antwort kann
+dabei ausbleiben. Bei geschlossenem Zeitfenster gilt `outside_window`. Eine
+eindeutige Drosselung kann die Warteschlange später erneut versuchen.
+
+Bei einem Datenbankfehler nach dem Versand versucht der Worker einmal, nur den
+Status mit derselben Auftragskennung und Sperre zu sichern. Ein Prozessabbruch
+vor dem Speichern oder ein längerer Ausfall der Datenbank kann weiterhin dazu
+führen, dass nach Ablauf der Sperre eine Nachricht erneut versendet wird.

@@ -9,7 +9,7 @@ vi.mock("@/lib/analytics/api-usage", async () => (await import("@/lib/ai/evals/l
 const live = process.env.ORDILO_NOTES_MODEL === "1";
 const ask = (text: string) => converse({
   actor: "synthetic", received: "2026-05-04T10:00:00Z", text,
-  allowFamily: true, allowTimeline: true, allowFamilyNotes: true, allowHousehold: true,
+  allowFamily: true, allowStyle: true, allowTimeline: true, allowFamilyNotes: true, allowHousehold: true,
   allowCalendarProposal: true, allowProactive: true,
   reads: { list: async () => ({ tasks: [], nextOffset: null }), get: async () => null },
   familyContext: async () => ({ summary: "", hasMemory: false }),
@@ -26,6 +26,11 @@ describe.runIf(live)("family notes with the real model", () => {
     Object.entries(wishes).map(([wish, texts]) => [language, wish, texts[language]] as const));
   it.each(cases)("%s %s: %s", async (language, wish, text) => {
     const answer = await ask(text);
+    if (wish === "style") {
+      expect(answer?.stylePreview).toEqual({ length: "short", tone: null, emoji: null });
+      expect(answer?.cardLanguage?.slice(0, 2)).toBe(language);
+      return;
+    }
     expect(answer?.familyNote).toMatchObject({ action: wish, permission: "explicit" });
     if (wish === "show") return;
     const note = answer!.familyNote!;
@@ -35,7 +40,9 @@ describe.runIf(live)("family notes with the real model", () => {
   }, 60000);
 
   it.each(lookalikes)("changes nothing for: %s", async (text) => {
-    expect((await ask(text))?.familyNote).toBeUndefined();
+    const answer = await ask(text);
+    expect(answer?.familyNote).toBeUndefined();
+    expect(answer?.stylePreview).toBeUndefined();
   }, 60000);
 
   it("reads a request not to forget as a request to keep", async () => {

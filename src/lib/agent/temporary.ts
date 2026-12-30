@@ -4,8 +4,8 @@ import { GENERAL_MODEL } from "@/lib/ai/models";
 import { withUsageScope } from "@/lib/analytics/api-usage";
 import { masked } from "./conversation";
 
-// Best effort for paths that never run the turn interpreter, which would
-// decide retention from meaning. Nothing here may relax the check: a match
+// Conservative fallback for legacy paths and transient messages. The interpreter
+// decides retention from meaning. Nothing here may relax the check: a match
 // only ever withholds context, it never grants access to anything.
 export function onceWish(input: string) {
   return /(?:^|[\s,.:;!?–-])(?:(?:bitte\s+)?(?:nicht (?:merken|speichern|aufschreiben)|ohne gedächtnis)|(?:merk(?:e)?|behalte)\s+(?:dir|das|dies(?:e nachricht)?)[\sA-Za-zÄÖÜäöü]*?\s+nicht|verg(?:iss|ess)e?\s+(?:das|dies(?:e nachricht)?)(?![^.!?]{0,40}\bnicht\b)|nichts davon merken|(?:speicher|schreib)(?:e|st)?\s+(?:das|dies(?:e nachricht)?)[^.,;:!?]*?\bnicht\b|(?:please\s+)?don'?t\s+(?:remember|save|store)(?:\s+(?:this|it))?|no\s+(?:me\s+)?(?:lo\s+)?(?:recuerdes|memorices)|non\s+(?:ricordarlo|memorizzarlo))(?=$|[\s,.:;!?–-])/iu.test(input);

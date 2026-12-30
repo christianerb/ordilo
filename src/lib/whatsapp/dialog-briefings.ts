@@ -1,10 +1,10 @@
 import "server-only";
-import { briefingCalendar, weeklyCalendarEntries } from "@/lib/agent/availability";
-import { dailyBriefing, weeklyBriefing, type weeklyBriefingRequest } from "@/lib/agent/briefing";
 import { calendarReadEnabled } from "@/lib/agent/capabilities";
-import type { DialogTurn } from "./dialog-turn";
+import { cardCopy } from "@/lib/agent/card-copy";
 import { memoryStore } from "./memory";
-import type { Reply } from "./messages";
+import { briefingDay, briefingWeek, dailyBriefing, weeklyBriefing } from "@/lib/agent/briefing";
+import { briefingCalendar, weeklyCalendarEntries } from "@/lib/agent/availability";
+import { stale, type DialogTurn } from "./dialog-turn";
 
 type BriefingSnapshot = Awaited<ReturnType<ReturnType<typeof memoryStore>["routines"]>>;
 function briefingDelivery(snapshot: Pick<BriefingSnapshot,
@@ -17,28 +17,28 @@ function briefingDelivery(snapshot: Pick<BriefingSnapshot,
   };
 }
 
-export async function dayBriefing(turn: DialogTurn, day: string, planning: boolean): Promise<Reply> {
+export async function readBriefing(turn: DialogTurn, canBrief: boolean, {period, planning}: import("@/lib/agent/turn").BriefingRequest, language: string) {
   const { client, config, job, auth, msg, reads, resolveTaskAssignees } = turn;
-  const routines = await memoryStore(client, config, job, auth).routines(day, msg.to);
+  if (!canBrief) return stale;
+  const store = memoryStore(client, config, job, auth);
   const calendarRead = calendarReadEnabled(job.binding);
+  const copy = await cardCopy("briefing", language, auth.actor);
+  if (period === "week" || period === "nextWeek") {
+    const week = briefingWeek(period === "nextWeek", job.received_at);
+    if (!week || planning) return stale;
+    const { startDay, endDay } = week;
+    const snapshot = await store.weekContext(startDay, endDay, msg.to);
+    const result = await weeklyBriefing(startDay, endDay, reads, snapshot.routinesByDay,
+      calendarRead ? () => weeklyCalendarEntries(client, auth.family, startDay, endDay) : undefined,
+      { birthdaysByDay:snapshot.birthdaysByDay, plans:snapshot.plans, resolveTaskAssignees, copy },
+      snapshot.preferences);
+    return { ...result, private:true, personalLookup:true, conversational:true, calendarRead, ...briefingDelivery(snapshot) };
+  }
+  const day = briefingDay(period, job.received_at);
+  const routines = await store.routines(day, msg.to);
   const result = await dailyBriefing(day, reads, routines.items,
-    calendarRead ? () => briefingCalendar(client, auth.family, day) : undefined, planning, new Date(), routines.preferences,
-    { birthdays: routines.birthdays, plans: routines.plans, resolveTaskAssignees });
-  return { ...result, private: true, conversational: true, calendarRead, ...briefingDelivery(routines) };
-}
-
-export async function weekBriefing(turn: DialogTurn, week: NonNullable<ReturnType<typeof weeklyBriefingRequest>>): Promise<Reply> {
-  const { client, config, job, auth, msg, reads, resolveTaskAssignees } = turn;
-  const weekCtx = await memoryStore(client, config, job, auth).weekContext(week.startDay, week.endDay, msg.to);
-  const calendarRead = calendarReadEnabled(job.binding);
-  const result = await weeklyBriefing(
-    week.startDay,
-    week.endDay,
-    reads,
-    weekCtx.routinesByDay,
-    calendarRead ? () => weeklyCalendarEntries(client, auth.family, week.startDay, week.endDay) : undefined,
-    { birthdaysByDay: weekCtx.birthdaysByDay, plans: weekCtx.plans, resolveTaskAssignees },
-    weekCtx.preferences,
-  );
-  return { ...result, private: true, conversational: true, calendarRead, ...briefingDelivery(weekCtx) };
+    calendarRead ? () => briefingCalendar(client, auth.family, day) : undefined,
+    planning, new Date(job.received_at), routines.preferences,
+    { birthdays:routines.birthdays, plans:routines.plans, resolveTaskAssignees, copy });
+  return { ...result, private:true, personalLookup:true, conversational:true, calendarRead, ...briefingDelivery(routines) };
 }

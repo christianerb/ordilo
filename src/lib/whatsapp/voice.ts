@@ -1,5 +1,6 @@
 import { TRANSCRIPTION_MODEL } from "@/lib/ai/models";
 import "server-only";
+import { retryVoice, withGaps } from "./voice-repair";
 import { z } from "zod";
 import { memoryCommand } from "@/lib/agent/memory";
 import { getAiDataSharingStatus } from "@/lib/ai/consent";
@@ -22,7 +23,7 @@ export type VoiceTiming = { downloadMs: number; transcriptionMs: number };
 
 export async function transcribeNote(client: ReturnType<typeof createClient>, config: Config,
   auth: { actor: string; family: string }, media: VoiceNote, stillAllowed: () => Promise<boolean>,
-  onTiming?: (sample: VoiceTiming) => void): Promise<{ text: string } | { error: string }> {
+  onTiming?: (sample: VoiceTiming) => void): Promise<{ text: string } | { error: string } | { gaps: string }> {
   const started = Date.now();
   let stage = "consent";
   try {
@@ -66,16 +67,17 @@ export async function transcribeNote(client: ReturnType<typeof createClient>, co
     const transcriptionMs = Date.now() - transcribing;
     console.info("whatsapp.voice_processed", { downloadMs, transcriptionMs, ms: Date.now() - started });
     onTiming?.({ downloadMs, transcriptionMs });
-    if (logprobs?.some(({ token, logprob }) => /[\p{L}\p{N}]/u.test(token) && logprob < retryBelow)) {
-      return { error: "Bei einem Wort war ich unsicher. Ich habe nichts geändert. Sag es bitte noch einmal kurz oder schreib mir hier." };
-    }
     // Speech recognition must never silently change preferences or account state.
     const memory = memoryCommand(text);
     if (memory?.kind === "privateNotes") {
       return { error: "Ich habe nichts mit der Familie geteilt. Für eine private Notiz schreib mir „Privat: …“ als Text." };
     }
-    if ((memory && memory.kind !== "shopping" && memory.kind !== "profiles" && memory.kind !== "lookup" && memory.kind !== "family" && memory.kind !== "resume" && memory.kind !== "topics") || /^(?:stopp?|ordilo\s+[\w-]{32})[.!?]?$/i.test(text)) {
+    if ((memory && memory.kind !== "shopping" && memory.kind !== "lookup" && memory.kind !== "resume" && memory.kind !== "topics") || /^(?:stopp?|ordilo\s+[\w-]{32})[.!?]?$/i.test(text)) {
       return { error: "Schreib mir das bitte als Text, damit ich nichts falsch verstehe." };
+    }
+    if (logprobs?.some(({ token, logprob }) => /[\p{L}\p{N}]/u.test(token) && logprob < retryBelow)) {
+      const gaps = withGaps(text, logprobs, retryBelow);
+      return gaps ? { gaps } : { error: retryVoice };
     }
     return { text };
   } catch {

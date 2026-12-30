@@ -86,7 +86,7 @@ export async function deliverWhatsAppMessage(
       console.warn("whatsapp.delivery_failed", {
         reason: "rejected", status, attempt, code: error?.code, subcode: error?.error_subcode,
       });
-      return { ok: false, outsideWindow: error?.code === 131047, uncertain: status >= 500 };
+      return { ok: false, outsideWindow: error?.code === 131047, uncertain: status === 408 || status >= 500 };
     }
     const data = graphSuccess.safeParse(body);
     if (!data.success) {
@@ -99,8 +99,4 @@ export async function deliverWhatsAppMessage(
     console.warn("whatsapp.delivery_failed", { reason, status, attempt });
     return { ok: false, outsideWindow: false, uncertain: true };
   }
-}
-export async function deliver(config: Config, to: string, response: Reply, attempt?: number) {
-  const result = await deliverWhatsAppMessage(config, to, response, attempt);
-  return result.ok ? result.sentDigest : null;
 }
