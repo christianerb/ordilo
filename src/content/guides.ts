@@ -121,11 +121,12 @@ Ein Scan ist außerdem kein pauschaler Grund, Papier wegzuwerfen. Klärt für da
   },
   {
     slug: "kita-schulbriefe-organisieren",
+    helper: "mail",
     title: "Elternbriefe aus Kita und Schule – was muss zurück?",
     description:
-      "Kita- und Schulbriefe organisieren mit drei Musterbriefen. Was braucht eine Rückmeldung, wann ist die Rückgabefrist und was gehört nur in den Kalender?",
+      "Elternbrief-Check für Kita und Schule mit drei Musterbriefen und PDF. Was braucht eine Rückmeldung, bis wann und was gehört nur in den Kalender?",
     topic: "Kita und Schule",
-    updated: "2026-12-30",
+    updated: "2026-12-31",
     answer:
       "Suche im Elternbrief nach der Bitte an dich. Sollst du einen Abschnitt unterschreiben, in der App antworten oder nur einen Termin ändern? Notiere bei jeder Rückmeldung, wer sie bis wann und auf welchem Weg abgibt. Trage den Ausflug oder das Fest getrennt in den Kalender ein. Eine Lesebestätigung kann eine weitere Frage offenlassen.",
     sections: [
@@ -209,7 +210,11 @@ Prüft anschließend den gespeicherten Inhalt: Sind alle Seiten dabei? Gehören 
       {
         id: "ordilo",
         title: "Wie kann Ordilo bei Elternbriefen helfen?",
-        body: `Mit Ordilo könnt ihr Briefe scannen oder Fotos und PDFs hinzufügen. Die App erkennt Angaben, die ihr prüfen und bestätigen könnt. Danach könnt ihr etwa fragen: „Wann ist der Treffpunkt?“ Ordilo beantwortet Fragen zu euren abgelegten Unterlagen und zeigt die Fundstelle zum Nachsehen.
+        body: `Im [Elternbrief-Check](/ratgeber/kita-schulbriefe-organisieren#helfer) wählst du für deinen eigenen Brief aus, was ansteht. Hake erst nach der Abgabe ab. Für den Ausdruck mit Platz für Fristen wähle „Drucken oder PDF sichern“. Beim Wechsel zu einem Beispiel bleibt deine Liste erhalten. Für einen weiteren eigenen Brief sichere die bisherige Liste und wähle „Zurücksetzen“.
+
+**Die Umfrage ist noch offen und du musst gerade los?** Im verbundenen WhatsApp-Chat mit Ordilo kannst du „Erinnere mich in 30 Minuten an den Elternbrief“ schreiben. Prüfe den Vorschlag und bestätige ihn. Für eine einzelne [Erinnerung per WhatsApp](/ratgeber/whatsapp-erinnerung-einstellen#beispiele) sind bis zu 23 Stunden Vorlauf möglich.
+
+Mit Ordilo könnt ihr Briefe scannen oder Fotos und PDFs hinzufügen. Die App erkennt Angaben, die ihr prüfen und bestätigen könnt. Danach könnt ihr etwa fragen: „Wann ist der Treffpunkt?“ Ordilo beantwortet Fragen zu euren abgelegten Unterlagen und zeigt die Fundstelle zum Nachsehen.
 
 Prüft bei einer Antwort auch, ob der zitierte Brief zum richtigen Kind und zum aktuellen Termin gehört. KI kann Angaben übersehen oder falsch zuordnen. Gerade eine Rückgabefrist sollte nicht ungeprüft aus einer Antwort übernommen werden.
 
@@ -235,6 +240,11 @@ Wenn ihr erst eine gemeinsame Ablage aufbauen wollt, beginnt mit der [Papierkram
         title: "Land Nordrhein-Westfalen · Richtlinien für Schulfahrten",
         url: "https://bass.schule.nrw/288.htm",
         note: "Nummer 5.2 regelt die schriftliche Erklärung zu Teilnahme und Kosten in NRW. Fristen, Betrag und Abgabeweg in den Musterbriefen sind erfunden.",
+      },
+      {
+        title: "Ordilo · WhatsApp-Erinnerungen",
+        url: "/ratgeber/whatsapp-erinnerung-einstellen",
+        note: "Beispiele für den verbundenen Chat, Bestätigung und maximaler Vorlauf.",
       },
       {
         title: "Ordilo: Dokumente und Familienaufgaben",

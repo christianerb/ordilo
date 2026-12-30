@@ -70,6 +70,10 @@ Das [Arbeitsheft für Elternbriefe](../../public/ratgeber/vorlagen/elternbriefe.
 
 `python3 -B scripts/render-letters-workbook.py` erzeugt PDF und WebP aus dem Projektverzeichnis mit den Werkzeugen für den Schichtplan. Prüft in einer Kopie alle 21 Textfelder, drei Kästchen und drei Links. Markiert testweise nur die Absage zum Lesefest als erledigt. Kontrolliert nach erneutem Öffnen und in der Druckvorschau, dass die anderen Kästchen leer bleiben. Gebt nur die leere Vorlage weiter.
 
+Der [Elternbrief-Check](https://ordilo.de/ratgeber/kita-schulbriefe-organisieren#helfer) verwendet ausschließlich vorgegebene Auswahlmöglichkeiten. Die Auswahl bleibt im Arbeitsspeicher. „Mein Brief“ und die drei Beispiele behalten ihre Häkchen getrennt. Ohne Auswahl druckt „Mein Brief“ eine leere Checkliste mit allen sechs Aufgaben. Die WhatsApp-Erinnerung ist ein Beispiel zum manuellen Senden.
+
+Für den Test in „Mein Brief“ zwei Aufgaben auswählen und eine abhaken. Zum Lesefest wechseln und die Absage abhaken. Zurückwechseln und das Druckbild prüfen. „Zurücksetzen“ löscht die Auswahl in allen vier Ansichten. Automatisierte Prüfung mit `npm run test -- src/content/__tests__/school-letters.test.tsx` und `npm run test:e2e -- e2e/school-letters.spec.ts`.
+
 ### Schichtplan für Eltern
 
 Das [Arbeitsheft für zwei Schichtwochen](../../public/ratgeber/vorlagen/schichtplan-eltern.pdf) gehört zum Ratgeber `wochenplanung-berufstaetige-eltern`. Seite 1 führt durch die Rechnung mit dem Fahrplan. Die Wochen A und B auf den Seiten 2 und 3 sind unabhängig voneinander ausfüllbar. Seite 4 hilft beim Schichttausch. Die Felder enthalten keine Berechnungen und senden keine Daten.

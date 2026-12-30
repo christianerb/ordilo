@@ -8,6 +8,7 @@ import {
   Files,
   FolderHeart,
   HeartHandshake,
+  MailCheck,
   MailOpen,
   ReceiptEuro,
   Shapes,
@@ -43,6 +44,7 @@ export const metadata = publicMetadata(
 const toolDetails = {
   mental: [HeartHandshake, "Unsichtbare Arbeit aufteilen"],
   week: [CalendarDays, "Termine und Wege planen"],
+  mail: [MailCheck, "Rückgabe, Termin und Zahlung trennen"],
   school: [School, "Betreuung und Abholung prüfen"],
   cleaning: [Sparkles, "Putzdienste verteilen"],
   emergency: [FolderHeart, "Eine Vertretung vorbereiten"],
