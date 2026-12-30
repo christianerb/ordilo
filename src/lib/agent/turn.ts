@@ -11,7 +11,7 @@ import type { Decision } from "./loop";
 
 import { familyIntent, type FamilyIntent } from "./family-intent";
 import { dialogueModel, reviewDialogue } from "./dialogue-review";
-import { advisorRequest, advisorPolicy, type AdvisorRequest } from "./initiative-preferences";
+import { advisorAction, advisorPolicy, type AdvisorRequest } from "./initiative-preferences";
 import { familyNoteQuery, type FamilyNoteQuery } from "./family-notes";
 import { languageTag } from "./locale";
 import { overview, validateOverview } from "./overview";
@@ -75,7 +75,7 @@ const wireTurn = interpretation.omit({ mode: true, reply: true }).extend({
     // Structured output follows property order. Select the operation before
     // its payload, just like a read or a tool handoff.
     z.strictObject({ mode: z.literal("responseStyle"), ...responseStyle.shape }),
-    z.strictObject({ mode: z.literal("advisor"), ...advisorRequest.shape }),
+    z.strictObject({ mode: z.literal("advisor"), request: advisorAction }),
     z.strictObject({ mode: z.literal("manageNotes"), ...familyNoteQuery.omit({ language: true }).shape }),
     familyIntent.extend({
       mode: z.literal("profile"),
@@ -358,13 +358,13 @@ export async function interpret(input: ConversationInput, signal: AbortSignal): 
       return { ...turn, language, draftTiming: { day, time, halfDayMissing, resumes } };
     }
     if (action.mode === "advisor") {
-      const reading = action.operation === "status";
+      const { request } = action;
+      const reading = request.operation === "status";
       const turn = parseTurn({ ...common, mode: reading ? "lookup" : "propose", reply: null });
-      if (!input.canAdvise || turn.certainty !== "clear" || action.permission !== "explicit" ||
+      if (!input.canAdvise || turn.certainty !== "clear" || request.permission !== "explicit" ||
           !(reading ? ["request", "question"] : ["request", "correction"]).includes(turn.stance))
         throw new UnsettledTurn(turn, "Inconsistent action");
-      const { operation, subject, date, permission, source } = action;
-      return { ...turn, advisor: { operation, subject, date, permission, source } };
+      return { ...turn, advisor: request };
     }
     if (action.mode === "manageNotes") {
       const reading = action.action === "show";

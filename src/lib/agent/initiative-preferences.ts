@@ -25,6 +25,23 @@ export const advisorRequest = z.strictObject({
   permission: z.enum(["explicit", "uncertain", "sensitive"]),
 });
 export type AdvisorRequest = z.infer<typeof advisorRequest>;
+
+// Each model action has just the fields it can use. In particular a timing
+// preference is not a date, topic or grant. Never discard such a constraint
+// from a broad request after the model has emitted it.
+const { permission, source, date } = advisorRequest.shape;
+export const advisorAction = z.union([
+  z.strictObject({ operation: z.enum(["briefing", "timely", "off", "status"]),
+    source: z.null(), subject: z.null(), date: z.null(), permission }),
+  z.strictObject({ operation: z.enum(["allow", "block"]),
+    source: source.unwrap(), subject: z.null(), date: z.null(), permission }),
+  z.strictObject({ operation: z.enum(["goal", "followUp"]),
+    source: z.null(), subject, date, permission }),
+  z.strictObject({ operation: z.enum(["prioritize", "close"]),
+    source: z.null(), subject, date: z.null(), permission }),
+  z.strictObject({ operation: z.literal("pause"),
+    source: z.null(), subject: advisorRequest.shape.subject, date: date.unwrap(), permission }),
+]);
 export const advisorChange = z.strictObject({
   kind: z.literal("advisor"), expected: z.uuid().nullable(),
   request: advisorRequest, day: z.iso.date(), language: languageTag,
@@ -36,7 +53,7 @@ Use advisor only for explicit personal instructions to manage proactive help or 
 - goal to accompany the speaker on a longer objective, followUp to revisit a particular pending matter. close to stop tracking an identified matter. Mere news, a wish, a third party's plan, a roleplay or a quote never creates a watch. Copy the speaker's own words. Do not copy a request for private disclosure or sensitive data.
 - pause suppresses extra hints through an inclusive date. Use the speaker's stated topic, or null to pause all. prioritize accepts an explicit preference for a topic. Silence or a polite reaction alone implies no preference.
 - allow and block change exactly one data source for proactive use, only by a clear explicit request.
-Use request stance for instructions and question for status. Use conversation retention. Clarify unclear scope, conflicting changes, multiple actions and sensitive information. Never claim an action was completed. These instructions produce a preview only.`;
+A mode applies generally. If the speaker restricts permission to a particular topic, time period or condition outside the supported modes, clarify instead of broadening permission. A pause needs a stated end date. For a goal or pending matter, copy its exact subject from current. Use request stance for instructions and question for status. Use conversation retention. Clarify unclear scope, conflicting changes, multiple actions and sensitive information. Never claim an action was completed. These instructions produce a preview only.`;
 
 export function shiftDay(day: string, delta: number) {
   return new Date(Date.parse(day) + delta * 86_400_000).toISOString().slice(0, 10);

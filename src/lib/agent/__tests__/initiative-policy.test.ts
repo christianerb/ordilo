@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changeAdvisor, pruneSettings, validAdvisorRequest, type AdvisorRequest } from "../initiative-preferences";
+import { advisorAction, changeAdvisor, pruneSettings, validAdvisorRequest, type AdvisorRequest } from "../initiative-preferences";
 import { editMemory, mergeMemory, splitMemory } from "../memory";
 
 const day = "2028-02-28";
@@ -9,6 +9,15 @@ const base = changeAdvisor(undefined, req("briefing"), "es", day)!.next!;
 const subject = "renovar la inscripción";
 
 describe("confirmed initiative settings", () => {
+  it("cannot mix a delivery mode with a topic, date or source grant in the model schema", () => {
+    expect(advisorAction.safeParse(req("timely")).success).toBe(true);
+    for (const patch of [{ subject }, { date: day }, { source: "tasks" as const }]) {
+      expect(advisorAction.safeParse(req("timely", patch)).success).toBe(false);
+    }
+    expect(advisorAction.safeParse(req("pause")).success).toBe(false);
+    expect(advisorAction.safeParse(req("goal", { subject })).success).toBe(true);
+  });
+
   it("only starts on explicit opt-in and never assumes a data source", () => {
     expect(changeAdvisor(undefined, req("allow", { source: "tasks" }), "en", day)).toBeUndefined();
     expect(base).toMatchObject({ language: "es", level: "briefing", tasks: false, calendar: false, documents: false });
