@@ -136,7 +136,10 @@ export async function searchPlans(actor:string, current:string, items:Candidate[
 Topic is a search label and can be stale. Use the decision in statement to resolve references. When previousTopic is true, the immediately preceding exchange concerned this decision. Resolve implicit references accordingly unless the question introduces a different subject. A missing detail may be answered by saying it is unknown. Is the statement relevant to this question? Independently, does the cited evidence support
 every claim in the answer, consistent with the complete statement? Reject weak fragments,
 inferred commitments, changed subjects, unsupported negations or dates, unresolved details presented as facts,
-and historical plans presented as current. A cancelled decision supports saying the plan is off, never that it will take place. Evaluate answer independently of hint. Reject unsolicited open details in answer that do not address the question. For the optional hint, evaluate three independent facts. If absent, return false for all three.
+and historical plans presented as current.
+timeConsistent: independently resolve relative dates from observedDay, not today. Compare with today.
+Reject old plans presented as current, assertions of actual attendance or completion from intent alone,
+and unsupported claims that an earlier decision is still valid. Historical reports and explicitly qualified uncertainty are fine. A cancelled decision supports saying the plan is off, never that it will take place. Evaluate answer independently of hint. Reject unsolicited open details in answer that do not address the question. For the optional hint, evaluate three independent facts. If absent, return false for all three.
 dateSupported: independently interpret when in the full statement using observedDay, not the wording of answer.
 Return true only if that expression resolves to day relative to observedDay and day matches tomorrow.
 The answer does not have to repeat the date.
@@ -150,6 +153,7 @@ Allow equivalent translations, short answers and perspective changes from first 
     });
     if (verdict.status !== "completed") return;
     const checkNow=new Date();
+    if (berlinDay(now) !== berlinDay(checkNow)) return;
     const answer = checkedReply(hit, choice, verification.parse(JSON.parse(verdict.output_text)),
       hintDeadline(hit,source,preferences,checkNow), checkNow);
     return answer ? {...hit, ...answer} : undefined;

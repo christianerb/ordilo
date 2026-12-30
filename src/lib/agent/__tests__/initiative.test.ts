@@ -44,3 +44,13 @@ it("does not extend task consent to plan hints",()=>{
   expect(editMemory(active,{kind:"show"}).text).toContain("Planhinweise aus");
   expect(editMemory(active,memoryCommand("Planhinweise aus")!).next).toMatchObject({initiative:true,planHints:false});
 });
+
+it("passes only the strongest collision category to translated reminders", () => {
+  const event={kind:"calendar" as const,day:slot.day,start:"14:00",end:"15:30",title:"Privat"};
+  const collision=["Fahrt um 15 Uhr"];
+  const name=(key:string)=>key;
+  expect(planningHint(slot,collision,collision,[event],{},now,name)).toBe("calendarConflict");
+  expect(planningHint(slot,collision,collision,[],{},now,name)).toBe("routineConflict");
+  expect(planningHint(slot,collision,[],[],{},now,name)).toBe("taskConflict");
+  expect(planningHint(slot,[],[],[],{},now,name)).toBeUndefined();
+});

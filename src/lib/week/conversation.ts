@@ -2,7 +2,7 @@ import { shoppingAnswer, shoppingQuestion } from "./shopping-questions";
 import { schoolChat } from "./school-chat";
 import { planRequest, rideRequest } from "./requests";
 import { type Planner, planner, WeekError } from "./model";
-import { type Focus, type Choice, acceptsOffer, clean, dayWord, targetSlot, targetDay } from "./talk";
+import { type Focus, type Choice, clean, dayWord, targetSlot, targetDay } from "./talk";
 import { type Context, apply, command } from "./actions";
 import { groceries, type Intent } from "./groceries";
 import { meals, ride } from "./meals";
@@ -41,10 +41,6 @@ export function converse(
 ) {
   const p = structuredClone(original);
   const text = clean(raw);
-  if (!button && !provided && acceptsOffer(raw)) {
-    button = prior?.choices.find((choice) => choice.startsWith("take "));
-    if (!button) return;
-  }
   if (!button && !provided) {
     const asking = raw.trim().endsWith("?");
     const question = shoppingQuestion(text, prior?.view, asking);

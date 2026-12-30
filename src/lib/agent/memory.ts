@@ -7,8 +7,8 @@ import {currentDetails,activeDetails,noteKey,detailSchema,detailCommand,editDeta
 import { familyRequests, requestCommand, editRequests } from "./family-requests";
 import { authorizedMember, controlLearning, learningCommand, learningSchema, recallEducation } from "./learning";
 import { topicCommand, topicSchema, topicTurn } from "./topics";
-import { key, profileAnswer, type FamilyGraph } from "./family-graph";
-import { type KnowledgeGap, familyAnswer, familyQuestion } from "./family-context";
+import { key, profileAnswer, type FamilyGraph, type ProfileQuery } from "./family-graph";
+import { type KnowledgeGap, familyAnswer, type Question } from "./family-context";
 import { shoppingCommand, shoppingList, editShopping } from "./shopping";
 import { z } from "zod";
 
@@ -189,8 +189,6 @@ export function memoryCommand(input: string) {
   if (shopping) return shopping;
   const topic = topicCommand(text);
   if (topic) return topic;
-  const family = familyQuestion(text);
-  if (family) return family;
   const lookup = /^(?:was hast du dir (?:noch )?(?:über|zu|zum thema)|was steht in meinen notizen (?:über|zu|zum thema)|such(?:e)? in meinen notizen nach) (.{2,100}?)\s*(?: gemerkt)?[?!.]*$/iu.exec(text);
   if (lookup) return { kind: "lookup", topic: lookup[1],
     ...(/\bzum thema\b/iu.test(text) ? { includeTopic:true } : {}) } as const;
@@ -209,7 +207,7 @@ export function memoryCommand(input: string) {
   const note = /^(?:antworte? bitte kurz[.!] +(?=merke? dir:))?(merk(?:e)? dir(?: bitte(?=:))?|vergiss)\b[\s:,]*([\s\S]*)$/i.exec(text);
   if (note) return { kind: /^v/i.test(text) ? "remove" : "add", note: note[2].trim() } as const;
 }
-export type MemoryCommand = NonNullable<ReturnType<typeof memoryCommand>> |
+export type MemoryCommand = NonNullable<ReturnType<typeof memoryCommand>> | Question | { kind: "profiles"; query: ProfileQuery } |
   { kind: "cases"; action: "selection"; titles: string[] };
 
 export function editMemory(current: Memory, command: MemoryCommand, now: Date = new Date(), graph?: FamilyGraph): { text: string; schoolMember?:string; gap?: KnowledgeGap; next?: Memory | null } {

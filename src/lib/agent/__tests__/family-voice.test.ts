@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { familyVoice } from "@/lib/ai/evals/family-voice";
-import { familyAnswer, familyQuestion } from "../family-context";
+import { familyAnswer } from "../family-context";
 import { dialogueIdentity, familyDialogue } from "../family-dialogue";
 import { focusFor, type Focus } from "../family-focus";
 
@@ -25,17 +25,39 @@ const focus: Focus = { person:"nika", field:"school", graph:"f".repeat(64), memo
 const fact = "Nika besucht die Grundschule West.";
 const hash = "a".repeat(64);
 
-it("uses the verified fact differently as the conversation advances", () => {
+it("does not infer a school change, a source or a need for advice from repetitions", () => {
   let prior: Focus | undefined;
   const answers = Array.from({length:5}, () => {
     const response = familyDialogue(fact,focus,hash,prior,100);
     prior = response.next;
     return response.text;
   });
-  expect(new Set(answers).size).toBeGreaterThanOrEqual(4);
-  expect(answers.every(answer => answer.includes("Grundschule West"))).toBe(true);
-  expect(answers.filter(answer => answer.includes("?"))).toHaveLength(1);
+  expect(answers).toEqual([fact, ...Array(4).fill("Grundschule West.")]);
   expect(JSON.stringify(prior)).not.toContain("West");
+});
+
+it("only shortens a fresh, identical local read for the same person", () => {
+  const prior = familyDialogue(fact, focus, hash, undefined, 0).next;
+  const changed = "Nika besucht die Schule Süd.";
+  expect(familyDialogue(changed, focus, "b".repeat(64), prior, 1).text).toBe(changed);
+  expect(familyDialogue(fact, focus, hash, prior, 1_800_000).text).toBe(fact);
+  expect(familyDialogue(fact, {...focus, memory:"new"}, hash, prior, 1).text).toBe(fact);
+  const other = familyDialogue("Kim besucht die Schule Süd.", {...focus, person:"kim"}, "b".repeat(64), prior, 1);
+  expect(familyDialogue(fact, focus, hash, other.next, 2).text).toBe(fact);
+  for (const full of [fact + " Ich kann das nicht prüfen.", "Kim besucht die Schule Süd.", fact + "\nZweite Angabe."]) {
+    const first = familyDialogue(full, focus, hash, undefined, 0);
+    expect(familyDialogue(full, focus, hash, first.next, 1).text).toBe(full);
+  }
+});
+
+it("retains the activity unless that exact activity is already the focus", () => {
+  const text = "Nika hat donnerstags um 15:30 Uhr Schwimmen.";
+  const training = {...focus, field:"routine" as const, activity:"schwimmen"};
+  const first = familyDialogue(text, training, hash, undefined, 0);
+  expect(familyDialogue(text, training, hash, first.next, 1).text).toBe("Donnerstags um 15:30 Uhr.");
+  const day = {...training, activity:undefined, day:"donnerstags"};
+  expect(familyDialogue(text, day, hash, first.next, 1).text).toBe(text);
+  expect(familyDialogue(text, {...training, activity:"tennis"}, hash, first.next, 1).text).toBe(text);
 });
 
 it("remembers a gap across another topic and resets when data changes or expires", () => {
@@ -49,11 +71,10 @@ it("remembers a gap across another topic and resets when data changes or expires
   expect(familyDialogue(text,{...unknown,memory:"changed"},hash,other.next,30).text).toBe(text);
 });
 
-it("asks a shared gap question only once across five distinct people", () => {
+it("never turns repeated gaps across people into a request for private information", () => {
   let prior: Focus | undefined;
   const answers = ["Kim","Alex","Sam","Noa","Mika"].map((person,index) => {
-    const query = familyQuestion(index % 2 ? "Welche Schule besucht " + person + "?" : "Wo geht " + person + " zur Schule?");
-    if (query?.kind !== "family") throw Error("Missing family question");
+    const query = { kind:"family", field:"school", person, institution:index % 2 ? "schule" : undefined } as const;
     const current = {...focus,person:person.toLowerCase(),institution:query.institution,gap:true};
     const text = familyAnswer([],query,{actor:"a",edges:[],members:[
       {name:person,id:"p",linked_user_id:null,birthdate:null}
@@ -64,7 +85,7 @@ it("asks a shared gap question only once across five distinct people", () => {
     return response.text;
   });
   expect(answers.join(" ")).not.toContain("Wie heißt sie?");
-  expect(answers.filter(text => text.includes("?"))).toHaveLength(1);
+  expect(answers.filter(text => text.includes("?"))).toHaveLength(0);
 });
 
 it("never implies knowledge of a missing relationship, birthday or note", () => {

@@ -124,3 +124,66 @@ it("keeps a threshold from a clarified request in both model passes without carr
     expect(call.input).not.toContain("Welcher Zeitraum");
   }
 });
+
+const agenda = overview.parse({ sources: ["dayAvailability"], from: day, through: day });
+const slots = { day, hasAllDay: true, busyIntervals: [
+  { start: "09:30", end: "09:40", title: "sensitive title" },
+  { start: "09:00", end: "10:00" }, { start: "10:15", end: "10:45" },
+], taskTimes: ["09:35", "10:00"], routineTimes: ["10:30"], openTaskCount: 2, incomplete: false };
+
+it("computes pressure from nested events without turning adjacent hints into conflicts", async () => {
+  const read = tool(async () => slots);
+  const rows = await collectOverview(agenda, { dayAvailability: read }, signal);
+  expect(read.read).toHaveBeenCalledOnce();
+  expect(rows[0].data).toMatchObject({
+    overlaps: ["09:30"], taskHintsDuringEvents: ["09:35"], routinesDuringEvents: ["10:30"],
+    shortestTransition: { from: "10:00", to: "10:15", minutes: 15 },
+  });
+  expect(JSON.stringify(rows)).not.toContain("sensitive title");
+  for (const invalid of [{ day: "2027-01-15" }, { taskTimes: ["26:00"] }, { openTaskCount: 1 },
+    { busyIntervals: [{ start: "09:30", end: "09:29" }] }]) {
+    const bad = tool(async () => ({ ...slots, ...invalid }));
+    expect((await collectOverview(agenda, { dayAvailability: bad }, signal))[0].data).toBeNull();
+  }
+});
+
+it("recovers only coarser evidence for the same day and reports a failed detail read", async () => {
+  const period = z.object({ from: z.string(), through: z.string() });
+  const reads = { dayAvailability: tool(async () => { throw Error("offline"); }),
+    deadlines: { ...tool(async () => ({ dates: [day], incomplete: true })), input: period },
+    busyDays: { ...tool(async () => ({ occupied: [day] })), input: period },
+    requestCounts: tool(async () => ({})) };
+  const result = await planOverview("actor", { current: "Mein Tagesplan?" }, "de", agenda, reads, signal);
+  expect(result.text).toContain("Kalenderzeiten · Konnte ich nicht prüfen");
+  expect(result.text).toContain("mindestens 1");
+  expect(reads.dayAvailability.read).toHaveBeenCalledOnce();
+  expect(reads.deadlines.read).toHaveBeenCalledWith({ from: day, through: day }, signal);
+  expect(reads.busyDays.read).toHaveBeenCalledOnce();
+  expect(reads.requestCounts.read).not.toHaveBeenCalled();
+  await expect(collectOverview({ ...agenda, through: "2027-01-15" }, reads, signal)).rejects.toThrow("day plan");
+  await expect(collectOverview({ ...agenda, sources: ["dayAvailability", "busyDays"] }, reads, signal)).rejects.toThrow();
+  await expect(collectOverview({ ...agenda, sources: ["deadlines"] }, reads, signal)).rejects.toThrow();
+});
+
+it("can plan a day in a different language while keeping family evidence out of follow-ups", async () => {
+  const action = { ...agenda, mode: "overview" };
+  const request = ok({ action, language: "es", certainty: "clear", stance: "request", retention: "conversation" });
+  create.mockResolvedValueOnce(request).mockResolvedValueOnce(ok("Hay citas que se solapan a las 09:30."))
+    .mockResolvedValueOnce(ok({ grounded: true, complete: true, readOnly: true }));
+  const familyRevision = crypto.randomUUID();
+  const daySlots = vi.fn(async () => ({ ...slots, familyRevision }));
+  const input = {
+    actor: "synthetic", text: "Organiza mi día de mañana entre citas y tareas.", received: "2027-01-13T10:00:00Z",
+    daySlots, allowHousehold: true, profile: { revision: null, preferences: { home: undefined, short: true, emojis: false } },
+    reads: { list: vi.fn(async () => ({ tasks: [], nextOffset: null })), get: vi.fn() },
+  };
+  const result = await converse(input);
+  expect(daySlots).toHaveBeenCalledWith(day);
+  for (const [call] of create.mock.calls.slice(1)) expect(JSON.parse(call.input).compact).toBe(true);
+  expect(result).toMatchObject({ calendarRead: true, familyRevision, refs: { exchange: { language: "es", answer: "" } } });
+  expect(JSON.stringify(create.mock.calls)).not.toContain("sensitive title");
+  expect(JSON.stringify(create.mock.calls)).not.toContain(familyRevision);
+  create.mockResolvedValueOnce(request).mockResolvedValueOnce(ok({ intent: "clarify", reply: "¿Qué día?" }));
+  expect(await converse({ ...input, allowHousehold: false })).toMatchObject({ text: "¿Qué día?" });
+  expect(daySlots).toHaveBeenCalledOnce();
+});

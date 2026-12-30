@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { capturePreview } from "@/lib/agent/capture";
 import { cardCopy } from "@/lib/agent/card-copy";
+import { reviewDialogue } from "@/lib/agent/dialogue-review";
 import { answerFromFile } from "@/lib/agent/document-answer";
 import { observeHouseholdNote } from "@/lib/agent/observe-household";
 import { planOverview } from "@/lib/agent/overview";
@@ -35,6 +36,18 @@ live("answers with the real model", () => {
     expect(quotes).toHaveLength(3);
     expect(preview).toMatch(/\*Aufgaben\*\n1\. Milch kaufen\./u);
   }, 40_000);
+
+  it("checks a revised calculation against the current request", async () => {
+    const answer = await reviewDialogue({
+      current: "Actually, 4 children. How many in total? Just the number in digits.",
+      previous: { question: "3 children get 6 cards each. How many cards?", answer: "18" },
+      style: "short", pending: false, hasPrivateContext: false,
+    }, {
+      mode: "reason", stance: "correction", language: "en", certainty: "clear",
+      retention: "conversation", reply: "18",
+    }, "18", AbortSignal.timeout(15_000));
+    expect(answer).toBe("24");
+  }, 20_000);
 
   it("answers a one-off question", async () => {
     const unavailable = vi.fn();
@@ -78,11 +91,8 @@ live("answers with the real model", () => {
     ["Welche Aufgaben haben keine Frist?", { action: "list", dueFilter: "undated" }],
     ["Yapılacaklar listemde ne var?", { action: "list" }],
   ])("plans a task request: %s", async (text, expected) => {
-    for (const simple of [false, true]) {
-      const plan = await planTurn(actor, { text, received, pendingCount: 0 } as Parameters<typeof planTurn>[1], simple);
-      expect(plan).toHaveLength(1);
-      expect(plan[0]).toMatchObject(expected);
-    }
+    const plan = await planTurn(actor, { text, received, pendingCount: 0 });
+    expect(plan).toMatchObject([expected]);
   }, 60_000);
 
   it("checks a reminder against its request", async () => {
@@ -146,6 +156,8 @@ live("answers with the real model", () => {
 
   it.each([
     ["# Vorläufige Fahrkarte\nDeutschlandticket für Schüler. Fahrgast: Testkind. Gültig 03.09.2027 bis 30.09.2027. QR-Code für die Kontrolle.", "other"],
+    ["# Fahrschein\nDeutschlandticket. Gültigkeit: 01.10.2027 bis 31.10.2027. Barcode auf dem Handy bei der Kontrolle vorzeigen. Nicht übertragbar.", "other"],
+    ["# Zugang zum Fahrkartenportal\nBenutzername: synthetic@example.com\nPasswort: SYNTHETIC-TEST-ONLY\nHier wird das Deutschlandticket verwaltet.", "credentials"],
     ["# Schulportal Zugangsdaten\nBenutzername: SYNTHETIC-USER\nZugangscode: SYNTHETIC-CODE\nBitte mit diesen Angaben anmelden.", "credentials"],
     ["# Rechnung\nStadtwerke Beispiel. Rechnungsnummer 1. Strom 2026. Bitte zahlen Sie 60,00 EUR bis zum 15.03.2027.", "invoice"],
   ])("recognizes the kind of paper: %s", async (text, expected) => {

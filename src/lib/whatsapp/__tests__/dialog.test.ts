@@ -40,7 +40,7 @@ beforeEach(() => {
     throw new Error("Unexpected RPC " + name);
   });
 });
-afterEach(() => { vi.unstubAllEnvs(); });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
 it("lists only through the verified channel and never writes when reading", async () => {
   vi.mocked(understand).mockResolvedValue([list]);
@@ -162,23 +162,29 @@ it("groups repeated prompts on resuming research without changing evidence posit
   } finally { run.mockRestore(); }
 });
 
-it("keeps local greetings available in rollback mode", async () => {
-  vi.stubEnv("ORDILO_SEMANTIC_TURNS","0");
+it("uses the preceding exchange to interpret a repeated greeting", async () => {
   enableConversationPilot();
-  const first=await text("Hey");
-  expect(first?.text).toBe("Hey! Was kann ich dir heute abnehmen?");
-  expect(calls()).toEqual(["wa_memory_read","wa_agent_context"]);
-  const sealed=storeContext(config,job.binding,job.event_key,auth,first!.refs!);
-  rpc.mockResolvedValueOnce({data:{revision:null,sealed:null}})
-    .mockResolvedValueOnce({data:{source:job.event_key,sealed}});
-  expect((await text("Hey"))?.text).not.toBe(first?.text);
-  expect(calls()).not.toContain("wa_reserve");
+  const loop = await import("@/lib/agent/loop");
+  const run = vi.spyOn(loop, "runLoop")
+    .mockResolvedValueOnce({ kind: "answer", text: "Hey!", language: "de", retention: "conversation" })
+    .mockResolvedValueOnce({ kind: "answer", text: "Ich höre dich." });
+  const first = await text("Hey");
+  const sealed = storeContext(config, job.binding, job.event_key, auth, first!.refs!);
+  const base = rpc.getMockImplementation()!;
+  rpc.mockImplementation((name,args) => name === "wa_agent_context" ? {data:{source:job.event_key,sealed}} : base(name,args));
+  await text("Hey");
+  expect(run.mock.calls[1][1].conversation?.previous).toMatchObject({ question: "Hey", answer: "Hey!" });
+  expect(calls().filter(name => name === "wa_reserve")).toHaveLength(2);
   expect(understand).not.toHaveBeenCalled();
 });
 
 async function offerStep(pending: string[] = []) {
-  vi.stubEnv("ORDILO_SEMANTIC_TURNS","0");
   enableConversationPilot();
+  const loop = await import("@/lib/agent/loop");
+  const run = vi.spyOn(loop, "runLoop")
+    .mockResolvedValueOnce({ kind:"answer", offer:true, language:"de", retention:"conversation",
+      text:"Soll ich dir eine Sache von der Liste für heute raussuchen?" })
+    .mockResolvedValue({ kind:"firstStep" });
   const offer = await text("Ich hab gerade den Überblick verloren.");
   expect(offer?.text).toBe("Soll ich dir eine Sache von der Liste für heute raussuchen?");
   expect(calls()).not.toContain("channel_tasks");
@@ -202,13 +208,13 @@ async function offerStep(pending: string[] = []) {
       };
     throw Error("Unexpected RPC " + name);
   });
-  return revision;
+  return { revision, run };
 }
 
 it.each(["Ja", "Okay!", "Ja, bitte.", "Nur den ersten Schritt bitte."])(
-  "answers %s after the actual local offer with just one live task",
+  "answers %s after the semantic offer with just one live task",
   async (value) => {
-    const revision = await offerStep();
+    const { revision } = await offerStep();
     const result = await text(value);
     expect(result).toMatchObject({
       private: true,
@@ -233,31 +239,26 @@ it.each(["Ja", "Okay!", "Ja, bitte.", "Nur den ersten Schritt bitte."])(
 it.each(["Nein", "Lieber nicht", "Ich wollte das nur loswerden."])(
   "respects %s without more work",
   async (value) => {
-    await offerStep();
+    const { run } = await offerStep();
+    run.mockResolvedValueOnce({ kind:"answer", text:"Alles gut." });
     expect((await text(value))?.text).toBe("Alles gut.");
     expect(calls()).not.toContain("channel_tasks");
   },
 );
 it("never treats a new pending proposal as an acceptance", async () => {
-  await offerStep(["pending"]);
-  expect((await text("Ja"))?.text).toContain("Button");
+  const { run } = await offerStep(["pending"]);
+  await text("Ja");
+  expect(run.mock.calls.at(-1)?.[1].conversation?.firstStepOffered).toBe(false);
   expect(calls()).not.toContain("channel_tasks");
 });
 it("does not apply an offer to a different Berlin day or quoted message", async () => {
-  await offerStep();
+  const { run } = await offerStep();
   const msg = { command: "text" as const, to: config.number, text: "Ja" };
-  const next = await dialog(client, config, { ...job, received_at: "2026-12-16T23:01:00Z" }, auth, msg);
-  expect(next?.text).toContain("gestern");
+  await dialog(client, config, { ...job, received_at: "2026-12-16T23:01:00Z" }, auth, msg);
+  expect(run.mock.calls.at(-1)?.[1].conversation?.firstStepOffered).toBe(false);
   await dialog(client, config, job, auth, { ...msg, context: "quote" });
   expect(calls()).not.toContain("channel_tasks");
 });
-it("answers a direct question without requiring an offer in rollback mode", async () => {
-  vi.stubEnv("ORDILO_SEMANTIC_TURNS","0");
-  enableConversationPilot();
-  expect((await text("Welche Aufgabe soll ich heute zuerst machen?"))?.text).toContain("nichts mehr");
-  expect(calls()).toContain("channel_tasks");
-});
-
 it.each(["OK", "Nein", "abbrechen", "أكيد", "🤔"])(
   "interprets %s in conversation even if there is no previous turn",
   async (value) => {
@@ -465,24 +466,6 @@ it("only runs a conversation for the bound recipient after the normal reservatio
   } finally { run.mockRestore(); }
 });
 
-it("keeps the previous timed pickup optimization in rollback mode", async () => {
-  vi.stubEnv("ORDILO_SEMANTIC_TURNS","0");
-  enableConversationPilot();
-  const loop = await import("@/lib/agent/loop");
-  const run = vi.spyOn(loop, "runLoop").mockResolvedValue({ kind: "tasks" });
-  try {
-    const pickup = { ...list, action: "create" as const, title: "Paket um 15 Uhr abholen", due: tomorrow, from: null, through: null };
-    vi.mocked(understand).mockResolvedValue([list, pickup]);
-    await text("Was steht morgen an? Kannst du eine Aufgabe für mich einstellen, dass ich morgen das Paket um 15 Uhr hole?");
-    expect(run).not.toHaveBeenCalled();
-    expect(understand).toHaveBeenCalledOnce();
-    expect(calls()).toContain("wa_split");
-    expect(calls()).not.toContain("wa_remind");
-    await text("Erinnere mich um 15 Uhr an die Aufgabe, die ich erstellen wollte.");
-    expect(run).toHaveBeenCalledOnce();
-  } finally { run.mockRestore(); }
-});
-
 it.each(["Paket holen", "Paket um 16 Uhr holen", "Paket um 15:00 holen"])("checks split task time before preparing %s", async title => {
   vi.stubEnv("ORDILO_AGENT_WHATSAPP", "1");
   vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", job.binding);
@@ -526,36 +509,6 @@ it("reads and previews from meaning without splitting a social aside", async () 
   } finally { run.mockRestore(); }
 });
 
-it("keeps local explicit tasks and trailing thanks in rollback mode", async () => {
-  vi.stubEnv("ORDILO_SEMANTIC_TURNS","0");
-  enableConversationPilot();
-  await text("Zeig mir bitte die offenen Aufgaben. Danke!");
-  expect(calls()).toEqual(["wa_reserve", "channel_tasks"]);
-  expect(understand).not.toHaveBeenCalled();
-  const thanks = { ...list, action: "clarify" as const, purpose: "thanks", from: null, through: null };
-  vi.mocked(understand).mockResolvedValue([
-    { ...list, action: "create", title: "Paket abholen", from: null, through: null },
-    thanks,
-  ]);
-  await text("Leg mir eine Aufgabe an: Paket abholen. Danke!");
-  expect(understand).toHaveBeenCalledOnce();
-  expect(calls()).toContain("wa_prepare");
-  expect(calls()).not.toContain("wa_memory_read");
-  expect(calls()).not.toContain("wa_split");
-});
-
-it("keeps a spoken clock time in the short task proposal in rollback mode", async () => {
-  vi.stubEnv("ORDILO_SEMANTIC_TURNS","0");
-  enableConversationPilot();
-  const proposal = await text("Aufgabe für heute, um 15 Uhr das Paket holen. Danke!");
-  expect(proposal?.text).toContain("15 Uhr");
-  expect(proposal?.buttons?.[0].title).toBe("Anlegen");
-  expect(understand).not.toHaveBeenCalled();
-  expect(calls()).toEqual(["wa_reserve", "wa_prepare"]);
-  expect(calls()).not.toContain("wa_memory_read");
-  expect(calls()).not.toContain("wa_remind");
-});
-
 it.each([["last"], ["other"], ["last", "other"]] as string[][])(
   "retimes only a unique matching proposal without a WhatsApp quote (%s)", async (...sources: string[]) => {
     enableConversationPilot();
@@ -572,7 +525,12 @@ it.each([["last"], ["other"], ["last", "other"]] as string[][])(
         title: null, due: null, expires: "2026-12-16T12:10:00Z" } };
       throw new Error("Unexpected RPC " + name);
     });
-    const answer = await text("Ach nee, 15:30 Uhr");
+    const loop = await import("@/lib/agent/loop");
+    const run = vi.spyOn(loop, "runLoop").mockResolvedValue(
+      sources.length === 1 && sources[0] === "last"
+        ? { kind: "draftTiming", timing: { day: null, time: "15:30", halfDayMissing: false, resumes: false }, language: "de" }
+        : { kind: "answer", text: "Welchen Vorschlag meinst du?" });
+    const answer = await text("Ach nee, 15:30 Uhr").finally(() => run.mockRestore());
     if (sources.length === 1 && sources[0] === "last") {
       expect(answer?.text).toContain("Paket um 15:30 Uhr holen");
       expect(answer?.buttons?.[0].title).toBe("Anlegen");
@@ -598,24 +556,26 @@ it("resumes a single live draft after an interruption through the authorized quo
       title: null, due: null, expires: "2026-12-16T12:10:00Z" } };
     throw Error(name);
   });
-  const answer = await dialog(backend,config,job,auth,{ command: "text", to: config.number, text: "Zurück zur Aufgabe, doch um halb vier" });
+  const loop = await import("@/lib/agent/loop");
+  const run = vi.spyOn(loop, "runLoop").mockResolvedValue({ kind: "draftTiming", language: "de",
+    timing: { day: null, time: "03:30", halfDayMissing: true, resumes: true } });
+  const answer = await dialog(backend,config,job,auth,{ command: "text", to: config.number, text: "Zurück zur Aufgabe, doch um halb vier" })
+    .finally(() => run.mockRestore());
   expect(answer?.text).toContain("Hanna um 15:30 Uhr abholen");
   expect(calls()).not.toContain("wa_decide");
   expect(answer?.buttons?.[0].title).toBe("Anlegen");
 });
 
-it("keeps local single pickup handling in rollback mode", async () => {
-  vi.stubEnv("ORDILO_SEMANTIC_TURNS","0");
-  enableConversationPilot();
-  const proposal = await text("Kannst du eine Aufgabe für mich einstellen, dass ich Hanna heute um 15 Uhr hole?");
-  expect(proposal?.buttons?.[0].title).toBe("Anlegen");
-  expect(understand).not.toHaveBeenCalled();
-  expect(calls()).toEqual(["wa_reserve","wa_prepare"]);
-});
-
 it.each([
   "Aufgabe für heute, um 15 Uhr das Paket holen. Danke!",
   "Kannst du eine Aufgabe für mich einstellen, dass ich Hanna heute um 15 Uhr hole?",
+  "Nur eine Sache bitte.",
+  "Was steht morgen an?",
+  "Wie sieht die nächste Woche aus?",
+  "Plane meinen Tag für morgen",
+  "Ja, bitte lösche das",
+  "Ich habe den Überblick verloren und brauche dringend Hilfe",
+  "Welche Aufgabe soll ich heute zuerst machen?",
   "Dekliniere den Satz „Aufgabe erstellen um 15 Uhr“.",
   "Erinnere mich in 15 Minuten an den Brief",
   "ممكن تشرح لي كيف أقول هذا بالإنجليزي؟",
@@ -665,7 +625,6 @@ it("keeps a casual plan across thanks and an unrelated exchange without an expli
 
 it.each([5, 31])("keeps only eligible user turns across a birthday lookup and thanks (%i minutes old)", async minutes => {
   enableConversationPilot();
-  vi.stubEnv("ORDILO_SEMANTIC_TURNS", "1");
   vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", job.binding);
   const revision = randomUUID();
   const at = new Date(Date.parse(received) - minutes * 60_000).toISOString();
@@ -683,13 +642,23 @@ it.each([5, 31])("keeps only eligible user turns across a birthday lookup and th
     if (name === "wa_memory_read") return { data: { revision, context_revision: revision, sealed: null } };
     return base(name, args);
   });
-  for (const thanks of ["Danke dir!", "Vielen Dank"]) {
+  const loop = await import("@/lib/agent/loop");
+  const run = vi.spyOn(loop, "runLoop").mockResolvedValue({
+    kind:"answer", text:"Avec plaisir !", acknowledge:true, language:"fr", retention:"conversation",
+  });
+  for (const thanks of ["Danke dir!", "Merci beaucoup", "شكرا"]) {
     const reply = await text(thanks);
+    expect(run.mock.calls.at(-1)?.[1].conversation?.current).toBe(thanks);
+    expect(reply).toMatchObject({text:"Avec plaisir !", personalLookup:true});
     expect(reply?.refs?.familyFocus).toEqual(familyFocus);
     if (minutes < 30) expect(reply?.refs?.exchange).toMatchObject({ question, received: at, earlierOnly: true, answer: "", revision });
     else expect(reply?.refs?.exchange).toBeUndefined();
     sealed = storeContext(config, job.binding, source, auth, reply!.refs!);
   }
+  run.mockResolvedValueOnce({ kind:"answer", text:"Buena precisión.", keepDialogue:true, retention:"conversation" });
+  expect((await text("Gracias, pero salimos el lunes."))?.refs?.familyFocus).toBeUndefined();
+  run.mockResolvedValueOnce({ kind:"answer", text:"Bien sûr.", acknowledge:true, retention:"once" });
+  expect((await text("Merci, oublie ça."))?.refs).toBeUndefined();
 });
 
 it("keeps the conversation window alive when background learning rotates revision without changing context_revision", async () => {
@@ -766,21 +735,31 @@ it("routes a quoted plan through recall and rechecks the exact event and graph",
 
 it("answers a draft status question and re-proposes date edits without deciding", async () => {
   enableConversationPilot();
+  const revision = randomUUID();
   const sealed = storeContext(config, job.binding, "draft", auth, {
     draftTitle: "Karten abholen", visible: [], more: false, filter: { match: null, from: null, through: null },
   });
   rpc.mockImplementation(async (name,args) => {
     if (name === "wa_reserve") return { data: {} };
-    if (name === "wa_memory_read") return { data: { revision: null, sealed: null } };
+    if (name === "wa_memory_read") return { data: { revision, sealed: null } };
     if (name === "wa_agent_context") return { data: { source: "draft", sealed } };
     if (name === "wa_revision_sources") return { data: ["draft"] };
     if (name === "wa_revise") return { data: { action: "tasks.create", values: { title: "Karten abholen", ...args.patch },
       title: null, due: null, expires: "2026-12-16T12:10:00Z" } };
     throw Error(name);
   });
-  expect((await text("Muss ich das noch bestätigen?"))?.text).toContain("noch offen");
+  const loop = await import("@/lib/agent/loop");
+  const run = vi.spyOn(loop, "runLoop").mockResolvedValue({ kind: "draftStatus", language: "de" });
+  try {
+    const status = await text("Muss ich das noch bestätigen?");
+    expect(status?.text).toContain("noch offen");
+    expect(status?.memoryRevision).toBe(revision);
+    expect(run).toHaveBeenCalledOnce();
+  } finally { run.mockRestore(); }
   expect(calls()).not.toContain("wa_revise");
-  const response = await text("Mach daraus morgen.");
+  const timing = vi.spyOn(loop, "runLoop").mockResolvedValue({ kind: "draftTiming", language: "de",
+    timing: { day: tomorrow, time: null, halfDayMissing: false, resumes: false } });
+  const response = await text("Mach daraus morgen.").finally(() => timing.mockRestore());
   expect(response?.buttons?.[0].title).toBe("Anlegen");
   expect(rpc).toHaveBeenCalledWith("wa_revise",expect.objectContaining({source_key:"draft",patch:{due_date:tomorrow}}));
   expect(calls()).not.toContain("wa_decide");
@@ -1411,7 +1390,7 @@ it("revises the same day-only preview after its venue lookup and a new explicit 
       await input.reads.searchWeb.read({ keywords: ["Hüpfpark", "Hamburg"] }, new AbortController().signal);
       return { kind: "answer", text: location + ". Die Feier ist von 14:30 bis 16:30 Uhr." };
     })
-    .mockResolvedValueOnce({kind: "calendarRevision", patch: {title: null, day: null, location, start: "14:30", end: "16:30"}});
+    .mockResolvedValueOnce({kind: "calendarRevision", timeOrigin: 1, patch: {title: null, day: null, location, start: "14:30", end: "16:30"}});
   const base = rpc.getMockImplementation()!;
   let history: { source: string; sealed: string } | undefined;
   let cipher: string;
@@ -1445,3 +1424,123 @@ it("revises the same day-only preview after its venue lookup and a new explicit 
     expect(rpc.mock.calls.at(-1)?.[1]).toMatchObject({operation:"revise",source_key:job.event_key,reply_to:sent});
   } finally { run.mockRestore(); search.mockRestore(); }
 });
+
+it.each([[], ["different"], ["draft", "another"]])("rechecks a changed task proposal after interpreting its status (%s)", async (...changed) => {
+  enableConversationPilot();
+  const loop = await import("@/lib/agent/loop");
+  const run = vi.spyOn(loop, "runLoop").mockResolvedValue({ kind: "draftStatus", language: "de" });
+  const sealed = storeContext(config, job.binding, "draft", auth, {
+    draftTitle: "Karten abholen", visible: [], more: false, filter: { match: null, from: null, through: null },
+  });
+  let checks = 0;
+  rpc.mockImplementation(async name => {
+    if (name === "wa_reserve") return { data: {} };
+    if (name === "wa_memory_read") return { data: { revision: null, sealed: null } };
+    if (name === "wa_agent_context") return { data: { source: "draft", sealed } };
+    if (name === "wa_revision_sources") return { data: ++checks === 1 ? ["draft"] : changed };
+    throw Error(name);
+  });
+  try {
+    const result = await text("¿Quedó guardada la propuesta? Contesta en alemán.");
+    expect(checks).toBe(2);
+    expect(result?.text).toContain("nicht sicher prüfen");
+    expect(result?.buttons).toBeUndefined();
+    expect(calls()).not.toContain("wa_decide");
+    expect(calls()).not.toContain("wa_revise");
+  } finally { run.mockRestore(); }
+});
+
+it.each([true, false])("verifies the live quote before revising a multilingual task, still open %s", async active => {
+  enableConversationPilot();
+  const draftTitle = "Recoger a Nora";
+  const sealed = storeContext(config, job.binding, "draft", auth, {
+    draftTitle, visible: [], more: false, filter: { match: null, from: null, through: null },
+  });
+  let callsToSources = 0;
+  rpc.mockImplementation(async (name, args) => {
+    if (name === "wa_reserve") return { data: {} };
+    if (name === "wa_agent_context") return { data: { source: "draft", sealed } };
+    if (name === "wa_revision_sources") return { data: ++callsToSources === 1 || active ? ["draft"] : ["different"] };
+    if (name === "wa_revise") return { data: { action: "tasks.create", values: args.patch,
+      title: null, due: null, expires: "2026-12-16T12:10:00Z" } };
+    throw Error(name);
+  });
+  vi.stubEnv("ORDILO_TRANSLATE_CARDS", "0");
+  const loop = await import("@/lib/agent/loop");
+  const run = vi.spyOn(loop, "runLoop").mockResolvedValue({ kind: "draftTiming", language: "es",
+    timing: { day: tomorrow, time: "16:30", halfDayMissing: false, resumes: false } });
+  try {
+    const preview = await dialog(client, config, job, auth, {
+      command: "text", to: config.number, text: "Mejor mañana a las cuatro y media de la tarde.", context: "quote",
+    });
+    expect(run.mock.calls[0][1].reads).toEqual({});
+    expect(JSON.stringify(run.mock.calls[0][1])).not.toContain(draftTitle);
+    expect(callsToSources).toBe(2);
+    if (active) {
+      expect(rpc).toHaveBeenCalledWith("wa_revise", expect.objectContaining({ source_key: "draft",
+        patch: { title: "Recoger a Nora · 16:30", due_date: tomorrow } }));
+      expect(preview?.buttons).toHaveLength(2);
+    } else {
+      expect(calls()).not.toContain("wa_revise");
+      expect(preview?.buttons).toBeUndefined();
+    }
+    expect(calls()).not.toContain("wa_decide");
+  } finally { run.mockRestore(); }
+});
+
+it("returns a quoted clarification in the speaker's language without preparing an edit", async () => {
+  enableConversationPilot();
+  const sealed = storeContext(config, job.binding, "draft", auth, {
+    draftTitle: "Billets", visible: [], more: false, filter: { match: null, from: null, through: null },
+  });
+  rpc.mockImplementation(async name => {
+    if (name === "wa_reserve") return { data: {} };
+    if (name === "wa_agent_context") return { data: { source: "draft", sealed } };
+    if (name === "wa_revision_sources") return { data: ["draft"] };
+    throw Error(name);
+  });
+  const loop = await import("@/lib/agent/loop");
+  const clarification = "Tu préfères quinze ou seize heures ?";
+  const run = vi.spyOn(loop, "runLoop").mockResolvedValue({ kind: "answer", retention: "conversation",
+    language: "fr", text: clarification, keepDialogue: true });
+  try {
+    const answer = await dialog(client, config, job, auth, { command: "text", to: config.number,
+      text: "Plutôt quinze ou seize heures", context: "quote" });
+    expect(answer).toEqual({ private: true, text: clarification });
+    expect(run.mock.calls[0][1].reads).toEqual({});
+    expect(calls()).not.toContain("wa_revise");
+    expect(calls()).not.toContain("wa_decide");
+  } finally { run.mockRestore(); }
+});
+
+it.each([[false,true],[true,true],[false,false],[true,false]])(
+  "keeps a draft detail local and rechecks the proposal · quoted %s live %s", async (quoted, live) => {
+    enableConversationPilot();
+    const loop = await import("@/lib/agent/loop");
+    const run = vi.spyOn(loop, "runLoop").mockResolvedValue({ kind:"draftContent", subject:"libros", language:"de" });
+    const draftTitle = "6 libros para Mara";
+    const sealed = storeContext(config, job.binding, "draft", auth, {
+      draftTitle, visible:[], more:false, filter:{match:null,from:null,through:null},
+    });
+    let count = 0;
+    const base = rpc.getMockImplementation()!;
+    rpc.mockImplementation((name,args) => {
+      if (name === "wa_agent_context") return {data:{source:"draft",sealed}};
+      if (name === "wa_revision_sources") return {data:++count === 1 || live ? ["draft"] : ["other"]};
+      return base(name,args);
+    });
+    try {
+      const result = await dialog(client, config, job, auth, {
+        command:"text", text:"¿Cuántos libros decía el borrador? Antworte auf Deutsch.", to:config.number,
+        context:quoted ? "quote" : undefined,
+      });
+      expect(run.mock.calls[0][1].conversation?.taskDraft).toBe("current");
+      expect(JSON.stringify(run.mock.calls)).not.toContain(draftTitle);
+      expect(count).toBe(2);
+      expect(result?.text.includes(draftTitle)).toBe(live);
+      expect(result?.personalLookup).toBe(true);
+      expect(result?.buttons).toBeUndefined();
+      expect(calls()).not.toContain("wa_decide");
+      expect(calls()).not.toContain("wa_revise");
+    } finally { run.mockRestore(); }
+  });

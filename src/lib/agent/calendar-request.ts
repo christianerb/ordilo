@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { nextWeekday } from "./quick";
+import { nextWeekday } from "./date-math";
 import { berlinDay, weekdays } from "@/lib/berlin-date";
 import { calendarTask } from "./contracts";
 
@@ -48,19 +48,9 @@ export function hasCalendarTask(text: string) {
   return taskBoundary.test(text);
 }
 
-export function birthdayAside(subject: string, text: string) {
-  return /geburtstag/iu.test(subject) &&
-    /^am \d{1,2}\.\d{1,2}(?:\.\d{4}|\.)? ist (?:auch )?[\p{L} '-]+ geburtstag[.!]?$/iu.test(text.trim());
-}
-
 // Split before extracting dates. Never let a task deadline become the event day.
 // An unparseable second clause is still a boundary, so callers can ask for help.
 export function splitCalendarTask(text: string, received: string) {
-  // The fragment reader may have joined an immediate birthday aside.
-  // Its date belongs to neither action and must stay out of the task title.
-  const newline = text.lastIndexOf("\n");
-  if (newline >= 0 && birthdayAside(text.slice(0, newline), text.slice(newline + 1)))
-    text = text.slice(0, newline);
   const match = taskBoundary.exec(text);
   if (!match) return;
   const eventText = text.slice(0, match.index).trim();

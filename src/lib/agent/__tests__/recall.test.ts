@@ -18,7 +18,7 @@ const state={...allowed,learning:learn(allowed.learning!,family.graph,child,{
   institution:"school",value:"Schule Ost",observed:now.toISOString(),validUntil:validUntil(now),
   source:"text",event:"a".repeat(64),
 },false,now)};
-const query=memoryCommand("Welche Schule besucht Jo?")!;
+const query={kind:"family",field:"school",person:"jo",institution:"schule"} as const;
 const result=editMemory(state,query,now,family.graph);
 const focus=focusFor(query,[],family,revision,result.schoolMember)!.familyFocus!;
 

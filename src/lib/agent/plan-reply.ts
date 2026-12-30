@@ -11,7 +11,7 @@ export const selection = z.strictObject({
   day:z.string().nullable(), when:z.string().nullable(), hint:z.string().nullable(),
 });
 export type Selection = z.infer<typeof selection>;
-export const verification = z.strictObject({ relevant: z.boolean(), entailed: z.boolean(), dateSupported:z.boolean(), open:z.boolean(), repeatsAnswer:z.boolean() });
+export const verification = z.strictObject({ relevant: z.boolean(), entailed: z.boolean(), timeConsistent: z.boolean(), dateSupported:z.boolean(), open:z.boolean(), repeatsAnswer:z.boolean() });
 
 export function instructions(preferences: Preferences) {
   const style = replyStyle(preferences);
@@ -34,6 +34,9 @@ in hint as a separate short sentence in the same language. Otherwise use null. D
 give advice, ask questions or make offers. Use one short conversational sentence. ${style.direct ? "Be direct." : style.warm ? "Be warm and relaxed." : "Be attentive and matter of fact."}
 No headings, quotation wrapper, memory explanation, emojis, links, or claims to have acted.
 A cancelled decision means the plan is off. Say so directly, without suggesting it is still happening.
+Read dates relative to observedDay. Distinguish an old intention from evidence of what actually happened.
+If the event day has passed, frame it as the plan then, never a current commitment or a completed event.
+When the question asks whether a plan still holds, state the limits of an undated or older decision.
 Closed versions are historical. Make that clear. Never invent times, commitments or bookings.`;
 }
 
@@ -78,6 +81,8 @@ function containsDate(statement:string, when:string) {
 }
 
 export function checkedReply(hit:ActiveDecision, choice:Selection, check:z.infer<typeof verification>, until?:string, now:Date = new Date(Date.parse(hit.observed))) {
+  if (!check.timeConsistent || choice.evidence.trim() !== hit.statement.trim() ||
+      !(Date.parse(hit.observed) <= now.getTime() && now.getTime() < Date.parse(hit.expires))) return;
   const text=planReply(hit,choice,check);
   // The full fallback quote may contain unsolicited details. Ask for clarification instead.
   if (!text || !check.entailed || text!==choice.answer.trim()) return;

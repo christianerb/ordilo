@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { begin, converse } from "./conversation";
 import { emptyPlan, planner } from "./model";
-import { candidate, focus, type Focus } from "./talk";
+import { weekControl, focus, type Focus } from "./talk";
 import { reminders } from "./tips";
 
 const anna = randomUUID(),
@@ -20,7 +20,6 @@ function family(names = true) {
   const threads = new Map<string, Focus>();
   function send(actor: string, raw: string, button?: string) {
     const prior = threads.get(actor);
-    if (!button) expect(candidate(raw), raw).toBeTruthy();
     const start = begin(raw, today, prior, button).day;
     const out = converse(
       plan,
@@ -59,14 +58,15 @@ function family(names = true) {
 }
 
 describe("two private chats, one family cart", () => {
-  it.each(["button", "text"])("offers a real alternative and waits for Ben's %s", (mode) => {
+  it("offers an alternative and waits for the authenticated selection", () => {
     const { send, plan } = family();
     const before = structuredClone(plan());
     const offer = send(ben, "Ich übernehme die Milch");
     expect(offer.text).toBe("Anna bringt schon Milch mit. Kannst du stattdessen Brot besorgen?");
     expect(offer.choices[0][0]).toBe("Ja, mach ich");
     expect(plan()).toEqual(before);
-    const reply = mode === "button" ? send(ben, "", offer.choices[0][1]) : send(ben, "Ja, mach ich.");
+    expect(weekControl("Ja, mach ich.")).toBeUndefined();
+    const reply = send(ben, "", offer.choices[0][1]);
     expect(reply.text).toBe("Dann bringst du Brot mit.");
     expect(send(anna, "Und Brot?").text).toContain("Ben bringt schon Brot mit.");
     expect(send(ben, "Und wer kauft Milch?").text).toContain("Anna");
@@ -125,7 +125,7 @@ describe("two private chats, one family cart", () => {
       const { send, threads } = family();
       send(anna, "Vorrat + 500 g Reis");
       threads.delete(ben);
-      expect(candidate(question)).toBe("direct");
+      expect(weekControl(question)).toBeUndefined();
       expect(send(ben, question)).toMatchObject({
         changed: false,
         text: "Laut eurer Vorratsliste habt ihr noch 500 g Reis.",

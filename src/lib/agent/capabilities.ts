@@ -47,10 +47,6 @@ export function webSearchEnabled() {
   return process.env.ORDILO_AGENT_WEB !== "0";
 }
 
-export function semanticTurnsEnabled() {
-  return process.env.ORDILO_SEMANTIC_TURNS !== "0";
-}
-
 export function cardTranslationEnabled() {
   return process.env.ORDILO_TRANSLATE_CARDS !== "0";
 }

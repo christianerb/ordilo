@@ -10,7 +10,6 @@ import { begin, converse } from "@/lib/week/conversation";
 import { gaps } from "@/lib/week/draft";
 import { extractDraft } from "@/lib/week/extract";
 import { emptyPlan } from "@/lib/week/model";
-import { candidate } from "@/lib/week/talk";
 import { fileSearchTerm, yearClue } from "../file-search";
 import { attachment, downloadMedia, voiceNote } from "../media";
 import { spokenRequest } from "../spoken";
@@ -119,7 +118,6 @@ async function checkNote(name: keyof typeof hashes, reference?: string) {
   const text = result.text;
   const today = "2026-03-23";
   const send = (raw: string, plan = emptyPlan()) => {
-    expect(candidate(raw)).toBeTruthy();
     const start = begin(raw, today).day;
     return converse(
       plan,

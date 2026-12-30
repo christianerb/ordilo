@@ -64,10 +64,10 @@ export function plansAt(memory: Memory, graph: FamilyGraph, now: Date, at = now)
 
 // Cancellations are answers to direct questions, never trips for a briefing.
 export function decisionsAt(memory: Memory, graph: FamilyGraph, now: Date, at = now) {
-  if (at > now) return [];
+  if (at > now || memory.learningOff) return [];
   return (memory.plans ?? []).flatMap(g => {
     const member = authorizedMember(graph,g);
-    if (!member) return [];
+    if (!member || memory.disabledPlans?.includes(member.id)) return [];
     return g.versions.filter(v => Date.parse(g.since)<=Date.parse(v.observed) &&
       Date.parse(v.observed)<=at.getTime() && now.getTime()<Date.parse(v.expires) &&
       (!v.ended || at.getTime()<Date.parse(v.ended))).map(v=>({...v,member:member.id,name:member.name}));

@@ -33,6 +33,22 @@ const timeline = {
   full: "Dein persönlicher Speicher ist voll. Lösche zuerst einen alten Eintrag.",
   duplicate: "Das steht schon in deinem Verlauf.",
 };
+const step = {
+  missing: "Ich komme gerade nicht an deine Aufgaben ran.",
+  partial: "Ich konnte deine Aufgaben gerade nicht alle lesen.",
+  empty: "Für heute steht nichts mehr auf der Aufgabenliste.",
+  past: "„{title}“ steht noch auf der Liste. Die Uhrzeit ist schon vorbei.",
+  withoutMemory: "Wenn ich mir nichts merken soll, kann ich nichts eintragen oder ändern. Schick mir deinen Wunsch bitte noch einmal ohne diesen Hinweis.",
+};
+const style = {
+  preview: "Soll ich dir künftig so antworten? Das gilt nur für dich.",
+  direct: "Direkt zum Punkt", warm: "Locker und zugewandt", usual: "Gewohnter Ton",
+  short: "Kurz", normal: "Normale Länge",
+  allow: "Emojis, wenn sie passen", avoid: "Ohne Emojis", automatic: "Emojis wie gewohnt",
+  save: "Übernehmen", cancel: "Abbrechen",
+  saved: "Ich habe deinen Antwortstil angepasst.", cancelled: "Ich habe nichts geändert.",
+  full: "In deinem persönlichen Speicher ist kein Platz mehr.",
+};
 const schedule = {
   weekly: "Soll ich dir den Wochenüberblick jeden {day} um {time} Uhr ({zone}) schicken?",
   morning: "Soll ich dir jeden Morgen um {time} Uhr ({zone}) dein Morgenbriefing schicken?",
@@ -49,6 +65,13 @@ const schedule = {
   stale: "Deine Einstellungen haben sich geändert. Ich habe sie so gelassen.",
 };
 const shopping = {
+  save: "Speichern",
+  mealCount: "Portionen für diesen Tag ändern?",
+  noMeal: "Alle ungekochten Mahlzeiten für diesen Tag entfernen?",
+  includeMeals: "Den Essensplan in dein Tagesbriefing aufnehmen?",
+  excludeMeals: "Den Essensplan aus deinem Tagesbriefing entfernen?",
+  schoolWeek: "Wöchentlichen Stundenplan ab diesem Datum speichern?",
+  bring: "Mitnehmen",
   plan: "Woche planen",
   fill: "Soll ich euren Essensplan für die Woche vom {start} bis {end} füllen?",
   noCalendar: "Dabei kann ich eure Termine nicht berücksichtigen.",
@@ -85,6 +108,12 @@ const ride = {
   cancel:"Verwerfen", cancelled:"Ich habe nichts geändert.", saved:"Gespeichert.",
 };
 const task = {
+  calendarConflict: "Um {time} Uhr steht schon ein Termin im Kalender.",
+  taskConflict: "Für {time} Uhr steht schon eine Aufgabe auf der Liste.",
+  routineConflict: "Für {time} Uhr ist schon eine Routine geplant.",
+  content: "Im Vorschlag steht „{value}“. Weitere Angaben habe ich dazu nicht.",
+  pending: "Der Aufgabenvorschlag ist noch offen. Du kannst ihn über die Knöpfe am Vorschlag bestätigen oder verwerfen.",
+  unknown: "Ich kann gerade nicht sicher prüfen, ob der Vorschlag noch offen ist. Ich habe nichts geändert.",
   emptySelection: "In der vorherigen Auswahl gab es keine offenen Aufgaben.",
   partialSelection: "Die vorige Auswahl war unvollständig. Welche Aufgaben soll ich genau prüfen?",
   create: "Anlegen",
@@ -94,6 +123,7 @@ const task = {
   addTask: "Soll ich diese Aufgabe anlegen?",
   changeTask: "Soll ich diese Aufgabe ändern?",
   finishTask: "Soll ich diese Aufgabe abhaken?",
+  clarifyTime: "Wie soll die Aufgabe mit der genauen Uhrzeit heißen?",
   before: "Bisher fällig am {date}",
   title: "Neuer Titel „{value}“",
   due: "Fällig am {date}",
@@ -108,6 +138,9 @@ const task = {
 const family = {
   ...activityLabels,
   birth: "{name} wurde am {date} geboren.",
+  limited: "Ob das noch stimmt, kann ich hier nicht unabhängig prüfen.",
+  missingSchool: "Welche Schule {name} besucht, weiß ich nicht.",
+  missingDaycare: "Welche Kita {name} besucht, weiß ich nicht.",
   school: "{name} besucht {school}.",
   oneYear: "{name} ist {age} Jahr alt.",
   years: "{name} ist {age} Jahre alt.",
@@ -130,6 +163,8 @@ const reminder = {
   more: "Es gibt weitere Erinnerungen.",
 };
 const overview = {
+  dayAvailability: "Kalenderzeiten", allDay: "Es gibt auch ganztägige Einträge.",
+  overlap: "Überschneidungen im Familienkalender", routines: "Routinen",
   busyDays: "Belegte Kalendertage",
   deadlines: "Fällige offene Aufgaben",
   shoppingOverview: "Offene Einkäufe",
@@ -138,15 +173,65 @@ const overview = {
   missing: "Konnte ich nicht prüfen",
   minimum: "mindestens {count}",
 };
-const catalog = { overview, reminder, timeline, schedule, shopping, partner, ride, task, family };
+export const briefingLabels = {
+  day: "Überblick für den {date}",
+  plan: "Plan für den {date}",
+  week: "Wochenüberblick ({range})",
+  reminders: "Deine Erinnerungen",
+  birthdays: "Geburtstage",
+  birthday: "{name} hat Geburtstag.",
+  age: "{name} wird {age}!",
+  tasks: "Offene Aufgaben",
+  noTasks: "Für diesen Tag ist keine Aufgabe offen.",
+  moreTasks: "Es gibt noch weitere Aufgaben.",
+  taskError: "Deine Aufgaben konnte ich gerade nicht prüfen.",
+  routines: "Deine gemerkten Routinen",
+  moreRoutines: "Weitere Routinen findest du in deinen Notizen.",
+  calendar: "Im Familienkalender",
+  missing: "Den Kalender habe ich nicht geprüft.",
+  calendarError: "Den Kalender konnte ich gerade nicht lesen.",
+  allDay: "Ganztägig",
+  moreEvents: "Weitere Termine findest du im Familienkalender.",
+  event: "Termin im Familienkalender",
+  busy: "Im Familienkalender steht mindestens ein Termin.",
+  clear: "Im Familienkalender steht kein Termin.",
+  plans: "Eure gemerkten Pläne",
+  overlap: "Mehrere Dinge überschneiden sich um {time}.",
+  noTime: "Für Aufgabe {index} fehlt eine eindeutige Uhrzeit.",
+  ordered: "Die Aufgaben sind nach Uhrzeit sortiert.",
+  unchanged: "Ich habe noch nichts geändert.",
+  empty: "In diesem Zeitraum ist noch alles frei.",
+  emptyTasks: "Keine offenen Aufgaben oder Routinen in diesem Zeitraum.",
+};
+const subject = { clarify: "Welche Person meinst du genau?" };
+const holidays = {
+  Herbstferien:"Herbstferien", Sommerferien:"Sommerferien", Frühjahrsferien:"Frühjahrsferien",
+  Maiferien:"Maiferien", Weihnachtsferien:"Weihnachtsferien",
+  area:"Für welches Bundesland soll ich die {name} nachschauen?",
+  other:"Für diesen Ort habe ich noch keine geprüfte Ferienquelle. Für Hamburg kann ich direkt nachschauen.",
+  unavailable:"Ich konnte die {name} für diesen Zeitraum gerade nicht sicher bestätigen. Der Kalender bleibt unverändert.",
+  denied:"Für einen Kalendereintrag fehlt die Freigabe. Ich habe nichts geändert.",
+  dates:"In Hamburg sind die {name} vom {start} bis einschließlich {end}.",
+  question:"Soll ich den ganzen Zeitraum in euren Familienkalender eintragen?",
+  confirm:"Eintragen", cancel:"Abbrechen",
+  saved:"Die Ferien stehen jetzt als ganztägiger Zeitraum im Familienkalender.",
+  exists:"Die Ferien stehen schon in eurem Kalender. Ich habe nichts doppelt eingetragen.",
+  cancelled:"Ich lasse den Kalender unverändert.",
+};
+const catalog = { holidays, subject, briefing: briefingLabels, overview, reminder, timeline, style, schedule, shopping, partner, ride, task, step, family };
 type Card = keyof typeof catalog;
 const buttons: Record<Card, string[]> = {
+  briefing: [],
   overview: [],
   reminder: ["confirm", "cancel"],
   family: [],
+  subject: [],
+  holidays: ["confirm", "cancel"],
   timeline: ["save", "replace", "remove", "cancel"],
+  step: [],
+  style: ["save", "cancel"],
   schedule: ["enable", "disable", "cancel"],
-  shopping: ["plan", "claim", "release", "buy", "add", "cancel"],
+  shopping: ["plan", "claim", "release", "buy", "add", "save", "cancel"],
   partner: ["send", "cancel"],
   ride: ["volunteer","release","cancel"],
   task: ["create", "edit", "done", "cancel"],
@@ -191,7 +276,7 @@ async function translate(group: Card, target: string) {
         model,
         instructions,
         store: false,
-        max_output_tokens: 1000,
+        max_output_tokens: group === "briefing" ? 1600 : 1000,
         reasoning: { effort: "none" },
         input: JSON.stringify(data),
         text: {

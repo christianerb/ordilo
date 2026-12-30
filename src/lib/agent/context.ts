@@ -11,12 +11,6 @@ export function hint(refs?: Context) {
     ownership: refs.filter.ownership, dueFilter: refs.filter.dueFilter, question: refs.question, pending: refs.pending?.action };
 }
 
-const ordinal = ["erst", "zweit", "dritt", "viert", "fünft", "sechst", "siebt", "acht"];
-export function position(text: string) {
-  const match = /\b(?:die|der|das|den|nummer|nr\.?)\s+(?:(erst|zweit|dritt|viert|fünft|sechst|siebt|acht)e[nrs]?|(\d+)\.?)(?:\s|[.!?,]|$)/iu.exec(text.replace(/\b(?:auf|für|ab|bis) den \d+\./giu, ""));
-  return match && (match[2] ? Number(match[2]) : ordinal.indexOf(match[1].toLowerCase()) + 1);
-}
-
 function matchesSelection(task: Context["visible"][number], intent: Intent) {
   const title = intent.match?.normalize("NFC").trim().toLocaleLowerCase("de");
   return (!title || task.title.normalize("NFC").toLocaleLowerCase("de").includes(title)) &&
@@ -24,7 +18,7 @@ function matchesSelection(task: Context["visible"][number], intent: Intent) {
     (!intent.through || !!task.due_date && task.due_date <= intent.through);
 }
 
-export function followUp(intent: Intent, refs: Context | undefined, text: string, quoted: boolean) {
+export function followUp(intent: Intent, refs: Context | undefined, quoted: boolean) {
   if (intent.subset) {
     if (!refs || (!refs.visible.length && refs.countedTasks == null) || intent.action !== "list" || intent.position != null || refs.pending || refs.question === "select") return null;
     const prev = refs.filter;
@@ -37,9 +31,9 @@ export function followUp(intent: Intent, refs: Context | undefined, text: string
     return { intent: { ...intent, from, through, dueFilter, match: intent.match ?? prev.match,
       ownership: intent.ownership ?? prev.ownership } };
   }
-  const explicit = position(text);
-  const index = explicit ?? intent.position;
-  if (explicit === 0 || (explicit && intent.position && explicit !== intent.position)) return null;
+  // Only the interpreted position can select a row. Check it against
+  // the exact visible order, any other selectors and the live task below.
+  const index = intent.position;
   if (quoted && !refs) return null;
   const selection = refs?.question === "select" && intent.action === "clarify" &&
     intent.purpose === "task" && (intent.match?.trim() || intent.from || intent.through);

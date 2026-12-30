@@ -1,5 +1,8 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from "vitest";
+import { firstStep } from "../first-step";
+import { fixtureTask } from "@/lib/ai/evals/agent-dialog";
+import { conversationalTurn } from "../turn";
 import { cardCopy, fillCopy } from "../card-copy";
 import { GENERAL_MODEL, CHAT_MODEL } from "@/lib/ai/models";
 const create = vi.hoisted(() => vi.fn());
@@ -153,4 +156,55 @@ it("localizes follow-ups on empty and incomplete task lists without sending the 
     expect(result).toMatchObject({ text: more ? "Which tasks?" : "No open tasks." });
   }
   expect(JSON.stringify(create.mock.calls)).not.toContain("private errands");
+});
+
+it("translates only step controls and keeps one-off change requests out of the translator", async () => {
+  const title = "Lou {time} 07:15";
+  const list = vi.fn().mockResolvedValueOnce({ tasks: [fixtureTask(1, title, "2027-01-08")], nextOffset: null })
+    .mockResolvedValueOnce({ tasks: [], nextOffset: null }).mockResolvedValueOnce({ error: "ACTION_FAILED" });
+  const now = new Date("2027-01-08T10:00:00Z");
+  const source = { list, get: vi.fn() };
+  translation({ past: "L’heure de « {title} » est passée.", missing: "Lecture impossible.",
+    empty: "Plus rien pour aujourd’hui.", withoutMemory: "Sans mémoire, je ne peux rien modifier." });
+  expect((await firstStep(source, now, "fr-CA", actor)).text).toBe("L’heure de « Lou {time} 07:15 » est passée.");
+  expect((await firstStep(source, now, "fr-CA", actor)).text).toBe("Plus rien pour aujourd’hui.");
+  expect((await firstStep(source, now, "fr-CA", actor)).text).toBe("Lecture impossible.");
+  const current = "Note Lucie, ne garde rien.";
+  const tools = vi.fn();
+  create.mockResolvedValueOnce(result({ language: "fr-CA", action: { mode: "propose" },
+    stance: "request", certainty: "clear", retention: "once" }));
+  const answer = await conversationalTurn({ current, style: "short", pending: false, hasPrivateContext: false },
+    new AbortController().signal, tools, actor);
+  expect(answer).toMatchObject({ kind: "answer", retention: "once", text: "Sans mémoire, je ne peux rien modifier." });
+  expect(tools).not.toHaveBeenCalled();
+  expect(create).toHaveBeenCalledTimes(3);
+  for (const [request] of create.mock.calls.slice(0, 2)) {
+    for (const privateValue of [title, current, actor, "2027-01-08"]) expect(request.input).not.toContain(privateValue);
+  }
+  expect(create.mock.calls[2][0].input).not.toContain(actor);
+});
+
+it("keeps verified school dates and the identity local and reuses the button language", async () => {
+  translation({
+    dates:"Hambourg · {name} du {start} au {end} inclus.",
+    Herbstferien:"vacances d’automne", confirm:"Inscrire", cancel:"Annuler", saved:"Les vacances sont inscrites.",
+  });
+  const { labels,locale } = await cardCopy("holidays","fr",actor);
+  const values = {name:labels.Herbstferien, start:"11 octobre 2027",end:"22 octobre 2027"};
+  expect(fillCopy(labels.dates,values)).toBe("Hambourg · vacances d’automne du 11 octobre 2027 au 22 octobre 2027 inclus.");
+  expect((await cardCopy("holidays",locale)).labels.saved).toBe("Les vacances sont inscrites.");
+  expect(create).toHaveBeenCalledTimes(2);
+  for (const [request] of create.mock.calls) {
+    expect(request.input).not.toContain(actor);
+    expect(request.input).not.toContain("2027");
+  }
+});
+
+it("translates a subject clarification without the name, previous reply or household record", async () => {
+  translation({ clarify:"De qui parles-tu exactement ?" });
+  const result = await cardCopy("subject","fr-CA",actor);
+  expect(result.labels.clarify).toBe("De qui parles-tu exactement ?");
+  expect(create).toHaveBeenCalledTimes(2);
+  expect(JSON.parse(create.mock.calls[0][0].input).original).toEqual({clarify:"Welche Person meinst du genau?"});
+  for (const [request] of create.mock.calls) expect(request.input).not.toContain(actor);
 });

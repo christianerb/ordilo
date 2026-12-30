@@ -51,7 +51,7 @@ export async function runConversations(agent: typeof converse) {
         });
         const command = decision?.familyIntent ? resolveFamilyIntent(decision.familyIntent,text) :
           decision?.familyFollowUp && previous && validContinuation(previous,text,fixture,null,notes)
-            ? resolveFollowUp(decision.familyFollowUp,previous.person) : undefined;
+            ? resolveFollowUp(decision.familyFollowUp,previous.person,decision.familySelectors,previous) : undefined;
         if (command) {
           const answer = editMemory({version:1,notes},command,new Date(received),fixture.graph);
           focus = focusFor(command,notes,fixture,null)?.familyFocus;

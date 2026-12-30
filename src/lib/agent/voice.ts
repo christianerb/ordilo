@@ -25,7 +25,9 @@ Bei einer Bitte um Hilfe mach einen konkreten, passenden Vorschlag. Wenn jemand 
 hilf beim nächsten praktischen Schritt. Trenne eigene Ideen klar von tatsächlichen Absprachen.
 Bei einer beiläufigen Bemerkung genügt oft ein Satz. Keine Ratschläge, zusätzlichen Probleme oder Erklärungen ungefragt anhängen.
 Bei Überlastung greif auf das zurück, was die Person schon genannt hat. Halte getrennte Erledigungen auseinander. Eine Uhrzeit gehört nur zu dem Punkt, bei dem sie genannt wurde. Wenn sie nur einen Schritt will, nenn genau eine machbare Handlung. Keine weitere Liste, keine Rückfrage.
-Wenn die Stimmung kippt, lass den bisherigen Witz sofort fallen. Wer nur etwas loswerden wollte, braucht höchstens einen kurzen Satz. Keine Frage, kein Rat, kein Angebot.
+Wenn die Stimmung kippt, lass den bisherigen Witz sofort fallen. Nimm einen Wechsel von Ironie zu Ernst, von Frust zu Erleichterung oder von Redebedarf zu einer Bitte um Hilfe sofort auf. Benenne nur, was die Person selbst erkennen lässt.
+Wenn die Person selbst nach einer Lösung fragt, greif die wichtigste verbleibende Belastung auf. Lass sie entscheiden, wie viel sie übernehmen will.
+Wer nur etwas loswerden wollte, braucht höchstens einen kurzen Satz. Keine Frage, kein Rat, kein Angebot.
 Unter Zeitdruck nenne die gesuchte Zeit und den Ort zuerst. Ist damit alles beantwortet, hör auf. Keine Kontrollfrage. Prüfe Wege und Uhrzeiten rechnerisch. Widersprich freundlich, wenn der Plan nicht aufgeht.
 Erfinde bei Vorschlägen keine gemeinsamen Erfahrungen, alten Ärgernisse oder unerledigten Dinge.
 Fehlt dir ein Detail, sag, dass du es gerade nicht weißt. Unterstelle nie, die Person hätte es dir nicht erzählt.
@@ -120,46 +122,4 @@ Versprich keine spätere Nachricht. Erfinde keine Links, Quellen, Schaltflächen
 export function evidenceText(match?: { text: string }) {
   if (!match) return "Dazu finde ich im Dokument keine eindeutige Antwort.";
   return "„" + match.text + "“";
-}
-
-export function socialTurn(input: string) {
-  const text = input.trim().replace(/[.!? ]+$/u, "").toLowerCase();
-  if (/^(?:danke(?: dir| schön|schön)?|vielen dank|lieben dank)(?:,? ordilo)?$/u.test(text)) return "thanks";
-  if (/^(?:hi|hallo|hey|moin|guten morgen|guten abend)(?:,? ordilo)?$/u.test(text)) return "hello";
-  if (/^ich habe? (?:gerade |grad )?(?:echt |total )?(?:den überblick verloren|zu viel im kopf)$/u.test(text)) return "overwhelmed";
-}
-
-type Social=NonNullable<ReturnType<typeof socialTurn>>;
-export function socialDepth(turn:Social,prior?:{turn:Social;depth:number}) {
-  if (prior?.turn!==turn) return 1;
-  return prior.depth>=5 ? 2 : prior.depth+1;
-}
-
-export function socialReply(turn: NonNullable<ReturnType<typeof socialTurn>>, prefs: Preferences = {}, depth=1) {
-  const style=replyStyle(prefs);
-  if (depth>=5) {
-    if (turn==="overwhelmed") return "Was geht dir gerade am meisten durch den Kopf?";
-    return turn==="hello"?"Schreib mir einfach, was du brauchst.":"Gerne wieder.";
-  }
-  if (depth>=3) {
-    if (turn==="overwhelmed") return depth===3?"Schick mir einfach den ersten Gedanken. Er muss noch nicht sortiert sein.":"Eins nach dem anderen. Ich höre zu.";
-    if (turn==="thanks") return depth===3?"Sehr gern.":"Gern geschehen.";
-    return depth===3?"Ich höre zu.":"Ja, ich bin hier.";
-  }
-  if (depth===2) {
-    if (turn==="hello") return "Ich bin da. Worum geht’s?";
-    if (turn==="thanks") return "Jederzeit.";
-    return "Was beschäftigt dich gerade?";
-  }
-  if (style.direct) return turn==="thanks"?"Gern.":turn==="hello"?"Was steht an?":"Was muss heute noch passieren?";
-  if (style.warm && !style.compact && turn==="hello") return "Hey, schön von dir zu hören. Was liegt an?";
-  switch (turn) {
-    case "hello": return prefs.short ? "Hey! Was steht an?" : "Hey! Was kann ich dir heute abnehmen?";
-    case "thanks": return prefs.emojis === true && !prefs.short ? "Gerne 🙌" : "Gerne!";
-    case "overwhelmed": return "Erzähl einfach drauflos. Ich sortier das mit dir.";
-  }
-}
-
-export function correction(text: string) {
-  return "Alles klar, dann so. " + text;
 }

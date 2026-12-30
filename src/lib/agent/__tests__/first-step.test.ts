@@ -1,7 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { fixtureTask } from "@/lib/ai/evals/agent-dialog";
-import { firstStep, stepRequest } from "../first-step";
-import { socialTurn } from "../voice";
+import { firstStep } from "../first-step";
 
 const now = new Date("2026-07-11T22:15:00Z");
 const day = "2026-07-12";
@@ -44,11 +43,4 @@ it("does not confuse unreadable tasks with an empty list", async () => {
   source.list.mockResolvedValueOnce({ error: "ACTION_FAILED" });
   expect((await firstStep(source, now)).text).toContain("nicht an deine Aufgaben");
   expect((await firstStep(source, now)).text).toContain("nichts mehr");
-});
-it("does not turn a mixed request or crisis into a task suggestion", () => {
-  expect(socialTurn("Ich hab grad zu viel im Kopf.")).toBe("overwhelmed");
-  expect(socialTurn("Ich habe den Überblick verloren und brauche dringend Hilfe")).toBeUndefined();
-  expect(stepRequest("Ja, bitte lösche das")).toBeUndefined();
-  expect(stepRequest("Ok, aber was ist mit den anderen?")).toBeUndefined();
-  expect(stepRequest("Nur eine Sache bitte.")).toBe("accept");
 });

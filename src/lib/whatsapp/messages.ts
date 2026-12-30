@@ -1,4 +1,5 @@
 import { calendarEvent, plannedIntent, taskAccess } from "@/lib/agent/contracts";
+import { languageTag } from "@/lib/agent/locale";
 import { clockTime } from "@/lib/schemas/clock";
 import { z } from "zod";
 import { digest, seal, type Config } from "./config";
@@ -28,6 +29,7 @@ const change = z.object({
 
 export const inbound = z.object({
   fragmentCount: z.number().int().min(2).max(5).optional(),
+  contextTail: z.number().int().min(1).max(4).optional(),
   to: z.string(), text: z.string(), command: z.enum(["pair", "stop", "text", "button", "other"]),
   messageId: message.shape.id.optional(),
   forwarded: z.boolean().optional(),
@@ -75,8 +77,9 @@ export const replySchema = z.object({
   monitorRevision: z.uuid().optional(),
   activityRead: z.boolean().optional(),
   personalLookup: z.boolean().optional(),
+  householdCandidate: z.boolean().optional(),
   sourceRead: z.strictObject({ source: sourceId.or(z.literal("apple-calendar")), revision: z.uuid() }).optional(),
-  proposedSlot:z.strictObject({day:z.iso.date(),at:clockTime}).optional(),
+  proposedSlot:z.strictObject({day:z.iso.date(),at:clockTime,language:languageTag.optional()}).optional(),
   watch: z.boolean().optional(),
   learnedPlan: z.boolean().optional(),
   briefing: z.iso.date().optional(),
@@ -89,7 +92,7 @@ export const replySchema = z.object({
   familyMemoryRevision: z.uuid().optional(),
   expires: z.string().optional(),
 });
-export type Reply = z.infer<typeof replySchema> & { refs?: import("@/lib/agent/context").Context & {week?:import("@/lib/week/talk").Focus} };
+export type Reply = z.infer<typeof replySchema> & { unresolvedSubject?: true; refs?: import("@/lib/agent/context").Context & {week?:import("@/lib/week/talk").Focus} };
 
 export function parseMessages(config: Config, body: unknown) {
   const data = envelope.safeParse(body);
