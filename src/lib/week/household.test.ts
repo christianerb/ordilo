@@ -7,6 +7,7 @@ import { focus, type Focus } from "./talk";
 import { apply } from "./actions";
 import { weekView } from "./view";
 import { recent } from "./household";
+import { shoppingAnswer } from "./shopping-questions";
 import { keyFor, parseFood } from "./food";
 import { encode, type Db } from "./store";
 import { guestCart } from "./links";
@@ -21,6 +22,15 @@ const members = [
 ];
 const ctx = (actor: string) => ({ today, start: today, id: randomUUID(), actor, events: [], members });
 afterEach(() => vi.unstubAllEnvs());
+
+it("distinguishes a weekly buyer from an empty list and per-item assignments", () => {
+  const plan = emptyPlan();
+  const scope = shoppingAnswer(plan, ctx(anna), { kind: "all" });
+  expect(scope?.note).toContain("Einkaufsliste ist leer");
+  expect(scope?.note).toContain("Wer den ganzen Wocheneinkauf übernimmt, steht dort nicht");
+  expect(shoppingAnswer(plan, ctx(anna), { kind: "free" })?.note).not.toContain("Wocheneinkauf");
+  expect(scope?.cmd).toBeUndefined();
+});
 
 it("separates the personal follow-up and briefing from public commitments and shopping", async () => {
   vi.stubEnv("FAMILY_MEMORY_KEY", randomBytes(32).toString("hex"));
@@ -43,7 +53,9 @@ it("separates the personal follow-up and briefing from public commitments and sh
     expect(answer?.changed).toBeFalsy();
   }
   send(anna, "Ich übernehme Milch und Brot");
-  expect(send(ben, "Wer kauft was?")).toContain("Anna · Milch");
+  const split = send(ben, "Wer kauft was?");
+  expect(split).toContain("Anna · Milch");
+  expect(split).toContain("Wer den ganzen Wocheneinkauf übernimmt, steht dort nicht");
   expect(send(ben, "Ich übernehme Milch")).toContain("Anna bringt schon Milch mit.");
   expect(() => send(ben, "Streich Milch")).toThrow(/übernommen/);
   expect(send(ben, "Was ist noch frei?")).toContain("Birnen");

@@ -239,7 +239,8 @@ function verifiedExcerpt(doc: EligibleDoc, excerpt: string | null | undefined) {
         break;
       }
     }
-    return start - left <= 160 && right - end <= 160 ? source.slice(left, right) : excerpt;
+    // A long lead-in must not suppress a short continuation at the other end.
+    return source.slice(start - left <= 160 ? left : start, right - end <= 160 ? right : end);
   }
   if (!cleanOcrForEmbedding(source).includes(excerpt)) return;
   // Only return unchanged source lines, never join text across a removed image.
@@ -270,6 +271,11 @@ function relevantPassages(body: string, query: string, terms: string[]) {
   // With only semantic or title matches, retain the previous opening excerpt.
   for (let i = 0; i < lines.length && selected.size < 4; i++) selected.add(i);
   return lines.filter((_, index) => selected.has(index)).map(line => line.text);
+}
+
+function matchesAny(line: string, terms: string[]) {
+  const lower = line.toLowerCase();
+  return terms.some(term => lower.includes(term));
 }
 
 const DATE_OR_NUMBER = /(?<![\p{L}\p{Nd}]|\p{Nd}[./-])(?:0?[1-9]|[12]\d|3[01])\.\s?(?:0?[1-9]|1[0-2])\.\s?(?:19|20)\d{2}(?![\p{L}\p{Nd}]|[./-]\p{Nd})|\p{Nd}{4,}/gu;
@@ -356,8 +362,25 @@ export async function searchFamilyArchive(
 
   const hits: ArchiveSearchHit[] = [];
   for (const item of ranked.slice(0, 4)) {
-    const body = item.excerpt ?? docBody(item.doc);
-    const extracted = body ? relevantPassages(body, query, terms) : [];
+    const body = docBody(item.doc);
+    const extracted = relevantPassages(item.excerpt || body, query, terms);
+    // A semantic hit can cover the topic but omit the actual qualification.
+    // Prefer a separately verified passage for a missing query term over
+    // unrelated padding. Never concatenate non-adjacent text into one quote.
+    if (item.excerpt) {
+      const missing = terms.filter(t => t.length >= 4 && !extracted.some(line => matchesAny(line, [t])));
+      if (missing.length) {
+        for (const line of relevantPassages(body, query, missing)) {
+          if (!matchesAny(line, missing) || extracted.includes(line)) continue;
+          if (extracted.length === 4) {
+            const padding = extracted.findIndex((s, i) => i > 0 && !matchesAny(s, terms));
+            if (padding < 0) break;
+            extracted.splice(padding, 1);
+          }
+          extracted.push(line);
+        }
+      }
+    }
     const safeSummary = item.doc.summary ? mask(item.doc.summary).slice(0, 260) : null;
     if (!extracted.length && !item.facts.length && !safeSummary) continue;
     hits.push({
