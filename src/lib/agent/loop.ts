@@ -166,7 +166,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
       ...reads,
       ...(input.allowHousehold && !input.researchOnly && {
         groceries: tool({
-          description: "Shared shopping only. Read list, mine (my share), free (unclaimed), all (assignments), owner (whether a product is on the shopping list and who is getting it), compare (compare the shopping list with recorded supplies, no items), stock (all supplies at home, no items), pantry (stock of one specific item at home). Use add for missing supplies, claim for volunteering, release for giving up a claim and bought for completed purchases. Never change anything for questions, quotes, private, hypothetical or negated needs. A task or reminder about shopping belongs to its own tool.",
+          description: "Only for the shared shopping list or inventory. Exclude an explicitly requested task, reminder or calendar entry even when its content is a purchase. Read list, mine (my share), free (unclaimed), all (assignments), owner (whether a product is on the shopping list and who is getting it), compare (compare the shopping list with recorded supplies, no items), stock (all supplies at home, no items), pantry (stock of one specific item at home). Use add for missing supplies, claim for volunteering, release for giving up a claim and bought for goods already obtained or collected for purchase. Never change anything for questions, quotes, private, hypothetical or negated needs.",
           inputSchema: groceriesInput,
         }),
       }),
@@ -263,7 +263,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
         inputSchema: draftText,
       }) }),
       finish: tool({ description: "Antwort oder Rückfrage an den Nutzer senden.", inputSchema: finish }),
-      ...(!input.researchOnly && !input.readHousehold && { tasks: tool({ description: "Use for task list operations (list, create, edit, complete) AND when the user naturally mentions an actionable to-do or obligation they need to get done (e.g. 'Wir müssen bis Donnerstag noch Kuchen backen', 'Ich muss morgen beim Kinderarzt anrufen', 'Steuererklärung abgeben'), so the planner can offer a 1-tap confirmation button. Pure travel/event narratives, agreed roles or contributions at an event, past decisions, household facts, and questions about plans stay with finish unless an open obligation is stated. No execution.", inputSchema: handoff }) }),
+      ...(!input.researchOnly && !input.readHousehold && { tasks: tool({ description: "Use for an explicit task or to-do list operation (list, create, edit, complete), whatever the subject of the task. This takes precedence over groceries, calendar and other topic-specific tools. A request to create a task to obtain supplies belongs here. A need for supplies alone belongs to groceries. Also use for a personal or shared open obligation, so the planner can offer a 1-tap confirmation button. Pure travel/event narratives, agreed roles or contributions at an event, past decisions, household facts, and questions about plans stay with finish unless an open obligation is stated. No execution.", inputSchema: handoff }) }),
     },
   });
   const result = await agent.generate({ prompt: input.message, abortSignal: signal });
