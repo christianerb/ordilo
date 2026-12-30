@@ -434,10 +434,10 @@ Krankenkasse · online eingereicht am ____ · Eingangsbestätigung im Ordner ___
     title: "Notfallordner für Familien – Checkliste als PDF",
     topic: "Vorsorge",
     description:
-      "Kostenlose Notfallmappe für Familien mit Checkliste für Pflege, Dokumente und Vertretung. So klärt ihr die Kita-Abholung durch Großeltern und einzelne Ausnahmen.",
+      "Kostenlose Notfallmappe für Familien mit Checkliste für Pflege und Dokumente. Kita-Abholung mit den Großeltern planen und im Zeitcheck Lücken nach der Schicht erkennen.",
     updated: "2026-12-30",
     answer:
-      "Haltet auf der ersten Seite eures Notfallordners fest, wer euer Kind wann und wo abholt und wen ihr bei einer Änderung erreicht. Betreuen die Großeltern euer Kind, trennt den üblichen Ablauf von Änderungen für einen einzelnen Tag. Auf die zweite Seite schreibt ihr, wo wichtige Unterlagen und Vollmachten liegen.",
+      "In den Notfallordner gehören erreichbare Kontaktpersonen, Absprachen zur Betreuung und die Ablageorte wichtiger Unterlagen und Vollmachten. Wenn die Großeltern euer Kind abholen, notiert auch, wer danach wann übernimmt. Vermerkt bei einer Ausnahme, für welchen Tag sie gilt und wer zugesagt hat.",
     sections: [
       {
         id: "stunden",
@@ -485,7 +485,9 @@ Warum schon um 16:50 Uhr? Dann können Oma und Jo sich in Ruhe absprechen. Die Z
       {
         id: "zeitcheck",
         title: "Reicht die Betreuung bis nach meiner Schicht?",
-        body: `Wann bist du nach der Arbeit am Treffpunkt? Trage ein, wie lange du brauchst und bis wann Oma oder Opa bleiben kann. Im [Beispiel](#ausnahme) kann Jo ab 16:50 Uhr einspringen. Was bleibt offen, wenn Jo erst um 17:05 Uhr kommt?`,
+        body: `Rechne zum Schichtende die Zeit bis zum Treffpunkt dazu. Ist deine Ankunft später als das Betreuungsende, braucht ihr für die Zeit dazwischen eine feste Zusage.
+
+**Eine Variante zum [Dienstag mit Oma](#ausnahme)** · Jo kann nur von 17:05 bis 17:10 Uhr. Dann bleiben von 17:00 bis 17:05 Uhr und von 17:10 bis 17:15 Uhr je fünf Minuten offen. Probiere die beiden Zeiten im Check aus und hake die Zusage an.`,
       },
       {
         id: "aktuell",

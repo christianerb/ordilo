@@ -179,12 +179,12 @@ it("finds the grandparents' handover in the existing emergency guide and links s
   const articles = within(
     index.container.querySelector<HTMLElement>("#artikel")!,
   );
-  fireEvent.change(articles.getByRole("searchbox"), {
-    target: { value: "Großeltern Kita Abholung" },
-  });
-  expect(
-    articles.getByRole("link", { name: getGuide(slug)!.title }),
-  ).toHaveAttribute("href", "/ratgeber/" + slug);
+  for (const value of ["Großeltern Kita Abholung", "Zeitcheck Schicht"]) {
+    fireEvent.change(articles.getByRole("searchbox"), { target: { value } });
+    expect(
+      articles.getByRole("link", { name: getGuide(slug)!.title }),
+    ).toHaveAttribute("href", "/ratgeber/" + slug);
+  }
   index.unmount();
 
   const origin = render(

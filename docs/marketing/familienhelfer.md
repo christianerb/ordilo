@@ -54,6 +54,7 @@ Die Vorlagen stehen in `public/ratgeber/vorlagen/`. Der Pfad unter `/ratgeber` b
 | Gemeinsame Termine | [Kühlschrankplan](../../public/ratgeber/vorlagen/familienwochenplan.pdf) | [Mittwoch am Sportplatz](familienhelfer-social/11-wochenplan/) |
 | Wechselmodell | [Übergabe zwischen Haushalten](../../public/ratgeber/vorlagen/uebergabe-zwei-haushalte.pdf) | [Wo ist das Lesebuch?](familienhelfer-social/12-wechselmodell/) |
 | Erste Schulwoche | [Rücklaufzettel mit Beispiel](../../public/ratgeber/vorlagen/schulstart.pdf) | [Wer übernimmt um 11:30 Uhr?](familienhelfer-social/15-schulstart/) |
+| Kita-Abholung durch Großeltern | [Abholplan für Oma und Opa](../../public/ratgeber/vorlagen/grosseltern.pdf) | [Oma muss um 17 Uhr los](familienhelfer-social/16-grosseltern/) |
 
 Zum erneuten Erzeugen aus dem Projektverzeichnis mit installiertem Playwright Chromium oder gesetztem `PW_CHROMIUM_PATH` dienen diese Befehle.
 
@@ -87,6 +88,8 @@ Der [Betreuungscheck](https://ordilo.de/ratgeber/schulanfang-checkliste#helfer) 
 Prüfen mit `npm run test -- src/content/__tests__/school-check.test.tsx` und `npm run test:e2e -- e2e/school-check.spec.ts`. Beim Probedruck zusätzlich kontrollieren, dass alle fünf Tage mit Platz für handschriftliche Notizen auf ein A4-Blatt passen.
 
 ### Abholung durch die Großeltern
+
+Der [Instagram-Entwurf](familienhelfer-social/16-grosseltern/) zeigt zwei mögliche Zusagen für denselben Dienstag. Die kurze Zusage deckt fünf Minuten ab. Die längere lässt Zeit für die Übergabe und den Heimweg. `node scripts/render-grandparents-social.mjs` erzeugt fünf Karten und zwei Storys mit Chromium, den vorhandenen Illustrationen und der WebP-Vorschau. Bei Textänderungen die Bildbeschreibungen aktualisieren. Vor einer Veröffentlichung prüfen, ob die Suche „Zeitcheck“ auf der Ratgeberübersicht den Notfallordner findet und der Story-Link direkt zum Check führt.
 
 Der [Abholplan für Oma und Opa](../../public/ratgeber/vorlagen/grosseltern.pdf) ergänzt den `notfallordner-familie`. Auf Seite 1 stehen der normale Ablauf und eine Ausnahme mit Anfangs- und Rückkehrdatum. Seite 2 zeigt, warum die Zusage für den 19. Januar 2027 nur für diesen Dienstag gilt. Das Blatt ersetzt keine Abholerlaubnis. Für die Liste der Abholberechtigten gibt es weiterhin die Notfallmappe unter `#helfer`.
 
