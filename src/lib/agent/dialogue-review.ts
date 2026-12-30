@@ -58,6 +58,7 @@ Resolve corrections, replacements and cancellations chronologically. Reject any 
 Only accept a new hypothetical equal-share schedule. Reject audits, translations, real assignments, and requests to contact anyone.
 Check the participants exactly. Reject obsolete or missing people. Sequential letters may stand for an anonymous group only.
 Check weeks against the most recent requested duration, not a duration chosen by the assistant.
+For an open-ended example with no requested duration require weeks null. The program will supply the shortest equal cycle. Reject null if the speaker set a duration, including earlier turns.
 Each slot repeats unchanged every week. Day 1 is Monday, 7 Sunday, 0 an unnamed slot. Check the entire eligible set per slot.
 Reject isolated exceptions, different availability in different weeks and any constraint that is not represented.`,
     input: JSON.stringify({ earlier: input.earlier, previous: input.previous, current: input.current, proposed: turn.rotation }),

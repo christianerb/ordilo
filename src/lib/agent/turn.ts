@@ -250,6 +250,10 @@ export function parseTurn(value: unknown) {
   return turn;
 }
 
+function requestsCalculation(turn: Interpretation) {
+  return turn.certainty === "clear" && ["question", "request", "correction"].includes(turn.stance);
+}
+
 export async function interpret(input: ConversationInput, signal: AbortSignal): Promise<Interpretation> {
   const { style, ...context } = input;
   async function infer(model: string): Promise<Interpretation> {
@@ -284,8 +288,7 @@ export async function interpret(input: ConversationInput, signal: AbortSignal): 
     const form = profileForm === "normal" ? undefined : profileForm;
     if (action.mode === "rotation") {
       const turn = parseTurn({ ...common, mode: "reason", reply: null });
-      if (input.pending || turn.certainty !== "clear" ||
-          !["question", "request", "correction"].includes(turn.stance) ||
+      if (input.pending || !requestsCalculation(turn) ||
           !["once", "conversation"].includes(turn.retention))
         throw new UnsettledTurn(turn, "Inconsistent action");
       const { weeks, people, slots } = action;
@@ -626,8 +629,7 @@ export async function resolveTurn(
     }
     // Reasoning can also discover an allocation after resolving a follow-up.
     // Never retry a vetoed plan or offer a tool for private or one-off input.
-    const offer = !turn.rotation && canCheckConversation(input, turn) && turn.certainty === "clear" &&
-      ["request", "question", "correction"].includes(turn.stance);
+    const offer = !turn.rotation && canCheckConversation(input, turn) && requestsCalculation(turn);
     const { style, ...context } = input;
     const ask = (effort: "medium" | "low", timeout: number, withCalculation = offer) => chatClient(timeout).responses.create(
       {
@@ -638,7 +640,7 @@ export async function resolveTurn(
           parallel_tool_calls: false,
           tools: [{
             type: "function" as const, name: "balanceWeeklyDuties", strict: true,
-            description: "Use for a new or revised hypothetical fair schedule with known duration, people and recurring slots. List everyone available per slot. Availability repeats weekly, assignments can vary. Not for counting, drafts, one-off exceptions or actual commitments.",
+            description: "Use for a new or revised hypothetical fair schedule with known people and recurring slots. Preserve the requested duration or use null for an open cycle. List everyone available per slot. Availability repeats weekly, assignments can vary. Not for counting, drafts, one-off exceptions or actual commitments.",
             parameters: z.toJSONSchema(rotation),
           }],
         }),
