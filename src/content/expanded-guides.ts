@@ -6,12 +6,67 @@ export const expandedGuides: Guide[] = [
     title:
       "Familienkalender organisieren: Termine, Wege und Zuständigkeit klären",
     description:
-      "Papier oder digital? Ein Familienkalender mit klaren Einträgen, einer Entscheidungshilfe und einer kostenlosen Termin-Vorlage zum Kopieren.",
+      "Familienkalender auf Papier oder digital führen. Mit Vorlage und einem Beispiel für Alleinerziehende, die Schließtage von Kita oder Hort bei Frühdienst planen.",
     topic: "Gemeinsame Termine",
-    updated: "2026-12-26",
+    updated: "2026-12-31",
     answer:
-      "Ein Familienkalender hilft, wenn alle den aktuellen Stand sehen und ein Eintrag mehr enthält als eine Uhrzeit. Haltet Anlass, Ort, Vorbereitung und Zuständigkeit fest. Klärt Änderungen ausdrücklich mit den betroffenen Personen. Ob Papier oder digital besser passt, hängt davon ab, wo ihr den Kalender tatsächlich braucht.",
+      "Trag in den Familienkalender ein, was wann und wo stattfindet und wer übernimmt. Plane bei Schließtagen die Zeit von der Abfahrt bis zur Rückkehr. Markiere nur die Zeiten als abgedeckt, für die jemand fest zugesagt hat. Schreib zu jeder Lücke, wer bis wann nachfragt.",
     sections: [
+      {
+        id: "schliesstage",
+        title: "Wie plane ich Schließtage von Kita oder Hort bei Frühdienst?",
+        body: `„Mittwoch kann ich.“ Das klingt nach einem freien Morgen. Wenn du um 6:30 Uhr losmusst und die Hilfe erst um 7:15 Uhr kommt, fehlen dir trotzdem **45 Minuten**.
+
+1. **Schließtage abgleichen.** Die [Ferienübersicht der Kultusministerkonferenz](https://www.kmk.org/service/ferienregelung.html) zeigt die Schulferien deines Bundeslands. Übernimm die tatsächlichen Schließtage aus der Mitteilung eurer Kita oder eures Horts. Frag gleich nach der Anmeldefrist für eine Ersatzbetreuung.
+2. **Den ganzen Weg einplanen.** Wann musst du die Wohnung verlassen? Wann kannst du dein Kind wieder übernehmen? Findet die Übergabe woanders statt, rechne die Fahrt dorthin mit ein.
+3. **Zusagen mit Uhrzeiten eintragen.** Schreib zu jeder noch offenen Anfrage einen eigenen Termin zum Nachhaken. So siehst du auf einen Blick, was du noch klären musst.`,
+      },
+      {
+        id: "schliesswoche",
+        title: "Die Kita schließt für fünf Tage. Wann fehlt noch Betreuung?",
+        body: `Sam ist alleinerziehend. In diesem erfundenen Beispiel schließt die Kita vom 2. bis 6. August 2027. Sam arbeitet an drei Tagen von 7 bis 14 Uhr. Mit je 30 Minuten für Hin- und Rückweg braucht Sam **von 6:30 bis 14:30 Uhr** Betreuung. Alle Übergaben finden zu Hause statt.
+
+| Tag | Fest vereinbart | Noch offen |
+| --- | --- | --- |
+| Mo, 2.8. | Sam hat frei | nichts |
+| Di, 3.8. | Opa von 6:15 bis 14:45 Uhr | nichts |
+| Mi, 4.8. | Jo von 7:15 bis 14:45 Uhr | 6:30 bis 7:15 Uhr |
+| Do, 5.8. | Sam hat frei | nichts |
+| Fr, 6.8. | Opa von 6:15 bis 14:10 Uhr | 14:10 bis 14:30 Uhr |
+
+**Mittwoch fehlen 45 Minuten am Morgen, Freitag 20 Minuten am Nachmittag.** Die zusätzliche Viertelstunde am Dienstag hilft an keinem der beiden Tage. Sam fragt deshalb für zwei konkrete Zeiträume an. Für die Übergabe plant Sam jeweils etwas mehr Zeit ein.`,
+      },
+      {
+        id: "nachhaken",
+        title: "Wie mache ich aus einer Anfrage eine feste Zusage?",
+        body: `**Für Mittwoch an Jo**
+
+„Könntest du am 4. August schon um 6:20 Uhr zu uns kommen und wie vereinbart bis 14:45 Uhr bleiben? Ich muss um 6:30 Uhr los. Gib mir bitte bis Freitag, 4. Juni, um 12 Uhr Bescheid.“
+
+**Für Freitag an Opa**
+
+„Kannst du am 6. August bis 14:45 Uhr bleiben? Ich bin gegen 14:30 Uhr wieder zu Hause. Sag mir bitte bis Mittwoch, 2. Juni, um 17 Uhr, ob das klappt.“
+
+Opa sagt zu. Sam ändert nur den 6. August und streicht die Rückfrage. Jo muss noch nachsehen. Im Familienkalender stehen jetzt zwei verschiedene Einträge:
+
+- **4. Juni, 12 Uhr · Sam ruft Jo an**, falls die Antwort noch fehlt. Das ist Sams eigener Termin zum Nachfragen.
+- **4. August · Jo ab 7:15 Uhr bestätigt.** Von 6:30 bis 7:15 Uhr bleibt die Betreuung offen. Erst nach einem Ja ersetzt Sam 7:15 durch 6:20 Uhr.
+
+**Zum Kopieren**
+
+„Am ___ brauche ich von ___ bis ___ Uhr Betreuung in ___. Fest zugesagt hat ___ von ___ bis ___ Uhr. Offen ist noch ___ bis ___ Uhr. ___ fragt am ___ um ___ Uhr bei ___ nach.“`,
+      },
+      {
+        id: "ersatzbetreuung",
+        title: "Wen kann ich fragen, wenn niemand einspringen kann?",
+        body: `Frag die Leitung oder den Träger frühzeitig nach einer anderen Betreuung. Du kannst parallel um einen Schichttausch bitten. Wenn eine Anmeldefrist läuft, warte mit der Anfrage bei der Einrichtung nicht auf die Antwort aus der Familie.
+
+„Unsere Kita ist am 4. August geschlossen. Ich brauche ab 6:30 Uhr Betreuung. Welche andere Einrichtung kommt infrage, wann öffnet sie und bis wann muss ich mein Kind anmelden? An wen wende ich mich, wenn die Öffnungszeit nicht reicht?“
+
+Für **Schließungen in den Ferienzeiten** regelt [§ 22a Absatz 3 SGB VIII](https://www.gesetze-im-internet.de/sgb_8/__22a.html), dass der Träger der öffentlichen Jugendhilfe eine andere Betreuungsmöglichkeit sicherstellen muss, wenn die Erziehungsberechtigten die Kinder nicht selbst betreuen können. Frag beim örtlichen Jugendamt nach dem Angebot und dem Verfahren. Aus der Vorschrift ergibt sich keine bestimmte Öffnungszeit. Bei einzelnen Teamtagen außerhalb der Ferien oder einer schulischen Betreuung klärst du mit dem jeweiligen Träger, welche Regelung gilt.
+
+Wenn eine andere Einrichtung zusagt, rechne den Weg neu. Öffnet sie um 6:30 Uhr und brauchst du von dort 40 Minuten zur Arbeit, kommst du frühestens um 7:10 Uhr an. Die Übergabe selbst braucht auch Zeit. Kläre den Dienstbeginn, bevor du den Morgen als abgedeckt einträgst.`,
+      },
       {
         id: "praxis",
         title: "Wie prüfen wir einen kurzfristig geänderten Termin?",
@@ -32,7 +87,17 @@ Kontrolliert am Abend, ob nur der heutige Termin oder die ganze Serie geändert 
       {
         id: "vorlage",
         title: "Kostenlose Vorlage für eure Termine",
-        body: "Kopiert die Tabelle in eine gemeinsame Notiz oder nutzt die [Termin-Vorlage als CSV](/vorlagen/familienkalender.csv) in einem Tabellenprogramm. Sie ist eine Planungshilfe, keine automatisch synchronisierte Kalenderdatei. Die erste Zeile ist ein erfundenes Beispiel.\n\n| Termin | Wann und wo? | Wer übernimmt? | Was muss vorher passieren? | Quelle |\n| --- | --- | --- | --- | --- |\n| Elterntermin | Donnerstag, 15:30, Raum 2 | Sam; Abholung: Alex | Fragen sammeln, Fahrzeit klären | Einladung in der Ablage |\n| Euer Termin | Datum, Uhrzeit, Ort | Vereinbarter Name | Nächster Schritt und Frist | Aktuelle Nachricht |\n\nTragt eine Rückgabefrist als eigene Aufgabe ein, wenn sie vor dem eigentlichen Termin liegt. Sonst seht ihr zwar den Ausflug am Freitag, überseht aber die Einverständniserklärung am Dienstag. Für den Blick auf eine ganze Woche gibt es die [Wochenplan-Vorlage](/ratgeber/wochenplan-familie).",
+        body: `Kopiert diese fünf Zeilen in eine gemeinsame Notiz. Ersetzt die Lücken und schickt die fertige Absprache an alle, die etwas übernehmen.
+
+- Termin · ___
+- Datum, Uhrzeit und Ort · ___
+- Wer kommt, wer holt ab? ___
+- Was muss bis wann fertig sein? ___
+- Wo steht die letzte Änderung? ___
+
+Für ein Tabellenprogramm gibt es die [Termin-Vorlage als CSV](/vorlagen/familienkalender.csv). Die erste Zeile unter den Überschriften zeigt den Elterntermin aus dem Beispiel. Die Datei synchronisiert sich nicht mit eurem Kalender.
+
+Tragt eine Rückgabefrist als eigene Aufgabe ein, wenn sie vor dem eigentlichen Termin liegt. Sonst seht ihr zwar den Ausflug am Freitag, überseht aber die Einverständniserklärung am Dienstag. Für den Blick auf eine ganze Woche gibt es die [Wochenplan-Vorlage](/ratgeber/wochenplan-familie).`,
       },
       {
         id: "aenderungen",
@@ -46,6 +111,16 @@ Kontrolliert am Abend, ob nur der heutige Termin oder die ganze Serie geändert 
       },
     ],
     sources: [
+      {
+        title: "Kultusministerkonferenz · Ferienregelung",
+        url: "https://www.kmk.org/service/ferienregelung.html",
+        note: "Schulferien nach Bundesland. Die Schließwoche, Dienstzeiten und Antworten im Beispiel sind erfunden.",
+      },
+      {
+        title: "§ 22a Absatz 3 SGB VIII · Förderung in Tageseinrichtungen",
+        url: "https://www.gesetze-im-internet.de/sgb_8/__22a.html",
+        note: "Anderweitige Betreuung bei Schließung in den Ferienzeiten. Die Einrichtung oder das Jugendamt erklärt das örtliche Verfahren.",
+      },
       {
         title: "Ordilo Hilfe",
         url: "/hilfe",
