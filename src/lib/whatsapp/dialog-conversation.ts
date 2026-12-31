@@ -64,11 +64,15 @@ export async function conversation(turn: DialogTurn, cards: Proposals, thread: T
       const done = job.research_parent && msg.run ? msg.run.results : [];
       if (msg.run && (msg.run.revision !== currentProfile.revision || done.length >= steps.length)) return stale;
       const focusMatch = focus?.memory === currentProfile.contextRevision;
-      // Preserve the question's field but mark an explicit switch before
-      // interpretation. Never pass the profile names or the prior answer.
+      // Even on the first turn a known name can veto a guessed relationship.
+      // Never send the directory or use a match as permission to read a profile.
       const family = focus && focusMatch && canUseList ? await getFamily() : undefined;
-      const otherProfileMention = focus && family?.revision === focus.graph && namesOtherPerson(msg.text,
-        [...family.graph.members.map(m => key(m.name)), ...currentProfile.privateNames.map(key)], focus.person);
+      const prior = focus && family?.revision === focus.graph ? focus : undefined;
+      const otherProfileMention = canUseList && profilesAllowed(job.binding, msg.to) &&
+        namesOtherPerson(msg.text, [
+          ...(prior && family ? family.graph.members.map(m => key(m.name)) : []),
+          ...currentProfile.privateNames.map(key),
+        ], prior?.person);
       const { recentTurns } = await import("@/lib/agent/conversation");
       const productTurn = shoppingCard && !msg.context && lastCard?.productTopic ? lastCard.interrupted : undefined;
       const previousProduct = productTurn && recentTurns(productTurn, currentProfile.contextRevision, job.received_at)

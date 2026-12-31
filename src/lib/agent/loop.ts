@@ -83,6 +83,7 @@ export type LoopInput = {
   allowRide?: boolean;
   allowTimeline?:boolean;
   allowRecall?:boolean;
+  previousPlan?: boolean;
   allowFamilyDetails?:boolean;
   allowPastime?:boolean;
   allowFamilySource?:boolean;
@@ -102,6 +103,10 @@ export type Decision = (HouseholdTool | {kind:"privateTimeline";query:EpisodeQue
 // Only trusted server code registers tools. No user or model input selects
 // credentials, an actor, a channel, or a destination for a write.
 export async function decide(model: LanguageModel, input: LoopInput, signal: AbortSignal): Promise<Decision> {
+  // "previous" refers to one verified plan event, not to the past tense of a question.
+  const recallQuery = input.previousPlan ? privateQuery : privateQuery.extend({
+    subject: privateQuery.shape.subject.exclude(["previous"]),
+  });
   let publicData = false;
   let correctSearch = false;
   let privateData = false;
@@ -212,8 +217,9 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
         inputSchema:episodeQuery,
       }) } : {}),
       ...(input.allowRecall && !input.researchOnly ? { recallPrivate: tool({
-        description: "First step only, any language. Retrieve an earlier private decision, object location or plan. Use finish instead if the user just shared an idea in previous and wants to know whether it was decided. An undecided idea is not a decision. Excludes profile, school, birthday, hobby, routines, tasks and public questions. Use previous for implicit follow-ups to the last plan without a new subject, including a child’s plan. Use self for own or shared plans and household items without a named owner. Use finish if the conversation already answers the question. For named, copy the exact name from current. For a direct child use the indicated relationship. Otherwise name is null. Use history only for an explicitly superseded plan.",
-        inputSchema: privateQuery,
+        description: "First step only, any language. Retrieve an earlier private decision, object location or plan. Use finish instead if the user just shared an idea in previous and wants to know whether it was decided. An undecided idea is not a decision. Excludes profile, school, birthday, hobby, routines, tasks and public questions. Use self for own or shared plans and household items without a named owner. Use finish if the conversation already answers the question. For named, copy the exact name from current. For a direct child use the indicated relationship. Otherwise name is null. Use history only for an explicitly superseded plan." +
+          (input.previousPlan ? " Use previous only for an implicit follow-up to the last plan without a new subject, including a child’s plan." : ""),
+        inputSchema: recallQuery,
       }) } : {}),
       ...(input.allowFamily && input.allowFamilyDetails && !input.researchOnly ? {personalDetail:tool({
         description:"First step only, any language. Only use for an explicit request to retrieve a fact. For new information, corrections and withdrawals choose finish and acknowledge the new information without claiming persistence. Read a saved hobby (hobby), friendship (friend), personal preference (preference), non-kinship role, regular activity or recent personal event. No calendars or school attendance. For first-person questions about the speaker use relative self with person null, including indirect questions about their own pastimes, what they play or have taken up recently. Otherwise copy the exact name or choose one direct relative. Both null only for an unambiguous continuation. Never guess.",
@@ -305,7 +311,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
   if (call.toolName==="privateTimeline" && input.allowTimeline && !input.researchOnly && result.steps.length===1)
     return {kind:"privateTimeline",query:episodeQuery.parse(call.input)};
   if (call.toolName==="recallPrivate" && input.allowRecall && !input.researchOnly && result.steps.length===1)
-    return {kind:"recallPrivate",query:privateQuery.parse(call.input)};
+    return {kind:"recallPrivate",query:recallQuery.parse(call.input)};
   if (call.toolName==="memorySource" && input.allowFamily && input.allowFamilySource &&
       input.allowFamilyFollowUp && !input.researchOnly && result.steps.length===1)
     return {kind:"memorySource"};

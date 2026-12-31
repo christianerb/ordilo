@@ -160,8 +160,8 @@ function scopedSchema(input: ConversationInput) {
   // A local conflict can veto inheritance. It cannot pick the next person
   // or disclose a name from the directory.
   const scopedFamily = input.otherProfileMention
-    ? familyTurn.extend({ referenceBasis: referenceBasis.exclude(["implicit"]).describe(
-      "A different name occurs in the message. For a profile read use named and supply the name found in current, including a short or possessive name. Never inherit the last subject."
+    ? familyTurn.extend({ referenceBasis: referenceBasis.exclude(["implicit", "relative"]).describe(
+      "A possible name occurs in the message. For a single profile read use named and supply the name found in current, including a short or possessive name. Never inherit the last subject."
     ) }) : familyTurn;
   return z.toJSONSchema((input.familyTools ? scopedFamily : wireTurn).extend({
     ...(hasCalendar(input) && { calendarThread }),
@@ -206,7 +206,7 @@ function directoryReads(input: ConversationInput) {
   const sources = input.lookupSources;
   return directoryPolicy +
     (input.otherProfileMention
-      ? "\nA name in current rules out the former subject. For a single person's attribute select profile directly, even for a short name and a question about just the year or time. Retain the requested field and supply the base name yourself. Only use lookup to recover an omitted field or when profile cannot represent the question."
+      ? "\nA name in current rules out inheriting a person or inferring a relationship. For a single person's attribute select profile directly, even for a short name and a question about just the year or time. Retain the requested field and supply the base name yourself. Only use lookup to recover an omitted field or when profile cannot represent the question."
       : "") +
     (sources?.includes("personalDetail")
       ? "\nWhen asked for a particular person's saved preferences, interests or friends, choose lookup for personalDetail. Only use profile.about for a general introduction. Explicit requests about a shared note still use familyNotes. Prefer a direct answer if the visible conversation already supplies the fact."

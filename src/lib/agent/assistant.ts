@@ -347,7 +347,7 @@ export async function converse(input: Input) {
       canPlanMeals: allowHousehold === true,
       canManageNotes: !!input.allowFamilyNotes && !input.isolated && !input.researchOnly,
       hasProfileSubject: (hasSubject && !input.otherProfileMention) || undefined,
-      ...(hasSubject && input.otherProfileMention && { otherProfileMention: true }),
+      ...(input.allowFamily && input.otherProfileMention && { otherProfileMention: true }),
       profileTopic: hasSubject ? input.profileTopic : undefined,
       sharedNotes: !!reads.familyContext, lookupSources,
       localRecall: allowRecall || undefined,
@@ -372,6 +372,7 @@ export async function converse(input: Input) {
     },
     allowTimeline: !!input.allowTimeline && !input.researchOnly && !input.isolated,
     allowRecall,
+    previousPlan: allowRecall && !!input.previousPlan,
     allowPastime,
     allowFamilyDetails:input.allowFamilyDetails,allowFamilySource:input.allowFamilySource,
     allowFamilyDocuments: input.allowFamilyDocuments,
@@ -412,7 +413,7 @@ previousCalendarDay ist der zuvor abgefragte Kalendertag. Bei einer Rückfrage z
 previous ist der letzte Austausch. earlier enthält ältere Aussagen der Person in zeitlicher Reihenfolge.
 Bei beiläufig erzählten Plänen halte fest, was entschieden und was offen ist. Antworte auf Rückfragen direkt aus dem Verlauf, auch nach Smalltalk. Die jüngste eindeutige Korrektur oder Absage der Person in current, previous oder earlier hat Vorrang vor früheren Antworten und Plänen. Eine ersetzte Option ist kein aktueller Vorschlag. Nur current kann eine Aktion auslösen. Keine früheren privaten Angaben für öffentliche Suchen verwenden.
 Frag bei einem früheren Plan nur nach, wenn die fehlende Angabe für die aktuelle Bitte nötig ist. Bei einer Frage nach dem vereinbarten Stand reicht der bekannte Stand. Eine offene Frage zum bisherigen Plan ist keine Aufgabe. Richte dich nach der Sprache der aktuellen Nachricht.
-${allowRecall ? "Bei einer unmittelbaren Rückfrage zum letzten Plan ohne neue Person verwende subject previous. self ist für explizit eigene oder gemeinsame Pläne. Bei einer ausdrücklich vagen Idee in previous oder earlier antworte direkt, ohne eine Zusage zu unterstellen. Wenn previous oder earlier die Frage beantworten, nutze finish. Für private Absprachen, die aus dem Gespräch nicht eindeutig hervorgehen, wähle zuerst recallPrivate. Bei Fragen nach gemeinsam abgelegten Gegenständen lies bevorzugt familyContext, auch bei Sprachwechsel. Für private Gegenstände ohne genannte Person verwende subject self und den kennzeichnenden Begriff als anchor. Bei einem individuellen Eigennamen als Kennzeichen nur diesen im Original übernehmen, ohne übersetzte Gattungsbezeichnungen, auch wenn vorher von etwas anderem die Rede war. previous nur für einen Bezug zum vorigen Plan. Keine öffentliche Recherche dafür. Für aktuelle öffentliche Informationen auch bei Themenüberschneidungen searchWeb verwenden. Nur öffentliche Begriffe aus der jetzigen Nachricht verwenden." : ""}
+${allowRecall ? "self ist für explizit eigene oder gemeinsame Pläne. Bei einer ausdrücklich vagen Idee in previous oder earlier antworte direkt, ohne eine Zusage zu unterstellen. Wenn previous oder earlier die Frage beantworten, nutze finish. Für private Absprachen, die aus dem Gespräch nicht eindeutig hervorgehen, wähle zuerst recallPrivate. Bei Fragen nach gemeinsam abgelegten Gegenständen lies bevorzugt familyContext, auch bei Sprachwechsel. Für private Gegenstände ohne genannte Person verwende subject self und den kennzeichnenden Begriff als anchor. Bei einem individuellen Eigennamen als Kennzeichen nur diesen im Original übernehmen, ohne übersetzte Gattungsbezeichnungen, auch wenn vorher von etwas anderem die Rede war. Keine öffentliche Recherche dafür. Für aktuelle öffentliche Informationen auch bei Themenüberschneidungen searchWeb verwenden. Nur öffentliche Begriffe aus der jetzigen Nachricht verwenden." : ""}
 home ist der gespeicherte Wohnort.
 Nutze searchWeb, falls verfügbar, bei aktuellen öffentlichen Fragen. Für Angebote oder Preise brauche ich Belege.
 Prüfe nach searchWeb selbstständig mit openSource die passendste öffentliche Quelle, bevorzugt beim Anbieter. Bei Vergleichen öffne zwei bis drei passende Quellen gemeinsam (source als Liste der Nummern in hosts ab 1), möglichst verschiedene Anbieter. Vergleiche die gelesenen Seiten, nenne Unterschiede und Lücken. Wenn Details fehlen oder gewünscht sind, folge passenden Links mit openSource über die id aus links. Öffne bei Bedarf weitere Gruppen, bis die Frage beantwortet ist oder das Zeit- oder Textbudget endet. Nenne fehlende Belege und beende mit finish. Nur tatsächlich gelesene Seiten als geprüft bezeichnen.

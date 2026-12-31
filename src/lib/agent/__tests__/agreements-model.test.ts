@@ -33,6 +33,13 @@ describe.runIf(process.env.ORDILO_AGREEMENTS_MODEL === "1")("agreement boundarie
     expect(turn).toMatchObject({ profile: { person, field: profileTopic, relative: null } });
   }, 30000);
   it.each([
+    ["Kennst du das Geburtsdatum von unserem Mika?", "Mika"],
+    ["When was our Robin born?", "Robin"],
+  ])("keeps a named person on the opening turn without assuming kinship: %s", async (text, person) => {
+    const turn = await ask(text, { otherProfileMention: true });
+    expect(turn).toMatchObject({ referenceBasis: "named", profile: { field: "birthday", person, relative: null } });
+  }, 30000);
+  it.each([
     ["Nein, lieber erst übermorgen.", "2026-03-03"],
     ["Make that tomorrow instead.", "2026-03-02"],
     ["Did Alex already agree to take it on?", null],
