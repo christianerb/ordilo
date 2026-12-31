@@ -14,6 +14,8 @@ Bei jedem Pull Request läuft deshalb der CI-Job „Real model checks“. Er ver
 
 Bestandene Tests werden im selben Pull Request nicht noch einmal bezahlt, solange Anweisungen und Testfälle gleich bleiben.
 
+Die Gruppe [Eigeninitiative](initiative.md) prüft die Auswahl zwischen Schweigen, Chat, Briefing, Aufschub und einem zeitkritischen Hinweis sowie die persönlichen Einstellungen.
+
 ## Einrichten
 
 1. In GitHub unter Settings → Secrets and variables → Actions das Secret `OPENAI_API_KEY` anlegen. Am besten ein eigener Schlüssel mit Ausgabenlimit nur für Tests.
@@ -22,6 +24,8 @@ Bestandene Tests werden im selben Pull Request nicht noch einmal bezahlt, solang
 Pull Requests aus Forks und von Dependabot bekommen das Secret nicht. Ändern sie Anweisungen, bleibt der Check rot und jemand aus dem Team übernimmt den Lauf.
 
 ## Lokal
+
+Die App und dieser Modelltest lesen `OPENAI_API_KEY`. Die lokale WhatsApp-Simulation akzeptiert bei `--live` zusätzlich `OpenAIKey`. Umgebungsvariablen aus der Entwicklungsumgebung oder dem App-Deployment stehen GitHub Actions nicht automatisch zur Verfügung. Beim Fehler `OPENAI_API_KEY is missing` die Freigabe des Actions-Secrets für den aktuellen Job prüfen. Den Schlüsselwert dabei weder ausgeben noch ins Repository kopieren.
 
 ```sh
 npm run eval:changed:model   # nur, was sich gegenüber origin/main geändert hat

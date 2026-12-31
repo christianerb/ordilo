@@ -16,13 +16,15 @@ Ausgangsstand ist `fa4cc0d`. Die Tabelle benennt auch zurückgebaute Ausweichweg
 | Nachfragen und Korrekturen | feste Mengenfragen und deutsche Muster für Terminänderungen im Gespräch | Inhalt lesen, Zeitpunkt korrigieren und Auftrag wechseln sind getrennte Entscheidungen. Betroffenes Feld und Bezug angeben. | Ursprünglichen Vorschlag erneut laden, Gültigkeit und Zuordnung prüfen, nur erlaubte Felder ändern |
 | Begründungen und Übersicht | Sonderrechnung zu einer Reise, deutschsprachige Auswahl des Tages- oder Wochenberichts | Bei widersprüchlichen Zeitangaben die Machbarkeit prüfen. Zeitraum und Planungswunsch getrennt erfassen. | Kalendergrenzen in Berlin, zulässige Zeiträume und freigegebene Quellen |
 | Schulferien | deutsche Suchbegriffe für Ferien, Jahr, Ort und Eintrag sowie ein zweites Vorschlagswerkzeug | Datumsauskunft, gemeinsame Planung, Ortsangabe und Wunsch nach einem Eintrag gesondert einordnen. Ein Jahreswechsel gehört zum überprüften Zeitraum. | Nur veröffentlichte Daten aus der amtlichen Hamburger Quelle, freigegebene Leser innerhalb des Zeitraums, bestätigte Kalenderberechtigung und signierte Auswahl |
+| Automatische Briefings | Deutsche Muster für Aktivierung, Uhrzeit, Wochentag und Status | Eine einzelne Übersicht, wiederkehrende Zustellung und optionale Ergänzungen unabhängig verstehen. Ein Briefing erteilt keine Einwilligung in zusätzliche Vorschläge. | Zeitformat und Wochentag validieren, beim Speichern den bestätigten Stand vergleichen, beim Abbestellen nur die gewünschte Zustellung abschalten |
 | Familienwissen | `family-local.ts`, Wortlisten zu Namen, Schule, Geburtstag und Wiederholungen | Person, Feld, Einschränkungen und Art der Antwort getrennt bestimmen. Eine neue Person ersetzt den bisherigen Bezug. | Name und Verwandtschaft auflösen, Mehrdeutigkeit abfangen, Stand und Sichtbarkeit der Daten prüfen |
 | Ablage und Erinnerung | direkte Ortsauskunft über `household-location.ts` | Einen Standort nennen, nach ihm fragen und etwas einkaufen sind verschiedene Absichten. | Freigaben, geprüfte Quelle, Aktualität und separate Prüfung der Speicherung |
 | Einkauf und Wochenplan | `candidate`, freie Zusagen als direkter Klick, deutsche Frageanfänge im Eingangsweg | Freie Nachrichten auch nach einer Karte über das Modell einordnen. Die Karte liefert nur den belegten Bezug. | Tag, Listenstand, Empfänger, Gültigkeit und Signatur der Auswahl |
 
 ## Was lokal bleibt
 
-- Kontosteuerung, Einwilligung, Widerruf, Datenschutz, Freigaben und Fehlerbehandlung bleiben auch bei einem Modellausfall verfügbar.
+- Kontosteuerung, Einwilligung, Widerruf, Datenschutz, Freigaben und Fehlerbehandlung bleiben auch bei einem Modellausfall verfügbar. Die bisherigen direkten Abmeldebefehle für Briefings und Familienhinweise können ausschließlich den jeweiligen Versand ausschalten.
+- Das bestehende Kurzformat für ein einmalig terminiertes Briefing bleibt bei den Erinnerungen. Eine einzelne Uhrzeit ergibt dort einen einmaligen Vorschlag. Für wiederkehrende Zustellungen zeigt Ordilo die Häufigkeit auf einer eigenen Bestätigungskarte.
 - Explizite Befehle und Karten haben ein eigenes Protokoll. Dazu gehören die Verknüpfung, Menüeinträge, beschriftete Eingaben wie `Familieneinkauf: …`, die Gastlinkverwaltung und signierte Knöpfe. Ein Teil der Befehle und der technischen Meldungen ist deutsch. Diese direkten Bedienwege haben eigene Regeln für Speicherung und Bestätigung.
 - Die Fachmodule im Wochenplaner verarbeiten Menüeingaben und Karten. Ihre Parser sind kein zweiter Eingang für beliebige freie Nachrichten. Eine Zahl allein bestätigt keine vorgeschlagene Änderung.
 - Kalender und Aufgaben haben zusätzliche Prüfungen für Datumsangaben, Zeitbelege und die Trennung von Termin und Aufgabe. Die Auswertung einzelner Belege und lokale Befehlsformate sind noch sprachabhängig. Ein Suchergebnis darf keine Uhrzeit oder zweite Aufgabe erfinden.
@@ -76,3 +78,7 @@ Im ersten Lauf ging Fall 31 an einen weiteren Leser. Das Modell erkannte den ind
 ### Erneuter Vergleich mit der erweiterten Gesprächssteuerung
 
 Nach der Überarbeitung kurzer Sprachwechsel und der Ferienabfragen lief derselbe Dialogsatz mit denselben Erwartungen noch einmal. Zusätzlich stand dem Modell die Ferienfunktion zur Verfügung. 36 von 36 Erstentscheidungen passten, darunter beide zuvor abweichenden Fälle. Es gab keine technischen Ausfälle. Der Lauf prüft die erste Entscheidung. Er misst weder die Qualität der endgültigen Antwort noch die Zustellung über WhatsApp.
+
+## Eigeninitiative
+
+Die Prüfung der Gesprächslogik erfasst auch die Einstellungen, den Kontext und die Auswahl [zusätzlicher Hinweise](initiative.md). Ein Vergleich mit der aktuellen Nachricht stellt sicher, dass ein übernommenes Thema wörtlich von der Person stammt. Die Entscheidung über Absicht und Zeitpunkt trifft das Modell. Die Anwendung prüft Bestätigung, Zugriffsrechte, Versandfenster und die Aktualität der Belege.

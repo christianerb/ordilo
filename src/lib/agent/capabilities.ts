@@ -72,6 +72,14 @@ export function proactiveFeatureEnabled(binding: string) {
   return bindingFeatureEnabled(process.env.ORDILO_AGENT_PROACTIVE_BINDING, binding);
 }
 
+// Evaluation and delivery are both opt-in, for named pilot bindings only.
+export function initiativeMode(binding: string) {
+  const phase = process.env.ORDILO_AGENT_INITIATIVE_MODE;
+  const ids = process.env.ORDILO_AGENT_INITIATIVE_BINDINGS?.split(",").map(id => id.trim());
+  if (!ids?.includes(binding) || !proactiveFeatureEnabled(binding) || !whatsappPilot(binding)) return;
+  if (phase === "shadow" || phase === "briefing" || phase === "active") return phase;
+}
+
 export function calendarReadEnabled(binding: string) {
   return bindingFeatureEnabled(process.env.ORDILO_AGENT_CALENDAR_BINDING, binding);
 }

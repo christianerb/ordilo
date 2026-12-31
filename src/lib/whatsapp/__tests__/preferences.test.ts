@@ -14,7 +14,10 @@ import { decodePersonalBlob, memoryKey } from "../memory";
 import { digest, open, seal } from "../config";
 import { storeContext, readContext } from "../context";
 import { decidePreference, timeline, proposeSchedule, proposeStyle } from "../preferences";
-import { scheduleDefaults } from "../proactive";
+import { scheduleDefaults } from "../proactive-schedule";
+import * as assistant from "@/lib/agent/assistant";
+import * as consent from "@/lib/ai/consent";
+import { shouldStageLearning } from "../inbox";
 import { transcribeNote } from "../voice";
 import { drainWhatsApp } from "../worker";
 import type { Inbound, Reply } from "../messages";
@@ -97,6 +100,7 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllEnvs();
 });
@@ -377,25 +381,24 @@ it("retries the job when the committed setting cannot be read", async () => {
   const tap = await schedulePreview(db, { kind: "nudges", enabled: true });
   await decidePreference(db, config, job, auth, tap);
   state.row!.timezone = "Europe/Vienna";
-  const read = db.from("wa_proactive_schedules").select("*");
-  let reads = 0;
-  const flaky = {
-    rpc,
-    from: () => ({
-      ...db.from("wa_proactive_schedules"),
-      select: () => {
-        state.failReads = ++reads > 1;
-        return read;
-      },
-    }),
-  } as unknown as typeof client;
-  await expect(decidePreference(flaky, config, job, auth, tap)).rejects.toThrow("Schedule unavailable");
+  // A stale compare-and-set now needs just one read to verify a retry.
+  state.failReads = true;
+  await expect(decidePreference(db, config, job, auth, tap)).rejects.toThrow("Schedule unavailable");
   expect(state.writes).toBe(1);
 });
 
 it("uses the database defaults for a new schedule", () => {
   expect(defaults).toMatchObject(scheduleDefaults);
 });
+
+it.each(["Morgenbriefing an 7:30", "Please send the daily digest at 7:30", "Activa el resumen de las 7:30"])(
+  "keeps a schedule preview out of household learning in any language · %s", async text => {
+    const { db } = scheduleStore(defaults);
+    const input = { ...msg, text };
+    const review = await proposeSchedule(db, config, job, auth, input, { kind: "morning", enabled: true, time: "07:30" });
+    expect(review.buttons).toHaveLength(2);
+    expect(shouldStageLearning(job, input, review)).toBe(false);
+  });
 
 it("offers a spoken setting only for a transcript marked by the server", async () => {
   const { db, state } = scheduleStore(defaults);
@@ -425,10 +428,17 @@ it("changes a dictated setting only after the tap and still turns it off by voic
   }))
     vi.stubEnv("WHATSAPP_" + name, value);
   vi.stubEnv("ORDILO_AGENT_LEARNING_BINDING", "0");
+  vi.stubEnv("BILLING_ENTITLEMENTS_ENABLED", "0");
+  vi.spyOn(consent, "hasAiDataSharingConsent").mockResolvedValue(true);
+  const interpret = vi.spyOn(assistant, "converse").mockResolvedValueOnce({
+    proactiveCommand: { kind: "morning", enabled: true }, cardLanguage: "de",
+  });
   vi.spyOn(console, "info").mockImplementation(() => {});
   const replies: Reply[] = [];
   let queue: unknown[] = [];
   rpc.mockImplementation((name, args) => {
+    if (name === "wa_reserve") return { data: {} };
+    if (name === "wa_revision_sources") return { data: [] };
     if (name === "wa_claim_job") return { data: queue.shift() ?? null };
     if (name === "wa_authority") return { data: auth };
     if (name === "wa_memory_read") return { data: row };
@@ -447,7 +457,14 @@ it("changes a dictated setting only after the tap and still turns it off by voic
       // Refreshing the recipient on every inbound message is not a setting.
       update: (patch: Partial<Schedule>) => {
         const update = schedules("wa_proactive_schedules").update(patch as never);
-        return { eq: () => (Object.keys(patch).length > 3 ? update.eq("binding", job.binding) : { data: null }) };
+        return { eq: () => {
+          if (patch.morning_enabled === false) {
+            state.writes++;
+            Object.assign(state.row!, patch);
+            return { error: null };
+          }
+          return Object.keys(patch).length > 3 ? update.eq("binding", job.binding) : { data: null };
+        } };
       },
     }),
   } as unknown as typeof client;
@@ -463,6 +480,8 @@ it("changes a dictated setting only after the tap and still turns it off by voic
   };
 
   const review = await speak("Morgenbriefing an");
+  expect(interpret).toHaveBeenCalledWith(expect.objectContaining({ text: "Morgenbriefing an", allowProactive: true }));
+  expect(shouldStageLearning(job, { command: "other", voice }, review, "Morgenbriefing an")).toBe(false);
   expect(review.text).toContain("07:30");
   expect(state).toMatchObject({ writes: 0, row: { morning_enabled: false } });
   const saved = await receive({ command: "button", text: "", context: "sent", button: review.buttons![0].id, messageId: "b" });
@@ -470,6 +489,7 @@ it("changes a dictated setting only after the tap and still turns it off by voic
   expect(state).toMatchObject({ writes: 1, row: { morning_enabled: true, morning_time: "07:30" } });
 
   expect((await speak("Morgenbriefing aus.")).text).toContain("ist aus");
+  expect(interpret).toHaveBeenCalledTimes(1);
   expect(state).toMatchObject({ writes: 2, row: { morning_enabled: false } });
 });
 

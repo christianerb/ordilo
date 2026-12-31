@@ -85,6 +85,17 @@ const style = {
   saved: "Ich habe deinen Antwortstil angepasst.", cancelled: "Ich habe nichts geändert.",
   full: "In deinem persönlichen Speicher ist kein Platz mehr.",
 };
+const scheduleStatus = {
+  title: "Deine automatischen Briefings",
+  morning: "Morgenbriefing", weekly: "Wochenbriefing", nudges: "Familienhinweise",
+  on: "an", off: "aus", daily: "an ({time} Uhr) – täglich, auch am Wochenende.",
+  dailyOff: "aus – wenn du es einschaltest, kommt es täglich, auch am Wochenende.",
+  weekday: "an ({day} {time} Uhr)",
+  none: "Gerade ist kein Briefing geplant.",
+  soon: "Kommt gleich: {name}, geplant für {time} Uhr.",
+  next: "Als Nächstes: {name} am {date} um {time} Uhr.",
+  edit: "Sag mir einfach Bescheid, wenn ich eine Zeit ändern oder etwas ein- oder ausschalten soll.",
+};
 const schedule = {
   weekly: "Soll ich dir den Wochenüberblick jeden {day} um {time} Uhr ({zone}) schicken?",
   morning: "Soll ich dir jeden Morgen um {time} Uhr ({zone}) dein Morgenbriefing schicken?",
@@ -254,9 +265,37 @@ const holidays = {
   exists:"Die Ferien stehen schon in eurem Kalender. Ich habe nichts doppelt eingetragen.",
   cancelled:"Ich lasse den Kalender unverändert.",
 };
-const catalog = { holidays, subject, briefing: briefingLabels, overview, reminder, timeline, notes, noteReplies, style, schedule, shopping, partner, ride, task, step, family };
+const advisor = {
+  save: "Bestätigen", cancel: "Abbrechen", cancelled: "Nichts geändert.",
+  saved: "Deine Einstellung für zusätzliche Hinweise ist gespeichert.",
+  full: "Zu wenig Platz. Deine bisherigen Einstellungen bleiben erhalten.",
+  disabled: "Zusätzliche Hinweise sind aus.",
+  setup: "Aktiviere zuerst die zusätzlichen Hinweise im Morgenbriefing.",
+  briefing: "Zusätzliche Hinweise im bestehenden Morgenbriefing und im Chat zulassen?",
+  timely: "Den bestehenden Tagescheck auf dringende Hinweise vor dem nächsten Morgenbriefing beschränken?",
+  disclosure: "Ich prüfe deine bestätigten Themen und einzeln freigegebenen Quellen auch im Hintergrund mit KI. Ich richte keine neuen Nachrichtenzeiten ein.",
+  shadow: "Im Testbetrieb prüfe ich die Hinweise nur. Ich schicke keine zusätzlichen Tipps.",
+  limited: "Im aktuellen Pilotbetrieb sind nur Hinweise im Morgenbriefing möglich.",
+  off: "Zusätzliche Hinweise abschalten und die dafür gespeicherten Themen, Ziele und Freigaben löschen? Deine Nachrichtenzeiten bleiben bestehen.",
+  goal: "Dieses Ziel im Blick behalten?",
+  followUp: "Bei diesem offenen Punkt nachhaken?",
+  period: "Frühestens ab {start}, gültig bis {end}.",
+  close: "Diesen Punkt nicht mehr verfolgen?",
+  pause: "Hinweise bis einschließlich {date} pausieren?",
+  all: "Alle Themen", prioritize: "Dieses Thema bevorzugen?",
+  allow: "Diese Quelle zusätzlich für die KI-Prüfung freigeben?",
+  block: "Diese Quelle von der Prüfung ausschließen?",
+  tasks: "Offene Familienaufgaben mit Fälligkeit",
+  calendar: "Belegte Zeiten im Familienkalender ohne Titel",
+  documents: "Titel und Fristen bestätigter, ausgewählter Dokumente",
+  status: "Deine Einstellungen für zusätzliche Hinweise",
+  digest: "Morgenbriefing und Chat", urgent: "Auch zeitkritische Hinweise im Tagescheck",
+  paused: "Pausiert bis einschließlich {date}", preferred: "Bevorzugte Themen",
+};
+const catalog = { advisor, holidays, subject, briefing: briefingLabels, overview, reminder, timeline, notes, noteReplies, style, schedule, scheduleStatus, shopping, partner, ride, task, step, family };
 type Card = keyof typeof catalog;
 const buttons: Record<Card, string[]> = {
+  advisor: ["save", "cancel"],
   briefing: [],
   overview: [],
   reminder: ["confirm", "cancel"],
@@ -268,6 +307,7 @@ const buttons: Record<Card, string[]> = {
   timeline: ["save", "replace", "remove", "cancel"],
   step: [],
   style: ["save", "cancel"],
+  scheduleStatus: [],
   schedule: ["enable", "disable", "cancel"],
   shopping: ["plan", "claim", "release", "buy", "add", "save", "cancel"],
   partner: ["send", "cancel"],
@@ -310,6 +350,10 @@ async function translate(group: Card, target: string) {
   // Share the meaning of short labels, never a record or actual date.
   const layout = group === "timeline" ? {
     context: "Personal history. Category labels: an experience, a decision made, a still unresolved matter, a preference, a stated fact. Date fields give the date recorded by you (asOf), correction date (corrected) and expiration date (until). Move {date} to suit local grammar. The cancel button discards a pending edit without changing saved data.",
+  } : group === "noteReplies" || group === "notes" ? {
+    context: "Family notes and data controls. The speaker is the assistant. Preserve distinctions between a change to shared notes, erasure of all stored items without changing the existing automatic learning setting, and stopping automatic learning with erasure only of automatically learned facts. Preserve the subject and past or future tense of each individual message.",
+  } : group === "advisor" ? {
+    context: "Private, opt-in AI suggestions. Keep distinct the scheduled morning digest, the existing daytime check, chat, individual data permissions, and a test mode that evaluates but does not deliver tips. Dates and topics are inserted locally.",
   } : {};
   const schema = z.strictObject(Object.fromEntries(Object.keys(original).map((k) => [k, z.string()])));
   async function ask(model: string, instructions: string, data: object, shape: z.ZodObject, name: string) {
@@ -318,7 +362,7 @@ async function translate(group: Card, target: string) {
         model,
         instructions,
         store: false,
-        max_output_tokens: group === "briefing" ? 1600 : 1000,
+        max_output_tokens: group === "briefing" || group === "advisor" ? 1600 : 1000,
         reasoning: { effort: "none" },
         input: JSON.stringify(data),
         text: {
@@ -338,7 +382,7 @@ async function translate(group: Card, target: string) {
   }
   const result = schema.parse(
     await ask(
-      group === "timeline" ? CHAT_MODEL : GENERAL_MODEL,
+      group === "timeline" || group === "noteReplies" ? CHAT_MODEL : GENERAL_MODEL,
       "Localize German UI for a family chat app into the target language. Use conversational, concise phrasing. Preserve each {placeholder} exactly, including case, and each action, negation, question and privacy constraint. Buttons must be different and at most 20 UTF-16 units. Plain text, no markup, links, digits or new facts. Never include leading or trailing whitespace.",
       { target, original, buttons: buttons[group], ...layout },
       schema,

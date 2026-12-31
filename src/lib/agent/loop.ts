@@ -175,7 +175,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
       ...reads,
       ...(input.allowHousehold && !input.researchOnly && {
         groceries: tool({
-          description: "Only for the shared shopping list or inventory. Exclude an explicitly requested task, reminder or calendar entry even when its content is a purchase. Read list, mine (my share), free (unclaimed), all (assignments), owner (whether a product is on the shopping list and who is getting it), compare (compare the shopping list with recorded supplies, no items), stock (all supplies at home, no items), pantry (stock of one specific item at home). Use add for missing supplies, claim for volunteering, release for giving up a claim and bought for goods already obtained or collected for purchase. Never change anything for questions, quotes, private, hypothetical or negated needs.",
+          description: "Only for the shared shopping list or inventory. Exclude an explicitly requested task, reminder or calendar entry even when its content is a purchase. Read list for outstanding purchases, including a speaker trying to recall what to get. Use mine only for an explicit filter by assignment, free (unclaimed), all (assignments), owner (whether a product is on the shopping list and who is getting it), compare (compare the shopping list with recorded supplies, no items), stock (all supplies at home, no items), pantry (stock of one specific item at home). Use add for missing supplies, claim for volunteering, release for giving up a claim and bought for goods already obtained or collected for purchase. Never change anything for questions, quotes, private, hypothetical or negated needs.",
           inputSchema: groceriesInput,
         }),
       }),
@@ -194,7 +194,7 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
             inputSchema:rideInput,
           }) }),
           partnerRequest: tool({
-            description: "List family requests, or ask a named family member to do something ONLY on explicit instruction to contact them. Copy their name and the exact relevant clause including timing verbatim from current. Never infer consent from a story, quote, hypothetical or a question about availability.",
+            description: "Read outstanding family requests and their replies with list, including requests from other people. This does not require a named recipient. Use ask ONLY on explicit instruction to contact a named family member. Copy their name and the exact relevant clause including timing verbatim from current. Never infer consent from a story, quote, hypothetical or a question about availability.",
             inputSchema: requestInput,
           }),
           daycareDraft: tool({

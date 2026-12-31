@@ -7,15 +7,19 @@ import { expect, it } from "vitest";
 // These modules choose conversation actions. Technical parsers and executors
 // are deliberately separate. Keep exceptions exact, narrow and reviewable.
 const routers = [
+  "agent/initiative-preferences", "agent/initiative-decision", "agent/coordination",
   "agent/assistant", "agent/turn", "agent/run", "agent/loop", "agent/conversation",
   "agent/dialogue-review", "agent/rotation", "agent/matching-days", "agent/family-intent", "agent/family-reference",
   "agent/family-selectors", "agent/voice", "agent/briefing", "agent/first-step",
-  ...readdirSync("src/lib/whatsapp").filter(name => /^dialog-.*\.ts$/.test(name))
+  ...readdirSync("src/lib/whatsapp").filter(name => /^(?:dialog-.+|advisor(?:-.+)?)\.ts$/.test(name))
     .map(name => "whatsapp/" + name.slice(0, -3)),
+  "whatsapp/proactive", "whatsapp/proactive-schedule",
   "whatsapp/routing", "whatsapp/voice-note", "whatsapp/inbox", "whatsapp/private-requests",
   "whatsapp/holidays", "agent/school-holidays", "whatsapp/dialog", "whatsapp/worker", "whatsapp/family-planner",
 ];
 const reviewed: Record<string, string[]> = {
+  // Bind an extracted subject to the speaker's own words, never to an intent label.
+  "agent/initiative-preferences": ["current.includes(subject)"],
   "agent/turn": [
     // Use the previous locale for a value with no letters. Reject unsafe generated text.
     String.raw`/\p{L}/u.test(input.current)`,
@@ -38,6 +42,12 @@ const reviewed: Record<string, string[]> = {
     "/^(?:einkaufsliste teilen|einkaufslink (?:erstellen|sperren|widerrufen)|einkaufsliste nicht mehr teilen)[.!]?$/iu.test(\n      msg.text.trim(),\n    )",
     "/(?:nur für mich|nicht teilen|nicht speichern|für mich allein|privat[: ]|nicht in die familie)/iu.test(\n      msg.text,\n    )",
     "/sperren|widerrufen|nicht mehr/iu.test(msg.text)",
+  ],
+  // Legacy local revocations only. No enabling, status or time parsing.
+  "whatsapp/proactive-schedule": [
+    String.raw`/^(?:morgenbriefing|tagesbriefing|tägliches briefing)\s+(?:aus|deaktivieren|stopp(?:en)?)[.!]?$/iu.test(text)`,
+    String.raw`/^(?:wochenbriefing|wochenüberblick|wöchentliches briefing)\s+(?:aus|deaktivieren|stopp(?:en)?)[.!]?$/iu.test(text)`,
+    String.raw`/^(?:hinweise|tageshinweise|familienhinweise)\s+(?:aus|deaktivieren)[.!]?$/iu.test(text)`,
   ],
   "whatsapp/routing": [
     // Explicit, local protocol and account controls.
@@ -118,7 +128,7 @@ it("detects aliases, imported patterns, word lists and literal comparisons in se
 });
 
 it("keeps retired entry points out of runtime modules", () => {
-  const retired = /\b(?:ORDILO_SEMANTIC_TURNS|localFamilyRead|routineContinuation|namedRoutineTime|routineTimeRequest|uncertainProfile|aboutName|profileQuestion|familyQuestion|quickRequest|stepRequest|locationAnchor|collectivePlacement|acceptsOffer|briefingRequest|calendarConfirmation|birthdayAside|holidayIntent)\b/;
+  const retired = /\b(?:ORDILO_SEMANTIC_TURNS|localFamilyRead|routineContinuation|namedRoutineTime|routineTimeRequest|uncertainProfile|aboutName|profileQuestion|familyQuestion|quickRequest|stepRequest|locationAnchor|collectivePlacement|acceptsOffer|briefingRequest|calendarConfirmation|parseProactiveCommand|birthdayAside|holidayIntent)\b/;
   for (const tree of ["src/lib/agent","src/lib/whatsapp","src/lib/week","src/app/api/whatsapp"]) {
     for (const name of readdirSync(tree,{recursive:true,encoding:"utf8"})) {
       if (!name.endsWith(".ts") || name.includes("__tests__") || name.endsWith(".test.ts")) continue;

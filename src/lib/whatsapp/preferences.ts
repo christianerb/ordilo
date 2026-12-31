@@ -1,9 +1,13 @@
 import { cardCopy, fillCopy } from "@/lib/agent/card-copy";
 import "server-only";
+import { berlinDay } from "@/lib/berlin-date";
+import { changeAdvisor } from "@/lib/agent/initiative-preferences";
+import { initiativeMode } from "@/lib/agent/capabilities";
 
 import type { z } from "zod";
 import { scheduleSnapshot, pendingPreference, responseStyle, type ResponseStyle } from "@/lib/agent/contracts";
-import type { ProactiveCommand } from "./proactive";
+import type { ProactiveCommandDecision } from "@/lib/agent/assistant";
+import { saveSchedule, scheduleDefaults, weekdayLabel } from "./proactive-schedule";
 import { conversationalPilot, proactiveFeatureEnabled } from "@/lib/agent/capabilities";
 
 import {
@@ -201,7 +205,7 @@ export async function decidePreference(
         ? await cardCopy("timeline", action.language)
         : action.kind === "familyNote"
           ? await cardCopy("notes", action.language)
-        : await cardCopy(action.kind === "style" ? "style" : "schedule", pending.language);
+        : await cardCopy(action.kind === "style" ? "style" : action.kind === "advisor" ? "advisor" : "schedule", pending.language);
     return message(ui.labels.cancelled);
   }
   if (!equals(msg.button, token(config, quoted.data.source, true))) return stale;
@@ -212,19 +216,17 @@ export async function decidePreference(
   }
   const { data, error } = await client.rpc("wa_memory_read", lease);
   if (error || !data) return stale;
-  if (action.kind !== "episode" && action.kind !== "style") {
+  if (action.kind !== "episode" && action.kind !== "style" && action.kind !== "advisor") {
     if (!proactiveFeatureEnabled(job.binding)) return stale;
-    const { handleProactiveCommand } = await import("./proactive");
     const ui = await cardCopy("schedule", pending.language);
     if (Date.parse(pending.expires) <= Date.now()) return stale;
-    return handleProactiveCommand(
+    return saveSchedule(
       client,
       config,
       job.binding,
       msg.to,
       job.received_at,
       action,
-      action.expected,
       ui.locale === "de" ? undefined : ui.labels,
     );
   }
@@ -235,7 +237,15 @@ export async function decidePreference(
   let savedText: string;
   let full: string;
   const next = { ...(personal ?? { version: 1 as const }) };
-  if (action.kind === "style") {
+  if (action.kind === "advisor") {
+    if (!initiativeMode(job.binding) || action.day !== berlinDay(new Date())) return stale;
+    const change = changeAdvisor(personal?.advisor, action.request, action.language, action.day);
+    if (!change) return stale;
+    next.advisor = change.next;
+    const { labels } = await cardCopy("advisor", action.language);
+    savedText = change.next ? labels.saved : labels.disabled;
+    full = labels.full;
+  } else if (action.kind === "style") {
     const { tone, length, emoji } = action.changes;
     if (!tone && !length && !emoji) return stale;
     if (tone) next.tone = tone === "default" ? undefined : tone;
@@ -277,7 +287,7 @@ export async function proposeSchedule(
   job: Job,
   auth: Auth,
   msg: Inbound,
-  cmd: Exclude<ProactiveCommand, { kind: "status" }>,
+  cmd: Exclude<ProactiveCommandDecision, { kind: "status" }>,
   language?: string,
   transcribed = false,
 ): Promise<Reply> {
@@ -302,7 +312,6 @@ export async function proposeSchedule(
     .maybeSingle();
   if (error) return stale;
   const expected = scheduleSnapshot.nullable().parse(data);
-  const { scheduleDefaults } = await import("./proactive");
   const action =
     cmd.kind === "weekly"
       ? {
@@ -316,13 +325,7 @@ export async function proposeSchedule(
         : { ...cmd, expected };
   const timezone = expected?.timezone ?? "Europe/Berlin";
   const { labels: l, locale } = await cardCopy("schedule", language, auth.actor);
-  const day =
-    action.kind === "weekly"
-      ? new Intl.DateTimeFormat(locale, {
-          weekday: "long",
-          timeZone: "UTC",
-        }).format(Date.UTC(2026, 0, 4 + action.day))
-      : "";
+  const day = action.kind === "weekly" ? weekdayLabel(locale, action.day) : "";
   const template = cmd.enabled ? l[cmd.kind] : l[`${cmd.kind}Off`];
   const review = preview(
     config,

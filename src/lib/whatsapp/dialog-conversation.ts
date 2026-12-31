@@ -3,7 +3,7 @@ import { shoppingOverview, completedCount } from "./household-reads";
 import { interruptedExchange } from "@/lib/agent/conversation";
 import { archiveEnabled, latestFamilyDocument, searchFamilyArchive } from "./selected-archive";
 import type { Reply } from "./messages";
-import { calendarReadEnabled, learningFeatureEnabled, proactiveFeatureEnabled } from "@/lib/agent/capabilities";
+import { initiativeMode, calendarReadEnabled, learningFeatureEnabled, proactiveFeatureEnabled } from "@/lib/agent/capabilities";
 import { researchReply } from "@/lib/agent/research-plan";
 import { conversationWindow } from "@/lib/agent/conversation";
 import { PlanningError } from "@/lib/agent/run";
@@ -110,6 +110,8 @@ export async function conversation(turn: DialogTurn, cards: Proposals, thread: T
         firstStepOffered: !!offered && !msg.context && !msg.forwarded && !msg.part && !msg.afterFile &&
           !msg.run && !job.research_parent && !sources.length && offered===berlinDay(new Date(job.received_at)),
         allowFamilyNotes: !!(canUseList && msg.messageId && !msg.context && !msg.fragmentCount && !transcribed),
+        allowAdvisor: !!(initiativeMode(job.binding) && canUseList && !msg.context && !msg.fragmentCount &&
+          !transcribed && auth.scopes.includes("tasks.propose")),
         allowStyle: canUseList && !msg.context && !msg.fragmentCount && !transcribed && auth.scopes.includes("tasks.propose"),
         allowTimeline:canUseList && !msg.context && !msg.fragmentCount && !transcribed,
         allowRecall:currentProfile.allowRecall,

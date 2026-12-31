@@ -1,3 +1,5 @@
+import { berlinDay } from "@/lib/berlin-date";
+import { advisorSettings, pruneSettings } from "./initiative-preferences";
 import { activeEpisodes, episodes } from "./episodes";
 import { caseBook, caseCommand, editCases } from "./cases";
 import { privateNoteCommand, editPrivateNotes } from "./private-notes";
@@ -34,6 +36,7 @@ export const memorySchema = z.strictObject({
   emojis: z.boolean().optional(),
   planHints:z.boolean().optional(),
   initiative:z.boolean().optional(),
+  advisor: advisorSettings.optional(),
   tone:z.enum(["direct","warm"]).optional(),
   short: z.boolean().optional(),
 });
@@ -49,6 +52,7 @@ export const personalMemorySchema = z.strictObject({
   emojis: z.boolean().optional(),
   planHints: z.boolean().optional(),
   initiative: z.boolean().optional(),
+  advisor: advisorSettings.optional(),
   tone: z.enum(["direct", "warm"]).optional(),
   short: z.boolean().optional(),
 });
@@ -82,6 +86,7 @@ export function splitMemory(memory: Memory): { personal: PersonalMemory; shared:
     ...(memory.disabledEveryday?.length ? { disabledEveryday: memory.disabledEveryday } : {}),
     ...(memory.emojis !== undefined ? { emojis: memory.emojis } : {}),
     ...(memory.planHints !== undefined ? { planHints: memory.planHints } : {}),
+    ...(memory.advisor && { advisor: memory.advisor }),
     ...(memory.initiative !== undefined ? { initiative: memory.initiative } : {}),
     ...(memory.tone !== undefined ? { tone: memory.tone } : {}),
     ...(memory.short !== undefined ? { short: memory.short } : {}),
@@ -129,6 +134,7 @@ export function mergeMemory(
     ...(base.disabledEveryday?.length ? { disabledEveryday: base.disabledEveryday } : {}),
     ...(base.emojis !== undefined ? { emojis: base.emojis } : {}),
     ...(base.planHints !== undefined ? { planHints: base.planHints } : {}),
+    ...(base.advisor && { advisor: base.advisor }),
     ...(base.initiative !== undefined ? { initiative: base.initiative } : {}),
     ...(base.tone !== undefined ? { tone: base.tone } : {}),
     ...(base.short !== undefined ? { short: base.short } : {}),
@@ -163,7 +169,7 @@ export function compactMemory(memory: Memory, now: Date, dropEnded = false): Mem
   if (dropEnded && plans) {
     plans = plans.map(g => ({ ...g, versions: g.versions.filter(v => !v.ended) }));
   }
-  return { ...memory, ...(memory.episodes ? { episodes:activeEpisodes(memory.episodes,now) } : {}), details, plans };
+  return { ...memory, ...(memory.advisor && { advisor: pruneSettings(memory.advisor, berlinDay(now)) }), ...(memory.episodes ? { episodes:activeEpisodes(memory.episodes,now) } : {}), details, plans };
 }
 
 export function memoryCommand(input: string) {
@@ -362,6 +368,7 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
       if (current.learning?.length) items.push("Mit „Automatisches Lernen“ siehst du deine Freigaben und was ich gelernt habe.");
       if (current.topics?.length) items.push("Gespeicherte Themen ("+current.topics.length+"). Frag mich „Meine Themen“.");
       if (current.planHints) items.push("Offene Punkte bei Rückfragen zu morgigen Plänen. Mit „Planhinweise aus“ stoppen.");
+      if (current.advisor && !current.advisor.suspended) items.push("Zusätzliche KI-Hinweise sind aktiv. Du kannst die Einstellungen dafür abfragen oder die Hinweise abschalten.");
       if (current.initiative) items.push("Hinweise bei neuen Aufgaben. Mit „Mitdenken aus“ stoppen.");
       if (current.tone) items.push(current.tone==="direct"?"Direkter Ton":"Lockerer Ton");
       if (short !== undefined) items.push(short ? "Kurze Bestätigungen" : "Normale Bestätigungen");
@@ -385,9 +392,11 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
       "Wenn du direkt zu einem Plan für morgen nachfragst, sage ich dir auch, was noch offen ist. Mit „Planhinweise aus“ stoppst du das.":
       "Ich lasse die Zusatzhinweise zu Plänen weg.", next:{...current,planHints:command.enabled}};
     case "initiative": return {text:command.enabled?
-      "Bei neuen Aufgaben mit Uhrzeit achte ich auf andere Aufgaben, Routinen und freigegebene Termine. Der Hinweis steht direkt beim Vorschlag. Im aktiven Morgenbriefing erinnere ich an offene Aufgaben, Abholungen und die Vorbereitung für morgen. Ich frage auch nach älteren Routinen und bei freigegebenem Kalender nach regelmäßigen Terminen. Mit „Mitdenken aus“ stoppst du das.":
+      "Bei neuen Aufgaben mit Uhrzeit achte ich auf andere Aufgaben, Routinen und freigegebene Termine. Der Hinweis steht direkt beim Vorschlag. Im aktiven Morgenbriefing erinnere ich an offene Aufgaben von gestern. Zusätzliche KI-Hinweise brauchen eine eigene Freigabe. Mit „Mitdenken aus“ stoppst du das.":
       "Ich lasse die Hinweise bei neuen Aufgaben und die zusätzlichen Tipps im Morgenbriefing weg. Deine Erinnerungen und Tageschecks bleiben bestehen.",
-      next:{...current,initiative:command.enabled}};
+      next:{...current,initiative:command.enabled, ...(!command.enabled && current.advisor && {
+        advisor: { ...current.advisor, suspended: true },
+      })}};
     case "tone": return {text:command.tone==="direct"?"Ich komme direkt zum Punkt.":command.tone==="warm"?"Klar, machen wir’s ein bisschen lockerer.":"Ich antworte wieder wie gewohnt.",
       next:{...current,tone:command.tone}};
     case "length": return { text: command.short ? "Klar, ich halte Bestätigungen kurz." : "Klar, ich bestätige wieder wie gewohnt.",

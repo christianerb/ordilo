@@ -1,5 +1,5 @@
 import { briefingLabels, fillCopy } from "./card-copy";
-import { collision, handoff } from "./coordination";
+import { collision } from "./coordination";
 import "server-only";
 import {replyStyle} from "./voice";
 import type {Preferences} from "./memory";
@@ -15,7 +15,6 @@ type Copy = { locale:string; labels:typeof briefingLabels };
 export type BriefingExtras = {
   copy?: Copy;
   calendarReminders?: (titles: string[]) => string[];
-  coordinate?: boolean;
   birthdays?: BriefingBirthday[];
   plans?: BriefingPlan[];
   resolveTaskAssignees?: (taskIds: readonly string[]) => Promise<ReadonlyMap<string, string>>;
@@ -145,10 +144,6 @@ export async function dailyBriefing(
       return (i + 1) + ". " + displayTitle(task.title) + (owner ? " · " + displayTitle(owner) : "");
     }));
     if (tasks.more) lines.push(labels.moreTasks);
-    if (extras?.coordinate && taskAssignees) {
-      const pickup = handoff(tasks.visible, taskAssignees);
-      if (pickup) lines.push(pickup);
-    }
   }
   if (routines.length) lines.push("", labels.routines, ...routines.slice(0,6).map(note => "• " + displayTitle(note)));
   if (routines.length > 6) lines.push(labels.moreRoutines);
@@ -177,7 +172,7 @@ export async function dailyBriefing(
     const detail = collision(conflicts[0], [...(tasks?.visible.map(t => t.title) ?? []), ...routines.slice(0, 6)], calendarEntries?.slice(0, 6) ?? []);
     if (detail && conflicts.length > 1) lines.splice(1, 0, "Um " + conflicts[0] + " Uhr überschneiden sich " + detail + ".");
     const hint = "Um " + conflicts.join(" Uhr und um ") + " Uhr";
-    const summary = detail && conflicts.length === 1 ? hint + " stehen gleichzeitig " + detail + " an." : hint + " stehen mehrere Dinge gleichzeitig an.";
+    const summary = detail && conflicts.length === 1 ? hint + " stehen gleichzeitig " + detail + " im Plan." : hint + " stehen mehrere Dinge gleichzeitig im Plan.";
     lines.splice(1, 0, summary + " " +
       (planning ? "Das würde ich zuerst klären." : style.direct?"Welche Uhrzeit ist flexibel?":"Was davon könnt ihr verschieben?"));
   }

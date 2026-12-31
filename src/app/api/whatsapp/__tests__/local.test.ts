@@ -1636,7 +1636,7 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
 
         // A second authenticated adult, a separately sealed number and a real
         // delivery reservation. Only the provider endpoints are simulated.
-        const { sealRecipient } = await import("@/lib/whatsapp/proactive");
+        const { sealRecipient } = await import("@/lib/whatsapp/proactive-schedule");
         const { drainPartnerNotices } = await import("@/lib/whatsapp/partner");
         const benPhone = "4915777777777";
         const ben = createClient(url, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, { auth: { persistSession: false } });

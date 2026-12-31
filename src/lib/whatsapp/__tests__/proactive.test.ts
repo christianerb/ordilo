@@ -4,16 +4,18 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { memoryKey } from "../memory";
 import { digest, seal, type Config } from "../config";
 import {
-  handleProactiveCommand,
+  readSchedule,
+  saveSchedule,
+  stopSchedule,
   isSessionWindowOpen,
   isTimeDue,
   isWithinQuietHours,
   localClock,
   openRecipient,
-  parseProactiveCommand,
-  runProactiveWhatsApp,
+  scheduleOptOut,
   sealRecipient,
-} from "../proactive";
+} from "../proactive-schedule";
+import { runProactiveWhatsApp } from "../proactive";
 
 const config: Config = {
   number: "491701234567",
@@ -38,25 +40,13 @@ afterEach(() => {
 });
 
 describe("proactive WhatsApp commands and scheduling helpers", () => {
-  it("parses German opt-in, schedule, status, and opt-out commands", () => {
-    expect(parseProactiveCommand("Morgenbriefing an")).toEqual({ kind: "morning", enabled: true });
-    expect(parseProactiveCommand("Morgenbriefing an um 7:30")).toEqual({ kind: "morning", enabled: true, time: "07:30" });
-    expect(parseProactiveCommand("Morgenbriefing um 8 Uhr")).toEqual({ kind: "morning", enabled: true, time: "08:00" });
-    expect(parseProactiveCommand("Morgenbriefing aus")).toEqual({ kind: "morning", enabled: false });
-    expect(parseProactiveCommand("Wochenbriefing an")).toEqual({ kind: "weekly", enabled: true });
-    expect(parseProactiveCommand("Wochenbriefing an sonntags um 18:30")).toEqual({
-      kind: "weekly", enabled: true, day: 0, time: "18:30",
-    });
-    expect(parseProactiveCommand("Wochenbriefing montags um 8 Uhr")).toEqual({
-      kind: "weekly", enabled: true, day: 1, time: "08:00",
-    });
-    expect(parseProactiveCommand("Wochenbriefing aus")).toEqual({ kind: "weekly", enabled: false });
-    expect(parseProactiveCommand("Hinweise an")).toEqual({ kind: "nudges", enabled: true });
-    expect(parseProactiveCommand("Hinweise aus")).toEqual({ kind: "nudges", enabled: false });
-    expect(parseProactiveCommand("Meine Briefings")).toEqual({ kind: "status" });
-    // Plain requests for today's briefing must NOT mutate schedule settings
-    expect(parseProactiveCommand("Morgenbriefing")).toBeUndefined();
-    expect(parseProactiveCommand("Wochenüberblick")).toBeUndefined();
+  it("only accepts explicit local revocations without the model", () => {
+    expect(scheduleOptOut("Morgenbriefing aus")).toEqual({ kind: "morning", enabled: false });
+    expect(scheduleOptOut("Wochenbriefing aus")).toEqual({ kind: "weekly", enabled: false });
+    expect(scheduleOptOut("Hinweise aus")).toEqual({ kind: "nudges", enabled: false });
+    for (const text of ["Morgenbriefing an", "Meine Briefings", "Morgenbriefing", "Wochenüberblick",
+      "Wochenbriefing montags um 8 Uhr", "Hinweise an", "Sie sagte Morgenbriefing aus", "Morgenbriefing aus?"])
+      expect(scheduleOptOut(text), text).toBeUndefined();
   });
 
   it("seals and verifies recipient phone number against subject_digest", () => {
@@ -106,29 +96,38 @@ describe("proactive WhatsApp commands and scheduling helpers", () => {
               maybeSingle: async () => ({ data: stored, error: null }),
             }),
           }),
-          upsert: async (row: Record<string, unknown>) => {
-            stored = row;
+          upsert: (row: Record<string, unknown>) => ({
+            select: () => ({ maybeSingle: async () => {
+              stored = row;
+              return { data: { binding }, error: null };
+            } }),
+          }),
+          update: (patch: Record<string, unknown>) => ({ eq: async () => {
+            expect(Object.keys(patch).sort()).toEqual(["morning_enabled", "updated_at"]);
+            stored = { ...stored, ...patch };
             return { error: null };
-          },
+          } }),
         };
       },
-    } as unknown as Parameters<typeof handleProactiveCommand>[0];
+    } as unknown as Parameters<typeof saveSchedule>[0];
 
-    const disabled = await handleProactiveCommand(client, config, binding, to, "2026-06-13T06:00:00Z", {kind:"status"});
+    const disabled = await readSchedule(client, binding, "2026-06-13T06:00:00Z");
     expect(disabled.text).toContain("Morgenbriefing: aus");
     expect(disabled.text).toContain("wenn du es einschaltest, kommt es täglich, auch am Wochenende");
     expect(disabled.text).toContain("kein Briefing geplant");
     expect(stored).toBeUndefined();
-    const on = await handleProactiveCommand(client, config, binding, to, "2026-06-14T06:00:00Z", {
-      kind: "morning", enabled: true, time: "07:15",
-    });
+    const cmd = { kind: "morning", enabled: true, time: "07:15" } as const;
+    // Even an untyped caller cannot use an inferred command as a signed snapshot.
+    await expect(saveSchedule(client, config, binding, to, "2026-06-14T06:00:00Z", cmd as Parameters<typeof saveSchedule>[5]))
+      .rejects.toThrow("confirmed preview");
+    expect(stored).toBeUndefined();
+    const on = await saveSchedule(client, config, binding, to, "2026-06-14T06:00:00Z", { ...cmd, expected: null });
     expect(on.text).toContain("07:15 Uhr");
     expect(stored?.morning_enabled).toBe(true);
     expect(stored?.morning_time).toBe("07:15");
 
-    const status = await handleProactiveCommand(client, config, binding, to, "2026-06-14T06:05:00Z", {
-      kind: "status",
-    });
+    const status = await readSchedule(client, binding, "2026-06-14T06:05:00Z");
+    expect(status.personalLookup).toBe(true);
     expect(status.refs?.briefingTopic).toBe(true);
     expect(status.text).toContain("Morgenbriefing: an (07:15 Uhr)");
     expect(status.text).toContain("täglich, auch am Wochenende");
@@ -136,21 +135,20 @@ describe("proactive WhatsApp commands and scheduling helpers", () => {
     expect(status.text).toContain("Wochenbriefing: aus");
     expect(status.text).toContain("\nAls Nächstes: Morgenbriefing am 15.06.2026 um 07:15 Uhr.\n");
     for (const [minute, active] of [[16,true],[43,true],[44,false]] as const) {
-      const current = await handleProactiveCommand(client, config, binding, to, "2026-06-14T05:" + minute + ":00Z", {kind:"status"});
+      const current = await readSchedule(client, binding, "2026-06-14T05:" + minute + ":00Z");
       expect(current.text.includes("\nKommt gleich: Morgenbriefing, geplant für 07:15 Uhr.\n")).toBe(active);
     }
     stored = {...stored,last_morning_day:"2026-06-14"};
-    const sent = await handleProactiveCommand(client,config,binding,to,"2026-06-14T05:16:00Z",{kind:"status"});
+    const sent = await readSchedule(client, binding, "2026-06-14T05:16:00Z");
     expect(sent.text).toContain("15.06.2026 um 07:15");
     stored = {...stored,weekly_enabled:true,weekly_day:0,weekly_time:"09:00"};
-    const both = await handleProactiveCommand(client, config, binding, to, "2026-06-14T06:05:00Z", {kind:"status"});
+    const both = await readSchedule(client, binding, "2026-06-14T06:05:00Z");
     expect(both.text).toContain("Als Nächstes: Wochenbriefing am 14.06.2026 um 09:00 Uhr.");
 
-    const off = await handleProactiveCommand(client, config, binding, to, "2026-06-14T06:10:00Z", {
-      kind: "morning", enabled: false,
-    });
+    const off = await stopSchedule(client, binding, "morning");
     expect(off.text).toContain("aus");
-    expect(stored?.morning_enabled).toBe(false);
+    expect(off.personalLookup).toBe(true);
+    expect(stored).toMatchObject({ morning_enabled: false, weekly_enabled: true });
   });
 });
 
@@ -296,7 +294,7 @@ describe("runProactiveWhatsApp delivery & fallback", () => {
       expect(text).not.toContain(entry.title);
     },
   );
-  it.each([true,false])("keeps tomorrow and yesterday hints inside opted-in briefings (%s)", async initiative => {
+  it.each([true,false])("checks yesterday only on opt-in and never guesses equipment from an activity (%s)", async initiative => {
     const row = morningRow();
     const key = memoryKey(row.binding,{actor:row.actor_id,family:row.family_id,scopes:row.grants});
     const personal_sealed = seal(config,key,{version:1,initiative,notes:["Dienstags um 14 Uhr Schwimmen"]});
@@ -306,7 +304,7 @@ describe("runProactiveWhatsApp delivery & fallback", () => {
     await runProactiveWhatsApp(client,clock,config,send);
     expect(send).toHaveBeenCalledTimes(1);
     const text = send.mock.calls[0][2].text;
-    expect(text.includes("Schwimmbrille")).toBe(initiative);
+    expect(text).not.toContain("Schwimmbrille");
     expect(text.includes("Von gestern")).toBe(initiative);
   });
 
@@ -343,6 +341,36 @@ describe("runProactiveWhatsApp delivery & fallback", () => {
       expect(await runProactiveWhatsApp(client, clock, config, send)).toMatchObject({ failures: 1 });
     }
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it("keeps five sends in flight and drains later pages behind one stalled recipient", async () => {
+    const { client, updates } = createProactiveClient(Array.from({ length: 100 }, morningRow));
+    let releaseSlow!: () => void, releaseRest!: () => void;
+    const slow = new Promise<void>(resolve => { releaseSlow = resolve; });
+    const rest = new Promise<void>(resolve => { releaseRest = resolve; });
+    let started = 0, active = 0, peak = 0;
+    const send = async () => {
+      peak = Math.max(peak, ++active);
+      await (++started === 1 ? slow : rest);
+      active--;
+      return { ok: true as const, sentDigest: "sent" };
+    };
+    const run = runProactiveWhatsApp(client, clock, config, send);
+    try {
+      await vi.waitFor(() => expect(started).toBe(5));
+      releaseRest();
+      await vi.waitFor(() => expect(started).toBe(100));
+      expect(active).toBe(1);
+      expect(peak).toBe(5);
+    } finally {
+      releaseRest();
+      releaseSlow();
+      await run;
+    }
+    expect(await run).toMatchObject({ morning: 100, skipped: 0 });
+    expect(updates).toHaveLength(100);
+    const pages = vi.mocked(client.rpc).mock.calls.filter(([name]) => name === "wa_proactive_page");
+    expect(pages).toHaveLength(5); // Four full pages and one empty page.
   });
 
   it("reserves each item once across concurrent workers and multiple pages", async () => {

@@ -198,11 +198,12 @@ export async function weeklyCalendarEntries(client: ReturnType<typeof createClie
   return calendarEntriesByDay(data, from, through);
 }
 
-export async function dayCalendarSlots(client: ReturnType<typeof createClient>, family: string, day: string) {
+export async function dayCalendarSlots(client: ReturnType<typeof createClient>, family: string, day: string, signal?: AbortSignal) {
+  const timeout = AbortSignal.timeout(2500);
   const { data, error } = await client.from("calendar_events")
     .select("id,starts_on,ends_on,recurrence,recurrence_until,recurrence_exceptions,all_day,starts_time,ends_time")
     .eq("family_id", family).lte("starts_on", day).or(activeFrom(day))
-    .limit(maxEvents + 1).abortSignal(AbortSignal.timeout(2500));
+    .limit(maxEvents + 1).abortSignal(signal ? AbortSignal.any([signal, timeout]) : timeout);
   if (error || !data) throw Error("Calendar unavailable");
   return calendarSlotsForDay(data, day);
 }

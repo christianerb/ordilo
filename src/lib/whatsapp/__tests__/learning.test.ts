@@ -21,13 +21,12 @@ describe("learning worker boundary",()=>{
       {messageId:undefined},{forwarded:true},{context:"other"},{afterFile:"upload"},
       {text:"¿A qué escuela va Ari?"},{text:"„Ari besucht die Nordschule.“"},
       {text:"Ari https://example.com"},{text:"Lernen aus"},{text:"Ari 123456"},
-      {text:"Ari <a>"},{text:"Ari a@example.com"},{text:"Morgenbriefing an 7:30"},{text:"a".repeat(601)}
+      {text:"Ari <a>"},{text:"Ari a@example.com"},{text:"a".repeat(601)}
     ]) expect(eligibleMessage({...text,...delta})).toBe(false);
 
     // Household contact phone numbers bypass strict numeric filter via eligibleHouseholdMessage only
     expect(eligibleHouseholdMessage({...text,text:"Unser Kinderarzt heißt Dr. Weber, Tel 040 123456"})).toBe(true);
     expect(eligibleHouseholdMessage({...text,text:"Ari 123456"})).toBe(false);
-    expect(eligibleHouseholdMessage({...text,text:"Morgenbriefing an 7:30"})).toBe(false);
   });
 
   it("bounds staging even if the storage transport hangs",async()=>{

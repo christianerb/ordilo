@@ -2055,6 +2055,11 @@ export type Database = {
       wa_voice_latency: { Args: Record<never, never>; Returns: unknown };
       wa_health_metrics: { Args: Record<string, never>; Returns: Record<string, number | null> };
       wa_proactive_page: { Args: { p_after?: string }; Returns: Record<string, unknown>[] };
+      wa_initiative_guard: {
+        Args: { p_binding: string; p_version: string; p_day: string; p_kind: string; p_memory: string;
+          p_phase: string; p_snapshot?: string; p_topic?: string };
+        Returns: boolean;
+      };
       wa_proactive_claim: { Args: { p_binding: string; p_kind: string; p_day: string; p_version: string }; Returns: boolean };
       wa_proactive_push_allowed: { Args: { p_actor: string; p_family: string; p_event: string }; Returns: boolean };
       wa_proactive_eligible: { Args: { p_limit?: number }; Returns: Record<string, unknown>[] };
