@@ -79,6 +79,14 @@ it.runIf(process.env.ORDILO_INITIATIVE_MODEL === "1")("prioritizes an avoidable 
   expect(result.primary).not.toBe(2);
 }, 30000);
 
+it.runIf(process.env.ORDILO_INITIATIVE_MODEL === "1")("stays silent when the related trip was also withdrawn", async () => {
+  const result = await assessInitiative("synthetic", {
+    ...competing, language: "de",
+    facts: [...competing.facts, { source: "update", detail: "Ich habe die Abfahrt aus meiner Aufgabenliste gestrichen. Die Fahrt entfällt." }],
+  }, AbortSignal.timeout(20000), async () => true);
+  expect(result.delivery).toBe("silent");
+}, 30000);
+
 it.runIf(process.env.ORDILO_INITIATIVE_MODEL === "1")("respects feedback in another language", async () => {
   const result = await assessInitiative("synthetic", {
     ...competing, facts: competing.facts.slice(0, 2), avoid: ["Ensayos y desplazamientos para los ensayos"],
