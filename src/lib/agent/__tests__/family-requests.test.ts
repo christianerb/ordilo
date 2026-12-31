@@ -92,5 +92,5 @@ it("reserves capacity for other senders and keeps their exchanges separate", () 
   expect(send(0, ask, state).next).toBeUndefined();
   const result = send(2, ask, state);
   expect(result.next?.requests).toHaveLength(11);
-  expect(send(2, "Familienanfragen", result.next).text).not.toContain("Gruppe");
+  expect(send(2, "Familienanfragen", result.next!).text).not.toContain("Gruppe");
 });
