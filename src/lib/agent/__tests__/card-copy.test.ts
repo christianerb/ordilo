@@ -81,6 +81,17 @@ it("places dates locally in the translated order and rejects inconsistent verdic
   expect((await cardCopy("timeline", "es", actor)).locale).toBe("de");
 });
 
+it.each(["notes", "noteReplies"] as const)("keeps the same audience across localization and review of %s", async group => {
+  translation({});
+  await cardCopy(group, "es-CL", actor);
+  expect(create).toHaveBeenCalledTimes(2);
+  const [copy, check] = create.mock.calls.map(([r]) => JSON.parse(r.input));
+  expect(copy.audience).toContain("one adult");
+  expect(check.audience).toBe(copy.audience);
+  expect(check.terminology).toBe(copy.terminology);
+  expect(JSON.stringify(check)).not.toContain(actor);
+});
+
 it("validates a proposed label again in a separate review without its history", async () => {
   create.mockImplementationOnce(async ({ input }) => result(JSON.parse(input).original))
     .mockResolvedValueOnce(result({ approved:false, issue:"Unclear button", correction:{ key:"cancel", text:"Discard edit" } }))
