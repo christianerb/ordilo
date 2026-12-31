@@ -1129,6 +1129,43 @@ it("checks both sources on a combined unlinked letter and calendar question", as
   } finally { lookup.mockRestore(); search.mockRestore(); run.mockRestore(); }
 });
 
+it.each([false, true])("retains a reported change after an unmatched calendar lookup only with retention (once=%s)", async once => {
+  enableConversationPilot();
+  const loop = await import("@/lib/agent/loop");
+  const event = { title: "Generated appointment", day: "2027-04-12", start: null, end: null, repeat: null, newDay: null };
+  const run = vi.spyOn(loop, "runLoop")
+    .mockResolvedValueOnce({ kind: "calendarProposal", proposal: { action: "create", ...event } })
+    .mockResolvedValueOnce({ kind: "calendarProposal", proposal: { action: "delete", ...event }, once });
+  const base = rpc.getMockImplementation()!;
+  let cipher: string;
+  let sealed: string | undefined;
+  rpc.mockImplementation((name, args) => {
+    if (name === "wa_agent_context" && sealed) return { data: { source: job.event_key, sealed } };
+    if (name !== "wa_calendar") return base(name, args);
+    if (args.operation === "followup") return { data: JSON.stringify({ source: job.event_key, cipher }) };
+    if (args.operation === "lookup") return { data: "[]" };
+    cipher = args.cipher;
+    return { data: "prepared" };
+  });
+  const first = "Our choir is performing on Monday.";
+  const correction = "The performance is off, no new date yet.";
+  const preview = await text(first);
+  sealed = storeContext(config, job.binding, job.event_key, auth, preview!.refs!);
+  const next = { ...job, id: 2, event_key: digest(config, "inbound", "new-message") };
+  const result = await dialog(client, config, next, auth, { command: "text", to: config.number, text: correction });
+  expect(result?.buttons).toBeUndefined();
+  expect(rpc.mock.calls.filter(([name]) => name === "wa_calendar").map(([, args]) => args.operation))
+    .toEqual(["prepare", "followup", "lookup"]);
+  if (once) expect(result?.refs).toBeUndefined();
+  else {
+    expect(result?.refs?.interrupted).toMatchObject({ question: correction, answer: "", earlierOnly: true, earlier: [{ text: first }] });
+    expect(result?.refs?.calendarSource).toBeUndefined();
+    expect(result?.refs?.calendarDraft).toBeUndefined();
+    expect(JSON.stringify(result?.refs)).not.toContain(event.title);
+  }
+  run.mockRestore();
+});
+
 it("continues an encrypted calendar preview across a natural language title change", async () => {
   enableConversationPilot();
   const loop = await import("@/lib/agent/loop");

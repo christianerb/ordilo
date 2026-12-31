@@ -144,7 +144,15 @@ export async function routeAnswer(turn: DialogTurn, cards: Proposals, thread: Th
   }
   if (answer.calendarOffer) {
     if (!calendarWrites(job.binding, msg.to, auth.scopes)) return stale;
-    return offerAppointment(answer.calendarOffer, answer.cardLanguage);
+    const preview = await offerAppointment(answer.calendarOffer, answer.cardLanguage);
+    // A reported change may refer to a proposed event that was never saved.
+    // Preserve the speaker's words across a failed lookup, without reviving
+    // the old draft, its controls, or any result from the calendar.
+    if (!pending || !canBrief || transcribed || once || !preview || preview.refs || preview.buttons?.length)
+      return preview;
+    return { ...preview, refs: { visible: [], more: false, filter: { match: null, from: null, through: null },
+      interrupted: previewHistory(context?.exchange ?? context?.interrupted,
+        currentProfile.contextRevision, job.received_at, msg.text) } };
   }
   if (answer.household) {
     if (!canUseList || (msg.context && (!shoppingCard || answer.household.kind !== "groceries"))) return stale;
