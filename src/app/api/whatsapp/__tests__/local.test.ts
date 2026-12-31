@@ -721,7 +721,7 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
         await scope(2);
         await choose(0);
         const afterCancel = await ask("Automatisches Lernen");
-        expect(afterCancel).toContain("ist aktiv");
+        expect(afterCancel).toEqual(status);
         expect(afterCancel).toContain("Lua");
         return;
       }
