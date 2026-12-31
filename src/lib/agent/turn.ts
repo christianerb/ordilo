@@ -82,7 +82,7 @@ const wireTurn = interpretation.omit({ mode: true, reply: true }).extend({
     familyIntent.extend({
       mode: z.literal("profile"),
       selectors: familyIntent.shape.selectors.unwrap(),
-      field: familyIntent.shape.field.describe("Use about for a general summary of a named family member only. Use routine for recurring days and times only. School identifies the institution only. For duration, staff, instructor, venue or other details use familyNotes for personal details or lookup for a specific source instead of profile."),
+      field: familyIntent.shape.field.describe("Use about for a general summary of a named family member only. Use routine for regular activities of one person, including a list of their weekly activities without a day or time filter. School identifies the institution only. For duration, staff, instructor, venue or other details use familyNotes for personal details or lookup for a specific source instead of profile."),
       person: familyIntent.shape.person.describe("Base name explicitly present in current, without inflection. Never copy a name from prior context."),
       relative: familyIntent.shape.relative.describe("One direct relationship to the speaker. If a name is explicit use person instead. Both null only for an implicit follow-up to profileTopic."),
     }),
@@ -300,7 +300,7 @@ function requestsCalculation(turn: Interpretation) {
 export async function interpret(input: ConversationInput, signal: AbortSignal): Promise<Interpretation> {
   const { style, ...context } = input;
   const sourceScope = input.lookupSources?.includes("shopping")
-    ? "Distinguish a read of an existing collection from a change. Use lookup for open shopping needs, the speaker recalling what to obtain, or outstanding household requests and their replies. Reserve tasks for actual to-do records. A question about requests never authorizes contacting anyone."
+    ? "Distinguish a read of an existing collection from a change. Use lookup for open shopping needs, the speaker recalling what to obtain, or outstanding household requests and their replies. Reserve tasks for actual to-do records. Volunteering to handle a specific purchase is propose with stance commitment. A question about requests never authorizes contacting anyone."
     : "There is no shopping list tool in this conversation. Treat a statement about missing supplies or preparations as ordinary conversation (talk) unless the speaker actually requests a record or commits to an action. Do not silently substitute a task for an unavailable tool. Retain the speaker's own information for short follow-ups unless they ask for privacy.";
   async function infer(model: string): Promise<Interpretation> {
     const response = await chatClient(8000).responses.create(
