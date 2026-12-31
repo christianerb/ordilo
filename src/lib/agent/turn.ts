@@ -80,7 +80,7 @@ const wireTurn = interpretation.omit({ mode: true, reply: true }).extend({
     familyIntent.extend({
       mode: z.literal("profile"),
       selectors: familyIntent.shape.selectors.unwrap(),
-      field: familyIntent.shape.field.describe("Use about for a general summary of a named family member only. Use routine for recurring days and times only. School identifies the institution only. For duration, staff, instructor, venue or other details use familyNotes for personal details or lookup for a specific source instead of profile."),
+      field: familyIntent.shape.field.describe("Use about for a general summary of a named family member only. Use routine for regular activities of one person, including a list of their weekly activities without a day or time filter. School identifies the institution only. For duration, staff, instructor, venue or other details use familyNotes for personal details or lookup for a specific source instead of profile."),
       person: familyIntent.shape.person.describe("Base name explicitly present in current, without inflection. Never copy a name from prior context."),
       relative: familyIntent.shape.relative.describe("One direct relationship to the speaker. If a name is explicit use person instead. Both null only for an implicit follow-up to profileTopic."),
     }),
