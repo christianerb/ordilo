@@ -31,7 +31,7 @@ it("connects each new topic to existing guides and resolves body links", () => {
     }
   }
 });
-it("links each tool once to its canonical guide and renders the advertised worksheet", async () => {
+it("links each tool once to its canonical guide", () => {
   const index = render(<GuidesPage />);
   for (const [kind, label] of Object.entries(helpers)) {
     const matches = guides.filter((guide) => guide.helper === kind);
@@ -49,14 +49,21 @@ it("links each tool once to its canonical guide and renders the advertised works
         { name: cardTitle === label ? label : cardTitle + " · " + label },
       ),
     ).toHaveAttribute("href", "/ratgeber/" + slug + "#helfer");
+  }
+  index.unmount();
+});
+
+it.each(Object.entries(helpers))(
+  "renders the advertised %s worksheet in its guide",
+  async (kind, label) => {
+    const { slug } = guides.find((guide) => guide.helper === kind)!;
     const page = render(await GuidePage({ params: Promise.resolve({ slug }) }));
     expect(page.container.querySelector("section#helfer")).toHaveAccessibleName(
       label,
     );
     page.unmount();
-  }
-  index.unmount();
-});
+  },
+);
 
 it("keeps all guides available until a reader filters by topic", () => {
   const page = render(<GuidesPage />);
@@ -123,37 +130,96 @@ it("finds the school handover in the magazine and from the parents' letter", asy
     expect(posting.citation).toContain(link.getAttribute("href"));
 });
 
-it("offers the same school worksheet on the index, in the guide and in its metadata", async () => {
-  const path = "/ratgeber/vorlagen/schulstart.pdf";
+it.each([
+  ["schulanfang-checkliste", "schulstart", "Unser Schulstart"],
+  ["notfallordner-familie", "grosseltern", "Abholplan für Oma und Opa"],
+])(
+  "offers the same two-page worksheet on the index, in %s and in its metadata",
+  async (slug, file, title) => {
+    const path = "/ratgeber/vorlagen/" + file + ".pdf";
+    const index = render(<GuidesPage />);
+    const downloads = index.container.querySelector("#vorlagen")!;
+    expect(downloads).toHaveTextContent(printables.length + " Vorlagen");
+    expect(downloads.querySelectorAll("a[download]")).toHaveLength(
+      printables.length,
+    );
+    expect(
+      downloads.querySelector(`a[download][href="${path}"]`),
+    ).toHaveTextContent(title);
+    index.unmount();
+
+    const { container } = render(
+      await GuidePage({
+        params: Promise.resolve({ slug }),
+      }),
+    );
+    expect(
+      container.querySelector(`article a[download][href="${path}"]`),
+    ).toHaveTextContent("2 Seiten");
+    const data = JSON.parse(
+      container.querySelector('script[type="application/ld+json"]')!
+        .textContent!,
+    );
+    expect(data["@graph"]).toContainEqual(
+      expect.objectContaining({
+        "@type": "BlogPosting",
+        hasPart: expect.objectContaining({
+          url: "https://ordilo.de" + path,
+          encodingFormat: "application/pdf",
+          name: title,
+        }),
+      }),
+    );
+  },
+);
+
+it("finds the grandparents' handover in the existing emergency guide and links straight to the shift example", async () => {
+  const slug = "notfallordner-familie";
   const index = render(<GuidesPage />);
-  const downloads = index.container.querySelector("#vorlagen")!;
-  expect(downloads).toHaveTextContent(printables.length + " Vorlagen");
-  expect(downloads.querySelectorAll("a[download]")).toHaveLength(
-    printables.length,
+  const articles = within(
+    index.container.querySelector<HTMLElement>("#artikel")!,
   );
-  expect(
-    downloads.querySelector(`a[download][href="${path}"]`),
-  ).toHaveTextContent("Unser Schulstart");
+  for (const value of ["Großeltern Kita Abholung", "Zeitcheck Schicht"]) {
+    fireEvent.change(articles.getByRole("searchbox"), { target: { value } });
+    expect(
+      articles.getByRole("link", { name: getGuide(slug)!.title }),
+    ).toHaveAttribute("href", "/ratgeber/" + slug);
+  }
   index.unmount();
 
-  const { container } = render(
+  const origin = render(
     await GuidePage({
-      params: Promise.resolve({ slug: "schulanfang-checkliste" }),
+      params: Promise.resolve({ slug: "mental-load-alleinerziehend" }),
     }),
   );
+  const href = origin.container.querySelector("#bitte a")?.getAttribute("href");
+  expect(href).toBe("/ratgeber/" + slug + "#ausnahme");
+  origin.unmount();
+
+  const { container } = render(
+    await GuidePage({ params: Promise.resolve({ slug }) }),
+  );
+  const example = container.querySelector("section#ausnahme")!;
+  expect(example).toHaveTextContent(/16:45 Uhr.*30 Minuten.*17:15 Uhr/);
+  expect(example).toHaveTextContent(/Nur am 19. Januar.*26. Januar/);
+  expect(example).toHaveTextContent("Wenn die Zusage fehlt");
   expect(
-    container.querySelector(`article a[download][href="${path}"]`),
-  ).toHaveTextContent("2 Seiten");
-  const data = JSON.parse(
+    container.querySelector('#aktuell a[href="#helfer"]'),
+  ).toBeInTheDocument();
+  expect(container.querySelector("#helfer")).toHaveAccessibleName(
+    helpers.emergency,
+  );
+
+  const sources = container.querySelectorAll(
+    '#grosseltern a[href^="https://"]',
+  );
+  expect(sources).toHaveLength(2);
+  const metadata = JSON.parse(
     container.querySelector('script[type="application/ld+json"]')!.textContent!,
   );
-  expect(data["@graph"]).toContainEqual(
-    expect.objectContaining({
-      "@type": "BlogPosting",
-      hasPart: expect.objectContaining({
-        url: "https://ordilo.de" + path,
-        encodingFormat: "application/pdf",
-      }),
-    }),
+  const posting = metadata["@graph"].find(
+    (node: { "@type": string }) => node["@type"] === "BlogPosting",
   );
+  for (const link of sources)
+    expect(posting.citation).toContain(link.getAttribute("href"));
 });

@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { eventOccursOn } from "@/lib/calendar";
+import { checkPeriod, InvalidCalendarFilter } from "./matching-days";
 import type { createClient } from "@/lib/supabase/admin";
 
 const maxEvents = 500;
@@ -28,7 +29,7 @@ export function occupied(rows: unknown, from: string, through: string) {
   const events = z.array(event).max(maxEvents).parse(rows);
   const start = Date.parse(z.iso.date().parse(from));
   const end = Date.parse(z.iso.date().parse(through));
-  if (end < start || end - start > 55 * 86400000) throw Error("Invalid calendar range");
+  checkPeriod(from, through);
   const dates: string[] = [];
   for (let time = start; time <= end; time += 86400000) {
     const day = new Date(time).toISOString().slice(0, 10);
@@ -38,6 +39,7 @@ export function occupied(rows: unknown, from: string, through: string) {
 }
 
 async function calendarDays(client: ReturnType<typeof createClient>, family: string, from: string, through: string, title = "") {
+  checkPeriod(from, through);
   const { data, error } = await client.from("calendar_events")
     .select(title + "starts_on,ends_on,recurrence,recurrence_until,recurrence_exceptions")
     .eq("family_id", family).lte("starts_on", z.iso.date().parse(through)).or(activeFrom(from))
@@ -56,7 +58,8 @@ export async function matchingDays(client: ReturnType<typeof createClient>, fami
   term: string, from: string, through: string, previousTerm?: string) {
   const normalize = (text: string) => text.normalize("NFC").toLocaleLowerCase("de");
   const needle = normalize(term.trim());
-  if (needle.length < 4 || (!normalize(current).includes(needle) && normalize(previousTerm ?? "") !== needle)) throw Error("Missing calendar topic");
+  if (needle.length < 4 || (!normalize(current).includes(needle) && normalize(previousTerm ?? "") !== needle))
+    throw new InvalidCalendarFilter("term");
   const rows = z.array(event.extend({ title: z.string().nullable() })).max(maxEvents)
     .parse(await calendarDays(client, family, from, through, "title,"));
   return occupied(rows.filter(row => row.title && normalize(row.title).includes(needle)), from, through);

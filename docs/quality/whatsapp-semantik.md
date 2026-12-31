@@ -8,6 +8,9 @@ Ausgangsstand ist `fa4cc0d`. Die Tabelle benennt auch zurückgebaute Ausweichweg
 
 | Bereich | Entfernter Gesprächsweg | Allgemeines Verhalten | Was der Server prüft |
 | --- | --- | --- | --- |
+| Korrekturen bei Berechnungen | Frei geschätzte Zuteilungen nach einer Rückfrage | Das Modell kann auch beim Nachdenken eine gleichmäßige Aufteilung anfordern. Bei freien Tagen bekommt es die Paare aus Datum und Wochentag. Bei Tippfehlern kann es nach einem wörtlichen Teil des Titels suchen. | Die gleiche unabhängige Prüfung gilt für beide Wege zur Verteilung. Ein abgelehnter Plan kann die Berechnung nicht erneut aufrufen. Die Kalendersuche gibt keine Titel aus. |
+| Gleichmäßige Wochenpläne | Frei formulierte Summen ohne Abgleich mit den einzelnen Diensten | Das Modell unterscheidet einen Vorschlag von einer Nachzählung oder einem echten Auftrag. Bei einem Vorschlag nennt es Wochenzahl, Personen und je Dienst die verfügbaren Personen. | Für die lokale Berechnung müssen die Namen belegt oder neutrale Buchstaben sein. Jeder Platz bekommt genau eine verfügbare Person. Die Ausgabe zählt die tatsächlichen Einsätze. Die Berechnung allein erzeugt keine Aufgabe und kontaktiert niemanden. |
+| Kalender und Unterlagen | Ungültiger Suchbegriff wie ein Verbindungsfehler behandelt, abgebrochene Fundstelle trotz weiterem Text | Freie Tage im Familienkalender prüfen. Unpassende Filter gezielt klären. Bei Dokumentfragen fehlende Suchbegriffe auch im freigegebenen Original prüfen. | Nur wörtlich belegte Kalenderfilter und höchstens 56 Tage. Getrennte Fundstellen bleiben getrennt. |
 | Aufgaben und Erinnerungen | `quick.ts` und sprachabhängiger Rückfall über `ORDILO_SEMANTIC_TURNS` | Ziel, Haltung und Sicherheit getrennt bestimmen. Berichte, Widerrufe und Fragen dürfen keine Aktion auslösen. | Freigaben, Zeitpunkt, Umfang, Vorschau und Wiederholungsschutz |
 | Reaktionen und Angebote | feste Antworten auf Dank, Überforderung und Zustimmung, Auswahl einzelner Wörter für den ersten Schritt | Auf den aktuellen Gedanken eingehen. Bei einer kurzen Antwort klären, welches Angebot noch gilt. | Ein angebotenes Tagesziel erneut aus der aktuellen Liste lesen |
 | Nachfragen und Korrekturen | feste Mengenfragen und deutsche Muster für Terminänderungen im Gespräch | Inhalt lesen, Zeitpunkt korrigieren und Auftrag wechseln sind getrennte Entscheidungen. Betroffenes Feld und Bezug angeben. | Ursprünglichen Vorschlag erneut laden, Gültigkeit und Zuordnung prüfen, nur erlaubte Felder ändern |
@@ -46,7 +49,7 @@ Die automatische Ferienauskunft hat derzeit eine geprüfte Quelle für Hamburg. 
 npx vitest run src/lib/agent/__tests__/{semantic-boundaries,semantic-routing,handoff-boundary}.test.ts
 ```
 
-Der folgende freiwillige Lauf verwendet den konfigurierten Modellschlüssel und kostet bis zu 72 Modellanfragen. Er übermittelt ausschließlich die 36 erfundenen Testeingaben und den zugehörigen synthetischen Kontext. Werkzeugzugriff und WhatsApp-Versand sind im Test gesperrt.
+Der folgende freiwillige Lauf verwendet den konfigurierten Modellschlüssel und kostet bis zu 78 Modellanfragen. Er übermittelt ausschließlich die 39 erfundenen Testeingaben und den zugehörigen synthetischen Kontext. Werkzeugzugriff und WhatsApp-Versand sind im Test gesperrt.
 
 ```sh
 ORDILO_ROUTING_CHECK=1 npx vitest run src/lib/agent/__tests__/semantic-routing.test.ts

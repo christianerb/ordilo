@@ -1,4 +1,5 @@
 import { languageTag } from "./locale";
+import { InvalidCalendarFilter } from "./matching-days";
 import { planOverview } from "./overview";
 import { episodeQuery, type EpisodeQuery } from "./episodes";
 import { calendarEvent, calendarTask, type TaskAccess } from "./contracts";
@@ -136,7 +137,15 @@ export async function decide(model: LanguageModel, input: LoopInput, signal: Abo
           }
           return result;
         }
-        catch { return { unavailable: true }; }
+        catch (error) {
+          if (error instanceof InvalidCalendarFilter) {
+            return error.field === "term"
+              ? { rejectedFilter: "term", needsLiteralTitle: true,
+                retry: "Use a distinctive unchanged fragment of at least four characters from the current message. Report only possible matches for a fragment." }
+              : { rejectedFilter: "period", maxDaysInclusive: 56 };
+          }
+          return { unavailable: true };
+        }
       },
     })];
   }));

@@ -8,11 +8,13 @@ import { Button } from "@/components/ui/button";
 import { helpers, type Helper } from "@/content/helpers";
 import { MentalLoad, Week, Emergency, Cleaning } from "./family-planners";
 import { Archive, Fees, Letter, Notice } from "./document-helpers";
+import { LetterCheck } from "./letter-check";
 import { SchoolCheck } from "./school-check";
 
 const widgets = {
   mental: MentalLoad,
   week: Week,
+  mail: LetterCheck,
   school: SchoolCheck,
   cleaning: Cleaning,
   emergency: Emergency,
@@ -25,6 +27,7 @@ const widgets = {
 const artwork = {
   mental: "erinnerung",
   week: "kalender",
+  mail: "schulbrief",
   school: "schulbrief",
   cleaning: "regen",
   fees: "schulbrief",

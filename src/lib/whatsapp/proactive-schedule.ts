@@ -148,7 +148,7 @@ export async function readSchedule(client: Client, binding: string, receivedAt: 
   if (error) throw Error("Schedule unavailable");
 
   const { labels, locale } = await cardCopy("scheduleStatus", language, actor);
-  const morning = existing?.morning_enabled ? fillCopy(labels.daily, { time: existing.morning_time }) : labels.off;
+  const morning = existing?.morning_enabled ? fillCopy(labels.daily, { time: existing.morning_time }) : labels.dailyOff;
   const weekly = existing?.weekly_enabled
     ? fillCopy(labels.weekday, { day: weekdayLabel(locale, existing.weekly_day), time: existing.weekly_time }) : labels.off;
   const nudges = existing?.nudges_enabled ? labels.on : labels.off;

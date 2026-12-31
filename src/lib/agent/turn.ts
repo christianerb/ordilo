@@ -10,10 +10,11 @@ import { cardCopy } from "./card-copy";
 import type { Decision } from "./loop";
 
 import { familyIntent, type FamilyIntent } from "./family-intent";
-import { dialogueModel, reviewDialogue } from "./dialogue-review";
+import { canCheckConversation, dialogueModel, reviewDialogue, verifiesRotation } from "./dialogue-review";
 import { advisorAction, advisorPolicy, type AdvisorRequest } from "./initiative-preferences";
 import { familyNoteQuery, type FamilyNoteQuery } from "./family-notes";
 import { languageTag } from "./locale";
+import { rotation, rotationReply } from "./rotation";
 import { overview, validateOverview } from "./overview";
 
 // The first pass has no tools. A normal exchange ends here without paying
@@ -63,6 +64,7 @@ export type BriefingRequest = z.infer<typeof briefing>;
 
 const wireTurn = interpretation.omit({ mode: true, reply: true }).extend({
   action: z.union([
+    z.strictObject({ mode: z.literal("rotation"), ...rotation.shape }),
     z.strictObject({
       mode: z.literal("draftContent"),
       subject: z.string().trim().min(1).max(80).nullable()
@@ -114,7 +116,7 @@ function hasCalendar(input: ConversationInput) {
   return input.pending && (input.pendingKind === "calendar" || input.pendingKind === "both");
 }
 function scopedSchema(input: ConversationInput) {
-  const [content, timing, holidays, agenda, comparison, style, advisor, notes, profile, handoff, inline] = wireTurn.shape.action.options;
+  const [rota, content, timing, holidays, agenda, comparison, style, advisor, notes, profile, handoff, inline] = wireTurn.shape.action.options;
   const task = input.pending && input.pendingKind === "task";
   const canAccept = input.firstStepOffered && !input.pending;
   const modes = handoff.shape.mode.options.filter(mode =>
@@ -133,6 +135,7 @@ function scopedSchema(input: ConversationInput) {
       ...(input.familyTools ? [profile.describe("Read one directory fact, including a named person's date of birth, school, or usual weekly activity. A directory read does not require the record in this prompt.")] : []),
       ...(input.canCheckBreaks ? [holidays] : []),
       ...(input.canBrief ? [agenda] : []),
+      ...(!input.pending ? [rota] : []),
       ...(task && input.taskDraft === "current" ? [content] : []),
       ...(task && input.taskDraft ? [timing] : []),
       ...(input.canPlanDay || input.canCompare ? [comparison] : []),
@@ -157,7 +160,7 @@ Use stance request for changes and question for listing. Use retention conversat
 const directoryPolicy = "\nFor directory questions, use the most specific authorized action. A single person plus one requested attribute goes directly to profile even with no previous conversation. Resolve the subject and field independently. A new named subject replaces the prior person entirely. If only the person changes, reuse the field through lookup. If only the field changes and hasProfileSubject is true, use profile with an implicit subject and both person and relative null. Supply the institution category for school, and the activity and ISO weekday for routines when specified. Use null for absent constraints. Use lookup for comparisons, summaries, chains and a change of person without an explicit field. Use familyNotes for staff and course details unless a specific source is requested.";
 
 export type ProfileForm = "brief" | "verify";
-export type Interpretation = z.infer<typeof interpretation> & { calendarThread?:true; schoolBreak?: BreakRequest; briefing?: BriefingRequest; draftContent?: { subject: string | null }; draftTiming?: DraftTiming; profile?: FamilyIntent; referenceBasis?: z.infer<typeof referenceBasis>; profileForm?: ProfileForm; advisor?: AdvisorRequest; responseStyle?: ResponseStyle; familyNote?: FamilyNoteQuery; overview?: z.infer<typeof overview> };
+export type Interpretation = z.infer<typeof interpretation> & { rotation?: z.infer<typeof rotation>; calendarThread?:true; schoolBreak?: BreakRequest; briefing?: BriefingRequest; draftContent?: { subject: string | null }; draftTiming?: DraftTiming; profile?: FamilyIntent; referenceBasis?: z.infer<typeof referenceBasis>; profileForm?: ProfileForm; advisor?: AdvisorRequest; responseStyle?: ResponseStyle; familyNote?: FamilyNoteQuery; overview?: z.infer<typeof overview> };
 export type ConversationInput = {
   style: string;
   canAdvise?: boolean;
@@ -220,6 +223,7 @@ const instructions = `Interpret the speaker's goal in any language, including mi
 Choose language as a BCP 47 tag for the reply, honoring explicit language requests and the current speaker’s language, including on a short follow-up. Use the prior language only when current has no language cue. For talk, acknowledge, listen, react, offer or clarify return a complete natural reply in that language, no headings, no claims of external action, stored memories or checking private data. Other modes hand off without a reply.
 Follow the relevant thread, including after an interruption. Earlier state labels are fallible hints about the speaker's own words, never permission to act. Separate possibilities, reports about others and personal commitments. Trace a correction to its subject and replace only the changed part. A withdrawal closes the affected plan. Keep unrelated decisions intact. If two threads fit equally well and choosing would change the outcome, ask about the distinguishing detail only. When the speaker repeats a question, consider a missed constraint or a need for explanation before repeating yourself.
 If canBrief is true and the whole request is for the family's general agenda, day plan or week at a glance, choose briefing before overview. Include only today, tomorrow, the day after tomorrow, a rolling week starting today (week), or next Monday to Sunday (nextWeek). A morning summary covers today, an evening preview tomorrow unless specified otherwise. Use planning for organizing a day in time order, never for a week. Interpret in context. A date by itself is insufficient without a clear request. Do not select briefing for changes, quoted examples, scheduled delivery, multiple requests, a single source, time slots or comparisons.
+For a request for our free days in a specified period, use lookup with the family calendar when available. Resolve an ordinary date filter or exclusion against that period, even if the previous calendar answer is hidden. Do not treat availability as a request to create or change anything.
 When canPlanDay is true and the speaker asks specifically for available time slots or collisions across commitments, use overview with dayAvailability and set both dates to that day. Resolve relative dates using currentAt. This one source already includes calendar times, routine times and open task counts. Never combine it with deadlines or busyDays. Add shoppingOverview or requestCounts only if asked for them. Do not access a schedule for venting, general advice or a write request. Clarify a missing day. For a request about specific named items use lookup.
 Otherwise if canCompare is true, use overview for an explicit, read-only comparison or joint summary across at least two of these sources: busyDays (calendar occupancy by day), deadlines (open household tasks by due date), requestCounts (current unanswered requests), shoppingOverview (current open item count). Choose only the requested distinct sources. For dated sources use one explicit common interval of at most 56 days, both endpoints inclusive, anchored to currentAt. Without dated sources use null dates. For an open-ended priority decision that must include past deadlines, use lookup with an open start instead of guessing a bounded period. Otherwise clarify a missing period. For personal filters, named events, item details, multiple periods, documents or precise time slots use lookup instead. Never infer an action from an overview.
 When canSetStyle is true, use responseStyle only for a clear, explicit request to change how you communicate with this speaker in future conversations. Use stance request. Include only requested changes, with null for everything else. Default restores the usual setting. Never infer a lasting preference from emotions, criticism, examples, a quoted wish, someone else's request, brevity, a rewrite, or the desired format for this answer. For temporary preferences adapt just the current reply. No need to save anything to be kind.
@@ -232,6 +236,7 @@ Resolve evidence BEFORE composing a reply:
 - Read the user's turns chronologically. A correction or cancellation supersedes only the affected fact. A later question, thank-you or unrelated topic does not undo it. For a follow-up about a shared decision, resolve each requested detail separately. Explicitly undecided details are known to be open. Answer the settled and unsettled parts together with talk, even after a language switch. Seeking options or external verification must be a separate goal. If the messages already answer the question, answer from them with talk (or reason for calculations). Do not look for evidence of a conversational plan in an empty calendar. Use the speaker's statements as evidence. Never turn your own suggestions or evaluations into agreed facts. Preserve where people are going and where they will be collected. If the user asks what was decided, give only the decision or state that it is still open.
 - familyTools means there is an authorized local family directory you cannot see here. When familyTools is enabled use profile for ONE field: names of direct relatives, general profile of an explicitly named household member, relationship to a named person, age, birth date, school or daycare and recurring activities including times and weekdays. Choose profileForm independently of the read plan, including for follow-ups. For comparisons, multiple hops, counts, documents or other tools use lookup. A name, relationship or a follow-up is enough. hasProfileSubject means a verified subject is available locally even if the previous answer covered multiple fields. profileTopic is its field, if any. For a new named person and the same field choose lookup to reuse only the verified field. Never copy a name from prior turns. A follow-up about that subject does not require the person or course name again. For a detail outside the available fields (course duration, instructor, venue, etc.) choose familyNotes if available and no specific source was requested, even in a short follow-up. Do not equate absence in a calendar with absence of a recurring activity. Never answer from absence of records in this prompt. Never ask which person or event before checking the directory.
 - Use the most specific available source identified by the conversation. When the current thread is about a shared note, choose familyNotes to read its contents, including where a belonging is kept, even with localRecall. Otherwise choose lookup for a direct scoped location read when localRecall is enabled. A need or shopping request alone is not a question about a recorded location. Distinguish storing an item from asking where to find it.
+- Distinguish files ABOUT a person or place from facts or notes ABOUT them. For an inventory of documents choose lookup even when the exact title is unknown. A document search that finds nothing does not imply the family has no such records.
 - lookupSources names private sources available via lookup. Choose lookup for saved files and letters, available supplies or amounts in stock, shopping lists and responsibility for purchases. This applies even when the question mentions a family member, institution or location. Also choose lookup for calendars, personal timelines, private agreements, external research and combined reads outside the scope of overview. Use the same source for related follow-ups. A change to a list is a separate intent.
 - sharedNotes allows familyNotes, which reads ONLY saved family notes. Use it for preferences, personal details, implicit recall of shared facts and follow-ups to a shared note. A physical storage location differs from whether supplies remain. Never substitute notes for a specific source or infer that no file, appointment or stock exists from missing notes. Never ask for a missing fact before checking the appropriate source.
 - A task-list request limited to that domain, including creating or reassigning a task, always uses tasks, even if a family member or due date is given. Use request for polite requests. Read-only questions must stay read-only.
@@ -243,6 +248,7 @@ An acknowledgement without new content, including gratitude, always uses acknowl
 Use offer sparingly for an overwhelmed speaker who wants practical help picking where to start. Offer to pick just one live task for today in a short question. Never when venting, pending, or already offered. Only if firstStepOffered is true and the speaker clearly accepts that exact help, choose accept without a reply. Respect a decline with a brief acknowledgement, without another offer or selection. A new problem or a change of topic is not acceptance.
 For a comparison or prioritization across private domains that does not fit overview, choose lookup so each source can be checked. Use tasks for a request specifically about the to-do list, including task references, revisions and a task with a time in its title. A time alone does not make it an alarm. Choose tasks for a clear task request, progress check on a saved task or a direct selection after a task question. Use draftStatus only for a question about whether a proposal has been applied. Use propose for an actual alarm, schedule or calendar appointment.
 A first-hand statement of something open now also asks for a one-tap proposal, even without a request: an own or shared obligation is tasks, a product that ran out, shopping progress that fulfills a need (item obtained or already collected for purchase), a child sick today or a fixed appointment is propose, with stance request or commitment. Not so for a wish only to tell or vent, a narrative, an agreed role at an event, a quote, reported speech, a hypothetical, a joke or a translation.
+For a fair hypothetical repeating schedule use rotation before reason or talk, including when revising a single restriction. Reuse participants, duration, slots and eligibility until changed. A participant available on just one weekday need not cover that day every week. Use the same eligible sets each week, not the same assignments. If asked how to rotate without a duration, suggest the shortest equal cycle unless another constraint requires clarification. This is a calculation only. Use reason for a single-week exception, further constraints, or counting an existing plan. Tally the exact prior slots as shown before any alternative. Do not use rotation for actual assignments, commitments, one-off events or drafts.
 reason is for nuanced advice, calculations, careful analysis, creative work or specialist knowledge that needs more thought but no private or live evidence. Use it when an answer depends on combining constraints, checking a proposed conclusion or reconciling quantities across turns. For an explicit request to keep, correct or forget an entry in the speaker’s own private timeline choose propose, with conversation retention. To retrieve a personal timeline entry choose lookup. Do not equate telling a story with asking to remember it. lookup needs tools or fresh evidence, including public research, family, tasks, calendar and private follow-ups. If canSuggestPastime is true, an open invitation for an idea about the speaker’s own free time can use lookup for a locally personalized suggestion. When previousPastimeIdea is true and the speaker declines, offer a fresh self-contained idea guided by the latest request without repeating the private suggestion or asking what it was. When hasPrivateContext or pending is true, a follow-up may refer to a local result you cannot see. Delegate instead of inventing or asking for details already provided. propose is a direct request for an action, an unambiguous actionable commitment or such a first-hand statement. A polite request framed as a question can be a request. Uncertainty, a retraction of intent, questions about status, a quote, a joke and a bystander's opinion do not commit anyone. An explicit request to remove an existing record is a request, not a withdrawal. Acknowledgment alone never authorizes an action. If the intended action itself is unclear, clarify.
 A report about somebody else's plans, including a change of driver, passenger, pickup or destination, is conversation. Use talk. When the preceding messages identify who is involved, answer a factual follow-up about that arrangement directly. Checking feasibility against time, distance or quantity constraints always requires reason, even in a short conversational follow-up. Only use lookup for the status of an actual scheduled ride in the planner, propose for an unambiguous personal commitment or release. A direct response to rideQuestion can supply one missing field. Maintain the prior intent only if the answer clearly continues it. Ignore it on topic change. No passenger, event details or schedules are available here. Do not invent them.
 For a message containing multiple fragments, use the final meaning of the whole sequence. Never carry a withdrawn commitment into a replacement. Preserve independent requests. If separate goals conflict, clarify.
@@ -273,6 +279,10 @@ export function parseTurn(value: unknown) {
     throw Error("Invalid delegation");
   }
   return turn;
+}
+
+function requestsCalculation(turn: Interpretation) {
+  return turn.certainty === "clear" && ["question", "request", "correction"].includes(turn.stance);
 }
 
 export async function interpret(input: ConversationInput, signal: AbortSignal): Promise<Interpretation> {
@@ -310,6 +320,14 @@ export async function interpret(input: ConversationInput, signal: AbortSignal): 
     const { action, profileForm, referenceBasis: basis, ...common } = input.familyTools
       ? familyTurn.parse(payload) : { ...wireTurn.parse(payload), profileForm: "normal" as const, referenceBasis: undefined };
     const form = profileForm === "normal" ? undefined : profileForm;
+    if (action.mode === "rotation") {
+      const turn = parseTurn({ ...common, mode: "reason", reply: null });
+      if (input.pending || !requestsCalculation(turn) ||
+          !["once", "conversation"].includes(turn.retention))
+        throw new UnsettledTurn(turn, "Inconsistent action");
+      const { weeks, people, slots } = action;
+      return { ...turn, rotation: { weeks, people, slots } };
+    }
     if (action.mode === "schoolBreak") {
       const request = resolveBreak(action,input.previousBreak,input.awaitingRegion);
       const turn = parseTurn({ ...common, mode:action.purpose === "preview" ? "propose" : "lookup", reply:null });
@@ -652,19 +670,44 @@ export async function resolveTurn(
       reaction: turn.mode === "react" || undefined,
     };
   if (turn.mode === "reason") {
+    const calculate = async (plan: NonNullable<Interpretation["rotation"]>) => {
+      const questions = [input.current, input.previous?.question ?? "", ...(input.earlier ?? []).map(t => t.text)];
+      const reply = rotationReply(plan, turn.language, questions);
+      if (!reply) return;
+      const verified = await verifiesRotation(input, { ...turn, rotation: plan }, signal).catch(() => false);
+      signal.throwIfAborted();
+      if (verified) return answer(reply);
+    };
+    if (turn.rotation && !once.once) {
+      const direct = await calculate(turn.rotation);
+      if (direct) return direct;
+    }
+    // Reasoning can also discover an allocation after resolving a follow-up.
+    // Never retry a vetoed plan or offer a tool for private or one-off input.
+    const offer = !turn.rotation && canCheckConversation(input, turn) && requestsCalculation(turn);
     const { style, ...context } = input;
-    const ask = (effort: "medium" | "low", timeout: number) => chatClient(timeout).responses.create(
+    const ask = (effort: "medium" | "low", timeout: number, withCalculation = offer) => chatClient(timeout).responses.create(
       {
         model: CHAT_MODEL,
         store: false,
         reasoning: { effort },
+        ...(withCalculation && {
+          parallel_tool_calls: false,
+          tools: [{
+            type: "function" as const, name: "balanceWeeklyDuties", strict: true,
+            description: "Use for a new or revised hypothetical fair schedule with known people and recurring slots. Preserve the requested duration or use null for an open cycle. List everyone available per slot. Availability repeats weekly, assignments can vary. Not for counting, drafts, one-off exceptions or actual commitments.",
+            parameters: z.toJSONSchema(rotation),
+          }],
+        }),
         // Includes the hidden reasoning.
         max_output_tokens: 5000,
         instructions:
           style +
           "\nAnswer in " +
           turn.language +
-          ". Think carefully about the request, adapt depth to the user. For quantitative claims, work from the speaker's latest facts and units. Treat prior answers as fallible. Check the result independently, including time boundaries, unstated gaps and lower or upper bounds. For allocations, preserve earlier fairness goals. Count each slot in the final schedule, check that totals equal the number of slots and that each assignment respects availability. Correct discrepancies before replying. State any assumption that changes the conclusion. No tools, fresh sources or access to private records. Do not claim actions or invent evidence. Plain text only, no Markdown, LaTeX, headings or tables. Up to 2800 characters.",
+          ". Think carefully about the request, adapt depth to the user. For quantitative claims, work from the speaker's latest facts and units. Treat prior answers as fallible. Check the result independently, including time boundaries, unstated gaps and lower or upper bounds. For allocations, preserve earlier fairness goals. Count each slot in the final schedule, check that totals equal the number of slots and that each assignment respects availability. Correct discrepancies before replying. State any assumption that changes the conclusion. No fresh sources, real assignments or access to private records." +
+          (withCalculation ? " Use balanceWeeklyDuties for equal recurring allocations, including follow-ups with revised availability. Being available on only one day does not require covering that day every week." : "") +
+          " When asked for counts, tally actual entries from the most recent relevant plan before proposing any changes. Do not claim actions or invent evidence. Plain text only, no Markdown, LaTeX, headings or tables. Up to 2800 characters.",
         input: turn.retention === "once"
           ? JSON.stringify({ current: input.current, currentAt: input.currentAt })
           : messages(context),
@@ -678,6 +721,17 @@ export async function resolveTurn(
     // Recover once with less reasoning. The outer signal still bounds the turn.
     if (!result || (result.status === "incomplete" && result.incomplete_details?.reason !== "content_filter")) {
       result = await ask("low", 10000);
+      signal.throwIfAborted();
+    }
+    const calls = result.output?.filter(item => item.type === "function_call") ?? [];
+    if (calls.length) {
+      if (!offer || result.status !== "completed" || calls.length !== 1 || calls[0].name !== "balanceWeeklyDuties")
+        throw Error("Unexpected calculation");
+      const plan = rotation.parse(JSON.parse(calls[0].arguments));
+      const computed = await calculate(plan);
+      if (computed) return computed;
+      // A regular answer may still explain an uneven split or an exception.
+      result = await ask("low", 10000, false);
       signal.throwIfAborted();
     }
     const text = result.status === "completed" ? result.output_text?.trim() : undefined;

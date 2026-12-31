@@ -28,6 +28,82 @@ function ok(turn: object) {
   return { status: "completed", output_text: JSON.stringify({ ...rest, action }) };
 }
 const signal = new AbortController().signal;
+const validRotation = { wantsNewPlan:true, sameParticipants:true, sameDuration:true, allConstraintsRepresented:true };
+const reasoningTurn = { ...inline, language:"en", mode:"reason", stance:"question", reply:null };
+const allocation = { people:["Kai","Ali","Jo"], weeks:3,
+  slots:[{day:2,eligible:["Ali","Jo"]},{day:4,eligible:["Kai","Ali","Jo"]}] };
+const calculation = {status:"completed",output:[{ type:"function_call",name:"balanceWeeklyDuties",
+  arguments:JSON.stringify(allocation) }]};
+const follow = { ...input, previous:{question:"Drei Wochen je Dienstag und Donnerstag auf Kai, Ali und Jo verteilen.",answer:"Ein Vorschlag."},
+  current:"What if Kai is only around on Thursdays?" };
+it("offers the same verified calculator when a follow-up enters reasoning", async () => {
+  const delegate = vi.fn();
+  create.mockResolvedValueOnce(ok(reasoningTurn)).mockResolvedValueOnce(calculation).mockResolvedValueOnce(ok(validRotation));
+  const reply = await resolveTurn(follow, signal, delegate);
+  expect(create.mock.calls[1][0].tools).toMatchObject([{name:"balanceWeeklyDuties",strict:true}]);
+  expect(create.mock.calls[2][0].text.format.name).toBe("rotation_check");
+  expect(reply).toMatchObject({kind:"answer", text:expect.stringContaining("Total · Kai 2×, Ali 2×, Jo 2×")});
+  expect(delegate).not.toHaveBeenCalled();
+});
+it("vetoes a calculation when counting a past schedule and cannot request another calculation", async () => {
+  const current = "Count the original assignments. No rearranging.";
+  create.mockResolvedValueOnce(ok(reasoningTurn)).mockResolvedValueOnce(calculation)
+    .mockResolvedValueOnce(ok({...validRotation,wantsNewPlan:false}))
+    .mockResolvedValueOnce({status:"completed",output_text:"Original totals"})
+    .mockResolvedValueOnce(ok({outcome:"accept",issue:"none",revision:null}));
+  const reply = await resolveTurn({...follow,current},signal,vi.fn());
+  expect(create.mock.calls[3][0].tools).toBeUndefined();
+  expect(JSON.stringify(create.mock.calls[3][0].input)).toContain(current);
+  expect(reply).toMatchObject({kind:"answer",text:"Original totals"});
+});
+it.each(["once","private","pending"] as const)("withholds calculation for %s conversations", async guard => {
+  create.mockResolvedValueOnce(ok({...reasoningTurn,retention:guard==="once"?"once":"conversation"}))
+    .mockResolvedValueOnce({status:"completed",output_text:"OK"});
+  await resolveTurn({...follow,hasPrivateContext:guard==="private",pending:guard==="pending"},signal,vi.fn());
+  expect(create.mock.calls[1][0].tools).toBeUndefined();
+  expect(create).toHaveBeenCalledTimes(2);
+});
+it("returns a calculated suggestion across a language switch without an external action", async () => {
+  const people = ["Jo","Lou"];
+  const action = { mode:"rotation", people, weeks:2, slots:[
+    { day:1, eligible:["Jo"] }, { day:5, eligible:people },
+  ] };
+  const request = { ...input, previous:{question:"Teile zwei Wochen mit Montag und Freitag auf Jo und Lou auf.",answer:"Ein Vorschlag."},
+    current:"What if Lou is only free on Fridays?" };
+  const data = {action, language:"en", stance:"question", certainty:"clear", retention:"conversation"};
+  const delegate = vi.fn();
+  create.mockResolvedValueOnce(ok(data)).mockResolvedValueOnce(ok(validRotation));
+  const answer = await resolveTurn(request, signal, delegate);
+  expect(answer).toMatchObject({kind:"answer", text:expect.stringContaining("Total · Jo 2×, Lou 2×"), keepDialogue:true});
+  expect(create).toHaveBeenCalledTimes(2);
+  expect(create.mock.calls[1][0].text.format.name).toBe("rotation_check");
+  expect(create.mock.calls[1][0].tools).toBeUndefined();
+  for (const change of [{stance:"withdrawal"},{certainty:"unknown"},{retention:"shared"}]) {
+    create.mockResolvedValueOnce(ok({...data,...change}));
+    await expect(resolveTurn(request,signal,delegate)).rejects.toThrow("Inconsistent action");
+  }
+  expect(delegate).not.toHaveBeenCalled();
+});
+it.each([
+  ["Nur am zweiten Montag kann Jo nicht.", ["Jo","Lou"], {allConstraintsRepresented:false}],
+  ["Lou fällt aus, nimm Kim statt Lou.", ["Jo","Lou"], {sameParticipants:false}],
+  ["Die beiden Namen bitte beibehalten.", ["A","B"], {sameParticipants:false}],
+  ["Wir brauchen nur die erste Woche.", ["Jo","Lou"], {sameDuration:false}],
+  ["Wie oft kam jeder im alten Plan vor?", ["Jo","Lou"], {wantsNewPlan:false}],
+] as const)("falls back to the full request when a plan loses a constraint · %s", async (current, people, veto) => {
+  const action = { mode:"rotation", people, weeks:2, slots:[{day:1,eligible:people}] };
+  const previous = {question:"Verteile zwei Montage auf Jo und Lou.",answer:"Jo, dann Lou."};
+  const delegate = vi.fn();
+  create.mockResolvedValueOnce(ok({action, language:"de", stance:"question", certainty:"clear", retention:"conversation"}))
+    .mockResolvedValueOnce(ok({...validRotation, ...veto}))
+    .mockResolvedValueOnce({status:"completed",output_text:"Geprüfte Antwort"})
+    .mockResolvedValueOnce(ok({ outcome:"accept", issue:"none", revision:null }));
+  const result = await resolveTurn({...input,previous,current},signal,delegate);
+  expect(result).toMatchObject({kind:"answer", text:"Geprüfte Antwort"});
+  expect(JSON.parse(create.mock.calls[1][0].input)).toMatchObject({previous,current});
+  expect(JSON.stringify(create.mock.calls[2][0].input)).toContain(current);
+  expect(delegate).not.toHaveBeenCalled();
+});
 it.each([
   ["Was steht heute an?", "today", false],
   ["Planifie ma journée de demain", "tomorrow", true],

@@ -1,0 +1,138 @@
+/* Extend the school series' Figtree typography and print layouts. */
+.arrival h1,
+.quiz h1 {
+  font-size: 123px;
+}
+em {
+  position: relative;
+  font-style: normal;
+}
+em::after {
+  content: "";
+  position: absolute;
+  inset: 100% 0 auto;
+  height: 30px;
+  border-top: 10px solid #e46018;
+  border-radius: 50%;
+  transform: rotate(-3deg);
+}
+.arrival p,
+.quiz p {
+  margin-top: 55px;
+  font-size: 57px;
+}
+.arrival figure {
+  height: 466px;
+}
+.arrival img {
+  width: 735px;
+  bottom: -42px;
+  left: 88px;
+  mask-image: linear-gradient(transparent 19%, black 31%);
+}
+.split {
+  background: #305460;
+  color: #fdfcfa;
+}
+.split header,
+.split footer {
+  color: inherit;
+  border-color: #ffffff50;
+}
+.split h1 {
+  font-size: 96px;
+}
+.split h2,
+.quiz h2 {
+  font-size: 76px;
+  letter-spacing: -0.04em;
+  line-height: 1.04;
+  font-weight: 600;
+}
+.split p {
+  font-size: 49px;
+}
+.timeline {
+  margin: 93px 0;
+  font-variant-numeric: tabular-nums;
+}
+.times {
+  display: flex;
+  justify-content: space-between;
+  font-size: 48px;
+}
+.blocks {
+  margin: 22px 63px 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  text-align: center;
+  line-height: 116px;
+  color: #193232;
+  border-radius: 16px;
+  overflow: hidden;
+}
+.blocks span {
+  background: #fbe6d6;
+}
+.blocks span:nth-child(2) {
+  background: #e1efe6;
+}
+.request blockquote {
+  font-size: 52px;
+  padding: 40px 52px;
+  border: none;
+}
+.plan {
+  background: #e1efe6;
+}
+.plan figure div {
+  padding: 22px 0;
+  font-size: 45px;
+}
+.plan figure {
+  margin-top: 28px;
+}
+.plan main > img {
+  width: 320px;
+}
+.end figure {
+  margin-top: 35px;
+}
+.end figure img:last-child {
+  width: 435px;
+}
+.end main > b {
+  font-size: 53px;
+}
+.end small {
+  display: block;
+  text-align: center;
+  margin-top: 6px;
+  font-size: 39px;
+}
+.story main {
+  margin-top: 70px;
+}
+.quiz figure {
+  margin: 0;
+  height: 320px;
+}
+.quiz img {
+  width: 430px;
+  bottom: -130px;
+  right: -20px;
+}
+.quiz h2 {
+  font-size: 60px;
+}
+.story .timeline {
+  margin-block: 60px;
+}
+.plan p {
+  margin-top: 28px;
+}
+.plan b {
+  flex: 0 0 165px;
+  font-variant-numeric: tabular-nums;
+}

@@ -88,7 +88,9 @@ const style = {
 const scheduleStatus = {
   title: "Deine automatischen Briefings",
   morning: "Morgenbriefing", weekly: "Wochenbriefing", nudges: "Familienhinweise",
-  on: "an", off: "aus", daily: "an ({time} Uhr)", weekday: "an ({day} {time} Uhr)",
+  on: "an", off: "aus", daily: "an ({time} Uhr) – täglich, auch am Wochenende.",
+  dailyOff: "aus – wenn du es einschaltest, kommt es täglich, auch am Wochenende.",
+  weekday: "an ({day} {time} Uhr)",
   none: "Gerade ist kein Briefing geplant.",
   soon: "Kommt gleich: {name}, geplant für {time} Uhr.",
   next: "Als Nächstes: {name} am {date} um {time} Uhr.",

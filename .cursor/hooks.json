@@ -3,7 +3,7 @@
   "hooks": {
     "preToolUse": [
       {
-        "command": "node \"/Users/christian/.cursor/skills/impeccable/scripts/hook-before-edit.mjs\"",
+        "command": "f=\"$HOME/.cursor/skills/impeccable/scripts/hook-before-edit.mjs\"; [ ! -f \"$f\" ] || node \"$f\"",
         "timeout": 5
       }
     ]

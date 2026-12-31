@@ -81,10 +81,15 @@ test("public guides expose crawlable content and canonical metadata without logi
     .click();
   await expect(page).toHaveURL(/\/ratgeber\/papierkram-organisieren-familie$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
-  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
-    "href",
-    "https://ordilo.de/ratgeber/papierkram-organisieren-familie",
-  );
+  // During client navigation the new link can mount before the index link unmounts.
+  const canonical = page.locator('link[rel="canonical"]');
+  await expect
+    .poll(() =>
+      canonical.evaluateAll((links) =>
+        links.map((link) => link.getAttribute("href")),
+      ),
+    )
+    .toEqual(["https://ordilo.de/ratgeber/papierkram-organisieren-familie"]);
   await expect(
     page.getByRole("heading", { name: "Quellen und Einordnung" }),
   ).toBeVisible();
