@@ -65,6 +65,12 @@ node scripts/render-family-social.mjs
 
 Prüft die Druckansicht jeder Seite, die Anzahl der Seiten und die Linkziele. Prüft die [Vorschau der ersten 15 Motive](familienhelfer-social/uebersicht.png) vor dem Teilen. Jeder Ordner enthält die Bilder in der vorgesehenen Reihenfolge, die Bildbeschreibungen und einen Textentwurf. Die Entwürfe sind für die Zeit nach dem Deployment gedacht.
 
+### Schließtage von Kita und Hort
+
+Das [Arbeitsheft für fünf Schließtage](../../public/ratgeber/vorlagen/schliesstage.pdf) ergänzt `familienkalender-organisieren`. Seite 1 lässt sich einzeln ausdrucken. Seite 2 zeigt die erste und die letzte Stunde des Betreuungsbedarfs an zwei verschiedenen Tagen der erfundenen Augustwoche.
+
+`python3 -B scripts/render-closure-workbook.py` erzeugt PDF und WebP mit den Werkzeugen für den Schichtplan. Prüft in einer Kopie die 30 Textfelder und fünf Kästchen. Hakt testweise nur Freitag ab, nachdem Opa bis 14:45 Uhr zugesagt hat. Mittwoch bleibt von 6:30 bis 7:15 Uhr offen. Prüft nach erneutem Öffnen auch die Druckansicht und die Links zu `#vorlage` und `#nachhaken`. Gebt nur den leeren Plan mit Beispielseite weiter.
+
 ### Elternpost aus Kita und Schule
 
 Die [Social-Entwürfe zum Lesefest](familienhelfer-social/17-elternbriefe/) enthalten fünf Karten (1080 × 1350), zwei Storys (1080 × 1920), Caption, Sprechertexte, Stickerhinweise und sieben Bildbeschreibungen. Die Termine stammen aus dem erfundenen Beispiel. Vor dem Teilen auf ordilo.de mit dem Handy prüfen, ob der Link direkt zum Check führt, „Lesefest“ die Absage zeigt und das Arbeitsheft ohne Anmeldung lädt.

@@ -6,7 +6,7 @@ export const expandedGuides: Guide[] = [
     title:
       "Familienkalender organisieren: Termine, Wege und Zuständigkeit klären",
     description:
-      "Familienkalender auf Papier oder digital führen. Mit Vorlage und einem Beispiel für Alleinerziehende, die Schließtage von Kita oder Hort bei Frühdienst planen.",
+      "Familienkalender auf Papier oder digital. Mit PDF-Vorlage und einem Beispiel für Alleinerziehende, die Schließtage von Kita oder Hort bei Frühdienst planen.",
     topic: "Gemeinsame Termine",
     updated: "2026-12-31",
     answer:
