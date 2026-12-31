@@ -350,7 +350,8 @@ function validate(group: Card, result: Record<string, string>) {
 // Keep action, identity, message and dates server-side even on a cache hit.
 // Check semantics separately because a fluent inversion still looks valid.
 async function translate(group: Card, target: string) {
-  const signal = AbortSignal.timeout(6200);
+  // Both translation and independent verification need time on a cold cache.
+  const signal = AbortSignal.timeout(11000);
   const original = catalog[group];
   // Share the meaning of short labels, never a record or actual date.
   const layout = group === "timeline" ? {
@@ -362,7 +363,7 @@ async function translate(group: Card, target: string) {
   } : {};
   const schema = z.strictObject(Object.fromEntries(Object.keys(original).map((k) => [k, z.string()])));
   async function ask(model: string, instructions: string, data: object, shape: z.ZodObject, name: string) {
-    const reply = await chatClient(6200).responses.create(
+    const reply = await chatClient(9500).responses.create(
       {
         model,
         instructions,
