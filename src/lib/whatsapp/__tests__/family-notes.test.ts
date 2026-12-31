@@ -241,7 +241,10 @@ describe("family notes in any wording", () => {
   it("answers in the speaker's language without sending a note to the translator", async () => {
     create.mockImplementation(async ({ input }: { input: string }) => {
       const data = JSON.parse(input);
-      return { status: "completed", output_text: JSON.stringify(data.result ? { issue: null, approved: true, correction: null }
+      return { status: "completed", output_text: JSON.stringify(data.result ? {
+        comparisons: Object.fromEntries(Object.keys(data.original).map(key => [key, "equivalent"])),
+        issue: null, approved: true, correction: null,
+      }
         : "list" in data.original ? { ...data.original, list: "Esto es lo que he guardado", askAdd: "¿Lo guardo para tu familia?", add: "Guardar" } : data.original) };
     });
     understood({ action: "show", language: "es" });

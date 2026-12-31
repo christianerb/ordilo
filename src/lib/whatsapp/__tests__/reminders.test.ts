@@ -55,7 +55,12 @@ it("keeps a verified translation through delivery and authenticates its locale o
     status: "completed", output_text: JSON.stringify({ ...JSON.parse(input).original,
       ask: "¿Te recuerdo «{subject}» el {when}?", confirm: "Sí", cancel: "Cancelar",
       saved: "Te avisaré.", due: "A las {time}" }),
-  })).mockResolvedValueOnce({ status: "completed", output_text: '{"issue":null,"approved":true,"correction":null}' });
+  })).mockImplementationOnce(async ({ input }) => ({
+    status: "completed", output_text: JSON.stringify({
+      comparisons: Object.fromEntries(Object.keys(JSON.parse(input).original).map(key => [key, "equivalent"])),
+      issue: null, approved: true, correction: null,
+    }),
+  }));
   const spy = vi.spyOn(chat, "chatClient").mockReturnValue({ responses: { create } } as unknown as ReturnType<typeof chat.chatClient>);
   try {
     const rpc = vi.fn().mockResolvedValue({ data: true });
