@@ -45,6 +45,8 @@ beforeEach(() => {
   rpc.mockReset();
   rpc.mockImplementation(async (name, args) => {
     if (name === "wa_agent_context") return { data: prior };
+    // These planner-only fixtures do not grant an optional note read.
+    if (name === "wa_memory_read") return { data: null };
     expect(name).toBe("family_week");
     expect(args).toMatchObject({ p_actor: actor, p_family: family, p_job: job.id, p_claim: job.lease });
     if (args.p_sealed) {

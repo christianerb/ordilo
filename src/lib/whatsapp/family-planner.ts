@@ -352,7 +352,10 @@ export async function familyPlannerReply(
     let evidence: Pick<Reply, "familyRevision" | "memoryRevision" | "familyMemoryRevision" | "contextRevision"> | undefined;
     if (ride?.stance === "status" && ride.day && ride.person && !rideResult?.rideQuestion && !out.changed && !out.choices.length) {
       const { memoryStore } = await import("./memory");
-      const related = await memoryStore(db, config, job, auth).rideEvidence(msg.to, ride.person, ride.day);
+      // Optional, separately authorized context. If memory is unavailable,
+      // return only the verified ride without making a claim about notes.
+      const related = await memoryStore(db, config, job, auth).rideEvidence(msg.to, ride.person, ride.day)
+        .catch(() => undefined);
       if (related) {
         const { text, ...revisions } = related;
         const { labels } = await cardCopy("ride", tool?.language, auth.actor);
