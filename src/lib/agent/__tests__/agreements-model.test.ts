@@ -11,6 +11,24 @@ const ask = (current: string, context: Partial<ConversationInput> = {}) => inter
 
 describe.runIf(process.env.ORDILO_AGREEMENTS_MODEL === "1")("agreement boundaries across languages", () => {
   it.each([
+    ["Zeig mir bitte einmal das Morgenbriefing, ohne etwas umzustellen.", "today"],
+    ["Show me tomorrow's agenda without touching my preferences.", "tomorrow"],
+  ])("separates a one-time digest from its settings: %s", async (text, period) => {
+    const turn = await ask(text, { canBrief: true, canSetSchedule: true, canAdvise: true });
+    expect(turn.briefing).toMatchObject({ period });
+    expect(turn.advisor).toBeUndefined();
+  }, 30000);
+  it.each([
+    ["Und noch drei Kiwis.", "propose"],
+    ["Also a bag of lentils, please.", "propose"],
+    ["Which items are still missing?", "lookup"],
+    ["Verschieb meine Aufgabe zum Reifenwechsel auf Montag.", "tasks"],
+  ])("separates list additions, reads and a new topic: %s", async (text, mode) => {
+    const turn = await ask(text, { previousList: "shopping", hasPrivateContext: true });
+    expect(turn.mode).toBe(mode);
+    if (mode === "propose" || mode === "tasks") expect(turn.stance).toBe("request");
+  }, 30000);
+  it.each([
     ["Die Birnen liegen jetzt im Einkaufswagen.", "collected"],
     ["I've already picked up the oats at the store.", "collected"],
     ["Nele ist krank.", "absencePreview"],

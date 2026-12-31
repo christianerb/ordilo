@@ -737,18 +737,29 @@ it.each([true, false])("keeps local reads separate from the shared note capabili
     create.mock.calls[0][0].text.format.schema.properties.action.anyOf;
   const destinations = choices.flatMap(c => c.properties.mode.enum ?? [c.properties.mode.const]);
   expect(destinations.includes("familyNotes")).toBe(sharedNotes);
-  for (const mode of ["lookup", "propose"]) {
+  for (const mode of ["lookup", "propose", "tasks"]) {
     expect(choices.some(c => c.properties.mode.const === mode)).toBe(true);
     expect(destinations.filter(value => value === mode)).toHaveLength(1);
   }
 });
 
-it("selects note and style operations before emitting their payload", async () => {
+it.each([["morningEdition", "today"], ["eveningEdition", "tomorrow"], ["dayAfterTomorrow", "dayAfterTomorrow"]])(
+  "resolves the requested digest scope locally: %s", async (period, expected) => {
+    const turn = { language: "en", stance: "request", certainty: "clear", retention: "conversation",
+      action: { mode: "briefing", period, planning: false } };
+    create.mockResolvedValue(ok(turn));
+    await expect(resolveTurn({ ...input, canBrief: true }, signal, vi.fn())).resolves.toMatchObject({
+      kind: "briefing", request: { period: expected, planning: false },
+    });
+    await expect(resolveTurn({ ...input, canBrief: false }, signal, vi.fn())).rejects.toThrow("Unclear overview");
+  });
+
+it("selects the agenda, advisor, note and style operations before emitting their payload", async () => {
   create.mockResolvedValueOnce(ok(inline));
-  await interpret({ ...input, canManageNotes: true, canSetStyle: true }, signal);
+  await interpret({ ...input, canManageNotes: true, canSetStyle: true, canBrief: true, canAdvise: true }, signal);
   const choices: { properties: { mode: { const?: string } } }[] =
     create.mock.calls[0][0].text.format.schema.properties.action.anyOf;
-  for (const mode of ["manageNotes", "responseStyle"]) {
+  for (const mode of ["manageNotes", "responseStyle", "briefing", "advisor"]) {
     const choice = choices.find(c => c.properties.mode.const === mode);
     expect(Object.keys(choice?.properties ?? {})[0]).toBe("mode");
   }
