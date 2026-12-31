@@ -326,6 +326,8 @@ export async function converse(input: Input) {
   if (reads.searchDocuments || reads.latestDocument) lookupSources.push("documents");
   if (allowHousehold) lookupSources.push("shopping", "pantry");
   if (reads.busyDays || reads.dayAvailability) lookupSources.push("calendar");
+  if (input.allowFamily && input.allowFamilyDetails) lookupSources.push("personalDetail");
+  if (hasSubject && input.allowFamilySource) lookupSources.push("memorySource");
   let decision = await runLoop(actor, {
     conversation: input.researchOnly || input.isolated ? undefined : {
       style: conversationalVoice(received, preferences, input.voiceNote),

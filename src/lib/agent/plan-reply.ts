@@ -13,7 +13,11 @@ export const selection = z.strictObject({
   hint:z.string().nullable().describe("If allowHint and day equals tomorrow, separately state any explicitly undecided detail about the event that the answer does not cover. Otherwise null."),
 });
 export type Selection = z.infer<typeof selection>;
-export const verification = z.strictObject({ relevant: z.boolean(), entailed: z.boolean(), timeConsistent: z.boolean(), dateSupported:z.boolean(), open:z.boolean(), repeatsAnswer:z.boolean() });
+export const verification = z.strictObject({
+  relevant: z.boolean(), entailed: z.boolean(), timeConsistent: z.boolean(), dateSupported: z.boolean(),
+  open: z.boolean().describe("Evaluate only the separate hint against the full statement. True if the statement explicitly leaves the hinted detail undecided, even if the answer fully settles the user's question about another detail. False if absent, merely omitted, resolved or speculative."),
+  repeatsAnswer: z.boolean(),
+});
 
 export function instructions(preferences: Preferences) {
   const style = replyStyle(preferences);

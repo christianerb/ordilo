@@ -159,6 +159,18 @@ Choose the operation before looking up the subject. For a direct instruction to 
 Use stance request for changes and question for listing. Use retention conversation. Changes require confirmation.`;
 const directoryPolicy = "\nFor directory questions, use the most specific authorized action. A single person plus one requested attribute goes directly to profile even with no previous conversation. Resolve the subject and field independently. A new named subject replaces the prior person entirely. If only the person changes, reuse the field through lookup. If only the field changes and hasProfileSubject is true, use profile with an implicit subject and both person and relative null. Supply the institution category for school, and the activity and ISO weekday for routines when specified. Use null for absent constraints. Use lookup for comparisons, summaries, chains and a change of person without an explicit field. Use familyNotes for staff and course details unless a specific source is requested.";
 
+function directoryReads(input: ConversationInput) {
+  if (!input.familyTools) return "";
+  const sources = input.lookupSources;
+  return directoryPolicy +
+    (sources?.includes("personalDetail")
+      ? "\nWhen asked for a particular person's saved preferences, interests or friends, choose lookup for personalDetail. Only use profile.about for a general introduction. Explicit requests about a shared note still use familyNotes. Prefer a direct answer if the visible conversation already supplies the fact."
+      : "") +
+    (sources?.includes("memorySource")
+      ? "\nFor the origin, evidence or date of the previous personal fact, choose lookup for memorySource. The previous fact and its evidence are deliberately kept local. This asks for provenance, not another directory attribute."
+      : "");
+}
+
 export type ProfileForm = "brief" | "verify";
 export type Interpretation = z.infer<typeof interpretation> & { rotation?: z.infer<typeof rotation>; calendarThread?:true; schoolBreak?: BreakRequest; briefing?: BriefingRequest; draftContent?: { subject: string | null }; draftTiming?: DraftTiming; profile?: FamilyIntent; referenceBasis?: z.infer<typeof referenceBasis>; profileForm?: ProfileForm; advisor?: AdvisorRequest; responseStyle?: ResponseStyle; familyNote?: FamilyNoteQuery; overview?: z.infer<typeof overview> };
 export type ConversationInput = {
@@ -183,7 +195,7 @@ export type ConversationInput = {
   profileTopic?: "school" | "age" | "routine" | "birthday" | "relationship";
   localRecall?: boolean;
   sharedNotes?: boolean;
-  lookupSources?: ("documents" | "shopping" | "pantry" | "calendar")[];
+  lookupSources?: ("documents" | "shopping" | "pantry" | "calendar" | "personalDetail" | "memorySource")[];
   canCompare?: boolean;
   canPlanDay?: boolean;
   canBrief?: boolean;
@@ -297,7 +309,7 @@ export async function interpret(input: ConversationInput, signal: AbortSignal): 
         store: false,
         reasoning: { effort: model === CHAT_MODEL && !input.pending && (input.canBrief || input.firstStepOffered || input.canManageNotes || input.canAskFamily) ? "low" : "none" },
         max_output_tokens: 950,
-        instructions: style + "\n" + instructions + (input.familyTools ? directoryPolicy : "") + (input.canCheckBreaks ? breakPolicy : "") + (input.canManageNotes ? notePolicy : "") + (input.canAdvise ? advisorPolicy : "") + "\n" + sourceScope,
+        instructions: style + "\n" + instructions + directoryReads(input) + (input.canCheckBreaks ? breakPolicy : "") + (input.canManageNotes ? notePolicy : "") + (input.canAdvise ? advisorPolicy : "") + "\n" + sourceScope,
         input: messages(context),
         text: {
           format: {

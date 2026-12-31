@@ -64,6 +64,23 @@ it.each([["Trag die bitte ein", 2027], ["Trag die bitte für 2028 ein", 2028]] a
     expect(result?.schoolBreak).toEqual({ purpose:"preview",name:"Herbstferien",region:"hamburg",year });
   });
 
+it.each([
+  [false, true, true, true, []],
+  [true, false, false, true, []],
+  [true, true, false, true, ["personalDetail"]],
+  [true, false, true, true, ["memorySource"]],
+  [true, true, true, false, ["personalDetail"]],
+  [true, true, true, true, ["personalDetail", "memorySource"]],
+] as const)("limits personal lookup hints to the authorized tools (%s, %s, %s, %s)",
+  async (allowFamily, allowFamilyDetails, allowFamilyFollowUp, allowFamilySource, expected) => {
+    vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+      expect(input.conversation?.lookupSources).toEqual(expected);
+      return { kind: "answer", text: "OK" };
+    });
+    await converse({ actor: "actor", profile, reads, received, text: "How do you know?",
+      allowFamily, allowFamilyDetails, allowFamilyFollowUp, allowFamilySource });
+  });
+
 it("offers the interpreter the actual lookup domains without prefetching records", async () => {
   const searchDocuments = vi.fn();
   const familyContext = vi.fn();
