@@ -2,6 +2,7 @@ import { Download, ArrowDown } from "lucide-react";
 import { helpers } from "@/content/helpers";
 import { printables } from "@/content/printables";
 import { GuideHelper } from "@/components/ordilo/marketing/guide-helper";
+import { HandoverCheck } from "@/components/ordilo/marketing/handover-check";
 import Image from "next/image";
 import { covers } from "@/content/magazine";
 import type { Metadata } from "next";
@@ -244,6 +245,9 @@ export default async function GuidePage({ params }: Props) {
                 {section.body}
               </ReactMarkdown>
             </div>
+            {guide.helper === "emergency" && section.id === "zeitcheck" && (
+              <HandoverCheck />
+            )}
           </section>
         ))}
         <section

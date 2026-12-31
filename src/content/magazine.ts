@@ -279,5 +279,6 @@ export const covers: Record<string, string> = {
   "kita-schulbriefe-organisieren": "schulbrief",
   "wochenplanung-berufstaetige-eltern": "erinnerung",
   "kindergeburtstag-planen": "regen",
+  "notfallordner-familie": "familie",
   "ausflug-mit-kindern-whatsapp": "regen",
 };

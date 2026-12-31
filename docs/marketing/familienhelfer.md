@@ -54,6 +54,7 @@ Die Vorlagen stehen in `public/ratgeber/vorlagen/`. Der Pfad unter `/ratgeber` b
 | Gemeinsame Termine | [Kühlschrankplan](../../public/ratgeber/vorlagen/familienwochenplan.pdf) | [Mittwoch am Sportplatz](familienhelfer-social/11-wochenplan/) |
 | Wechselmodell | [Übergabe zwischen Haushalten](../../public/ratgeber/vorlagen/uebergabe-zwei-haushalte.pdf) | [Wo ist das Lesebuch?](familienhelfer-social/12-wechselmodell/) |
 | Erste Schulwoche | [Rücklaufzettel mit Beispiel](../../public/ratgeber/vorlagen/schulstart.pdf) | [Wer übernimmt um 11:30 Uhr?](familienhelfer-social/15-schulstart/) |
+| Kita-Abholung durch Großeltern | [Abholplan für Oma und Opa](../../public/ratgeber/vorlagen/grosseltern.pdf) | [Oma muss um 17 Uhr los](familienhelfer-social/16-grosseltern/) |
 
 Zum erneuten Erzeugen aus dem Projektverzeichnis mit installiertem Playwright Chromium oder gesetztem `PW_CHROMIUM_PATH` dienen diese Befehle.
 
@@ -86,12 +87,25 @@ Der [Betreuungscheck](https://ordilo.de/ratgeber/schulanfang-checkliste#helfer) 
 
 Prüfen mit `npm run test -- src/content/__tests__/school-check.test.tsx` und `npm run test:e2e -- e2e/school-check.spec.ts`. Beim Probedruck zusätzlich kontrollieren, dass alle fünf Tage mit Platz für handschriftliche Notizen auf ein A4-Blatt passen.
 
+### Abholung durch die Großeltern
+
+Der [Instagram-Entwurf](familienhelfer-social/16-grosseltern/) zeigt zwei mögliche Zusagen für denselben Dienstag. Die kurze Zusage deckt fünf Minuten ab. Die längere lässt Zeit für die Übergabe und den Heimweg. `node scripts/render-grandparents-social.mjs` erzeugt fünf Karten und zwei Storys mit Chromium, den vorhandenen Illustrationen und der WebP-Vorschau. Bei Textänderungen die Bildbeschreibungen aktualisieren. Vor einer Veröffentlichung prüfen, ob die Suche „Zeitcheck“ auf der Ratgeberübersicht den Notfallordner findet und der Story-Link direkt zum Check führt.
+
+Der [Abholplan für Oma und Opa](../../public/ratgeber/vorlagen/grosseltern.pdf) ergänzt den `notfallordner-familie`. Auf Seite 1 stehen der normale Ablauf und eine Ausnahme mit Anfangs- und Rückkehrdatum. Seite 2 zeigt, warum die Zusage für den 19. Januar 2027 nur für diesen Dienstag gilt. Das Blatt ersetzt keine Abholerlaubnis. Für die Liste der Abholberechtigten gibt es weiterhin die Notfallmappe unter `#helfer`.
+
+`python3 -B scripts/render-grandparents-workbook.py` erzeugt mit denselben Werkzeugen wie beim Schulstart das PDF und die WebP-Vorschau. Nur die leere Vorlage mit der festen Beispielseite verteilen. Die 19 Textfelder und zwei Kästchen senden keine Daten.
+
+Für den Probedruck in einer Kopie die Abholung mit der Kita abhaken und Jo für den 19. Januar von 16:50 bis 17:30 Uhr eintragen. Speichern und neu öffnen. „Zusage erhalten“ muss leer bleiben. Erst nach der Zusage abhaken und „Wie gewohnt ab“ auf den 26. Januar setzen. Prüfen, dass beide Datumsangaben, die Übergabe um 17 Uhr im normalen Ablauf und die Beispielseite unverändert lesbar sind. Beide Links im PDF und die Downloads in der Übersicht und im Artikel prüfen.
+
+Der [Zeitcheck für die Übergabe](https://ordilo.de/ratgeber/notfallordner-familie#zeitcheck) rechnet für einen einzelnen Tag. Er vergleicht Schichtende plus Weg mit dem Ende der Betreuung. Erst die Zusage zählt und nur die zeitliche Überschneidung schließt eine Lücke. Jede Änderung der Zeiten hebt die Bestätigung auf. Der Check verwendet nur den Seitenzustand, fragt keine Namen ab und sendet keine Nachrichten. Das Beispiel zum Nachfragen verweist auf die Anleitung für eine einmalige Ordilo-Erinnerung im verbundenen WhatsApp-Chat.
+
+Prüfen mit `npm run test -- src/content/__tests__/handover-check.test.tsx src/content/__tests__/school-check.test.tsx` und `npm run test:e2e -- e2e/handover-check.spec.ts`. Im Beispiel die Vertretung auf 17:05 bis 17:10 Uhr setzen. Vor der Zusage bleiben 15 Minuten offen, danach zweimal fünf Minuten. Beim Drucken der Notfallmappe dürfen die Eingaben aus dem Zeitcheck nicht erscheinen.
+
 ## Themen für die nächsten Pakete
 
 | Frage der Familie | Ergänzung | Vorhandener Einstieg |
 | --- | --- | --- |
 | Was fällt aus, wenn die Betreuung schließt? | Telefonkette, Entscheidung bis zum Vorabend und Nachricht an die Vertretung | Mental Load als Alleinerziehende |
-| Wie halten wir Absprachen mit Großeltern aktuell? | Ein Blatt für den ersten Betreuungsnachmittag mit Platz für Ausnahmen und Änderungsdatum | Notfallordner |
 | Was muss zurück, wenn ein Elternbrief eintrifft? | Drei Musterbriefe zum Üben mit separatem Lösungsblatt und Kalenderbeispiel | Kita- und Schulbriefe |
 
 Vor jedem Paket laufende Pull Requests und vorhandene Texte prüfen. Die Nachfrage nach Möglichkeit mit aktuellen Suchanfragen abgleichen. Eine neue Seite lohnt sich, wenn sie ein eigenständiges Problem löst. Bei Überschneidungen lieber das bestehende Beispiel verbessern. Bei saisonalen Angaben ein Prüfdatum vermerken.

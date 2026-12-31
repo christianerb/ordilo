@@ -39,4 +39,12 @@ export const printables = [
       "Wer übernimmt nach dem Unterricht und wer holt ab? Füllt den Rücklaufzettel am Bildschirm oder auf Papier aus. Seite 2 zeigt ein ausgefülltes Beispiel.",
     pages: 2,
   },
+  {
+    guide: "notfallordner-familie",
+    href: "/ratgeber/vorlagen/grosseltern.pdf",
+    name: "Abholplan für Oma und Opa",
+    description:
+      "Wer holt von der Kita ab und wer übernimmt danach? Tragt am Bildschirm oder auf Papier ein, was nur einmal anders läuft. Seite 2 zeigt drei Dienstage mit einer Spätschicht.",
+    pages: 2,
+  },
 ];
