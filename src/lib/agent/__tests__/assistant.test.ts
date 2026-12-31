@@ -451,6 +451,7 @@ it.each([true, false])("only forces a hidden plan lookup when a visible correcti
   const question = "Wir nehmen doch den Zug statt der Fähre.";
   vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
     expect(JSON.parse(input.message).previous?.question).toBe(visible ? question : undefined);
+    expect(input.previousPlan).toBe(true);
     expect(input.instructions.includes("MUSST du recallPrivate mit subject previous")).toBe(!visible);
     return { kind: "answer", text: "Die Abfahrt ist noch offen." };
   });
@@ -463,6 +464,7 @@ it("does not use a shared revision as the recipient's personal delivery revision
   const shared = crypto.randomUUID();
   vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
     expect(input.allowRecall).toBe(true);
+    expect(input.previousPlan).toBe(false);
     await input.reads.familyContext.read({}, signal);
     return { kind: "answer", text: "Der Zug." };
   });

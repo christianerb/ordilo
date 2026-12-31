@@ -180,6 +180,14 @@ it("requires a live subject before reusing a field and rejects mixed references"
   await expect(request(true,null)).resolves.toMatchObject({kind:"familyReference",query:{person:"Niko",field:"previous"}});
 });
 
+it("only accepts previous as a recall target with a live plan reference", async () => {
+  const followUp = (previousPlan: boolean) => decide(new MockLanguageModelV3({ doGenerate: [
+    call("recallPrivate", { subject: "previous", name: null, history: false, anchor: null }),
+  ] }), { ...input, allowRecall: true, previousPlan }, new AbortController().signal);
+  await expect(followUp(false)).rejects.toThrow();
+  await expect(followUp(true)).resolves.toMatchObject({ kind: "recallPrivate", query: { subject: "previous" } });
+});
+
 it("allows only direct authorized private recall, never a public research chain",async()=>{
   const read=call("recallPrivate",{subject:"self",name:null,history:false,anchor:null});
   const direct=(steps:typeof read[],researchOnly=false)=>decide(new MockLanguageModelV3({doGenerate:steps}),
