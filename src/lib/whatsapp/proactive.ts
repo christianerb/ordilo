@@ -260,7 +260,9 @@ export async function handleProactiveCommand(
       refs: {briefingTopic:true, visible:[], more:false, filter:{match:null,from:null,through:null}},
       text: [
         "Deine automatischen Briefings",
-        `• Morgenbriefing: ${morning}`,
+        `• Morgenbriefing: ${morning}` + (existing?.morning_enabled
+          ? " – täglich, auch am Wochenende."
+          : " – wenn du es einschaltest, kommt es täglich, auch am Wochenende."),
         `• Wochenbriefing: ${weekly}`,
         `• Familienhinweise: ${nudges}`,
         !next ? "Gerade ist kein Briefing geplant."

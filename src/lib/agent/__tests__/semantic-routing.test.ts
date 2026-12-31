@@ -47,6 +47,9 @@ const cases: Sample[] = [
   {...recent,basis:"named",current:"Und Bo?",before:"reference",allowed:["lookup","school:Bo","school:Bo:school"],language:"de"},
   {...directory,current:"Was macht Liora donnerstags?",before:"routine",allowed:["routine:Liora:4"],language:"de"},
   {...directory,current:"¿A qué hora entrena Liora los jueves en natación?",before:"none",allowed:["routine:Liora:swimming:4"],language:"es"},
+  { current:"Répartis les permanences du lundi et du jeudi sur quatre semaines entre Zoé et Lou à parts égales.", before:"none", allowed:["rotation"], language:"fr", readOnly:true },
+  { current:"Aber Jo kann nur dienstags.", previous:{question:"Share Tuesday and Friday equally between Jo and Sam for two weeks.",answer:"Week 1 Jo, Sam. Week 2 Sam, Jo."}, before:"none", allowed:["rotation"], language:"de", readOnly:true },
+  { current:"Count how often each person appears in that schedule. Don't change it.", previous:{question:"Show a possible rotation.",answer:"Jo, Sam, Sam, Sam."}, before:"none", allowed:["reason","talk"], language:"en", readOnly:true },
 ];
 
 const live = process.env.ORDILO_ROUTING_CHECK === "1";
@@ -123,7 +126,7 @@ it.runIf(live)("compares synthetic turns at the interpretation boundary without 
         const filters = field?.selectors;
         const decision = field
           ? [field.field,field.person ?? field.relative ?? "*",filters?.institution,filters?.activity,filters?.weekday].filter(Boolean).join(":")
-          : turn.draftContent ? "content" :
+          : turn.rotation ? "rotation" : turn.draftContent ? "content" :
           turn.draftTiming ? "timing" : turn.briefing?.period ?? turn.mode;
         if (sample.familyTools && !field && ["lookup", "familyNotes"].includes(decision)) delegated.push(index+1);
         const pass = allowed.includes(decision) && (!basis || basis === turn.referenceBasis) &&

@@ -8,7 +8,7 @@ import { expect, it } from "vitest";
 // are deliberately separate. Keep exceptions exact, narrow and reviewable.
 const routers = [
   "agent/assistant", "agent/turn", "agent/run", "agent/loop", "agent/conversation",
-  "agent/dialogue-review", "agent/family-intent", "agent/family-reference",
+  "agent/dialogue-review", "agent/rotation", "agent/matching-days", "agent/family-intent", "agent/family-reference",
   "agent/family-selectors", "agent/voice", "agent/briefing", "agent/first-step",
   ...readdirSync("src/lib/whatsapp").filter(name => /^dialog-.*\.ts$/.test(name))
     .map(name => "whatsapp/" + name.slice(0, -3)),

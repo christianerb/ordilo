@@ -12,6 +12,21 @@ const profile = { preferences: { home: "Hamburg", short: true, emojis: false }, 
 const reads = { list: vi.fn(async () => ({ tasks: day, nextOffset: null })), get: vi.fn() };
 const signal = new AbortController().signal;
 
+it("pairs free dates with their weekdays across a year boundary without retaining the calendar result", async () => {
+  const period = { from:"2027-12-30", through:"2028-01-02" };
+  vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+    const data = await input.reads.busyDays.read(period, signal);
+    expect(data).toEqual({ ...period, occupied:["2027-12-31"], freeCalendarDays:[
+      {date:"2027-12-30",weekday:"Thursday"}, {date:"2028-01-01",weekday:"Saturday"},
+      {date:"2028-01-02",weekday:"Sunday"},
+    ] });
+    return { kind:"answer", text:"Thursday, Saturday and Sunday" };
+  });
+  const result = await converse({ actor:"actor", profile, reads, received, text:"Any free days left?",
+    calendar:async () => ["2027-12-31"] });
+  expect(result?.refs?.exchange.answer).toBe("");
+});
+
 it.each([true,false])("shares tone, brevity and emoji settings with the tool-free pass for voice %s", async voiceNote => {
   const prefs = { ...profile.preferences, tone: "warm" as const };
   vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {

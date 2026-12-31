@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"/Users/christian/.agents/skills/impeccable/scripts/hook.mjs\"",
+            "command": "f=\"$HOME/.agents/skills/impeccable/scripts/hook.mjs\"; [ ! -f \"$f\" ] || node \"$f\"",
             "timeout": 5,
             "statusMessage": "Checking UI changes"
           }

@@ -118,7 +118,7 @@ export const familyGuides: Guide[] = [
     topic: "Mental Load",
     description:
       "Wie du ohne zweite Person im Haushalt Entlastung organisierst. Mit einem Plan für Ausfälle und zwei konkreten Bitten zum Kopieren.",
-    updated: "2026-12-26",
+    updated: "2026-12-29",
     answer:
       "Wenn du allein für den Alltag zuständig bist, fang mit einem wiederkehrenden Engpass an. Entscheide, was ausfallen darf, was eine andere Person komplett übernehmen kann und was du für den Notfall vorbereitest.",
     sections: [
@@ -138,7 +138,9 @@ Markiere im [Wochenplan](/ratgeber/wochenplan-familie#helfer) zuerst die Termine
 **Für eine einzelne Entlastung**
 „Kannst du beim nächsten Einkauf die Sachen auf dieser Liste mitbringen und vor die Tür stellen? Ich überweise dir den Betrag am Abend.“
 
-Die Zusage gehört in den Kalender. Kläre mit der Einrichtung, wer das Kind abholen darf. Vereinbare vorher, bis wann du von einer Absage erfahren musst.`,
+Die Zusage gehört in den Kalender. Kläre mit der Einrichtung, wer das Kind abholen darf. Vereinbare vorher, bis wann du von einer Absage erfahren musst.
+
+Oma kann bis 17 Uhr aufpassen, aber nach deiner Schicht bist du erst um 17:15 Uhr da? Im [Beispiel für die Betreuung durch Großeltern](/ratgeber/notfallordner-familie#ausnahme) findest du eine Nachricht für genau diese Viertelstunde.`,
       },
       {
         id: "ohne-hilfe",
@@ -432,10 +434,10 @@ Krankenkasse · online eingereicht am ____ · Eingangsbestätigung im Ordner ___
     title: "Notfallordner für Familien – Checkliste als PDF",
     topic: "Vorsorge",
     description:
-      "Kostenlose Notfallmappe für Familien zusammenstellen. Mit Feldern für Betreuung, Pflege, Haustiere, wichtige Dokumente und Vertretung.",
-    updated: "2026-12-26",
+      "Kostenlose Notfallmappe für Familien mit Checkliste für Pflege und Dokumente. Kita-Abholung mit den Großeltern planen und im Zeitcheck Lücken nach der Schicht erkennen.",
+    updated: "2026-12-30",
     answer:
-      "Eine Notfallmappe zeigt einer vertrauten Person, wen sie zuerst anruft und wo sie wichtige Unterlagen findet. Fangt mit einer Seite für die nächsten Stunden an. Ergänzt danach Verweise auf Originale und bestehende Vollmachten.",
+      "In den Notfallordner gehören erreichbare Kontaktpersonen, Absprachen zur Betreuung und die Ablageorte wichtiger Unterlagen und Vollmachten. Wenn die Großeltern euer Kind abholen, notiert auch, wer danach wann übernimmt. Vermerkt bei einer Ausnahme, für welchen Tag sie gilt und wer zugesagt hat.",
     sections: [
       {
         id: "stunden",
@@ -443,6 +445,69 @@ Krankenkasse · online eingereicht am ____ · Eingangsbestätigung im Ordner ___
         body: `Stell dir vor, du kannst heute niemanden abholen. Eine vertraute Person steht in deiner Küche. Kann sie ohne dein Handy herausfinden, wann die Betreuung endet, wer abholen darf und wo der Schlüssel liegt?
 
 Schreib die Antworten auf die erste Seite. Falls sich ein Ablauf je nach Wochentag ändert, markiere die Ausnahme deutlich. Hinterlege die fertig ausgefüllte Seite geschützt und teile den Ort nur mit berechtigten Personen.`,
+      },
+      {
+        id: "grosseltern",
+        title: "Was klären wir vor dem ersten Nachmittag bei den Großeltern?",
+        body: `„Oma holt dienstags ab.“ Bis wann hat sie Zeit? Und wann schafft ihr es nach der Arbeit zu ihr? **Vereinbart beide Übergaben.** Wer holt das Kind wo ab und wer übernimmt es danach zu welcher Uhrzeit?
+
+1. **In der Kita.** Fragt nach, wie ihr Oma oder Opa als Abholperson angebt, wie ihr Änderungen meldet und was die Person mitbringen soll. Die [DGUV erklärt die Übergabe](https://www.kinderkinder.dguv.de/aufsichtspflicht/) an eine abholberechtigte Person. Euer Zettel für zu Hause ersetzt keine Abholerlaubnis.
+2. **Mit den Großeltern.** Geht den Weg einmal zusammen. Zeigt den Treffpunkt und vereinbart, wen Oma anruft, wenn sie euch nicht erreicht. Probiert den Ablauf erst einmal aus, bevor ihr euch auf jeden Dienstag festlegt.
+3. **Mit dem Kind.** Sagt vorher, wer kommt und wie es weitergeht. Zum Beispiel „Oma holt dich nach dem Essen ab. Ich komme nach der Arbeit zu euch.“ Wenn der Plan sich ändert, erklärt ihr Erwachsenen das selbst.
+
+**Was muss gleich bleiben?** Der [Bayerische Erziehungsratgeber](https://www.baer.bayern.de/elternbriefe-medienbriefe/elternbriefe/ausgabe-17/beitrag/grosseltern.php) empfiehlt, Wichtiges abzusprechen und den Großeltern Spielraum zu lassen. Wenn der Treffpunkt und die Rückkehr feststehen, können Oma und Kind selbst entscheiden, ob sie lieber vorlesen oder bauen.`,
+      },
+      {
+        id: "ausnahme",
+        title: "Wie überbrücke ich 15 Minuten nach der Schicht?",
+        body: `**Beispiel für drei Dienstage im Januar 2027.** Du erziehst allein. Oma holt dein Kind jeweils um 15:30 Uhr aus der Kita ab. Normalerweise übernimmst du um 17 Uhr bei ihr. Am 19. Januar endet deine Schicht erst um 16:45 Uhr. Mit 30 Minuten Fahrt bist du frühestens um 17:15 Uhr da. Oma muss um 17 Uhr los.
+
+Wie viel Zeit fehlt dir? Rechne mit deinem eigenen Heimweg im [Zeitcheck für die Übergabe](#zeitcheck).
+
+**Die Bitte zum Kopieren** · Jo ist eine vertraute Person, die dein Kind gut kennt.
+
+„Jo, kannst du einmalig am Dienstag, 19. Januar, um 16:50 Uhr zu Oma kommen und dort bis 17:30 Uhr auf mein Kind aufpassen? Ich bin voraussichtlich um 17:15 Uhr da. Oma ist einverstanden. Bitte sag mir bis Freitag, 15. Januar, um 12 Uhr Bescheid.“
+
+Warum schon um 16:50 Uhr? Dann können Oma und Jo sich in Ruhe absprechen. Die Zusage bis 17:30 Uhr lässt dir für den Heimweg 15 Minuten Luft.
+
+**So sieht der Plan nach der Zusage aus**
+
+- **12. Januar** · Oma holt um 15:30 Uhr ab. Du übernimmst um 17 Uhr bei ihr.
+- **Nur am 19. Januar** · Oma holt wie gewohnt ab. Jo übernimmt um 16:50 Uhr bei Oma. Du löst Jo dort gegen 17:15 Uhr ab.
+- **26. Januar** · Wieder der normale Dienstag. Du übernimmst um 17 Uhr bei Oma.
+
+**Wenn die Zusage fehlt**, bleibt der 19. Januar offen. Ruf Jo zur vereinbarten Frist an. Kann Jo nicht, frag frühzeitig nach einem Schichttausch oder einer anderen vertrauten Person. Ändert sich auch die Abholung aus der Kita, kläre das vorher mit der Einrichtung. Gib allen Bescheid, sobald der neue Ablauf feststeht.
+
+**Wenn du dich unterwegs verspätest**, ruf Jo an, sobald du es absehen kannst. Klärt direkt, wer beim Kind bleibt, bis du da bist. Eine Nachricht ohne Antwort ist keine Zusage.
+
+**So denkst du ans Nachfragen.** Schreib am Freitagmorgen im verbundenen WhatsApp-Chat an Ordilo „Erinnere mich heute um 12 Uhr daran, die Vertretung zu klären.“ Prüfe die Uhrzeit und bestätige mit „Ja, erinner mich“. Eine [Erinnerung in WhatsApp](/ratgeber/whatsapp-erinnerung-einstellen#beispiele) kannst du bis zu 23 Stunden im Voraus einstellen. Sie geht an dich. Jo musst du selbst fragen.`,
+      },
+      {
+        id: "zeitcheck",
+        title: "Reicht die Betreuung bis nach meiner Schicht?",
+        body: `Rechne zum Schichtende die Zeit bis zum Treffpunkt dazu. Ist deine Ankunft später als das Betreuungsende, braucht ihr für die Zeit dazwischen eine feste Zusage.
+
+**Eine Variante zum [Dienstag mit Oma](#ausnahme)** · Jo kann nur von 17:05 bis 17:10 Uhr. Dann bleiben von 17:00 bis 17:05 Uhr und von 17:10 bis 17:15 Uhr je fünf Minuten offen. Probiere die beiden Zeiten im Check aus und hake die Zusage an.`,
+      },
+      {
+        id: "aktuell",
+        title: "Wie verhindern wir, dass die Ausnahme nächste Woche noch gilt?",
+        body: `Ändert im [Wochenplan](/ratgeber/wochenplan-familie#helfer) nur den betreffenden Termin. Legt bei der ersten Absprache fest, wer die Antwort einholt, das Blatt austauscht und alle Beteiligten informiert. Im Beispiel gibst du Oma nach der Zusage direkt Bescheid.
+
+„Jo kommt am 19. Januar um 16:50 Uhr zu dir. Du kannst um 17 Uhr los. Am 26. Januar komme ich wieder selbst um 17 Uhr.“
+
+Deinem Kind kannst du sagen „Oma holt dich wie immer ab. Diesmal kommt Jo zu euch und bleibt bei dir, bis ich da bin.“
+
+**Für den Notfallordner zum Abschreiben**
+
+- Stand vom ____ · Geändert von ____
+- Üblich am ____ · Abholung um ____ bei ____ durch ____
+- Danach übernimmt ____ um ____ bei ____
+- Nur am ____ gilt stattdessen ____
+- Bestätigt von ____ · Noch offen ____ · Es fragt ____ bis ____ nach
+- Ab ____ gilt wieder ____
+
+Gebt den Großeltern nur die Angaben für ihren Nachmittag. Legt die Telefonnummern der vereinbarten Kontakte geschützt dazu. Wählt in der [Notfallmappe zum Ausdrucken](#helfer) „Kinder“ aus, wenn ihr Platz für die Abholberechtigten braucht.`,
       },
       {
         id: "unterlagen",
@@ -462,7 +527,20 @@ Die Mappe erteilt keine Vollmacht. Klärt mit der jeweiligen Stelle, was sie ane
         body: `Lasst die Vertrauensperson eine Angabe suchen, ohne Tipps zu geben. Schreibt unklare Kürzel aus. Vermerkt oben das Prüfdatum und vereinbart, wer nach Umzug, Schulwechsel oder einer neuen Telefonnummer alle Kopien ersetzt. Vernichtet überholte Blätter mit persönlichen Daten sicher.`,
       },
     ],
-    sources: [justice],
+    sources: [
+      {
+        title: "DGUV · KinderKinder · Aufsichtspflicht in der Kita",
+        url: "https://www.kinderkinder.dguv.de/aufsichtspflicht/",
+        note: "Übergabe an eine abholberechtigte Person. Fragt eure Kita, wie ihr die Berechtigung dort hinterlegt.",
+      },
+      {
+        title: "Bayerischer Erziehungsratgeber · Elternbrief 17 · Großeltern",
+        url: "https://www.baer.bayern.de/elternbriefe-medienbriefe/elternbriefe/ausgabe-17/beitrag/grosseltern.php",
+        note: "Absprachen und Freiraum bei den Großeltern. Die Dienstage, Uhrzeiten und Texte zum Kopieren sind Beispiele von Ordilo.",
+      },
+      reminder,
+      justice,
+    ],
     related: [
       "originale-aufbewahren",
       "mental-load-alleinerziehend",

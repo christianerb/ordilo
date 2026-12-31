@@ -85,7 +85,8 @@ describe("public guide publication", () => {
 });
 
 it("keeps the illustrated magazine features sourced", () => {
-  expect(magazineFeatures).toHaveLength(7);
+  expect(magazineFeatures).toHaveLength(8);
+  expect(magazineFeatures).toContain(getGuide("notfallordner-familie"));
   for (const article of magazineFeatures) {
     expect(article.sources.length).toBeGreaterThan(0);
   }

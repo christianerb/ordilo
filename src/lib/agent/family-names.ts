@@ -1,6 +1,9 @@
 import { key } from "./family-graph";
 
 const words = (value: string) => key(value).match(/[\p{L}\p{M}-]+/gu) ?? [];
+export function isNameToken(value: string) {
+  return words(value)[0] === value.toLowerCase();
+}
 function spans(tokens: string[], name: string, genitive: boolean) {
   const parts = words(name);
   if (!parts.length) return [];

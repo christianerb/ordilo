@@ -346,6 +346,29 @@ describe("selected-archive default-on family document search", () => {
     expect(result.documents[0].passages).toEqual(lines.slice(0, 4));
   });
 
+  it("finds a missing qualifier outside a semantic hit without relying on the summary", async () => {
+    const id = randomUUID();
+    const excerpt = "Der Fahrradkurs beginnt heute.";
+    const detail = "Helmpflicht gilt auf dem gesamten Platz.";
+    const doc = { id, family_id: family, status: "confirmed", document_type: "letter",
+      title: "Rundschreiben", summary: "Geänderter Ablauf", secret: null,
+      ocr_text: [excerpt, "Passwort: versteckterWert", detail].join("\n") };
+    const client = makeClient({ docs: [doc], vectors: [{ document_id: id, score: 0.9, excerpt }] });
+    const result = await searchFamilyArchive(client, job, owner, "Fahrradkurs Helmpflicht Passwort");
+    expect(result.documents[0].passages).toEqual([excerpt, detail]);
+  });
+
+  it("recovers a trailing sentence despite a distant leading boundary", async () => {
+    const id = randomUUID();
+    const tail = "Wer schwimmen möchte, braucht ein Handtuch.";
+    const excerpt = "Angebote für Groß und Klein. " + tail.slice(0, -6);
+    const doc = { id, family_id: family, status: "confirmed", document_type: "letter",
+      title: "Freizeit", summary: null, secret: null,
+      ocr_text: "Verschiedene ".repeat(20) + excerpt + tail.slice(-6) + " Danke euch." };
+    const client = makeClient({ docs: [doc], vectors: [{document_id:id, score:0.9, excerpt}] });
+    expect((await searchFamilyArchive(client, job, owner, "schwimmen")).documents[0].passages).toContain(tail);
+  });
+
   it.each([[8,39],[-1,39],[8,62]])("restores clipped semantic evidence at %i to %i", async (start, end) => {
     const id = randomUUID();
     const line = "Für den Ausflug am Freitag bitte eine Trinkflasche mitbringen.";

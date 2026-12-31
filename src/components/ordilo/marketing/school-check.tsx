@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { clockTime } from "@/lib/schemas/clock-time";
 import { Input } from "@/components/ui/input";
 import {
   checkSchoolDay,
-  schoolTime,
   weekdays,
   type SchoolDay,
   type SchoolPlan,
@@ -127,7 +127,7 @@ export function SchoolCheck() {
                   className="mt-1 bg-background font-normal tabular-nums md:text-base"
                   value={plan[key]}
                   onBlur={() => {
-                    const parsed = schoolTime.safeParse(plan[key]);
+                    const parsed = clockTime.safeParse(plan[key]);
                     if (parsed.success && plan[key] !== parsed.data)
                       update({ [key]: parsed.data });
                   }}

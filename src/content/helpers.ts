@@ -1,6 +1,7 @@
 export const helpers = {
   mental: "Mental-Load-Check",
   week: "Familien-Wochenplaner",
+  mail: "Elternbrief-Check",
   school: "Schulstart – wer holt ab?",
   cleaning: "Putzplan-Generator",
   emergency: "Notfallmappe zum Ausdrucken",

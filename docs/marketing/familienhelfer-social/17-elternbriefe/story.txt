@@ -1,0 +1,17 @@
+Entwurf für zwei aufeinanderfolgende Storys
+Sticker mittig in der freien Fläche zwischen 1420 und 1610 Pixeln platzieren. Den Link vor der Freigabe auf dem Handy testen.
+
+story-01.png
+Sprechertext
+„Stell dir vor, am Freitag ist Lesefest. Ihr könnt nicht kommen. Du hast im Elternbrief auf ‚Gelesen‘ getippt. Darunter steht noch eine Umfrage. Weiß die Schule jetzt, dass ihr fehlt?“
+
+Umfrage zur Frage im Bild
+Ja / Nein
+
+story-02.png
+Sprechertext
+„Nein. Die Schule weiß bisher nur, dass der Brief angekommen ist. Hier hast du bis Dienstag um sechs Uhr abends Zeit. Wähle ‚Wir kommen nicht‘, schick die Antwort ab und schau nach, ob sie gespeichert ist. Im Elternbrief-Check findest du das Beispiel unter ‚Lesefest‘.“
+
+Link-Sticker
+Elternbrief prüfen
+https://ordilo.de/ratgeber/kita-schulbriefe-organisieren#helfer

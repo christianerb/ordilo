@@ -3,3 +3,5 @@ Instagram-Entwürfe, nicht veröffentlicht oder eingeplant. Artikel-Links erst n
 10 bis 12 · Je fünf PNGs (1080 × 1350) in nummerierter Reihenfolge, Caption und Alt-Texte. Die Datei uebersicht.png zeigt diese drei Karussells.
 
 15 · Schulstart. 01.png bis 05.png bilden das Karussell (1080 × 1350). story-01.png und story-02.png gehören zusammen (1080 × 1920). caption.txt enthält den Beitrag, alt-text.txt die Bildbeschreibungen für alle sieben Motive und story.txt die Sprechertexte und den Link für die zweite Story.
+
+16 · Großeltern und Schichtarbeit. Die fünf Karten und zwei Storys haben die gleichen Formate wie beim Schulstart. caption.txt enthält den Beitrag, alt-text.txt sieben Bildbeschreibungen und story.txt die Sprechertexte sowie Hinweise zu Umfrage und Link-Sticker. Ziel ist der Zeitcheck im Notfallordner.
