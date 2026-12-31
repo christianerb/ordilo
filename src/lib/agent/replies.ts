@@ -42,7 +42,7 @@ export function renderList(
   if (!scope && visible.length === 1 && !more && when) {
     const owner = assignees?.get(visible[0].id);
     return when + " steht „" + displayTitle(visible[0].title) + "“" +
-      (owner ? " (" + displayTitle(owner) + ")" : "") + " auf deiner Liste.";
+      (owner ? " (" + displayTitle(owner) + ")" : "") + " auf der Liste.";
   }
   const lines = visible.map((task, index) => {
     const owner = assignees?.get(task.id);
