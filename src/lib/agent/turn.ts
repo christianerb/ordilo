@@ -9,6 +9,7 @@ import { replyLimit, responseStyle, type ResponseStyle, type ThreadState } from 
 import { cardCopy } from "./card-copy";
 import type { Decision } from "./loop";
 
+import { familySummary, type FamilySummary } from "./family-summary";
 import { familyIntent, type FamilyIntent } from "./family-intent";
 import { canCheckConversation, dialogueModel, reviewDialogue, verifiesRotation } from "./dialogue-review";
 import { advisorAction, advisorPolicy, type AdvisorRequest } from "./initiative-preferences";
@@ -63,6 +64,14 @@ const briefing = z.strictObject({
 });
 export type BriefingRequest = z.infer<typeof briefing>;
 
+// The group reader already validates names and activity spans locally.
+// Keep its contract shared with the delegated read, without a second guess.
+const directoryGroup = z.strictObject({
+  mode: z.literal("directoryGroup"),
+  query: z.union(familySummary.shape.query.options).describe(
+    "Which person meets a criterion across the household? Use participants for a recurring activity. A calendar-year birthday ranking concerns month and day, not age. Use relative rankings only within a specified relationship group."
+  ),
+});
 const agreements = z.strictObject({
   mode: z.literal("agreements"),
   view: z.enum(["mine", "theirs", "pending", "all"]).describe(
@@ -100,7 +109,7 @@ const wireTurn = interpretation.omit({ mode: true, reply: true }).extend({
     familyIntent.extend({
       mode: z.literal("profile"),
       selectors: familyIntent.shape.selectors.unwrap(),
-      field: familyIntent.shape.field.describe("Use about for a general summary of a named family member only. Use routine for regular activities of one person, including a list of their weekly activities without a day or time filter. School identifies the institution only. For duration, staff, instructor, venue or other details use familyNotes for personal details or lookup for a specific source instead of profile."),
+      field: familyIntent.shape.field.describe("Use names to identify who holds a relationship to the speaker. Use relationship only for how a named person relates to the speaker. Use about for a general summary of a named family member only. Use routine for regular activities of one person, including a list of their weekly activities without a day or time filter. School identifies the institution only. For duration, staff, instructor, venue or other details use familyNotes for personal details or lookup for a specific source instead of profile."),
       person: familyIntent.shape.person.describe("Base name explicitly present in current, without inflection. Never copy a name from prior context."),
       relative: familyIntent.shape.relative.describe("One direct relationship to the speaker. If a name is explicit use person instead. Both null only for an implicit follow-up with hasProfileSubject, even if the requested field changes."),
     }),
@@ -111,7 +120,7 @@ const wireTurn = interpretation.omit({ mode: true, reply: true }).extend({
       mode: z.enum(["talk", "acknowledge", "listen", "react", "clarify", "offer"]),
       reply: z.string().min(1).max(1500),
     }),
-    agreements, arrangement, rideStatus,
+    agreements, arrangement, rideStatus, directoryGroup,
   ]),
 });
 // How to present a result is independent of which scoped reader can prove it.
@@ -161,6 +170,7 @@ function scopedSchema(input: ConversationInput) {
       ...(input.canSetStyle ? [style.describe("Explicit ongoing preferences for your replies. Never for editing an individual text.")] : []),
       ...(input.canAdvise ? [advisor.describe("Personal proactive assistance, topics and tracking. Direct instructions only.")] : []),
       ...(input.canManageNotes ? [notes.describe("Manage remembered facts and notes about the household, inventory the collection, erase memories or disable learning. The only route for these operations. The server finds matching notes and asks for confirmation.")] : []),
+      ...(input.familyTools ? [directoryGroup.describe("Read across family profiles for counts, comparisons, birthday order or participants. Do not ask for the very name the speaker wants to find.")] : []),
       ...(input.canReadRide && !input.rideQuestion ? [rideStatus.describe("Read who is driving or picking up a passenger on a specific day. No commitment or request to contact anyone.")] : []),
       ...(input.canAskFamily && input.familyTools ? [agreements, ...(!input.pending ? [arrangement] : [])] : []),
       handoff.extend({ mode: destination }),
@@ -181,7 +191,7 @@ Use stance request for changes and question for listing. Use retention conversat
 const agreementPolicy = `
 Use agreements only when the speaker is asking about an exchanged request, reply or promise that involves the speaker personally. A question about who does a particular duty is not a request history question. When canReadRide is true, use rideStatus for the driver of a pickup or dropoff on a particular date, unless continuing rideQuestion. Ask about the commitments themselves via agreements. Use lookup for other planner status questions. Include promises already accepted in either direction, who said yes or no, open questions and recent replies. Never answer these from conversation or notes, even for an immediate follow-up. This read is independent of task, shopping and calendar lists. Never infer that a promise exists.
 Only when the entire current message is one unambiguous non-sensitive factual report about a concrete upcoming household duty with a named person taking responsibility, choose arrangement instead of talk. Use stance reported and retention conversation. This offers a private choice only. It never sends, saves or assigns anything. Never use for a conditional plan, a quotation, a private or sensitive detail, ordinary news, a correction to a conversational thread, an explicit request to act or an unresolved subject.`;
-const directoryPolicy = "\nFor directory questions, use the most specific authorized action. A single person plus one requested attribute goes directly to profile even with no previous conversation. Resolve the subject and field independently. A new named subject replaces the prior person entirely. If only the person changes, reuse the field through lookup. When hasProfileSubject is true a pronoun referring to that person plus one requested attribute is always profile with referenceBasis implicit, person and relative null. This includes switching from finding a relative to their birthday or age. A birthday of a single subject is not a family summary. Supply the institution category for school, and the activity and ISO weekday for routines when specified. Use null for absent constraints. Use lookup for comparisons, summaries, chains and a change of person without an explicit field. Use familyNotes for staff and course details unless a specific source is requested.";
+const directoryPolicy = "\nFor directory questions, use the most specific authorized action. A single person plus one requested attribute goes directly to profile even with no previous conversation. Resolve the subject and field independently. A new named subject replaces the prior person entirely. If only the person changes, reuse the field through lookup. When hasProfileSubject is true a pronoun referring to that person plus one requested attribute is always profile with referenceBasis implicit, person and relative null. This includes switching from finding a relative to their birthday or age. A birthday of a single subject is not a family summary. Supply the institution category for school, and the activity and ISO weekday for routines when specified. Use null for absent constraints. Use directoryGroup for supported comparisons, group summaries and finding who has a recurring activity. The person is the result, not a missing input. Use lookup for chains and a change of person without an explicit field. When the verified profileTopic is routine and the question is about its start, use profile routine. Preserve only the relevant selectors. An explicitly requested component of a birth date uses birthday even after a courtesy exchange. Use familyNotes for staff and course details unless a specific source is requested.";
 
 function directoryReads(input: ConversationInput) {
   if (!input.familyTools) return "";
@@ -196,7 +206,7 @@ function directoryReads(input: ConversationInput) {
 }
 
 export type ProfileForm = "brief" | "verify";
-export type Interpretation = z.infer<typeof interpretation> & { coordination?: Coordination; rotation?: z.infer<typeof rotation>; calendarThread?:true; schoolBreak?: BreakRequest; briefing?: BriefingRequest; draftContent?: { subject: string | null }; draftTiming?: DraftTiming; profile?: FamilyIntent; referenceBasis?: z.infer<typeof referenceBasis>; profileForm?: ProfileForm; advisor?: AdvisorRequest; responseStyle?: ResponseStyle; familyNote?: FamilyNoteQuery; overview?: z.infer<typeof overview> };
+export type Interpretation = z.infer<typeof interpretation> & { directoryGroup?: FamilySummary; coordination?: Coordination; rotation?: z.infer<typeof rotation>; calendarThread?:true; schoolBreak?: BreakRequest; briefing?: BriefingRequest; draftContent?: { subject: string | null }; draftTiming?: DraftTiming; profile?: FamilyIntent; referenceBasis?: z.infer<typeof referenceBasis>; profileForm?: ProfileForm; advisor?: AdvisorRequest; responseStyle?: ResponseStyle; familyNote?: FamilyNoteQuery; overview?: z.infer<typeof overview> };
 export type ConversationInput = {
   style: string;
   canAdvise?: boolean;
@@ -271,7 +281,7 @@ When pendingKind is task, a question about the state of the proposal always take
 Resolve evidence BEFORE composing a reply:
 - previousLookup marks an intentionally withheld private result. For follow-ups about its contents, selection or timing, delegate to lookup to check the source again. Calendar availability and document contents require lookup, even for casual questions. Do not claim access is missing based on this first step. For general advice or amounts about a subject the speaker named, use their words without assuming anything about private data. Ignore unrelated context on topic changes.
 - Read the user's turns chronologically. A correction or cancellation supersedes only the affected fact. A later question, thank-you or unrelated topic does not undo it. For a follow-up about a shared decision, resolve each requested detail separately. Explicitly undecided details are known to be open. Answer the settled and unsettled parts together with talk, even after a language switch. Seeking options or external verification must be a separate goal. If the messages already answer the question, answer from them with talk (or reason for calculations). Do not look for evidence of a conversational plan in an empty calendar. Use the speaker's statements as evidence. Never turn your own suggestions or evaluations into agreed facts. Preserve where people are going and where they will be collected. If the user asks what was decided, give only the decision or state that it is still open.
-- familyTools means there is an authorized local family directory you cannot see here. When familyTools is enabled use profile for ONE field: names of direct relatives, general profile of an explicitly named household member, relationship to a named person, age, birth date, school or daycare and recurring activities including times and weekdays. Choose profileForm independently of the read plan, including for follow-ups. For comparisons, multiple hops, counts, documents or other tools use lookup. A name, relationship or a follow-up is enough. hasProfileSubject means a verified subject is available locally even if the previous answer covered multiple fields. profileTopic is its field, if any. For a new named person and the same field choose lookup to reuse only the verified field. Never copy a name from prior turns. A follow-up about that subject does not require the person or course name again. For a detail outside the available fields (course duration, instructor, venue, etc.) choose familyNotes if available and no specific source was requested, even in a short follow-up. Do not equate absence in a calendar with absence of a recurring activity. Never answer from absence of records in this prompt. Never ask which person or event before checking the directory.
+- familyTools means there is an authorized local family directory you cannot see here. When familyTools is enabled use profile for ONE field: names of direct relatives, general profile of an explicitly named household member, relationship to a named person, age, birth date, school or daycare and recurring activities including times and weekdays. Choose profileForm independently of the read plan, including for follow-ups. For comparisons and counts use directoryGroup. For multiple hops, documents or other tools use lookup. A name, relationship or a follow-up is enough. hasProfileSubject means a verified subject is available locally even if the previous answer covered multiple fields. profileTopic is its field, if any. For a new named person and the same field choose lookup to reuse only the verified field. Never copy a name from prior turns. A follow-up about that subject does not require the person or course name again. For a detail outside the available fields (course duration, instructor, venue, etc.) choose familyNotes if available and no specific source was requested, even in a short follow-up. Do not equate absence in a calendar with absence of a recurring activity. Never answer from absence of records in this prompt. Never ask which person or event before checking the directory.
 - Use the most specific available source identified by the conversation. When the current thread is about a shared note, choose familyNotes to read its contents, including where a belonging is kept, even with localRecall. Otherwise choose lookup for a direct scoped location read when localRecall is enabled. A need or shopping request alone is not a question about a recorded location. Distinguish storing an item from asking where to find it.
 - Distinguish files ABOUT a person or place from facts or notes ABOUT them. For an inventory of documents choose lookup even when the exact title is unknown. A document search that finds nothing does not imply the family has no such records.
 - lookupSources names private sources available via lookup. Choose lookup for saved files and letters, available supplies or amounts in stock, shopping lists and responsibility for purchases. This applies even when the question mentions a family member, institution or location. Also choose lookup for calendars, personal timelines, private agreements, external research and combined reads outside the scope of overview. Use the same source for related follow-ups. A change to a list is a separate intent.
@@ -437,6 +447,12 @@ export async function interpret(input: ConversationInput, signal: AbortSignal): 
       if (!input.canSetStyle || turn.stance !== "request" || turn.certainty !== "clear" ||
           !(tone || length || emoji)) throw new UnsettledTurn(turn, "Inconsistent action");
       return { ...turn, responseStyle: { tone, length, emoji } };
+    }
+    if (action.mode === "directoryGroup") {
+      const turn = parseTurn({ ...common, mode: "lookup", reply: null });
+      if (!input.familyTools || turn.certainty !== "clear" || !["question", "request"].includes(turn.stance))
+        throw new UnsettledTurn(turn, "Inconsistent action");
+      return { ...turn, directoryGroup: familySummary.parse({ query: action.query }), referenceBasis: basis };
     }
     if (action.mode === "agreements" || action.mode === "arrangement" || action.mode === "rideStatus") {
       const turn = parseTurn({ ...common, mode: "lookup", reply: null });
@@ -669,6 +685,8 @@ export async function resolveTurn(
     return { kind: "draftTiming", timing: turn.draftTiming, language: turn.language };
   }
   if (turn.advisor) return { kind: "advisor", request: turn.advisor, language: turn.language, ...once };
+  if (turn.directoryGroup)
+    return { kind: "familySummary", query: turn.directoryGroup, ...once };
   if (turn.coordination) {
     const query = turn.coordination;
     if (query.mode === "rideStatus") {

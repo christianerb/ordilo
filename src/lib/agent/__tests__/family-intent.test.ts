@@ -26,6 +26,15 @@ it("cannot use an ambiguous subject, model-supplied family ID or write operation
   expect(editMemory({ version: 1, notes: ["Kai ist mein Sohn", "Kai besucht das Gymnasium West"] },command!).text).toContain("West");
 });
 
+it("resolves a role to the speaker’s relative and keeps the inverse lookup separate", () => {
+  const relative = { field: "relationship", person: null, relative: "partner" } as const;
+  expect(resolveFamilyIntent(relative, "Who is my partner?")).toEqual({
+    kind: "family", field: "relative", relation: "partner", person: "",
+  });
+  expect(resolveFamilyIntent({ ...relative, person: "Sasha", relative: null }, "Wie bin ich mit Sasha verwandt?"))
+    .toMatchObject({ kind: "family", field: "role", person: "Sasha" });
+});
+
 it("distinguishes overlapping profiles from a second independent mention", () => {
   const names = ["ana","ana sofia","sofia"];
   expect(namesOtherPerson("Ana Sofias Schule",names,"ana sofia")).toBe(false);

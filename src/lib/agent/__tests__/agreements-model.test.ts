@@ -19,6 +19,16 @@ describe.runIf(process.env.ORDILO_AGREEMENTS_MODEL === "1")("agreement boundarie
     expect(turn.coordination).toMatchObject({ mode: "agreements", view });
   }, 30000);
   it.each([
+    ["Whose birthday falls last in the calendar year?", "lastBirthdayInYear"],
+    ["Wer aus unserer Familie geht zum Fechten?", "participants"],
+  ])("returns people as results without demanding a name: %s", async (text, operation) => {
+    expect((await ask(text)).directoryGroup?.query.operation).toBe(operation);
+  }, 30000);
+  it("uses the current relationship rather than inventing a name", async () => {
+    const turn = await ask("Wer ist als mein Partner eingetragen?");
+    expect(turn.profile).toMatchObject({ person: null, relative: "partner" });
+  }, 30000);
+  it.each([
     ["Wer bringt Clara morgen zum Musikunterricht?", "bring"],
     ["Who is collecting Ben from daycare on Thursday?", "collect"],
   ])("separates the ride from conversational promises: %s", async (text, leg) => {
