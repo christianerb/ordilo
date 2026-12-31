@@ -652,3 +652,75 @@ it("offers authenticated checkouts for every displayed item, without asking for 
   await turn({...tap,button:pick!.buttons![1].id},digest(cfg,"inbound","checkout"));
   expect(decode(family,{sealed,revision}).plan.manual).toHaveLength(1);
 });
+
+it("replays only independent additions on the winning plan and rebuilds undo from it", async () => {
+  const operation = "wa:" + job.event_key;
+  const peer = randomUUID();
+  const original = rpc.getMockImplementation()!;
+  const winner = emptyPlan();
+  let collisions = 0;
+  rpc.mockImplementation(async (name, args) => {
+    if (name === "family_week") {
+      if (collisions < 2 || args.p_sealed) expect(args.p_operation).toBe(operation);
+      if (args.p_sealed && collisions < 2) {
+        const name = ["Linsen", "Reis"][collisions++];
+        winner.manual.push({ id: randomUUID(), by: peer, name, amount: 1, unit: "Stück" });
+        revision = randomUUID();
+        sealed = encode(family, winner);
+        return { data: { conflict: true } };
+      }
+    }
+    return original(name, args);
+  });
+  const reply = await turn(text("Familieneinkauf: Essig"));
+  const plan = decode(family, { sealed, revision }).plan;
+  expect(plan.manual.map(i => i.name)).toEqual(["Linsen", "Reis", "Essig"]);
+  expect(plan.changes).toHaveLength(1);
+  expect(JSON.parse(reply!.refs!.week!.undo!).manual).toEqual(winner.manual);
+  expect(reply?.text).toContain("Linsen");
+  expect(reply?.text).toContain("Essig");
+  revision = randomUUID();
+  const queued = { ...reply!, to: cfg.number };
+  expect(await currentWeek(db, job, auth, queued)).toBe(true);
+  expect(queued.text).toContain("ergänzt");
+  expect(queued.text).not.toContain("Linsen");
+  expect(queued.buttons).toBeUndefined();
+  expect(queued.refs).toBeUndefined();
+  expect(await currentWeek(db, { ...job, event_key: "other" }, auth, queued)).toBe(false);
+});
+
+it.each(["duplicate", "overlap", "revoked"])("fails closed on %s after a cart conflict", async mode => {
+  const original = rpc.getMockImplementation()!;
+  let writes = 0;
+  rpc.mockImplementation(async (name, args) => {
+    if (name === "family_week" && args.p_sealed) {
+      writes++;
+      const winner = emptyPlan();
+      winner.manual.push({ id: randomUUID(), name: "Kakao", amount: 1, unit: "g" });
+      revision = randomUUID();
+      sealed = encode(family, winner);
+      return { data: { conflict: true } };
+    }
+    if (name === "family_week" && writes) return { data: mode === "revoked" ? null :
+      { revision, sealed, legacy: null, duplicate: mode === "duplicate" } };
+    return original(name, args);
+  });
+  const reply = await turn(text("Familieneinkauf: Kakao, Mais"));
+  expect(writes).toBe(1);
+  expect(reply?.text).toContain(mode === "revoked" ? "Kein Zugriff" : mode === "duplicate" ? "schon gespeichert" : "nichts ergänzt");
+  expect(decode(family, { sealed, revision }).plan.manual).toHaveLength(1);
+});
+
+it("allows a signed add after a disjoint addition but never after a change to the same product", async () => {
+  vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", "0");
+  const reply = await familyPlannerReply(db, cfg, job, auth, text("Add a lemon"), false,
+    { kind: "groceries", language: "en", input: { action: "add", items: [{name:"lemon", amount:1, unit:"Stück"}] } });
+  prior = { source: job.event_key, sealed: storeContext(cfg, job.binding, job.event_key, auth, reply!.refs!) };
+  const button = { ...text(""), context:"sent", command:"button" as const, button:reply!.buttons![0].id };
+  await turn(text("Familieneinkauf: Birnen"), digest(cfg, "inbound", "peer"));
+  await turn(button, digest(cfg, "inbound", "first"));
+  const after = sealed;
+  expect(decode(family, { sealed, revision }).plan.manual.map(i => i.name)).toEqual(["Birnen", "lemon"]);
+  expect((await turn(button, digest(cfg, "inbound", "again")))?.text).toContain("nicht mehr aktuell");
+  expect(sealed).toBe(after);
+});

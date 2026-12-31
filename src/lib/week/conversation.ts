@@ -148,6 +148,9 @@ export function converse(
   return {
     compact: intent.only && intent.view === "shopping",
     action: intent.cmd?.type,
+    // Preserve the resolved payload. A retry must never parse a message or
+    // resolve list positions against a different version of the cart.
+    addition: intent.cmd?.type === "add" ? intent.cmd : undefined,
     text: cut,
     choices,
     card,
