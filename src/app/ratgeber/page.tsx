@@ -35,11 +35,15 @@ import {
   PublicShell,
 } from "@/components/ordilo/marketing/public-shell";
 
-export const metadata = publicMetadata(
+const indexMetadata = publicMetadata(
   "Familienorganisation und Papierkram: Ratgeber | Ordilo",
   "Ratgeber und kostenlose Vorlagen für Familienorganisation, Kalender, Haushaltsplan, Mental Load und Dokumente. Direkt lesen, kopieren und ausprobieren.",
   "/ratgeber",
 );
+
+// React hoists the index canonical into <head> and removes it with this page.
+// During fast navigation the async metadata boundary could leave it behind.
+export const metadata = { ...indexMetadata, alternates: null };
 
 const toolDetails = {
   mental: [HeartHandshake, "Unsichtbare Arbeit aufteilen"],
@@ -62,6 +66,7 @@ export default function GuidesPage() {
   ];
   return (
     <PublicShell>
+      <link rel="canonical" href={`${SITE_URL}/ratgeber`} />
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{

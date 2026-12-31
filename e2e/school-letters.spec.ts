@@ -5,10 +5,19 @@ test("parents can check a letter locally and print just the selected plan", asyn
 }) => {
   await page.setViewportSize({ width: 320, height: 760 });
   await page.goto("/ratgeber#helfer");
+  const canonical = page.locator('link[rel="canonical"]');
+  const index = "https://ordilo.de/ratgeber";
+  await expect(canonical).toHaveCount(1);
+  await expect(canonical).toHaveAttribute("href", index);
   await page
     .getByRole("link", { name: "Elternbrief-Check", exact: true })
     .click();
   await expect(page).toHaveURL(/kita-schulbriefe-organisieren#helfer$/);
+  await expect(canonical).toHaveCount(1);
+  await expect(canonical).toHaveAttribute(
+    "href",
+    index + "/kita-schulbriefe-organisieren",
+  );
   const check = page.locator("#helfer");
   const receipt = check.getByRole("checkbox", { name: /^Empfang bestätigen/ });
   await receipt.focus();
@@ -41,4 +50,11 @@ test("parents can check a letter locally and print just the selected plan", asyn
   ).toBeLessThanOrEqual(1);
   await page.reload();
   await expect(receipt).not.toBeChecked();
+  await page
+    .getByRole("navigation", { name: "Brotkrumennavigation" })
+    .getByRole("link", { name: "Ratgeber" })
+    .click();
+  await expect(page).toHaveURL(/\/ratgeber$/);
+  await expect(canonical).toHaveCount(1);
+  await expect(canonical).toHaveAttribute("href", index);
 });
