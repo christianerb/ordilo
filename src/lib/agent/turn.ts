@@ -295,6 +295,9 @@ function requestsCalculation(turn: Interpretation) {
 
 export async function interpret(input: ConversationInput, signal: AbortSignal): Promise<Interpretation> {
   const { style, ...context } = input;
+  const sourceScope = input.lookupSources?.includes("shopping")
+    ? "Distinguish a read of an existing collection from a change. Use lookup for open shopping needs, the speaker recalling what to obtain, or outstanding household requests and their replies. Reserve tasks for actual to-do records. Volunteering to handle a specific purchase is propose with stance commitment. A question about requests never authorizes contacting anyone."
+    : "There is no shopping list tool in this conversation. Treat a statement about missing supplies or preparations as ordinary conversation (talk) unless the speaker actually requests a record or commits to an action. Do not silently substitute a task for an unavailable tool. Retain the speaker's own information for short follow-ups unless they ask for privacy.";
   async function infer(model: string): Promise<Interpretation> {
     const response = await chatClient(8000).responses.create(
       {
@@ -302,7 +305,7 @@ export async function interpret(input: ConversationInput, signal: AbortSignal): 
         store: false,
         reasoning: { effort: model === CHAT_MODEL && !input.pending && (input.canBrief || input.firstStepOffered || input.canManageNotes || input.canAskFamily) ? "low" : "none" },
         max_output_tokens: 950,
-        instructions: style + "\n" + instructions + directoryReads(input) + (input.canCheckBreaks ? breakPolicy : "") + (input.canManageNotes ? notePolicy : ""),
+        instructions: style + "\n" + instructions + directoryReads(input) + (input.canCheckBreaks ? breakPolicy : "") + (input.canManageNotes ? notePolicy : "") + "\n" + sourceScope,
         input: messages(context),
         text: {
           format: {
