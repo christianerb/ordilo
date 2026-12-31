@@ -1,3 +1,4 @@
+import { handoffLink } from "./handoff-link";
 import { advisorChange } from "./initiative-preferences";
 import { languageTag } from "./locale";
 import {episodeChange} from "./episodes";
@@ -129,6 +130,7 @@ export const references = z.strictObject({
   birthdayTopic: z.literal(true).optional(),
   preference:pendingPreference.optional(),
   spokenRequest: z.strictObject({
+    handoff: handoffLink.optional(),
     graph: z.string().length(64), memory: z.uuid().nullable(),
     member: z.uuid(), actor: z.uuid(), name: z.string().max(70), text: z.string().max(160), expires: z.iso.datetime(),
   }).optional(),

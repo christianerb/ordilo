@@ -2031,6 +2031,11 @@ export type Database = {
       wa_defer_learning: { Args: { job: number; claim: string }; Returns: boolean };
       wa_complete_learning: { Args: {job:number; claim:string; cipher:string|null; family_cipher?:string|null}; Returns:boolean };
       wa_memory_read: { Args: { job: number; claim: string }; Returns: { learning_pending?: boolean; revision: string | null; context_revision?: string | null; sealed: string | null; family_revision?: string | null; family_context_revision?: string | null; family_sealed?: string | null } | null };
+      wa_accept_handoff: { Args: {
+        job: number; claim: string; expected: string | null; sealed_value: string | null; content: string;
+        expected_family: string | null; family_sealed: string; target: string; ticket_key: string;
+        origin_binding: string; new_member: string; prior_member: string; appointment: Record<string, string | boolean | null>;
+      }; Returns: boolean };
       wa_partner_save: { Args: {
         job: number; claim: string; expected: string | null; sealed_value: string | null; content: string;
         expected_family: string | null; family_sealed: string; target: string; ticket_key: string; asking: boolean;

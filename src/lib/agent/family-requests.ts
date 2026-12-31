@@ -1,11 +1,13 @@
 import { calendarDates, parseGermanCalendarDate } from "./calendar-request";
 import { z } from "zod";
+import { handoffLink } from "./handoff-link";
 import type { FamilyGraph } from "./family-graph";
 import { resolveFamilyAssignee } from "./family-names";
 import type { Memory } from "./memory";
 
 const party = z.strictObject({ member: z.uuid(), actor: z.uuid() });
 const request = z.strictObject({
+  handoff: handoffLink.optional(),
   id: z.string().regex(/^[a-f0-9]{8}$/),
   from: party, to: party,
   text: z.string().min(1).max(160),
@@ -42,7 +44,7 @@ export function requestLine(r: FamilyRequest, graph: FamilyGraph) {
   const mine = r.from.actor === graph.actor;
   const name = member(graph, mine ? r.to : r.from)?.name.slice(0, 70);
   if (!name) return "";
-  const status = r.withdrawn ? "zurückgezogen" : r.answer === "accepted" ? "zugesagt" : r.answer === "declined" ? "abgelehnt" : "offen";
+  const status = r.withdrawn ? (r.handoff ? "zurückgezogen · Kalender prüfen" : "zurückgezogen") : r.answer === "accepted" ? (r.handoff ? "Termin übernommen · aktueller Stand im Kalender" : "zugesagt") : r.answer === "declined" ? "abgelehnt" : "offen";
   return (mine ? "An " : "Von ") + name + " · " + askedOn(r.created) + " · " + status + "\n„" + r.text + "“";
 }
 
@@ -92,7 +94,9 @@ export function askedOn(created: string, timezone = "Europe/Berlin") {
 const help = "Sag mir einfach, wen ich was fragen soll. Zum Beispiel „Frag Ben, ob er Freitag Mia abholt.“";
 const stale = { text: "Diese Anfrage ist nicht verfügbar. Schreib „Familienanfragen“ für den aktuellen Stand." };
 
-export function editRequests(memory: Memory, cmd: NonNullable<ReturnType<typeof requestCommand>>, now: Date, graph?: FamilyGraph): { text: string; next?: Memory } {
+export type RequestCommand = NonNullable<ReturnType<typeof requestCommand>> &
+  { handoff?: z.infer<typeof handoffLink> };
+export function editRequests(memory: Memory, cmd: RequestCommand, now: Date, graph?: FamilyGraph): { text: string; next?: Memory } {
   if (!graph) return { text: "Dafür brauche ich Zugriff auf die Familienprofile." };
   const self = graph.members.filter(m => m.linked_user_id === graph.actor);
   if (self.length !== 1) return stale;
@@ -107,7 +111,9 @@ export function editRequests(memory: Memory, cmd: NonNullable<ReturnType<typeof 
     if (!member(graph, to)) return stale;
     if (!cmd.text || cmd.text.length > 160 || /[\p{Cc}\p{Cf}]|passwort|kennwort|\bpin\b|token|geheim|code|\d{5,}|https?:/iu.test(cmd.text))
       return { text: "Bitte höchstens 160 Zeichen ohne Links, Codes oder Zugangsdaten." };
-    const conflict = pendingConflict(items, cmd.text, now.toISOString());
+    if (cmd.handoff && all.some(r => !r.withdrawn && !r.answer && r.handoff?.id === cmd.handoff?.id))
+      return { text: "Für diesen Termin ist schon eine Übergabe offen. Bitte klärt zuerst diese Anfrage." };
+    const conflict = pendingConflict(items.filter(r => !(r.handoff && r.answer)), cmd.text, now.toISOString());
     if (conflict) return { text: "Dafür gibt es bereits eine Anfrage. Bitte kläre zuerst, wer übernimmt.\n" +
       requestLine(conflict, graph) };
     if (all.filter(r => r.from.actor === graph.actor && !r.withdrawn && r.answer !== "declined").length >= senderLimit)
@@ -115,7 +121,7 @@ export function editRequests(memory: Memory, cmd: NonNullable<ReturnType<typeof 
     if (all.length >= familyLimit) return { text: "Die gemeinsame Liste ist voll. Ältere Anfragen laufen nach 14 Tagen ab." };
     const id = crypto.randomUUID().slice(0, 8);
     if (all.some(r => r.id === id)) return stale;
-    const entry = { id, from: { actor: graph.actor, member: self[0].id }, to, text: cmd.text, created: now.toISOString() };
+    const entry = { id, ...(cmd.handoff && { handoff: cmd.handoff }), from: { actor: graph.actor, member: self[0].id }, to, text: cmd.text, created: now.toISOString() };
     return { text: "Die Anfrage an " + result.member.name.slice(0, 70) + " ist für 14 Tage gespeichert. Noch keine Zusage.",
       next: { ...memory, requests: [...all, entry] } };
   }
@@ -138,12 +144,16 @@ export function editRequests(memory: Memory, cmd: NonNullable<ReturnType<typeof 
     return { text: "Die Anfrage ist gelöscht.", next: { ...memory, requests: all.filter(r => r !== item) } };
   }
   if (item.to.actor !== graph.actor || item.answer) return stale;
-  const answer = cmd.op === "übernehmen" ? "accepted" as const : "declined" as const;
+  if (item.handoff && cmd.op !== "ablehnen" && cmd.op !== "confirmHandoff")
+    return { text: "Bitte prüfe und bestätige die Übergabe über „Familienanfragen“." };
+  const answer = cmd.op === "übernehmen" || cmd.op === "confirmHandoff" ? "accepted" as const : "declined" as const;
   // Older clients may already have created overlapping requests. Subsequent
   // answers re-read the winning family revision before checking exclusivity.
-  if (answer === "accepted" && pendingConflict(all.filter(r => r.id !== item.id && r.from.actor === item.from.actor && r.answer === "accepted"), item.text, item.created))
+  if (answer === "accepted" && pendingConflict(all.filter(r => r.id !== item.id && r.from.actor === item.from.actor && !r.handoff && r.answer === "accepted"), item.text, item.created))
     return { text: "Die Zuständigkeit ist unklar. Bitte stimmt euch direkt ab. Ich habe keine zweite Zusage gespeichert." };
-  return { text: (answer === "accepted" ? "Du hast zugesagt." : "Du hast abgelehnt.") +
-    " Die Antwort steht unter „Familienanfragen“. Aufgaben und Termine bleiben unverändert.",
+  return { text: item.handoff && answer === "accepted"
+    ? "Du hast den Termin übernommen. Du bist jetzt im Familienkalender zuständig."
+    : (answer === "accepted" ? "Du hast zugesagt." : "Du hast abgelehnt.") +
+      " Die Antwort steht unter „Familienanfragen“. Aufgaben und Termine bleiben unverändert.",
     next: { ...memory, requests: all.map(r => r === item ? { ...r, answer, answered: now.toISOString() } : r) } };
 }

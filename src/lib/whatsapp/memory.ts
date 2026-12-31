@@ -1,5 +1,6 @@
-import { buttonDecision, deliveryKey, statusText, drainPartnerNotices, nextRequest, removeButton, requestButtons } from "./partner";
+import { buttonDecision, deliveryKey, statusText, transferButton, drainPartnerNotices, nextRequest, removeButton, requestButtons } from "./partner";
 import { askedOn, noticeParties, requestLine, visibleRequests } from "@/lib/agent/family-requests";
+import { currentHandoff, eventLabel, handoffStale, inspectHandoff } from "./agenda-handoff";
 import { searchTerms } from "@/lib/family-memory/semantic";
 import { maxFamilyCipher } from "@/lib/family-memory/limits";
 import {hasLocalHit,scopedLocalEvidence,scopedPlans,searchPlans,type PrivateQuery} from "@/lib/agent/plan-search";
@@ -248,6 +249,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       return {private:true,text:"Alles klar, deine bisherigen Freigaben bleiben unverändert."};
     if (continuation && !validContinuation(continuation.focus, continuation.current, family, ctxRev, memory.notes))
       return { private: true, unresolvedSubject:true, text: "Wen genau meinst du?" };
+    const signedDecision = command.kind === "familyRequest" && command.action === "button";
     let selected: string | undefined;
     if (command.kind === "familyRequest" && command.action === "button") {
       const button = command.button;
@@ -260,6 +262,33 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     if (command.kind === "familyRequest" && command.action === "decide" && !auth.scopes.includes("tasks.propose"))
       return { private: true, text: "Für Änderungen an einer Anfrage fehlt deine Schreibfreigabe." };
     const now = new Date();
+    let appointment: Awaited<ReturnType<typeof currentHandoff>>;
+    if (family && command.kind === "familyRequest" && command.action === "decide" &&
+        (command.op === "übernehmen" || command.op === "confirmHandoff")) {
+      const decision = command;
+      const item = visibleRequests(memory, family.graph, now).find(r =>
+        r.id === decision.id && r.to.actor === auth.actor && !r.answer && !r.withdrawn);
+      const stopped = { private: true, text: handoffStale };
+      if (item?.handoff) {
+        if (!signedDecision) return stopped;
+        appointment = await currentHandoff(client, config, job.binding, to, auth, item.handoff);
+        if (!appointment) return stopped;
+        if (command.op !== "confirmHandoff") {
+          const until = now.getTime() + 600000;
+          return { private: true, conversational: true, personalLookup: true, calendarRead: true, calendarWrite: true,
+            familyRevision: family.revision, ...snapshot(row), expires: new Date(until).toISOString(),
+            text: "Möchtest du die Zuständigkeit für „" + eventLabel(appointment) +
+              "“ übernehmen? Erst mit deiner Bestätigung wirst du im Familienkalender eingetragen.",
+            buttons: [transferButton(config, job.binding, item, until), requestButtons(config, job.binding, item)[1]] };
+        }
+      } else if (item) {
+        // A newly scheduled appointment must not turn a plain question into a
+        // calendar write, nor leave an unacknowledged second responsibility.
+        const candidate = await inspectHandoff(client, config, job.binding, to, auth, family.graph,
+          item.text, item.to.member, item.created);
+        if (candidate) return stopped;
+      }
+    }
     const learningDisabled = !learningFeatureEnabled(job.binding);
     const visible = command.kind === "show" && learningDisabled
       ? { ...memory, plans: [] }
@@ -306,7 +335,9 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       const removable = writable && !first.withdrawn && (first.from.actor === auth.actor || first.answer === "accepted");
       const sender = family.graph.members.find(m => m.id === first.from.member)?.name.slice(0, 70);
       const prompt = incoming ? (sender ?? "Deine Familie") + " hat dich am " + askedOn(first.created) + ", gefragt. Kannst du „" + first.text + "“ übernehmen?"
-        : removable ? (first.answer === "accepted" ? "Möchtest du die Zusage zurückziehen? Beide sehen die Änderung."
+        : removable ? (first.answer === "accepted" ? (first.handoff
+          ? "Zusage zurückziehen? Der Kalendereintrag bleibt bestehen. Für einen Wechsel muss die zuständige Person die nächste Übergabe anfragen."
+          : "Möchtest du die Zusage zurückziehen? Beide sehen die Änderung.")
           : "Möchtest du „" + first.text + "“ entfernen?") : "";
       const sent = page.slice(0, 6).filter(r => noticeParties(r).author.actor === auth.actor);
       const statuses = new Map<string, string>();
@@ -375,10 +406,15 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
         const ticket = deliveryKey(config, changed);
         const { target } = noticeParties(changed);
         const name = family.graph.members.find(m => m.id === target.member)?.name.slice(0, 70) ?? "die andere Person";
-        const { data, error } = await client.rpc("wa_partner_save", {
-          ...args, family_sealed: args.family_sealed, asking: !changed.answer || !!changed.withdrawn, target: target.actor, ticket_key: ticket,
+        const checkpoint = {
+          ...args, family_sealed: args.family_sealed, target: target.actor, ticket_key: ticket,
           content: seal(config, "outbox:" + job.event_key, { ...response, to, partnerNotice: { ticket, name } }),
-        });
+        };
+        const { data, error } = appointment && changed.handoff
+          ? await client.rpc("wa_accept_handoff", { ...checkpoint, appointment,
+            origin_binding: changed.handoff.origin, prior_member: changed.from.member, new_member: changed.to.member })
+          : await client.rpc("wa_partner_save", { ...checkpoint, asking: !changed.answer || !!changed.withdrawn });
+        if (appointment && !error && !data) return { private: true, text: handoffStale };
         if (error || !data) throw new Error("Request checkpoint failed");
         await drainPartnerNotices(client, config, ticket).catch(() => console.warn("whatsapp.request_notification_failed"));
       } else {

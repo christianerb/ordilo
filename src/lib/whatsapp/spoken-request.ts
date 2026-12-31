@@ -4,6 +4,7 @@ import { editRequests } from "@/lib/agent/family-requests";
 import { resolveFamilyAssignee } from "@/lib/agent/family-names";
 import { digest, equals, type Config } from "./config";
 import { readSpokenRequest } from "./context";
+import { eventLabel, inspectHandoff } from "./agenda-handoff";
 import { loadFamily, profilesAllowed } from "./family";
 import { decodeMergedMemory, memoryKey, memoryStore } from "./memory";
 import type { Inbound, Reply } from "./messages";
@@ -29,20 +30,31 @@ export async function previewRequest(client: Args[0], config: Config, job: Args[
   const candidate = editRequests(memory, { kind: "familyRequest", action: "ask", name, text },
     new Date(), family.graph);
   const target = candidate.next?.requests?.at(-1)?.to;
-  if (!target) return { ...stale, text: candidate.text, familyRevision: family.revision,
+  if (!target) return { ...stale, text: candidate.text, conversational: true, memoryRevision: consent.data.revision ?? undefined, familyRevision: family.revision,
     familyMemoryRevision: consent.data.family_revision ?? undefined };
   const fullName = family.graph.members.find(m => m.id === target.member)?.name;
   if (!fullName || fullName.length > 70) return stale;
+  const result = await inspectHandoff(client, config, job.binding, msg.to, auth, family.graph, text, target.member,
+    new Date().toISOString());
+  const handoff = result?.link;
+  if (result?.problem || (handoff && memory.requests?.some(r =>
+      r.handoff?.id === handoff.id && !r.answer && Date.parse(r.created) > Date.now() - 14 * 86400000)))
+    return { ...stale, conversational: true, calendarRead: true, familyRevision: family.revision,
+      memoryRevision: consent.data.revision ?? undefined, familyMemoryRevision: consent.data.family_revision ?? undefined,
+      text: result?.problem ?? "Für diesen Termin ist bereits eine Übergabe offen. Ich habe niemanden gefragt." };
   const { labels } = await cardCopy("partner",language,auth.actor);
   const expires = new Date(Date.now() + 600000).toISOString();
   return {
     private: true, personalLookup: true, conversational: true, expires,
     memoryRevision: consent.data.revision ?? undefined, familyRevision: family.revision,
-    text: fillCopy(labels.request,{name:fullName}) + "\n„" + text + "“\n" + labels.pending,
+    calendarRead: handoff ? true : undefined,
+    text: fillCopy(labels.request,{name:fullName}) + "\n„" + text + "“\n" +
+      (result?.event ? "Übergabe für „" + eventLabel(result.event) + "“. Nach der Bestätigung übernimmt " +
+        fullName + " die Zuständigkeit im Kalender.\n" : "") + labels.pending,
     buttons: [{ id: token(config, job.event_key, true), title: labels.send },
       { id: token(config, job.event_key, false), title: labels.cancel }],
     refs: { visible: [], more: false, filter: { match: null, from: null, through: null },
-      spokenRequest: { ...target, name: fullName, text, expires, graph: family.revision, memory: consent.data.revision } },
+      spokenRequest: { ...target, handoff, name: fullName, text, expires, graph: family.revision, memory: consent.data.revision } },
   };
 }
 
@@ -69,6 +81,11 @@ export async function decideRequest(client: Args[0], config: Config, job: Args[2
   if (!family || family.revision !== draft.graph) return outdated;
   const target = resolveFamilyAssignee(draft.name, family.graph.members);
   if (target.status !== "matched" || target.member.id !== draft.member || target.member.linked_user_id !== draft.actor) return outdated;
+  // The selected occurrence and responsibility must still match the card.
+  const current = await inspectHandoff(client, config, job.binding, msg.to, auth, family.graph, draft.text, draft.member,
+    new Date().toISOString());
+  if (current?.problem || current?.link?.signature !== draft.handoff?.signature) return outdated;
   return memoryStore(client, config, job, auth).handle({ kind: "familyRequest", action: "ask", name: draft.name,
+    handoff: draft.handoff,
     text: draft.text }, msg.to, undefined, "", { graph: family.revision, memory: consent.data.revision });
 }

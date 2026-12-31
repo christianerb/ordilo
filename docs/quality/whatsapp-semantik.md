@@ -82,3 +82,11 @@ Nach der Überarbeitung kurzer Sprachwechsel und der Ferienabfragen lief derselb
 ## Eigeninitiative
 
 Die Prüfung der Gesprächslogik erfasst auch die Einstellungen, den Kontext und die Auswahl [zusätzlicher Hinweise](initiative.md). Ein Vergleich mit der aktuellen Nachricht stellt sicher, dass ein übernommenes Thema wörtlich von der Person stammt. Die Entscheidung über Absicht und Zeitpunkt trifft das Modell. Die Anwendung prüft Bestätigung, Zugriffsrechte, Versandfenster und die Aktualität der Belege.
+
+## Zusagen und Übergaben
+
+Eine Anfrage ist an zwei verknüpfte Konten gebunden. Die Liste zeigt nur die eigenen Anfragen und wechselt über signierte Seiten zur nächsten. Bei einer zurückgezogenen Zusage sehen beide den Widerruf bis zum Ablauf der Anfrage. Eine Nachricht an die andere Person setzt die üblichen Freigaben voraus.
+
+Ein konkreter Tag und der Termintitel oder der Name einer betroffenen Person können eine Kalenderübergabe vorschlagen. Bei mehreren Treffern fragt Ordilo nach. Nur die eingetragene Person oder bei einem unbesetzten Termin dessen Ersteller kann die Übergabe starten. Beide sehen den Termin vor der Bestätigung. Für einzelne zukünftige Termine speichert die Datenbank die neue Zuständigkeit, die Antwort und den Versandauftrag gemeinsam. Serien, Dokumententermine und mehrtägige Termine bleiben im Kalender zu klären. Der spätere Widerruf einer Zusage informiert die Beteiligten. Er weist niemandem automatisch einen Termin zu.
+
+Bei gleichzeitigen Ergänzungen der Einkaufsliste prüft Ordilo den Produktbezug und den restlichen Plan erneut. Nur unabhängige Ergänzungen dürfen auf dem neueren Stand wiederholt werden. Die Kennung der Nachricht bleibt gleich. Alte Knöpfe zum Abhaken und Rückgängigmachen bleiben an den ursprünglichen Stand gebunden.
