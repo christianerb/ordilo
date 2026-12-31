@@ -712,6 +712,7 @@ it.each(["duplicate", "overlap", "revoked"])("fails closed on %s after a cart co
 });
 
 it("allows a signed add after a disjoint addition but never after a change to the same product", async () => {
+  vi.stubEnv("ORDILO_TRANSLATE_CARDS", "0");
   vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", "0");
   const reply = await familyPlannerReply(db, cfg, job, auth, text("Add a lemon"), false,
     { kind: "groceries", language: "en", input: { action: "add", items: [{name:"lemon", amount:1, unit:"Stück"}] } });
