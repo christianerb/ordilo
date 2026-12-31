@@ -9,6 +9,7 @@ import { replyLimit, responseStyle, type ResponseStyle, type ThreadState } from 
 import { cardCopy } from "./card-copy";
 import type { Decision } from "./loop";
 
+import { familyReference } from "./family-reference";
 import { familySummary, type FamilySummary } from "./family-summary";
 import { familyIntent, type FamilyIntent } from "./family-intent";
 import { canCheckConversation, dialogueModel, reviewDialogue, verifiesRotation } from "./dialogue-review";
@@ -66,6 +67,10 @@ export type BriefingRequest = z.infer<typeof briefing>;
 
 // The group reader already validates names and activity spans locally.
 // Keep its contract shared with the delegated read, without a second guess.
+const repeatField = z.strictObject({
+  mode: z.literal("repeatField"),
+  person: familyReference.shape.person,
+});
 const directoryGroup = z.strictObject({
   mode: z.literal("directoryGroup"),
   query: z.union(familySummary.shape.query.options).describe(
@@ -120,7 +125,7 @@ const wireTurn = interpretation.omit({ mode: true, reply: true }).extend({
       mode: z.enum(["talk", "acknowledge", "listen", "react", "clarify", "offer"]),
       reply: z.string().min(1).max(1500),
     }),
-    agreements, arrangement, rideStatus, directoryGroup,
+    agreements, arrangement, rideStatus, directoryGroup, repeatField,
   ]),
 });
 // How to present a result is independent of which scoped reader can prove it.
@@ -143,6 +148,9 @@ const calendarThread = z.boolean().describe(
 function hasCalendar(input: ConversationInput) {
   return input.pending && (input.pendingKind === "calendar" || input.pendingKind === "both");
 }
+function canRepeatField(input: ConversationInput) {
+  return !!(input.familyTools && input.otherProfileMention && input.profileTopic);
+}
 function scopedSchema(input: ConversationInput) {
   const [rota, content, timing, holidays, agenda, comparison, style, advisor, notes, profile, handoff, inline] = wireTurn.shape.action.options;
   const task = input.pending && input.pendingKind === "task";
@@ -152,7 +160,7 @@ function scopedSchema(input: ConversationInput) {
   const modes = handoff.shape.mode.options.filter(mode =>
     mode !== "lookup" && mode !== "familyNotes" && mode !== "propose" &&
     (mode !== "accept" || canAccept) && (mode !== "draftStatus" || task));
-  const localLocation = input.localRecall
+  const localLocation = input.localRecall && !input.previousLookup && !input.previous && !input.earlier?.length
     ? " Use lookup for where the speaker or their group put an object. A plural subject does not select shared notes. An explicit source or a continuing shared-note thread takes priority."
     : "";
   const meals = input.canPlanMeals
@@ -173,6 +181,9 @@ function scopedSchema(input: ConversationInput) {
   return z.toJSONSchema((input.familyTools ? scopedFamily : wireTurn).extend({
     ...(hasCalendar(input) && { calendarThread }),
     action: z.union([
+      ...(canRepeatField(input) ? [repeatField.describe(
+        "Same question, different named person. The previous attribute is available via profileTopic. Supply just the new name when the attribute is omitted, even for an indirect request."
+      )] : []),
       ...(input.familyTools ? [profile.describe("Direct directory read. Select profile for a single named person and a single attribute, including the year of birth or time of a recurring activity. The records stay local.")] : []),
       ...(input.canCheckBreaks ? [holidays] : []),
       ...(input.canBrief ? [agenda] : []),
@@ -192,7 +203,8 @@ function scopedSchema(input: ConversationInput) {
         "Consult the appropriate available source for a read, including stored inventory, documents and calendar records." + localLocation + meals),
       ...(input.sharedNotes ? [handoff.extend({ mode: z.literal("familyNotes") }).describe(
         "Read a shared note or household fact, including an object's purpose, identity or features. A name in a background detail does not imply ownership." +
-        (input.localRecall ? " For storage locations require an explicit shared note, an ongoing discussion of one or a background mention of another person. Otherwise choose lookup." : " Includes where belongings are kept."))] : []),
+        (input.previousLookup === "familyContext" ? " Re-read here for any follow-up about a detail of the last family note. The answer was deliberately hidden." :
+          input.localRecall ? " For storage locations require an explicit shared note, an ongoing discussion of one or a background mention of another person. Otherwise choose lookup." : " Includes where belongings are kept."))] : []),
       handoff.extend({ mode: z.literal("propose") }).describe(
         "Request a change or an available preview. A preview is private until explicitly confirmed." + absence),
       handoff.extend({ mode: z.enum(modes) }),
@@ -222,6 +234,9 @@ function directoryReads(input: ConversationInput) {
     (input.otherProfileMention
       ? "\nA name in current rules out inheriting a person or inferring a relationship. For a single person's attribute select profile directly, even for a short name and a question about just the year or time. Retain the requested field and supply the base name yourself. Only use lookup to recover an omitted field or when profile cannot represent the question."
       : "") +
+    (canRepeatField(input)
+      ? "\nWhen the field is omitted and current asks to do the same for another named person, select repeatField directly. Only the name is new. Never ask which attribute again. For a newly stated attribute or changed filters use profile or lookup."
+      : "") +
     (sources?.includes("personalDetail")
       ? "\nWhen asked for a particular person's saved preferences, interests or friends, choose lookup for personalDetail. Only use profile.about for a general introduction. Explicit requests about a shared note still use familyNotes. Prefer a direct answer if the visible conversation already supplies the fact."
       : "") +
@@ -231,7 +246,7 @@ function directoryReads(input: ConversationInput) {
 }
 
 export type ProfileForm = "brief" | "verify";
-export type Interpretation = z.infer<typeof interpretation> & { directoryGroup?: FamilySummary; coordination?: Coordination; rotation?: z.infer<typeof rotation>; calendarThread?:true; schoolBreak?: BreakRequest; briefing?: BriefingRequest; draftContent?: { subject: string | null }; draftTiming?: DraftTiming; profile?: FamilyIntent; referenceBasis?: z.infer<typeof referenceBasis>; profileForm?: ProfileForm; advisor?: AdvisorRequest; responseStyle?: ResponseStyle; familyNote?: FamilyNoteQuery; overview?: z.infer<typeof overview> };
+export type Interpretation = z.infer<typeof interpretation> & { repeatPerson?: string; directoryGroup?: FamilySummary; coordination?: Coordination; rotation?: z.infer<typeof rotation>; calendarThread?:true; schoolBreak?: BreakRequest; briefing?: BriefingRequest; draftContent?: { subject: string | null }; draftTiming?: DraftTiming; profile?: FamilyIntent; referenceBasis?: z.infer<typeof referenceBasis>; profileForm?: ProfileForm; advisor?: AdvisorRequest; responseStyle?: ResponseStyle; familyNote?: FamilyNoteQuery; overview?: z.infer<typeof overview> };
 export type ConversationInput = {
   style: string;
   canAdvise?: boolean;
@@ -360,6 +375,10 @@ function requestsCalculation(turn: Interpretation) {
 }
 
 function localSourcePolicy(input: ConversationInput) {
+  if (input.previousLookup === "familyContext" && input.sharedNotes)
+    return "\nThe previous source was a family note. For follow-ups about that subject re-read it using familyNotes, including a request for a more precise location or physical detail. Never use a private plan to fill in the withheld answer.";
+  if (input.previous || input.earlier?.length)
+    return "\nBefore looking for a stored location, check the speaker's own recent words. If they already supplied the answer, use talk. An explicit request for a specific record still requires a read.";
   return input.localRecall
     ? "\nFor a direct question about where an item was placed, localRecall signals a possible private match. Use lookup regardless of singular or plural ownership. Never assume a shared record solely because several people were involved. Prefer familyNotes for a shared note identified by the speaker or thread, or for a household object mentioned alongside an unrelated person."
     : "";
@@ -480,6 +499,11 @@ export async function interpret(input: ConversationInput, signal: AbortSignal): 
       if (!input.canSetStyle || turn.stance !== "request" || turn.certainty !== "clear" ||
           !(tone || length || emoji)) throw new UnsettledTurn(turn, "Inconsistent action");
       return { ...turn, responseStyle: { tone, length, emoji } };
+    }
+    if (action.mode === "repeatField") {
+      const turn = parseTurn({ ...common, mode: "lookup", reply: null });
+      if (!canRepeatField(input)) throw new UnsettledTurn(turn, "Inconsistent action");
+      return { ...turn, repeatPerson: action.person, referenceBasis: basis, profileForm: form };
     }
     if (action.mode === "directoryGroup") {
       const turn = parseTurn({ ...common, mode: "lookup", reply: null });
@@ -718,6 +742,11 @@ export async function resolveTurn(
     return { kind: "draftTiming", timing: turn.draftTiming, language: turn.language };
   }
   if (turn.advisor) return { kind: "advisor", request: turn.advisor, language: turn.language, ...once };
+  if (turn.repeatPerson) {
+    verifySubject(turn, { person: turn.repeatPerson, relative: null });
+    return { kind: "familyReference", query: { field: "previous", person: turn.repeatPerson },
+      language: turn.language, profileForm: turn.profileForm, ...once };
+  }
   if (turn.directoryGroup)
     return { kind: "familySummary", query: turn.directoryGroup, ...once };
   if (turn.coordination) {

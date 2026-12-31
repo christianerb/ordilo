@@ -101,7 +101,7 @@ const dialogueTurn = userTurn.extend({ state: threadState.optional(), answer: z.
 export const exchange = z.strictObject({
   state: threadState.optional(),
   // Never retain private results. A search term must originate in masked user text.
-  lookup: z.enum(["latestDocument", "searchDocuments", "calendar"]).optional(),
+  lookup: z.enum(["latestDocument", "searchDocuments", "calendar", "familyContext"]).optional(),
   language: languageTag.optional(),
   calendarTerm: z.string().min(4).max(100).optional(),
   calendarDay: z.iso.date().optional(),

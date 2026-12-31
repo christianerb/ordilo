@@ -217,6 +217,7 @@ export async function converse(input: Input) {
     async read() {
       const result = await familyCtx();
       bindFamily(result);
+      if (result.hasMemory) trace.familyNotes();
       return { memory: result.hasMemory ? result.summary : "" };
     },
   };

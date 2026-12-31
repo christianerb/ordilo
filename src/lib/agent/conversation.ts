@@ -94,6 +94,8 @@ export function lookupTrace() {
       calendarRead = true;
       if (term) calendarTerm = term;
     },
+    // A contextual read must not displace a specific document or calendar.
+    familyNotes() { last ??= "familyContext"; },
     document(source: "latestDocument" | "searchDocuments") {
       last = source;
       documentRead = true;

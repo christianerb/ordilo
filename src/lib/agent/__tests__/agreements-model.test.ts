@@ -48,6 +48,21 @@ describe.runIf(process.env.ORDILO_AGREEMENTS_MODEL === "1")("agreement boundarie
     if (day) expect(result.draftTiming?.day).toBe(day);
     else expect(result.draftTiming).toBeUndefined();
   }, 30000);
+  it.each([
+    ["Könntest du mir dasselbe für Kim sagen?", "Kim", "birthday"],
+    ["And the same for Ezra?", "Ezra", "school"],
+  ] as const)("repeats a withheld attribute for a new person: %s", async (text, person, profileTopic) => {
+    const turn = await ask(text, { otherProfileMention: true, profileTopic, hasPrivateContext: true });
+    expect(turn).toMatchObject({ repeatPerson: person, referenceBasis: "named" });
+  }, 30000);
+  it("keeps a note follow-up on its source and prefers a directly supplied answer", async () => {
+    expect((await ask("Which drawer exactly?", { localRecall: true, hasPrivateContext: true,
+      previousLookup: "familyContext", previous: { question: "Where are the spare keys?", answer: "" } })).mode)
+      .toBe("familyNotes");
+    expect((await ask("Wo steht das Rad jetzt?", { localRecall: true,
+      previous: { question: "Das Rad steht jetzt in der Garage.", answer: "Alles klar." } })).mode)
+      .toBe("talk");
+  }, 45000);
   it("distinguishes known group size from the names being requested", async () => {
     expect((await ask("Wie heißen meine beiden Töchter?")).profile).toMatchObject({ field: "names", relative: "daughter" });
     expect((await ask("How many daughters do I have?")).directoryGroup?.query)

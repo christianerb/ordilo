@@ -512,10 +512,11 @@ it.each(["Was haben wir zuletzt hochgeladen?", "Which file did we upload last?"]
   expect(latestDocument).toHaveBeenCalledWith(false);
 });
 
-it.each(["latestDocument", "searchDocuments", "calendar"] as const)(
+it.each(["latestDocument", "searchDocuments", "calendar", "familyContext"] as const)(
   "gives both model passes a fresh %s reference without its answer", async lookup => {
     const base = {
       actor: "actor", profile, reads, received, text: "Can you check this?",
+      familyContext: async () => ({ summary: "private result", hasMemory: true }),
       latestDocument: async () => ({ document: null }),
       searchDocuments: async () => ({ documents: [], totalMatches: 0 }),
       calendar: async () => [],
@@ -523,6 +524,7 @@ it.each(["latestDocument", "searchDocuments", "calendar"] as const)(
     vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
       if (lookup === "calendar")
         await input.reads.busyDays.read({ from: "2027-01-03", through: "2027-01-09" }, signal);
+      else if (lookup === "familyContext") await input.reads.familyContext.read({}, signal);
       else if (lookup === "latestDocument") await input.reads.latestDocument.read({ includeSummary: false }, signal);
       else await input.reads.searchDocuments.read({ query: "sample" }, signal);
       return { kind: "answer", text: "private result" };
@@ -531,7 +533,7 @@ it.each(["latestDocument", "searchDocuments", "calendar"] as const)(
     expect(previous?.answer).toBe("");
     for (const [change, expected] of [
       [{}, lookup],
-      [{ calendar: undefined, latestDocument: undefined, searchDocuments: undefined }, undefined],
+      [{ calendar: undefined, latestDocument: undefined, searchDocuments: undefined, familyContext: undefined }, undefined],
       [{ profile: { ...profile, revision: crypto.randomUUID() } }, undefined],
       [{ received: new Date(Date.parse(received) + 1800000).toISOString() }, undefined],
       [{ isolated: true }, undefined],

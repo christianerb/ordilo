@@ -581,6 +581,26 @@ it("previews only a clear lasting style request in scope, never a transient or r
   expect(tools).not.toHaveBeenCalled();
 });
 
+it("reuses just the previous field for a verified change of person", async () => {
+  const request = { ...input, current: "And the same for Jules?", familyTools: true,
+    otherProfileMention: true, profileTopic: "school" as const };
+  const lookup = { action: { mode: "repeatField", person: "Jules" }, referenceBasis: "named",
+    profileForm: "normal", language: "en", certainty: "clear", stance: "question", retention: "conversation" };
+  create.mockResolvedValue(ok(lookup));
+  const tools = vi.fn();
+  expect(await resolveTurn(request, signal, tools)).toMatchObject({
+    kind: "familyReference", query: { field: "previous", person: "Jules" },
+  });
+  for (const change of [{ profileTopic: undefined }, { otherProfileMention: false }])
+    await expect(resolveTurn({ ...request, ...change }, signal, tools)).rejects.toThrow("Inconsistent action");
+  create.mockResolvedValueOnce(ok({ action: lookup.action, language: lookup.language,
+    certainty: lookup.certainty, stance: lookup.stance, retention: lookup.retention }));
+  await expect(resolveTurn({ ...request, familyTools: false }, signal, tools)).rejects.toThrow("Inconsistent action");
+  create.mockResolvedValueOnce(ok({ ...lookup, referenceBasis: "implicit" }));
+  await expect(resolveTurn(request, signal, tools)).rejects.toThrow("Inconsistent subject");
+  expect(tools).not.toHaveBeenCalled();
+});
+
 it.each(["brief", "verify"])(
   "keeps %s scoped to a verified family read", async profileForm => {
     const action = { mode: "profile", selectors: null, field: "school", person: "Nina", relative: null };
