@@ -36,7 +36,7 @@ const relation = z.strictObject({
 type Fragment = { key: string; text: string; id: string };
 type Input = { current: string; following: string[] };
 
-async function understand(actor: string, messages: Input) {
+export async function understandSequence(actor: string, messages: Input) {
   const result = await withUsageScope({ userId: actor, operation: "chat" }, () =>
     chatClient(4600).responses.create({
       model: GENERAL_MODEL,
@@ -145,7 +145,7 @@ export function sequenceReader(
       if (!pending.length) return;
       // Marked before the call, so a failed check is never paid for twice.
       pending.forEach((item) => seen.add(item.key));
-      const result = await understand(actor, {
+      const result = await understandSequence(actor, {
         current: masked(msg.text),
         following: pending.map((next) => masked(next.text)),
       });

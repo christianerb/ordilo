@@ -136,13 +136,9 @@ export async function timeline(
   const line = (e: Episode) =>
     l[e.category] +
     " · " +
-    (e.correctedFrom ? l.corrected : l.asOf) +
-    " " +
-    day(e.recorded) +
+    fillCopy(e.correctedFrom ? l.corrected : l.asOf, { date: day(e.recorded) }) +
     " · " +
-    l.until +
-    " " +
-    day(e.expires) +
+    fillCopy(l.until, { date: day(e.expires) }) +
     "\n" +
     e.text;
   const result = (text: string): Reply => ({

@@ -1,0 +1,35 @@
+# Pflichttests mit dem echten Modell
+
+Simulierte Tests zeigen nur, ob der Code mit einer vorgegebenen Antwort umgehen kann. Ob das Modell eine geänderte Anweisung versteht, zeigt nur ein echter Aufruf.
+
+Bei jedem Pull Request läuft deshalb der CI-Job „Real model checks“. Er vergleicht die geänderten Dateien mit der [Zuordnung](../../src/lib/ai/evals/model-suites.ts) und startet nur die passenden Tests.
+
+| Lage | Ergebnis |
+|---|---|
+| Keine Anweisung geändert | Grün, kein Modellaufruf, keine Kosten |
+| Anweisung geändert, alle Fälle bestanden | Grün |
+| Anweisung geändert, ein Fall zweimal falsch | Rot |
+| Anweisung geändert, Schlüssel fehlt | Rot. Ein nicht gelaufener Test gilt nie als bestanden |
+| Sprache, Live-Gespräch oder Websuche geändert | Warnung. Dafür gibt es keinen verlässlichen automatischen Test |
+
+Bestandene Tests werden im selben Pull Request nicht noch einmal bezahlt, solange Anweisungen und Testfälle gleich bleiben.
+
+## Einrichten
+
+1. In GitHub unter Settings → Secrets and variables → Actions das Secret `OPENAI_API_KEY` anlegen. Am besten ein eigener Schlüssel mit Ausgabenlimit nur für Tests.
+2. In der Regel für `main` den Check „Real model checks“ als Pflicht eintragen.
+
+Pull Requests aus Forks und von Dependabot bekommen das Secret nicht. Ändern sie Anweisungen, bleibt der Check rot und jemand aus dem Team übernimmt den Lauf.
+
+## Lokal
+
+```sh
+npm run eval:changed:model   # nur, was sich gegenüber origin/main geändert hat
+npm run eval:all:model       # alles, zum Beispiel nach einem Modellwechsel
+```
+
+Beide Befehle brauchen `OPENAI_API_KEY` und verursachen Kosten. Alle Testdaten sind erfunden.
+
+## Neue Anweisung
+
+Datei in `model-suites.ts` eintragen und mindestens einen eindeutigen Fall ergänzen, zum Beispiel in `prompts-model.test.ts`. Ein normaler Unit-Test schlägt fehl, wenn eine Datei ein Modell aufruft und nirgends eingetragen ist.

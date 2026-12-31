@@ -1,0 +1,169 @@
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path/posix";
+
+// Which live check covers which model instructions. A unit test fails when a
+// file calls a model without being listed here, so new prompts cannot slip by.
+export type Suite = { tests: string[]; env: Record<string, string>; files: string[] };
+
+const agent = (names: string) => names.split(" ").map((name) => `src/lib/agent/${name}.ts`);
+const tests = (...names: string[]) => names.map((name) => `src/lib/agent/__tests__/${name}.test.ts`);
+
+const persona = [...agent("voice"), "src/lib/ai/dialogue.ts"];
+const understanding = agent("turn conversation contracts locale");
+const tools = agent(
+  "assistant loop household-tools tasks family-intent family-path family-reference family-summary family-document recall episodes latest-upload matching-days calendar-range calendar-request",
+);
+
+export const suites: Record<string, Suite> = {
+  conversation: {
+    tests: tests("model-benchmark"),
+    env: {
+      ORDILO_BENCH_MODEL: "1",
+      ORDILO_BENCH_DIALOG: "1",
+      ORDILO_MIXED_MODEL: "1",
+      ORDILO_MODEL_BASE: "docs/quality/model-routing-v1.json",
+    },
+    files: [...persona, ...understanding, ...tools],
+  },
+  recall: {
+    tests: tests("recall-model"),
+    env: { ORDILO_RECALL_MODEL: "1" },
+    files: [...understanding, ...tools],
+  },
+  continuity: {
+    tests: tests("implicit-model"),
+    env: { ORDILO_CONTEXT_PROBE: "1" },
+    files: [...understanding, ...agent("assistant plan-search plan-reply observe-plan plan-history")],
+  },
+  character: {
+    tests: tests("character-model"),
+    env: { ORDILO_CHARACTER_MODEL: "1" },
+    files: [...persona, ...agent("turn")],
+  },
+  behavior: {
+    tests: tests("behavior"),
+    env: { ORDILO_BEHAVIOR_LIVE: "1" },
+    files: agent("turn voice"),
+  },
+  retention: {
+    tests: tests("turn-retention-model"),
+    env: { ORDILO_RETENTION_MODEL: "1", ORDILO_SOURCE_MODEL: "1" },
+    files: agent("turn"),
+  },
+  everyday: {
+    tests: tests("everyday-model"),
+    env: { ORDILO_RECALL_MODEL: "1" },
+    files: agent("observe-everyday"),
+  },
+  observation: {
+    tests: tests("observation-model"),
+    env: { ORDILO_OBSERVATION_MODEL: "1" },
+    files: agent("observe-turn observation"),
+  },
+  documents: {
+    tests: tests("document-reading-model"),
+    env: { ORDILO_DOCUMENT_MODEL: "1" },
+    files: agent("document-reading"),
+  },
+  prompts: {
+    tests: ["src/lib/ai/__tests__/prompts-model.test.ts"],
+    env: { ORDILO_PROMPT_MODEL: "1" },
+    files: [
+      ...agent("dialogue-review capture temporary document-answer card-copy plan observe-household overview"),
+      "src/lib/whatsapp/fragments.ts",
+      "src/lib/whatsapp/intent.ts",
+      "src/lib/whatsapp/voice-repair.ts",
+      "src/lib/week/extract.ts",
+      "src/lib/family-memory/semantic.ts",
+      "src/lib/ai/inbound-email-insights.ts",
+      "src/lib/schemas/inbound-email.ts",
+      "src/lib/ai/extraction.ts",
+      "src/lib/ai/reranking.ts",
+      "src/lib/ai/query-expansion.ts",
+    ],
+  },
+  app: {
+    tests: ["src/lib/ai/__tests__/chat-model.test.ts"],
+    env: { ORDILO_CHAT_MODEL: "1" },
+    files: ["src/lib/ai/chat.ts", "src/lib/ai/tools.ts", "src/lib/ai/dialogue.ts"],
+  },
+};
+
+// Speech, live audio, the public web and prompts inside the dialog have no
+// repeatable automatic check.
+// The gate names them loudly instead of pretending they were covered.
+export const manual = [
+  "src/app/api/realtime/live/session/route.ts",
+  "src/app/api/realtime/session/route.ts",
+  "src/app/api/realtime/transcribe/route.ts",
+  "src/lib/realtime/live-session-control.ts",
+  "src/lib/realtime/use-realtime-transcription.ts",
+  "src/lib/whatsapp/dialog.ts",
+  "src/lib/whatsapp/spoken.ts",
+  "src/lib/whatsapp/voice.ts",
+  "src/lib/agent/browser.ts",
+  "src/lib/agent/research.ts",
+  "src/lib/agent/research-plan.ts",
+  "src/lib/ai/web-search.ts",
+];
+
+// A different model answers the same instructions differently.
+export const shared = ["src/lib/ai/models.ts", "src/lib/ai/chat-client.ts"];
+
+type Read = (path: string) => string;
+const fromDisk: Read = (path) => readFileSync(path, "utf8");
+const imports = /import\s+(?!type\b)\{([^}]*)\}\s*from\s*"((?:@\/|\.)[^"]+)"/gu;
+
+function locate(from: string, file: string) {
+  const path = from.startsWith("@/") ? "src/" + from.slice(2) : join(dirname(file), from);
+  return [path + ".ts", path + ".tsx", path + "/index.ts"].find((name) => existsSync(name));
+}
+
+// Field names, descriptions and allowed values reach the model as well. They
+// are often defined in another file, so follow the imports to those files.
+export function modelInputs(files: readonly string[], read = fromDisk) {
+  const found = new Set(files);
+  for (const file of found) {
+    for (const [, names, from] of read(file).matchAll(imports)) {
+      const target = locate(from, file);
+      if (!target || found.has(target)) continue;
+      const source = read(target);
+      const sent = names.split(",").map((name) => name.trim().split(/\s+as\s+/u)[0]).filter((name) => /^[\w$]+$/u.test(name))
+        .some((name) => new RegExp(`export const ${name.replace("$", "\\$")}\\b[^=]*=\\s*(?:z\\b|tool\\(|[\\[{"'\`])`, "u").test(source));
+      if (sent) found.add(target);
+    }
+  }
+  return [...found];
+}
+
+// Cases and scoring often live next to the test instead of inside it.
+export function caseFiles({ tests: cases, env }: Suite, read = fromDisk) {
+  const found = new Set([...cases, ...Object.values(env).filter((value) => value.includes("/"))]);
+  for (const file of found) {
+    for (const [, from] of read(file).matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*)"((?:@\/|\.)[^"]+)"/gu)) {
+      const target = locate(from, file);
+      if (target?.includes("/evals/")) found.add(target);
+    }
+  }
+  return [...found];
+}
+
+export function affected(changed: readonly string[]) {
+  const names = Object.keys(suites);
+  const hit = new Set(changed);
+  return {
+    run: shared.some((file) => hit.has(file))
+      ? names
+      : names.filter((name) => [...modelInputs(suites[name].files), ...caseFiles(suites[name])].some((file) => hit.has(file))),
+    manual: manual.filter((file) => modelInputs([file]).some((input) => hit.has(input))),
+  };
+}
+
+// Identical instructions and cases do not need to be paid for twice.
+export function suiteKey(name: string, read = fromDisk) {
+  const { files, env } = suites[name];
+  const hash = createHash("sha256").update(JSON.stringify(env));
+  for (const file of new Set([...modelInputs(files, read), ...caseFiles(suites[name], read), ...shared])) hash.update("\0" + file + "\0" + read(file));
+  return `${name}-${hash.digest("hex").slice(0, 32)}`;
+}

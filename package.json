@@ -17,6 +17,8 @@
     "eval:agent": "ORDILO_BENCH_REPEAT=3 bash scripts/test-whatsapp.sh",
     "eval:family:model": "ORDILO_FAMILY_MODEL=1 bash scripts/test-whatsapp.sh",
     "eval:memory:model": "ORDILO_OBSERVATION_MODEL=1 vitest run src/lib/agent/__tests__/observation-model.test.ts",
+    "eval:changed:model": "node --experimental-strip-types scripts/model-evals.ts --base origin/main",
+    "eval:all:model": "node --experimental-strip-types scripts/model-evals.ts --all",
     "eval:documents:model": "ORDILO_DOCUMENT_MODEL=1 vitest run src/lib/agent/__tests__/document-reading-model.test.ts",
     "eval:routing:model": "ORDILO_BENCH_MODEL=1 ORDILO_BENCH_DIALOG=1 ORDILO_MIXED_MODEL=1 ORDILO_MODEL_BASE=docs/quality/model-routing-v1.json vitest run src/lib/agent/__tests__/model-benchmark.test.ts",
     "eval:agent:model": "ORDILO_BENCH_MODEL=1 vitest run src/lib/agent/__tests__/model-benchmark.test.ts",

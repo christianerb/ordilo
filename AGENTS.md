@@ -17,6 +17,7 @@
   ```
 - CI muss grün sein vor Merge (Lint, Typecheck, Unit Tests, Build).
 - Neue Features brauchen Tests (Vitest, gleicher Stil wie bestehende Tests).
+- Geänderte Anweisungen ans Modell brauchen einen bestandenen [Test mit dem echten Modell](docs/quality/model-checks.md). Neue Modellaufrufe dort eintragen.
 
 ## WhatsApp für Familien testen
 
