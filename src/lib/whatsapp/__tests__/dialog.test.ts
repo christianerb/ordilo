@@ -1135,12 +1135,12 @@ it.each([false, true])("retains a reported change after an unmatched calendar lo
   const event = { title: "Generated appointment", day: "2027-04-12", start: null, end: null, repeat: null, newDay: null };
   const run = vi.spyOn(loop, "runLoop")
     .mockResolvedValueOnce({ kind: "calendarProposal", proposal: { action: "create", ...event } })
-    .mockResolvedValueOnce({ kind: "calendarProposal", proposal: { action: "delete", ...event }, once });
+    .mockResolvedValueOnce({ kind: "calendarProposal", proposal: { action: "delete", ...event }, once: once || undefined });
   const base = rpc.getMockImplementation()!;
   let cipher: string;
-  let sealed: string | undefined;
+  const history = { source: job.event_key, sealed: "" };
   rpc.mockImplementation((name, args) => {
-    if (name === "wa_agent_context" && sealed) return { data: { source: job.event_key, sealed } };
+    if (name === "wa_agent_context" && history.sealed) return { data: history };
     if (name !== "wa_calendar") return base(name, args);
     if (args.operation === "followup") return { data: JSON.stringify({ source: job.event_key, cipher }) };
     if (args.operation === "lookup") return { data: "[]" };
@@ -1150,7 +1150,7 @@ it.each([false, true])("retains a reported change after an unmatched calendar lo
   const first = "Our choir is performing on Monday.";
   const correction = "The performance is off, no new date yet.";
   const preview = await text(first);
-  sealed = storeContext(config, job.binding, job.event_key, auth, preview!.refs!);
+  history.sealed = storeContext(config, job.binding, job.event_key, auth, preview!.refs!);
   const next = { ...job, id: 2, event_key: digest(config, "inbound", "new-message") };
   const result = await dialog(client, config, next, auth, { command: "text", to: config.number, text: correction });
   expect(result?.buttons).toBeUndefined();
