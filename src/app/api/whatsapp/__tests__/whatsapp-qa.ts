@@ -87,7 +87,20 @@ export async function familyChecks(chat: Chat, storyId?: string) {
   await ask("Mara", "Meine privaten Notizen", /Mondperle/);
   await ask("Enno", "Meine privaten Notizen", /keine privaten/i, /Mondperle/);
   check("Privates bleibt außerhalb des gemeinsamen Gedächtnisses", !JSON.stringify(await chat.state()).includes("Mondperle"));
-  await ask("Mara", "Vergiss alle privaten Notizen", /gelöscht/);
+  async function clearPrivate(confirm: boolean) {
+    const preview = await ask("Mara", "Vergiss alle privaten Notizen", /Private Notizen in diesem Chat löschen.*Anzahl 1/, /gelöscht/);
+    const buttons = preview.replies[0]?.buttons ?? [];
+    const index = buttons.indexOf(confirm ? "Notizen löschen" : "Verwerfen");
+    check("Löschen und Abbrechen stehen zur Wahl", buttons.includes("Notizen löschen") && buttons.includes("Verwerfen"));
+    if (index < 0) return;
+    const result = await chat.send("Mara", "", { turn: preview.turn, button: index + 1 });
+    const expected = confirm ? /privaten Notizen in diesem Chat sind gelöscht/ : /nichts geändert/;
+    check(confirm ? "Bestätigung löscht die privaten Notizen" : "Vorschau verworfen",
+      result.status === "answered" && expected.test(result.replies[0].text));
+  }
+  await clearPrivate(false);
+  await ask("Mara", "Meine privaten Notizen", /Mondperle/);
+  await clearPrivate(true);
   await ask("Mara", "Meine privaten Notizen", /keine privaten/i, /Mondperle/);
 
   const cart = await ask("Mara", "Familieneinkauf: Milch, Eier", /Milch/);
