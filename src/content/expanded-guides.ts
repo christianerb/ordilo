@@ -3,12 +3,13 @@ import type { Guide } from "./guides";
 export const expandedGuides: Guide[] = [
   {
     slug: "familienkalender-organisieren",
+    helper: "closure",
     title:
       "Familienkalender organisieren: Termine, Wege und Zuständigkeit klären",
     description:
-      "Familienkalender auf Papier oder digital. Mit PDF-Vorlage und einem Beispiel für Alleinerziehende, die Schließtage von Kita oder Hort bei Frühdienst planen.",
+      "Familienkalender mit PDF-Vorlage und Planer für fünf Tage. So können Alleinerziehende Schließtage von Kita oder Hort bei Frühdienst planen.",
     topic: "Gemeinsame Termine",
-    updated: "2026-12-31",
+    updated: "2027-01-01",
     answer:
       "Trag in den Familienkalender ein, was wann und wo stattfindet und wer übernimmt. Plane bei Schließtagen die Zeit von der Abfahrt bis zur Rückkehr. Markiere nur die Zeiten als abgedeckt, für die jemand fest zugesagt hat. Schreib zu jeder Lücke, wer bis wann nachfragt.",
     sections: [
@@ -34,7 +35,9 @@ export const expandedGuides: Guide[] = [
 | Do, 5.8. | Sam hat frei | nichts |
 | Fr, 6.8. | Opa von 6:15 bis 14:10 Uhr | 14:10 bis 14:30 Uhr |
 
-**Mittwoch fehlen 45 Minuten am Morgen, Freitag 20 Minuten am Nachmittag.** Die zusätzliche Viertelstunde am Dienstag hilft an keinem der beiden Tage. Sam fragt deshalb für zwei konkrete Zeiträume an. Für die Übergabe plant Sam jeweils etwas mehr Zeit ein.`,
+**Mittwoch fehlen 45 Minuten am Morgen, Freitag 20 Minuten am Nachmittag.** Die zusätzliche Viertelstunde am Dienstag hilft an keinem der beiden Tage. Sam fragt deshalb für zwei konkrete Zeiträume an. Für die Übergabe plant Sam jeweils etwas mehr Zeit ein.
+
+Probier es im [Planer für Schließtage](#helfer) aus. Wähle „Sams Woche“ und dann Freitag. Setze den Haken für die zweite Betreuungszeit erst, wenn Opa länger bleiben kann. Was fehlt jetzt noch am Mittwoch?`,
       },
       {
         id: "nachhaken",

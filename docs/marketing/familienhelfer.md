@@ -71,6 +71,10 @@ Das [Arbeitsheft für fünf Schließtage](../../public/ratgeber/vorlagen/schlies
 
 `python3 -B scripts/render-closure-workbook.py` erzeugt PDF und WebP mit den Werkzeugen für den Schichtplan. Prüft in einer Kopie die 30 Textfelder und fünf Kästchen. Hakt testweise nur Freitag ab, nachdem Opa bis 14:45 Uhr zugesagt hat. Mittwoch bleibt von 6:30 bis 7:15 Uhr offen. Prüft nach erneutem Öffnen auch die Druckansicht und die Links zu `#vorlage` und `#nachhaken`. Gebt nur den leeren Plan mit Beispielseite weiter.
 
+Im [Schließtage-Planer](https://ordilo.de/ratgeber/familienkalender-organisieren#helfer) bleiben „Meine Woche“ und „Sams Woche“ getrennt. Der Planer rechnet für Montag bis Freitag jeweils mit einem Bedarf und bis zu zwei Betreuungszeiten am selben Tag. Nur ausdrücklich bestätigte Zeiten zählen. Änderungen an einer Betreuungszeit entfernen ihren Haken. Der Ausdruck zeigt die gewählte Woche. Beim Neuladen gehen die Eingaben verloren. Eine WhatsApp-Erinnerung muss separat im verbundenen Chat bestätigt werden.
+
+Prüft mit `npm run test -- src/content/__tests__/closure-check.test.tsx` und nach dem Build mit `npm run test:e2e -- e2e/closure-check.spec.ts`. Im Beispiel zuerst Freitag aufrufen und die zweite Zeit bestätigen. Danach muss nur Mittwoch offen sein. Zu „Meine Woche“ wechseln und prüfen, dass keine Beispielzeiten mitkommen. Beim Zurücksetzen werden beide Wochen auf ihren Anfangsstand zurückgesetzt.
+
 ### Elternpost aus Kita und Schule
 
 Die [Social-Entwürfe zum Lesefest](familienhelfer-social/17-elternbriefe/) enthalten fünf Karten (1080 × 1350), zwei Storys (1080 × 1920), Caption, Sprechertexte, Stickerhinweise und sieben Bildbeschreibungen. Die Termine stammen aus dem erfundenen Beispiel. Vor dem Teilen auf ordilo.de mit dem Handy prüfen, ob der Link direkt zum Check führt, „Lesefest“ die Absage zeigt und das Arbeitsheft ohne Anmeldung lädt.
