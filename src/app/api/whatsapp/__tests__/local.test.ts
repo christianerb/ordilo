@@ -335,7 +335,7 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
   const receipts: unknown[] = [];
   let downloads = 0;
   let stored: { url: string; bytes: Buffer } | undefined;
-  const replies: { to?: string; biz_opaque_callback_data?: string; interactive?: { action: { buttons: { reply: { id: string } }[] } }; text?: { body: string } }[] = [];
+  const replies: { to?: string; biz_opaque_callback_data?: string; interactive?: { action: { buttons: { reply: { id: string; title: string } }[] } }; text?: { body: string } }[] = [];
   const daycareMail: { to: string; reply_to: string; text: string }[] = [];
   let failWelcome=onboarding;
   vi.stubGlobal("fetch", (input: string, init?: RequestInit) => {
@@ -715,11 +715,14 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
         expect(status).not.toContain("Rio");
         await send({type:"text",text:{body:"Gedächtnis einrichten"}});
         expect(replies.at(-1)?.interactive?.action.buttons).toHaveLength(2);
-        await ask("Vergiss alles");
+        const scope = await prompt("Vergiss alles");
+        expect(replies.at(-1)?.interactive?.action.buttons.map(b => b.reply.title))
+          .toEqual(["Gemeinsame Notizen", "Private Notizen", "Verwerfen"]);
+        await scope(2);
         await choose(0);
-        const afterReset=await ask("Automatisches Lernen");
-        expect(afterReset).toContain("ist aktiv");
-        expect(afterReset).toContain("Lua");
+        const afterCancel = await ask("Automatisches Lernen");
+        expect(afterCancel).toContain("ist aktiv");
+        expect(afterCancel).toContain("Lua");
         return;
       }
       for (const note of familyNotes) expect(await ask("Merk dir: " + note)).toContain("gemerkt");
