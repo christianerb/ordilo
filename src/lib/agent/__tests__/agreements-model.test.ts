@@ -11,6 +11,20 @@ const ask = (current: string, context: Partial<ConversationInput> = {}) => inter
 
 describe.runIf(process.env.ORDILO_AGREEMENTS_MODEL === "1")("agreement boundaries across languages", () => {
   it.each([
+    ["Die Birnen liegen jetzt im Einkaufswagen.", "collected"],
+    ["I've already picked up the oats at the store.", "collected"],
+    ["Nele ist krank.", "absencePreview"],
+    ["Milo ne sera pas à la crèche demain.", "absencePreview"],
+  ])("offers a private preview for a first-hand household update: %s", async (text, mode) => {
+    expect((await ask(text)).householdPreview?.mode).toBe(mode);
+  }, 30000);
+  it.each([
+    "Wer besorgt die Birnen?", "I did not buy tea.", "Wenn Lara morgen krank ist, wäre das schwierig.",
+    "My son Ari was sick last week and is fine now.",
+  ])("never treats a question, denial or hypothetical as an update: %s", async text => {
+    expect((await ask(text)).householdPreview).toBeUndefined();
+  }, 30000);
+  it.each([
     ["Was habe ich Jules gestern versprochen?", "mine"],
     ["What did Jules agree to do for me?", "theirs"],
     ["Quelles demandes de la famille sont encore en attente ?", "pending"],

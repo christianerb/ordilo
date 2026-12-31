@@ -102,3 +102,5 @@ Erkennt der lokale Vergleich einen anderen Namen in der aktuellen Nachricht, ble
 Für eine Rückfrage nach einem Vorschlag bleiben nur die maskierten Worte der Person im bisherigen Chatfenster. Berechtigung, Speicherstand und die ursprüngliche Frist von 30 Minuten gelten weiter. Ein Vorschlag belegt weder eine Zusage noch einen gespeicherten Termin. Bei einer reinen Zeitkorrektur kann der Änderungsplan weder Titel noch Zuständigkeit festlegen.
 
 Die Prüfung der Gesprächslogik umfasst auch `spoken-request` und `shared-evidence`. Die Modellsuite `agreements` vergleicht Zusagen, Fahrten, Berichte, private Mitteilungen und hypothetische oder zitierte Aussagen auf Deutsch, Englisch und Französisch.
+
+Bei einem selbst berichteten Einkauf oder der aktuellen Abwesenheit eines namentlich genannten Kindes kann die Gesprächssteuerung direkt die passende Vorschau anbieten. Ordilo prüft Produkte und Namen gegen die aktuelle Nachricht. Die bisherigen Freigaben, Zuständigkeiten und Bestätigungen bleiben erforderlich. Die Suite `agreements` prüft auch Fragen, Verneinungen und hypothetische Aussagen in mehreren Sprachen.

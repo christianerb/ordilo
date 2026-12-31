@@ -775,3 +775,31 @@ it("offers note management only for an authorized, clear request and respects a 
   await expect(resolveTurn(request, signal, tools)).resolves.toMatchObject({ kind: "answer", retention: "once" });
   expect(tools).not.toHaveBeenCalled();
 });
+
+it("offers only grounded shopping and absence previews without a second planner", async () => {
+  const request = { ...input, current: "Zwiebeln liegen schon im Korb.", familyTools: true, canAskFamily: true,
+    lookupSources: ["shopping" as const] };
+  const proposal = { referenceBasis:"other", profileForm:"normal", language:"de", certainty:"clear", stance:"statement",
+    retention:"conversation", action:{ mode:"collected", items:[{ name:"Zwiebeln", amount:1, unit:"Stück" }] } };
+  const delegate = vi.fn();
+  create.mockResolvedValueOnce(ok(proposal));
+  await expect(resolveTurn(request,signal,delegate)).resolves.toMatchObject({
+    kind:"groceries", input:{action:"bought", items:proposal.action.items},
+  });
+  const absence = { ...proposal, referenceBasis:"named", action:{mode:"absencePreview", child:"Eli", day:null} };
+  create.mockResolvedValueOnce(ok(absence));
+  await expect(resolveTurn({ ...request, current:"Eli ist heute krank." },signal,delegate)).resolves.toMatchObject({
+    kind:"daycareDraft", input:{child:"Eli", day:null},
+  });
+  const invalid: [object, Partial<Parameters<typeof resolveTurn>[0]>][] = [
+    [proposal, {lookupSources:[]}], [proposal,{current:"Nur Kartoffeln."}], [proposal,{pending:true}],
+    [{...proposal, stance:"question"},{}], [{...proposal, stance:"reported"},{}],
+    [absence,{}], [absence,{current:"Eli ist krank.",canAskFamily:false}],
+    [{...absence, retention:"once"},{current:"Eli ist krank."}],
+  ];
+  for (const [plan, context] of invalid) {
+    create.mockResolvedValueOnce(ok(plan));
+    await expect(resolveTurn({ ...request, ...context },signal,delegate)).rejects.toThrow("Inconsistent action");
+  }
+  expect(delegate).not.toHaveBeenCalled();
+});

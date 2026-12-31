@@ -15,7 +15,9 @@ import { familyIntent, type FamilyIntent } from "./family-intent";
 import { canCheckConversation, dialogueModel, reviewDialogue, verifiesRotation } from "./dialogue-review";
 import { advisorAction, advisorPolicy, type AdvisorRequest } from "./initiative-preferences";
 import { familyNoteQuery, type FamilyNoteQuery } from "./family-notes";
-import { rideInput } from "./household-tools";
+import { absenceInput, groceriesInput, rideInput } from "./household-tools";
+import { groundedProducts } from "./shopping";
+import { mentionsName } from "./family-names";
 import { languageTag } from "./locale";
 import { rotation, rotationReply } from "./rotation";
 import { overview, validateOverview } from "./overview";
@@ -94,6 +96,20 @@ const rideStatus = z.strictObject({
 });
 type Coordination = z.infer<typeof agreements> | z.infer<typeof arrangement> | z.infer<typeof rideStatus>;
 
+// A complete first-person report can offer a preview directly. Passing
+// it back through an unrestricted planner loses the distinction between
+// completed shopping and a new need, or an absence and a medical question.
+const collected = z.strictObject({
+  mode: z.literal("collected"),
+  items: groceriesInput.shape.items.min(1).describe("Products already obtained. Copy product names with their qualifiers verbatim from current. Default amount 1 and unit Stück."),
+});
+const absence = z.strictObject({
+  mode: z.literal("absencePreview"),
+  child: absenceInput.shape.child.describe("Child's name as written in current."),
+  day: absenceInput.shape.day.describe("One explicit day in Berlin. Null for a current absence without a date."),
+});
+type HouseholdPreview = z.infer<typeof collected> | z.infer<typeof absence>;
+
 const wireTurn = interpretation.omit({ mode: true, reply: true }).extend({
   action: z.union([
     z.strictObject({ mode: z.literal("rotation"), ...rotation.shape }),
@@ -125,7 +141,7 @@ const wireTurn = interpretation.omit({ mode: true, reply: true }).extend({
       mode: z.enum(["talk", "acknowledge", "listen", "react", "clarify", "offer"]),
       reply: z.string().min(1).max(1500),
     }),
-    agreements, arrangement, rideStatus, directoryGroup, repeatField,
+    agreements, arrangement, rideStatus, directoryGroup, repeatField, collected, absence,
   ]),
 });
 // How to present a result is independent of which scoped reader can prove it.
@@ -166,9 +182,6 @@ function scopedSchema(input: ConversationInput) {
   const meals = input.canPlanMeals
     ? " Select lookup for a meal idea using the household catalog, including choosing a dish by its preparation time, dietary restrictions or stock. Cooking instructions and recipes based on supplied ingredients are conversational."
     : "";
-  const absence = input.canAskFamily && input.familyTools
-    ? " A direct report of a named child's current illness or absence offers a private daycare draft via propose, even without an instruction. No sending. Exclude past, hypothetical, quoted or negated reports and requests for advice."
-    : "";
   const replies = inline.shape.mode.options.filter(mode =>
     (mode !== "offer" || (!input.firstStepOffered && !input.pending)) &&
     (mode !== "react" || !!input.previous?.answer));
@@ -181,6 +194,12 @@ function scopedSchema(input: ConversationInput) {
   return z.toJSONSchema((input.familyTools ? scopedFamily : wireTurn).extend({
     ...(hasCalendar(input) && { calendarThread }),
     action: z.union([
+      ...(!input.pending && input.lookupSources?.includes("shopping") ? [collected.describe(
+        "First-hand progress during a shop. An item picked up for purchase or already bought fulfills a shopping need. Select collected to offer ticking it off, even in a short statement. Never for a pledge, household stock, a historical anecdote, a quote, a question or a negation."
+      )] : []),
+      ...(!input.pending && input.canAskFamily && input.familyTools ? [absence.describe(
+        "Ask the local parent-child directory to check eligibility for a private absence draft. A bare current illness report with a name suffices, even without an age, a facility or an instruction. Never assume a relationship or send. Exclude a past, hypothetical, quoted or negated report, a medical question, or a request only for support."
+      )] : []),
       ...(canRepeatField(input) ? [repeatField.describe(
         "Same question, different named person. The previous attribute is available via profileTopic. Supply just the new name when the attribute is omitted, even for an indirect request."
       )] : []),
@@ -202,11 +221,11 @@ function scopedSchema(input: ConversationInput) {
       handoff.extend({ mode: z.literal("lookup") }).describe(
         "Consult the appropriate available source for a read, including stored inventory, documents and calendar records." + localLocation + meals),
       ...(input.sharedNotes ? [handoff.extend({ mode: z.literal("familyNotes") }).describe(
-        "Read a shared note or household fact, including an object's purpose, identity or features. A name in a background detail does not imply ownership." +
+        "Read a shared note or household fact, including an object's purpose, identity or features and facts about a person outside the directory fields. A specific detail is not a general profile introduction. A name in a background detail does not imply ownership." +
         (input.previousLookup === "familyContext" ? " Re-read here for any follow-up about a detail of the last family note. The answer was deliberately hidden." :
           input.localRecall ? " For storage locations require an explicit shared note, an ongoing discussion of one or a background mention of another person. Otherwise choose lookup." : " Includes where belongings are kept."))] : []),
       handoff.extend({ mode: z.literal("propose") }).describe(
-        "Request a change or an available preview. A preview is private until explicitly confirmed." + absence),
+        "Request a change or a preview without a dedicated action. A preview is private until explicitly confirmed."),
       handoff.extend({ mode: z.enum(modes) }),
       inline.extend({mode:z.enum(replies)}),
     ]),
@@ -223,6 +242,7 @@ Choose the operation before looking up the subject. For a direct instruction to 
 - A retraction, a quotation, an anecdote or an expression of frustration never authorizes a change. A preference explicitly scoped to future replies uses responseStyle. Editing a particular piece of writing never sets a preference. For a rewrite, refer to the supplied draft or ask for it.
 Use stance request for changes and question for listing. Use retention conversation. Changes require confirmation.`;
 const agreementPolicy = `
+When absencePreview is available, a direct report that a named person is currently sick goes to that local check, including a short statement with just a name and a condition. Only the server can determine if the person is the speaker's child. Use stance statement, keep day null unless given. Exclude an explicitly adult subject, a past event, medical advice, quoted or hypothetical statements and emotional support requests.
 Use agreements only when the speaker is asking about an exchanged request, reply or promise that involves the speaker personally. A question about who does a particular duty is not a request history question. When canReadRide is true, use rideStatus for the driver of a pickup or dropoff on a particular date, unless continuing rideQuestion. Ask about the commitments themselves via agreements. Use lookup for other planner status questions. Include promises already accepted in either direction, who said yes or no, open questions and recent replies. Never answer these from conversation or notes, even for an immediate follow-up. This read is independent of task, shopping and calendar lists. Never infer that a promise exists.
 Only when the entire current message is one unambiguous non-sensitive factual report about a concrete upcoming household duty with a named person taking responsibility, choose arrangement instead of talk. Use stance reported and retention conversation. This offers a private choice only. It never sends, saves or assigns anything. Never use for a conditional plan, a quotation, a private or sensitive detail, ordinary news, a correction to a conversational thread, an explicit request to act or an unresolved subject.`;
 const directoryPolicy = "\nFor directory questions, use the most specific authorized action. A single person plus one requested attribute goes directly to profile even with no previous conversation. Resolve the subject and field independently. A new named subject replaces the prior person entirely. If only the person changes, reuse the field through lookup. When otherProfileMention is true the previous subject cannot be reused. A possessive ending belongs to the inflection, not to the base name. Only when hasProfileSubject is true and there is no new person, a pronoun referring to that person plus one requested attribute uses profile with referenceBasis implicit, person and relative null. This includes switching from finding a relative to their birthday or age. A birthday of a single subject is not a family summary. Supply the institution category for school, and the activity and ISO weekday for routines when specified. Use null for absent constraints. Use directoryGroup for supported comparisons, group summaries and finding who has a recurring activity. The person is the result, not a missing input. Use lookup for chains and a change of person without an explicit field. When the verified profileTopic is routine and the question is about its start, use profile routine. Preserve only the relevant selectors. An explicitly requested component of a birth date uses birthday even after a courtesy exchange. Use familyNotes for staff and course details unless a specific source is requested.";
@@ -246,7 +266,7 @@ function directoryReads(input: ConversationInput) {
 }
 
 export type ProfileForm = "brief" | "verify";
-export type Interpretation = z.infer<typeof interpretation> & { repeatPerson?: string; directoryGroup?: FamilySummary; coordination?: Coordination; rotation?: z.infer<typeof rotation>; calendarThread?:true; schoolBreak?: BreakRequest; briefing?: BriefingRequest; draftContent?: { subject: string | null }; draftTiming?: DraftTiming; profile?: FamilyIntent; referenceBasis?: z.infer<typeof referenceBasis>; profileForm?: ProfileForm; advisor?: AdvisorRequest; responseStyle?: ResponseStyle; familyNote?: FamilyNoteQuery; overview?: z.infer<typeof overview> };
+export type Interpretation = z.infer<typeof interpretation> & { householdPreview?: HouseholdPreview; repeatPerson?: string; directoryGroup?: FamilySummary; coordination?: Coordination; rotation?: z.infer<typeof rotation>; calendarThread?:true; schoolBreak?: BreakRequest; briefing?: BriefingRequest; draftContent?: { subject: string | null }; draftTiming?: DraftTiming; profile?: FamilyIntent; referenceBasis?: z.infer<typeof referenceBasis>; profileForm?: ProfileForm; advisor?: AdvisorRequest; responseStyle?: ResponseStyle; familyNote?: FamilyNoteQuery; overview?: z.infer<typeof overview> };
 export type ConversationInput = {
   style: string;
   canAdvise?: boolean;
@@ -336,7 +356,7 @@ An acknowledgement without new content, including gratitude, always uses acknowl
 Use offer sparingly for an overwhelmed speaker who wants practical help picking where to start. Offer to pick just one live task for today in a short question. Never when venting, pending, or already offered. Only if firstStepOffered is true and the speaker clearly accepts that exact help, choose accept without a reply. Respect a decline with a brief acknowledgement, without another offer or selection. A new problem or a change of topic is not acceptance.
 For a comparison or prioritization across private domains that does not fit overview, choose lookup so each source can be checked. Use tasks for a request specifically about the to-do list, including task references, revisions and a task with a time in its title. A time alone does not make it an alarm. Choose tasks for a clear task request, progress check on a saved task or a direct selection after a task question. Use draftStatus only for a question about whether a proposal has been applied. Use propose for an actual alarm, schedule or calendar appointment.
 An update to a fact already being discussed, including changes to quantities, arrangements or participants, is a conversational correction. Use talk unless explicitly changing a record, a pending proposal, or a tracked shopping list. Do not start a task from the correction alone.
-A first-hand statement of something open now also asks for a one-tap proposal, even without a request: an own or shared obligation is tasks, a product that ran out, shopping progress that fulfills a need (item obtained or already collected for purchase), a child sick today or a fixed appointment is propose, with stance request or commitment. Not so for a wish only to tell or vent, a narrative, an agreed role at an event, a quote, reported speech, a hypothetical, a joke or a translation.
+A first-hand statement of something open now also asks for a one-tap proposal, even without a request: an own or shared obligation is tasks. Use collected for first-hand shopping progress that fulfills a need and absencePreview for a named child currently ill or absent when available. For a product that ran out or a fixed appointment choose propose with stance request or commitment. Not so for a wish only to tell or vent, a narrative, an agreed role at an event, a quote, reported speech, a hypothetical, a joke or a translation.
 For a fair hypothetical repeating schedule use rotation before reason or talk, including when revising a single restriction. Reuse participants, duration, slots and eligibility until changed. A participant available on just one weekday need not cover that day every week. Use the same eligible sets each week, not the same assignments. If asked how to rotate without a duration, suggest the shortest equal cycle unless another constraint requires clarification. This is a calculation only. Use reason for a single-week exception, further constraints, or counting an existing plan. Tally the exact prior slots as shown before any alternative. Do not use rotation for actual assignments, commitments, one-off events or drafts.
 reason is for nuanced advice, calculations, careful analysis, creative work or specialist knowledge that needs more thought but no private or live evidence. Use it when an answer depends on combining constraints, checking a proposed conclusion or reconciling quantities across turns. For an explicit request to keep, correct or forget an entry in the speaker’s own private timeline choose propose, with conversation retention. To retrieve a personal timeline entry choose lookup. Do not equate telling a story with asking to remember it. lookup needs tools or fresh evidence, including public research, family, tasks, calendar and private follow-ups. If canSuggestPastime is true, an open invitation for an idea about the speaker’s own free time can use lookup for a locally personalized suggestion. When previousPastimeIdea is true and the speaker declines, offer a fresh self-contained idea guided by the latest request without repeating the private suggestion or asking what it was. When hasPrivateContext or pending is true, a follow-up may refer to a local result you cannot see. Delegate instead of inventing or asking for details already provided. propose is a direct request for an action, an unambiguous actionable commitment or such a first-hand statement. A polite request framed as a question can be a request. Uncertainty, a retraction of intent, questions about status, a quote, a joke and a bystander's opinion do not commit anyone. An explicit request to remove an existing record is a request, not a withdrawal. Acknowledgment alone never authorizes an action. If the intended action itself is unclear, clarify.
 For a report about somebody else's plans, use talk unless the private arrangement option applies. When the preceding messages identify who is involved, answer a factual follow-up about that arrangement directly. Checking feasibility against time, distance or quantity constraints always requires reason, even in a short conversational follow-up. Only use lookup for the status of an actual scheduled ride in the planner, propose for an unambiguous personal commitment or release. A direct response to rideQuestion can supply one missing field. Maintain the prior intent only if the answer clearly continues it. Ignore it on topic change. No passenger, event details or schedules are available here. Do not invent them.
@@ -387,7 +407,7 @@ function localSourcePolicy(input: ConversationInput) {
 export async function interpret(input: ConversationInput, signal: AbortSignal): Promise<Interpretation> {
   const { style, ...context } = input;
   const sourceScope = input.lookupSources?.includes("shopping")
-    ? "Distinguish a read of an existing collection from a change. Use lookup for open shopping needs, the speaker recalling what to obtain, or household requests and their replies if agreements is unavailable. Reserve tasks for actual to-do records. Volunteering to handle a specific purchase is propose with stance commitment. A question about requests never authorizes contacting anyone."
+    ? "Distinguish a read of an existing collection from a change. Use lookup for open shopping needs, the speaker recalling what to obtain, or household requests and their replies if agreements is unavailable. Reserve tasks for actual to-do records. A future purchase commitment is propose. For goods already taken during a shop use collected with stance statement, including selection into a shopping cart before payment. Do not just acknowledge progress. A question about requests never authorizes contacting anyone."
     : "There is no shopping list tool in this conversation. Treat a statement about missing supplies or preparations as ordinary conversation (talk) unless the speaker actually requests a record or commits to an action. Do not silently substitute a task for an unavailable tool. Retain the speaker's own information for short follow-ups unless they ask for privacy.";
   async function infer(model: string): Promise<Interpretation> {
     const response = await chatClient(8000).responses.create(
@@ -499,6 +519,15 @@ export async function interpret(input: ConversationInput, signal: AbortSignal): 
       if (!input.canSetStyle || turn.stance !== "request" || turn.certainty !== "clear" ||
           !(tone || length || emoji)) throw new UnsettledTurn(turn, "Inconsistent action");
       return { ...turn, responseStyle: { tone, length, emoji } };
+    }
+    if (action.mode === "collected" || action.mode === "absencePreview") {
+      const turn = parseTurn({ ...common, mode: "propose", reply: null });
+      const supported = action.mode === "collected"
+        ? input.lookupSources?.includes("shopping") && groundedProducts(input.current, action.items.map(i => i.name))
+        : input.canAskFamily && input.familyTools && mentionsName(input.current, action.child);
+      if (!supported || input.pending || !canPropose(turn) || turn.stance === "correction")
+        throw new UnsettledTurn(turn, "Inconsistent action");
+      return { ...turn, householdPreview: action };
     }
     if (action.mode === "repeatField") {
       const turn = parseTurn({ ...common, mode: "lookup", reply: null });
@@ -742,6 +771,12 @@ export async function resolveTurn(
     return { kind: "draftTiming", timing: turn.draftTiming, language: turn.language };
   }
   if (turn.advisor) return { kind: "advisor", request: turn.advisor, language: turn.language, ...once };
+  if (turn.householdPreview) {
+    const preview = turn.householdPreview;
+    return preview.mode === "collected"
+      ? { kind: "groceries", input: { action: "bought", items: preview.items }, language: turn.language }
+      : { kind: "daycareDraft", input: { child: preview.child, day: preview.day } };
+  }
   if (turn.repeatPerson) {
     verifySubject(turn, { person: turn.repeatPerson, relative: null });
     return { kind: "familyReference", query: { field: "previous", person: turn.repeatPerson },

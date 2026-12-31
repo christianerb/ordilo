@@ -16,7 +16,7 @@ afterEach(() => {
 function translation(patch: Record<string, string | undefined>, approved = true) {
   create
     .mockImplementationOnce(async ({ input }) => result({ ...JSON.parse(input).original, ...patch }))
-    .mockResolvedValueOnce(result({ approved, issue: approved ? null : "Inverted action" }));
+    .mockResolvedValueOnce(result({ approved, issue: approved ? null : "Inverted action", correction: null }));
 }
 it("verifies the static copy once for concurrent requests, then inserts values locally", async () => {
   translation({
@@ -77,8 +77,35 @@ it("places dates locally in the translated order and rejects inconsistent verdic
     expect(request.input).not.toContain("11.02.2027");
   }
   create.mockImplementationOnce(async ({ input }) => result(JSON.parse(input).original))
-    .mockResolvedValueOnce(result({ approved: true, issue: "Ambiguous scope" }));
+    .mockResolvedValueOnce(result({ approved: true, issue: "Ambiguous scope", correction: null }));
   expect((await cardCopy("timeline", "es", actor)).locale).toBe("de");
+});
+
+it("validates a proposed label again in a separate review without its history", async () => {
+  create.mockImplementationOnce(async ({ input }) => result(JSON.parse(input).original))
+    .mockResolvedValueOnce(result({ approved:false, issue:"Unclear button", correction:{ key:"cancel", text:"Discard edit" } }))
+    .mockResolvedValueOnce(result({ approved:true, issue:null, correction:null }));
+  const copy = await cardCopy("timeline", "en-CA", actor);
+  expect(copy.labels.cancel).toBe("Discard edit");
+  expect(create).toHaveBeenCalledTimes(3);
+  const review = create.mock.calls[2][0].input;
+  expect(JSON.parse(review).result.cancel).toBe("Discard edit");
+  expect(review).not.toContain("Unclear button");
+  expect(review).not.toContain(actor);
+});
+it.each([["cancel", "a".repeat(21)], ["until", "no field"], ["madeUp", "Label"]])(
+  "rejects an invalid repair locally for %s", async (key, text) => {
+    create.mockImplementationOnce(async ({ input }) => result(JSON.parse(input).original))
+      .mockResolvedValueOnce(result({ approved:false, issue:"Invalid", correction:{ key, text } }));
+    expect((await cardCopy("timeline", "sv", actor)).locale).toBe("de");
+    expect(create).toHaveBeenCalledTimes(2);
+  });
+it("does not allow a second repair or accept unverified replacements", async () => {
+  create.mockImplementationOnce(async ({ input }) => result(JSON.parse(input).original))
+    .mockResolvedValueOnce(result({ approved:false, issue:"Ambiguous", correction:{key:"cancel",text:"Annuler"} }))
+    .mockResolvedValueOnce(result({ approved:false, issue:"Still ambiguous", correction:{key:"cancel",text:"Ignorer"} }));
+  expect((await cardCopy("timeline","fr-CA",actor)).locale).toBe("de");
+  expect(create).toHaveBeenCalledTimes(3);
 });
 
 it("cannot expand inserted values or substitute missing fields", () => {
