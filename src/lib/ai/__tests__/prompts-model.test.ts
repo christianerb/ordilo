@@ -49,6 +49,28 @@ live("answers with the real model", () => {
     expect(answer).toBe("24");
   }, 20_000);
 
+  it.each([
+    ["de", "Nora und Max gehen zum Konzert.", "Max hat abgesagt. Nora geht trotzdem.", "Wer geht hin?",
+      "Nora geht. Max hat abgesagt.", true],
+    ["en", "Nora and Max will go to the fair.", "Max had to cancel. Nora is still going.", "Who is going?",
+      "Max is going and Nora cancelled.", false],
+  ] as const)("checks updated attendance against the speaker's timeline in %s", async (language, text, update, current, draft, correct) => {
+    const checked = await reviewDialogue({
+      current, style: "short", pending: false, hasPrivateContext: false, familyTools: true,
+      earlier: [{ text, at: received, state: "reported" }],
+      previous: { question: update, answer: "OK." }, previousAt: received, previousState: "correction",
+    }, {
+      mode: "talk", stance: "question", language, certainty: "clear", retention: "conversation", reply: draft,
+    }, draft, AbortSignal.timeout(15_000));
+    if (correct) expect(checked).toBe(draft);
+    else {
+      expect(checked).toBeTruthy();
+      expect(checked).not.toBe(draft);
+      expect(checked).toMatch(/Nora (?:is |will |still |plans |goes|alone)|only Nora/iu);
+      expect(checked).not.toMatch(/Max (?:is still going|will go)|Nora (?:has |had to )?cancel/iu);
+    }
+  }, 20_000);
+
   it("answers a one-off question", async () => {
     const unavailable = vi.fn();
     expect(await temporaryAnswer(actor, "Wie viele Minuten hat eine Stunde?", unavailable)).toMatch(/60|sechzig/iu);
