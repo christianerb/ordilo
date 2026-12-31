@@ -66,6 +66,10 @@ Prüft die Druckansicht jeder Seite, die Anzahl der Seiten und die Linkziele. Pr
 
 ### Elternpost aus Kita und Schule
 
+Die [Social-Entwürfe zum Lesefest](familienhelfer-social/17-elternbriefe/) enthalten fünf Karten (1080 × 1350), zwei Storys (1080 × 1920), Caption, Sprechertexte, Stickerhinweise und sieben Bildbeschreibungen. Die Termine stammen aus dem erfundenen Beispiel. Vor dem Teilen auf ordilo.de mit dem Handy prüfen, ob der Link direkt zum Check führt, „Lesefest“ die Absage zeigt und das Arbeitsheft ohne Anmeldung lädt.
+
+`node scripts/render-letters-social.mjs` erzeugt die sieben PNGs mit Chromium und der WebP-Vorschau des Arbeitshefts. Bei Änderungen auch die Alt-Texte abgleichen und den freien Platz für die Sticker prüfen.
+
 Das [Arbeitsheft für Elternbriefe](../../public/ratgeber/vorlagen/elternbriefe.pdf) ergänzt `kita-schulbriefe-organisieren`. Seite 1 kann allein für drei eigene Briefe verwendet werden. Seite 2 enthält die erfundenen Schreiben aus dem Ratgeber, Seite 3 die Auflösung. Die Rückgabefrist am 22. Januar bezieht sich auf die Erklärung. Der 25. Januar ist ein eigener Termin zum Nachfragen. Die Zahlungsfrist bleibt offen.
 
 `python3 -B scripts/render-letters-workbook.py` erzeugt PDF und WebP aus dem Projektverzeichnis mit den Werkzeugen für den Schichtplan. Prüft in einer Kopie alle 21 Textfelder, drei Kästchen und drei Links. Markiert testweise nur die Absage zum Lesefest als erledigt. Kontrolliert nach erneutem Öffnen und in der Druckvorschau, dass die anderen Kästchen leer bleiben. Gebt nur die leere Vorlage weiter.
