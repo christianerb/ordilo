@@ -15,6 +15,22 @@ it.runIf(process.env.ORDILO_INITIATIVE_MODEL === "1").each(initiativeCases)("%s"
   expect(result.delivery, id).toBe(expected);
 }, 30000);
 
+it.runIf(process.env.ORDILO_INITIATIVE_MODEL === "1").each([
+  ["de", "Alle Teilnehmenden zeigen vor dem Start ihre Eintrittskarte vor.", "briefing"],
+  ["de", "Die Einlasskontrolle entfällt. Es werden keine Eintrittskarten benötigt.", "silent"],
+  ["en", "Each participant presents their ticket before the start.", "briefing"],
+  ["en", "The entry check has been cancelled. Tickets are no longer required.", "silent"],
+] as const)("checks current participation requirements in a requested briefing · %s · %s", async (language, detail, expected) => {
+  const result = await assessInitiative("synthetic", {
+    language, surface: "digest", interruptionsAllowed: false, occasion: "Morning briefing",
+    facts: [
+      { source: "context", detail: "The household is attending a concert tomorrow and asked for preparation reminders." },
+      { source: "document", detail },
+    ],
+  }, AbortSignal.timeout(20000), async () => true);
+  expect(result.delivery).toBe(expected);
+}, 30000);
+
 const management = [
   ["de", "Ich möchte im bestehenden Morgenbriefing zusätzliche proaktive Vorschläge aktivieren.", "briefing"],
   ["en", "You can interrupt me with extra suggestions about urgent changes before the next briefing. Enable that.", "timely"],
