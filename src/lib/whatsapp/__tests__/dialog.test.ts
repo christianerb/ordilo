@@ -4,6 +4,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { conversation, day, fixtureTask, received, tomorrow } from "@/lib/ai/evals/agent-dialog";
 import {storeContext} from "../context";
 import { dialog } from "../dialog";
+import { dialogTurn } from "../dialog-turn";
+import { decideTask } from "../dialog-decision";
 import { understand } from "../intent";
 import { digest } from "../config";
 
@@ -96,6 +98,29 @@ it("authenticates conversation snapshots against the entire access boundary", as
   }
   expect(readContext(config, randomUUID(), auth, data)).toBeUndefined();
   expect(readContext(config, job.binding, auth, { ...data, source: randomUUID() })).toBeUndefined();
+});
+
+it("binds a post-commit assignee receipt to the authorized memory and directory revisions", async () => {
+  const turn = dialogTurn(client, config, job, auth,
+    { command: "button", to: config.number, text: "", context: "sent" },
+    { unlinkedFileQuestion: false, transcribed: false });
+  turn.msg.button = turn.button("confirm", job.event_key);
+  turn.enabled = true;
+  turn.conversational = true;
+  const revision = randomUUID();
+  const graphRevision = digest(config, "family-read", randomUUID());
+  turn.getFamily = async () => ({ revision: graphRevision, graph: { actor: auth.actor, members: [], edges: [] } });
+  turn.resolveTaskAssignees = async () => new Map([[day[1].id, "Ada"]]);
+  rpc.mockImplementation(async name => {
+    if (name === "wa_decide") return { data: { state: "completed", taskId: day[1].id } };
+    if (name === "channel_tasks") return { data: { task: day[1] } };
+    if (name === "wa_memory_read") return { data: { revision, sealed: null } };
+    return { data: null };
+  });
+  const result = await decideTask(turn);
+  expect(result).toMatchObject({ conversational: true, memoryRevision: revision, familyRevision: graphRevision });
+  expect(result.text).toContain("Zuständig ist Ada.");
+  expect(calls().filter(name => name === "wa_decide")).toHaveLength(1);
 });
 
 it.each(["open", "done", "unavailable", "no-read"])("checks the saved result after the button only (%s)", async status => {

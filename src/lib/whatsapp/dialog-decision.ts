@@ -55,10 +55,11 @@ export async function decideTask(turn: DialogTurn): Promise<Reply> {
           try {
             const consent = await client.rpc("wa_memory_read", lease);
             const family = consent.data && !consent.error ? await turn.getFamily() : undefined;
-            if (family) {
+            if (family && consent.data) {
               const owner = (await turn.resolveTaskAssignees([id.data])).get(id.data);
               if (owner) return { ...receipt(savedText(task.data, job.received_at, prefs, owner)),
-                conversational: true, familyRevision: family.revision };
+                conversational: true, familyRevision: family.revision,
+                memoryRevision: consent.data.revision ?? undefined };
             }
           } catch {
             // Keep the generic receipt when profiles are unavailable.
