@@ -61,8 +61,22 @@ describe.runIf(process.env.ORDILO_AGREEMENTS_MODEL === "1")("agreement boundarie
     ["Mika hat seine Mütze verloren. Wo ist die Ersatzmütze für Gäste?", "familyNotes"],
     ["What is the red strap in our hallway used for?", "familyNotes"],
     ["Where did I put my own wallet?", "lookup"],
+    ["Where did we leave our sleeping bags?", "lookup"],
+    ["Wo haben wir die Isomatten verstaut?", "lookup"],
+    ["Laut unserer gemeinsamen Notiz, wo ist das Zelt?", "familyNotes"],
   ])("separates shared information from personal locations: %s", async (text, mode) => {
     expect((await ask(text, { localRecall: true })).mode).toBe(mode);
+  }, 30000);
+  it.each([
+    ["Can you recommend a meal ready in half an hour?", "lookup"],
+    ["Idée pour un repas végétarien rapide ?", "lookup"],
+    ["Gib mir eine Anleitung, wie ich Reis koche.", "talk"],
+    ["Toni is sick today.", "propose"],
+    ["Ida ist wieder gesund.", "talk"],
+  ])("separates household sources and private previews from conversation: %s", async (text, mode) => {
+    const turn = await ask(text, { canPlanMeals: true });
+    if (mode === "talk") expect(["talk", "reason", "acknowledge", "listen"]).toContain(turn.mode);
+    else expect(turn.mode).toBe(mode);
   }, 30000);
   it("keeps a correction to a reported quantity conversational", async () => {
     const turn = await ask("One of them broke. Just three now.", {

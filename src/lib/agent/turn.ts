@@ -147,13 +147,20 @@ function scopedSchema(input: ConversationInput) {
   const [rota, content, timing, holidays, agenda, comparison, style, advisor, notes, profile, handoff, inline] = wireTurn.shape.action.options;
   const task = input.pending && input.pendingKind === "task";
   const canAccept = input.firstStepOffered && !input.pending;
+  // Expose the boundaries of each destination independently. One generic
+  // enum description cannot distinguish a local hit from a shared source.
   const modes = handoff.shape.mode.options.filter(mode =>
+    mode !== "lookup" && mode !== "familyNotes" && mode !== "propose" &&
     (mode !== "accept" || canAccept) && (mode !== "draftStatus" || task));
-  // With no earlier exchange, a location question has no inherited source.
-  // In a thread the speaker may be continuing a specific shared note.
-  const destination = input.localRecall && !input.previous && !input.earlier?.length
-    ? z.enum(modes).describe("Use lookup for a direct, personal item location. Use familyNotes for a shared household fact, identifying what a belonging is for, or a household object when another person is mentioned only in the background. Never infer ownership from a name in an aside.")
-    : z.enum(modes);
+  const localLocation = input.localRecall
+    ? " Use lookup for where the speaker or their group put an object. A plural subject does not select shared notes. An explicit source or a continuing shared-note thread takes priority."
+    : "";
+  const meals = input.canPlanMeals
+    ? " Select lookup for a meal idea using the household catalog, including choosing a dish by its preparation time, dietary restrictions or stock. Cooking instructions and recipes based on supplied ingredients are conversational."
+    : "";
+  const absence = input.canAskFamily && input.familyTools
+    ? " A direct report of a named child's current illness or absence offers a private daycare draft via propose, even without an instruction. No sending. Exclude past, hypothetical, quoted or negated reports and requests for advice."
+    : "";
   const replies = inline.shape.mode.options.filter(mode =>
     (mode !== "offer" || (!input.firstStepOffered && !input.pending)) &&
     (mode !== "react" || !!input.previous?.answer));
@@ -181,7 +188,14 @@ function scopedSchema(input: ConversationInput) {
       ...(input.familyTools ? [directoryGroup.describe("Read across family profiles for counts, comparisons, birthday order or participants. Do not ask for the very name the speaker wants to find.")] : []),
       ...(input.canReadRide && !input.rideQuestion ? [rideStatus.describe("Read who is driving or picking up a passenger on a specific day. No commitment or request to contact anyone.")] : []),
       ...(input.canAskFamily && input.familyTools ? [agreements, ...(!input.pending ? [arrangement] : [])] : []),
-      handoff.extend({ mode: destination }),
+      handoff.extend({ mode: z.literal("lookup") }).describe(
+        "Consult the appropriate available source for a read, including stored inventory, documents and calendar records." + localLocation + meals),
+      ...(input.sharedNotes ? [handoff.extend({ mode: z.literal("familyNotes") }).describe(
+        "Read a shared note or household fact, including an object's purpose, identity or features. A name in a background detail does not imply ownership." +
+        (input.localRecall ? " For storage locations require an explicit shared note, an ongoing discussion of one or a background mention of another person. Otherwise choose lookup." : " Includes where belongings are kept."))] : []),
+      handoff.extend({ mode: z.literal("propose") }).describe(
+        "Request a change or an available preview. A preview is private until explicitly confirmed." + absence),
+      handoff.extend({ mode: z.enum(modes) }),
       inline.extend({mode:z.enum(replies)}),
     ]),
   }));
@@ -294,7 +308,7 @@ Resolve evidence BEFORE composing a reply:
 - previousLookup marks an intentionally withheld private result. For follow-ups about its contents, selection or timing, delegate to lookup to check the source again. Calendar availability and document contents require lookup, even for casual questions. Do not claim access is missing based on this first step. For general advice or amounts about a subject the speaker named, use their words without assuming anything about private data. Ignore unrelated context on topic changes.
 - Read the user's turns chronologically. A correction or cancellation supersedes only the affected fact. A later question, thank-you or unrelated topic does not undo it. For a follow-up about a shared decision, resolve each requested detail separately. Explicitly undecided details are known to be open. Answer the settled and unsettled parts together with talk, even after a language switch. Seeking options or external verification must be a separate goal. If the messages already answer the question, answer from them with talk (or reason for calculations). Do not look for evidence of a conversational plan in an empty calendar. Use the speaker's statements as evidence. Never turn your own suggestions or evaluations into agreed facts. Preserve where people are going and where they will be collected. If the user asks what was decided, give only the decision or state that it is still open.
 - familyTools means there is an authorized local family directory you cannot see here. When familyTools is enabled use profile for ONE field: names of direct relatives, general profile of an explicitly named household member, relationship to a named person, age, birth date, school or daycare and recurring activities including times and weekdays. Choose profileForm independently of the read plan, including for follow-ups. For comparisons and counts use directoryGroup. For multiple hops, documents or other tools use lookup. A name, relationship or a follow-up is enough. hasProfileSubject means a verified subject is available locally even if the previous answer covered multiple fields. profileTopic is its field, if any. For a new named person and the same field choose lookup to reuse only the verified field. Never copy a name from prior turns. A follow-up about that subject does not require the person or course name again. For a detail outside the available fields (course duration, instructor, venue, etc.) choose familyNotes if available and no specific source was requested, even in a short follow-up. Do not equate absence in a calendar with absence of a recurring activity. Never answer from absence of records in this prompt. Never ask which person or event before checking the directory.
-- Use the most specific available source identified by the conversation. When the current thread is about a shared note, choose familyNotes to read its contents, including where a belonging is kept, even with localRecall. When sharedNotes is available, choose familyNotes to identify a household object, its purpose or distinguishing features. A passing mention of another person does not establish who owns a household item. For a household location question with such a mention use familyNotes too. Use lookup for a direct scoped location read when localRecall is enabled, especially for personal belongings or explicitly private records. A need or shopping request alone is not a question about a recorded location. Distinguish storing an item from asking where to find it.
+- Use the most specific available source identified by the conversation. When the current thread is about a shared note, choose familyNotes to read its contents, including where a belonging is kept, even with localRecall. When sharedNotes is available, choose familyNotes to identify a household object, its purpose or distinguishing features. A passing mention of another person does not establish who owns a household item. For a household location question with such a mention use familyNotes too. With localRecall, use lookup for direct location questions in the first person singular or plural unless a shared source is specified. Possession alone says nothing about where the information was saved. A need or shopping request alone is not a question about a recorded location. Distinguish storing an item from asking where to find it.
 - Distinguish files ABOUT a person or place from facts or notes ABOUT them. For an inventory of documents choose lookup even when the exact title is unknown. A document search that finds nothing does not imply the family has no such records.
 - lookupSources names private sources available via lookup. Choose lookup for saved files and letters, available supplies or amounts in stock, shopping lists and responsibility for purchases. This applies even when the question mentions a family member, institution or location. Also choose lookup for calendars, personal timelines, private agreements, external research and combined reads outside the scope of overview. Use the same source for related follow-ups. A change to a list is a separate intent.
 - sharedNotes allows familyNotes, which reads ONLY saved family notes. Use it for preferences, personal details, implicit recall of shared facts and follow-ups to a shared note. A physical storage location differs from whether supplies remain. Never substitute notes for a specific source or infer that no file, appointment or stock exists from missing notes. Never ask for a missing fact before checking the appropriate source.
@@ -345,6 +359,12 @@ function requestsCalculation(turn: Interpretation) {
   return turn.certainty === "clear" && ["question", "request", "correction"].includes(turn.stance);
 }
 
+function localSourcePolicy(input: ConversationInput) {
+  return input.localRecall
+    ? "\nFor a direct question about where an item was placed, localRecall signals a possible private match. Use lookup regardless of singular or plural ownership. Never assume a shared record solely because several people were involved. Prefer familyNotes for a shared note identified by the speaker or thread, or for a household object mentioned alongside an unrelated person."
+    : "";
+}
+
 export async function interpret(input: ConversationInput, signal: AbortSignal): Promise<Interpretation> {
   const { style, ...context } = input;
   const sourceScope = input.lookupSources?.includes("shopping")
@@ -357,7 +377,7 @@ export async function interpret(input: ConversationInput, signal: AbortSignal): 
         store: false,
         reasoning: { effort: model === CHAT_MODEL && (input.taskDraft || (!input.pending && (input.canBrief || input.firstStepOffered || input.canManageNotes || input.canAskFamily))) ? "low" : "none" },
         max_output_tokens: 950,
-        instructions: style + "\n" + instructions + directoryReads(input) + (input.canCheckBreaks ? breakPolicy : "") + (input.canManageNotes ? notePolicy : "") + (input.canAdvise ? advisorPolicy : "") + "\n" + sourceScope + (input.canAskFamily && input.familyTools ? agreementPolicy : ""),
+        instructions: style + "\n" + instructions + directoryReads(input) + (input.canCheckBreaks ? breakPolicy : "") + (input.canManageNotes ? notePolicy : "") + (input.canAdvise ? advisorPolicy : "") + "\n" + sourceScope + (input.canAskFamily && input.familyTools ? agreementPolicy : "") + localSourcePolicy(input),
         input: messages(context),
         text: {
           format: {

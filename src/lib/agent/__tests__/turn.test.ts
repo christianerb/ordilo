@@ -710,6 +710,19 @@ it.each(["Una precisión sobre la fiesta", "Au sujet de cette fête"])(
     }
   });
 
+it.each([true, false])("keeps local reads separate from the shared note capability (%s)", async sharedNotes => {
+  create.mockResolvedValueOnce(ok(inline));
+  await interpret({ ...input, localRecall: true, sharedNotes }, signal);
+  const choices: { properties: { mode: { const?: string; enum?: string[] } } }[] =
+    create.mock.calls[0][0].text.format.schema.properties.action.anyOf;
+  const destinations = choices.flatMap(c => c.properties.mode.enum ?? [c.properties.mode.const]);
+  expect(destinations.includes("familyNotes")).toBe(sharedNotes);
+  for (const mode of ["lookup", "propose"]) {
+    expect(choices.some(c => c.properties.mode.const === mode)).toBe(true);
+    expect(destinations.filter(value => value === mode)).toHaveLength(1);
+  }
+});
+
 it("selects note and style operations before emitting their payload", async () => {
   create.mockResolvedValueOnce(ok(inline));
   await interpret({ ...input, canManageNotes: true, canSetStyle: true }, signal);
