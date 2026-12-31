@@ -10,6 +10,9 @@ const routers = [
   "agent/assistant", "agent/turn", "agent/run", "agent/loop", "agent/conversation",
   "agent/dialogue-review", "agent/rotation", "agent/matching-days", "agent/family-intent", "agent/family-reference",
   "agent/family-selectors", "agent/voice", "agent/briefing", "agent/first-step",
+  ...readdirSync("src/lib/whatsapp").filter(name => /^dialog-.*\.ts$/.test(name))
+    .map(name => "whatsapp/" + name.slice(0, -3)),
+  "whatsapp/routing", "whatsapp/voice-note", "whatsapp/inbox", "whatsapp/private-requests",
   "whatsapp/holidays", "agent/school-holidays", "whatsapp/dialog", "whatsapp/worker", "whatsapp/family-planner",
 ];
 const reviewed: Record<string, string[]> = {
@@ -18,11 +21,15 @@ const reviewed: Record<string, string[]> = {
     String.raw`/\p{L}/u.test(input.current)`,
     String.raw`/[\p{Cc}]|https?:|www\./iu.test(text)`,
   ],
-  "whatsapp/dialog": [
+  "whatsapp/dialog-turn": [
     // Reject typed decisions on legacy or quoted cards. No write permission.
     "/^(ja|ok|nein|abbrechen|bestätigen)[.!]?$/i.test(msg.text)",
+  ],
+  "whatsapp/dialog-pilot": [
     "calendarPrefix.test(msg.text)",
     "/^(?:bitte )?(?:rückgängig|mach das rückgängig|undo)[.!]?$/iu.test(msg.text)",
+  ],
+  "whatsapp/dialog-answers": [
     // Verbatim excerpt and venue checks bind a tool output to its source.
     "msg.text.includes(excerpt)", "msg.text.toLowerCase()", "query.includes(venue)",
   ],
@@ -32,7 +39,7 @@ const reviewed: Record<string, string[]> = {
     "/(?:nur für mich|nicht teilen|nicht speichern|für mich allein|privat[: ]|nicht in die familie)/iu.test(\n      msg.text,\n    )",
     "/sperren|widerrufen|nicht mehr/iu.test(msg.text)",
   ],
-  "whatsapp/worker": [
+  "whatsapp/routing": [
     // Explicit, local protocol and account controls.
     "/^(hilfe|support)[?!.]?$/i.test(msg.text)",
     'msg.text.trim().toLowerCase()==="gedächtnis einrichten"',

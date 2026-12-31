@@ -389,6 +389,30 @@ it("wakes the sender immediately after checkpointing a delayed confirmation", as
   ]);
 });
 
+it("reads the clock for that wake only after the checkpoint", async () => {
+  const start = Date.now();
+  vi.useFakeTimers({ now: start, toFake: ["Date"] });
+  const config = whatsappConfig()!;
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP", "1");
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", id);
+  vi.stubEnv("ORDILO_AGENT_LOOP", "1");
+  vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", number);
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ messages: [{ id: "ack" }] })));
+  const jobs = [{ id: 1, subject: digest(config, "sender", number), binding: id, event_key: "e", lease: id,
+    received_at: new Date().toISOString(), phase: "outbox", payload: seal(config, "outbox:e",
+      { deferred: true, reminder: true, text: "Test", to: number, private: true }) }];
+  rpc.mockImplementation(name => {
+    if (name === "wa_claim_job" || name === "wa_claim_reminder") return { data: jobs.shift() };
+    if (name === "wa_authority") return { data: { actor: id, family: id, scopes: ["tasks.read"] } };
+    if (name === "wa_reminder_deadline") return { data: new Date(start + 30100).toISOString() };
+    if (name === "wa_finish") vi.setSystemTime(start + 200);
+    return { data: true };
+  });
+  await drainWhatsApp({ rpc } as never);
+  expect(rpc).toHaveBeenCalledWith("wa_release_reminders", {});
+  vi.useRealTimers();
+});
+
 it.each([
   ["unchanged shared content with a separate context revision", "shared", true],
   ["changed content despite unchanged context", "changed", false],

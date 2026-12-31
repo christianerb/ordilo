@@ -8,7 +8,7 @@ const listed = new Set([...Object.values(suites).flatMap((suite) => suite.files)
 // These only check for a key, record usage or compute retrieval vectors.
 const withoutInstructions = new Set(["src/app/api/documents/[id]/analyze/route.ts", "src/lib/ai/embeddings.ts", "src/lib/ai/search.ts", "src/lib/analytics/api-usage.ts"]);
 const callsModel =
-  /\.responses\s*\.(?:create|parse|stream)\(|\bOPENAI_API_KEY\b|api\.openai\.com|\bnew ToolLoopAgent\(|\binstructions:\s*[`"(]/u;
+  /\.responses\s*\.(?:create|parse|stream)\(|\bOPENAI_API_KEY\b|api\.openai\.com|\bnew ToolLoopAgent\(|\brunLoop\(|\binstructions:\s*[`"(]/u;
 
 describe("live checks for model instructions", () => {
   it("knows every source file that talks to a model", () => {
