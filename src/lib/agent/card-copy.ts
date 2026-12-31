@@ -38,6 +38,7 @@ const notes = {
   empty: "Ich habe mir noch nichts gemerkt.",
   more: "Das ist nicht alles. Den Rest siehst du in der App.",
   askAdd: "Soll ich mir das merken? Deine Familie kann es sehen.",
+  related: "Ähnliche Notizen bleiben bestehen. Wenn etwas falsch ist, verwirf den Vorschlag und sag mir, was ich ändern soll.",
   askReplace: "Soll ich diese Notiz für euch alle ändern?",
   askRemove: "Soll ich diese Notiz für euch alle löschen?",
   askClear:
@@ -147,6 +148,8 @@ const shopping = {
 };
 const partner = {
   request: "Soll ich {name} wirklich fragen?",
+  report: "Das bleibt vorerst in diesem Chat. Soll ich {name} um Bestätigung bitten? Oder möchtest du eine gemeinsame Notiz für die Familie prüfen?",
+  inspect: "Notiz prüfen",
   pending: "Ich habe noch nichts verschickt.",
   send: "Ja, so fragen",
   cancel: "Verwerfen",
@@ -155,6 +158,7 @@ const ride = {
   held:"Ich konnte die Fahrt nicht sicher zuordnen. Ich habe nichts geändert.",
   who:"Für wen ist die Fahrt?", when:"An welchem Tag?", which:"Zu welchem Termin?",
   none:"An dem Tag finde ich dafür keinen passenden Termin.",
+  relatedNotes: "Gemeinsame Notizen zum selben Tag. Sie bestätigen keine Fahrt.",
   collect:"Abholen",bring:"Hinbringen",open:"Noch offen",self:"Du",
   confirm:"Soll ich das für euch eintragen?", volunteer:"Ich übernehme",release:"Fahrt abgeben",
   cancel:"Verwerfen", cancelled:"Ich habe nichts geändert.", saved:"Gespeichert.",
@@ -315,7 +319,7 @@ const buttons: Record<Card, string[]> = {
   scheduleStatus: [],
   schedule: ["enable", "disable", "cancel"],
   shopping: ["plan", "claim", "release", "buy", "add", "save", "cancel"],
-  partner: ["send", "cancel"],
+  partner: ["send", "inspect", "cancel"],
   ride: ["volunteer","release","cancel"],
   task: ["create", "edit", "done", "cancel"],
 };

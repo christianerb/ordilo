@@ -95,7 +95,7 @@ const help = "Sag mir einfach, wen ich was fragen soll. Zum Beispiel „Frag Ben
 const stale = { text: "Diese Anfrage ist nicht verfügbar. Schreib „Familienanfragen“ für den aktuellen Stand." };
 
 export type RequestCommand = NonNullable<ReturnType<typeof requestCommand>> &
-  { handoff?: z.infer<typeof handoffLink> };
+  { handoff?: z.infer<typeof handoffLink>; person?: string | null; view?: "mine" | "theirs" | "pending" | "all" };
 export function editRequests(memory: Memory, cmd: RequestCommand, now: Date, graph?: FamilyGraph): { text: string; next?: Memory } {
   if (!graph) return { text: "Dafür brauche ich Zugriff auf die Familienprofile." };
   const self = graph.members.filter(m => m.linked_user_id === graph.actor);
@@ -124,6 +124,27 @@ export function editRequests(memory: Memory, cmd: RequestCommand, now: Date, gra
     const entry = { id, ...(cmd.handoff && { handoff: cmd.handoff }), from: { actor: graph.actor, member: self[0].id }, to, text: cmd.text, created: now.toISOString() };
     return { text: "Die Anfrage an " + result.member.name.slice(0, 70) + " ist für 14 Tage gespeichert. Noch keine Zusage.",
       next: { ...memory, requests: [...all, entry] } };
+  }
+  if (cmd.action === "list" && (cmd.person || (cmd.view && cmd.view !== "all"))) {
+    // Limit a question to the speaker's side and the requested counterpart.
+    // The global inbox and its action buttons are separate.
+    const other = cmd.person && resolveFamilyAssignee(cmd.person, graph.members);
+    if (other && (other.status !== "matched" || !other.member.linked_user_id || other.member.linked_user_id === graph.actor))
+      return { text: "Mit wem genau? Nenn mir bitte einen eindeutigen Namen aus deiner Familie." };
+    const filtered = items.filter(item => {
+      const mine = item.to.actor === graph.actor;
+      if (other && other.status === "matched" && (mine ? item.from : item.to).member !== other.member.id) return false;
+      if (cmd.view === "pending") return !item.answer && !item.withdrawn;
+      if (cmd.view === "mine" || cmd.view === "theirs")
+        return mine === (cmd.view === "mine") && item.answer === "accepted" && !item.withdrawn;
+      return true;
+    }).sort((a,b) => Date.parse(b.withdrawn?.at ?? b.answered ?? b.created) - Date.parse(a.withdrawn?.at ?? a.answered ?? a.created));
+    const title = cmd.view === "mine" ? "Das hast du zugesagt" : cmd.view === "theirs" ? "Das wurde dir zugesagt" :
+      cmd.view === "pending" ? "Noch offen" : "Eure Absprachen";
+    if (!filtered.length) return { text: "Ich finde dazu keine passende Familienanfrage aus den letzten 14 Tagen." };
+    const lines = filtered.slice(0, 10).map(item => requestLine(item, graph));
+    if (filtered.length > lines.length) lines.push("Weitere Einträge siehst du unter „Familienanfragen“.");
+    return { text: [title, ...lines].join("\n\n") };
   }
   if (cmd.action === "list") {
     if (!items.length) return { text: "Keine aktuellen Familienanfragen. " + help };

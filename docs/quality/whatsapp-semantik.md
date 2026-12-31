@@ -90,3 +90,11 @@ Eine Anfrage ist an zwei verknüpfte Konten gebunden. Die Liste zeigt nur die ei
 Ein konkreter Tag und der Termintitel oder der Name einer betroffenen Person können eine Kalenderübergabe vorschlagen. Bei mehreren Treffern fragt Ordilo nach. Nur die eingetragene Person oder bei einem unbesetzten Termin dessen Ersteller kann die Übergabe starten. Beide sehen den Termin vor der Bestätigung. Für einzelne zukünftige Termine speichert die Datenbank die neue Zuständigkeit, die Antwort und den Versandauftrag gemeinsam. Serien, Dokumententermine und mehrtägige Termine bleiben im Kalender zu klären. Der spätere Widerruf einer Zusage informiert die Beteiligten. Er weist niemandem automatisch einen Termin zu.
 
 Bei gleichzeitigen Ergänzungen der Einkaufsliste prüft Ordilo den Produktbezug und den restlichen Plan erneut. Nur unabhängige Ergänzungen dürfen auf dem neueren Stand wiederholt werden. Die Kennung der Nachricht bleibt gleich. Alte Knöpfe zum Abhaken und Rückgängigmachen bleiben an den ursprünglichen Stand gebunden.
+
+## Einzelchats mit gemeinsamen Absprachen
+
+Bei einer Frage nach einer Zusage unterscheidet der Gesprächsplan die Richtung und bei Bedarf den anderen Beteiligten. Die lokale Abfrage prüft beide aktuellen Kontoverknüpfungen und zeigt nur die eigenen Absprachen. Zurückgezogene und abgelehnte Anfragen zählen nie als gültige Zusage. Eine Frage zur Besetzung einer Fahrt geht an den Fahrplan.
+
+Bei einer berichteten Zuständigkeit bleibt der vollständige Satz zunächst im Chat. Eine eindeutige Person kann über die signierte Vorschau gefragt werden. Eine gemeinsame Notiz hat eine eigene Vorschau mit eigener Freigabe. Bei der Fahrtensuche können gemeinsame Notizen zur selben Person und zum selben Datum ergänzend erscheinen. Das Datum bezieht sich auf den Zeitpunkt der Notiz. Die Notiz allein belegt keine Zusage.
+
+Die Prüfung der Gesprächslogik umfasst auch `spoken-request` und `shared-evidence`. Die Modellsuite `agreements` vergleicht Zusagen, Fahrten, Berichte, private Mitteilungen und hypothetische oder zitierte Aussagen auf Deutsch, Englisch und Französisch.

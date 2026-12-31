@@ -72,7 +72,8 @@ export async function loadFamilyMemory(
     .select("revision, sealed")
     .eq("family_id", familyId)
     .maybeSingle();
-  if (error || !data) {
+  if (error) return { configured: false, revision: null, memory: emptySharedFamilyMemory() };
+  if (!data) {
     return { configured: true, revision: null, memory: emptySharedFamilyMemory() };
   }
   if (!data.sealed) {
@@ -85,7 +86,8 @@ export async function loadFamilyMemory(
       memory: openFamilyMemory(key, familyId, data.sealed),
     };
   } catch {
-    return { configured: true, revision: data.revision, memory: emptySharedFamilyMemory() };
+    // An unreadable or newer schema must never become a writable empty one.
+    return { configured: false, revision: null, memory: emptySharedFamilyMemory() };
   }
 }
 

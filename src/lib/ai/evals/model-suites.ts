@@ -72,6 +72,11 @@ export const suites: Record<string, Suite> = {
     env: { ORDILO_QUESTION_MODEL: "1" },
     files: [...agent("file-question quoted-task latest-upload loop turn dialogue-review"), "src/lib/whatsapp/dialog-file-question.ts"],
   },
+  agreements: {
+    tests: tests("agreements-model"),
+    env: { ORDILO_AGREEMENTS_MODEL: "1" },
+    files: agent("turn household-tools family-requests family-names"),
+  },
   notes: {
     tests: tests("family-notes-model"),
     env: { ORDILO_NOTES_MODEL: "1" },

@@ -3,6 +3,7 @@ import { cardCopy, fillCopy } from "@/lib/agent/card-copy";
 import {
   noteCommand,
   prepareFamilyNote,
+  relatedNotes,
   type FamilyNoteQuery,
 } from "@/lib/agent/family-notes";
 import type { FamilyNoteChange } from "@/lib/agent/contracts";
@@ -37,6 +38,18 @@ export async function familyNote(
   privateOnly = false,
 ): Promise<Reply | null> {
   if (!allowed(job, auth, msg) || !msg.messageId || msg.command !== "text" || msg.context || msg.fragmentCount) return stale;
+  return notePreview(client, config, job, auth, msg, request, msg.text, privateOnly);
+}
+
+export async function reportedNote(client: Client, config: Config, job: Job, auth: Auth, msg: Inbound,
+  text: string, language: string) {
+  if (!allowed(job, auth, msg) || msg.command !== "button" || !msg.context) return stale;
+  return notePreview(client, config, job, auth, msg,
+    { action: "add", text, permission: "explicit", keywords: [], language }, text);
+}
+
+async function notePreview(client: Client, config: Config, job: Job, auth: Auth, msg: Inbound,
+  request: FamilyNoteQuery, source: string, privateOnly = false): Promise<Reply | null> {
   const store = memoryStore(client, config, job, auth);
   if (request.action === "show") {
     if (request.permission !== "explicit") return stale;
@@ -49,7 +62,7 @@ export async function familyNote(
   const row = await read(client, job);
   if (!row) return stale;
   const memory = decodeMergedMemory(config, memoryKey(job.binding, auth), auth.family, row);
-  const draft = prepareFamilyNote(request, msg.text, memory);
+  const draft = prepareFamilyNote(request, source, memory);
   const { labels: l, locale } = await noteCopy(request.language, auth.actor);
   const answer = (text: string): Reply => ({
     ...message(text),
@@ -71,6 +84,10 @@ export async function familyNote(
     clear: [l.askClear],
     stopLearning: [l.askStop],
   }[change.action];
+  if (change.action === "add" && change.text) {
+    const related = relatedNotes(memory.notes, change.text);
+    if (related.length) lines.push(l.related, ...related.map(quote));
+  }
   const action: FamilyNoteChange = {
     kind: "familyNote",
     ...change,

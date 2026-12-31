@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vitest";
 import { editMemory, memoryCommand, mergeMemory, splitMemory, sharedFamilyMemorySchema, type Memory } from "../memory";
+import { resolveFamilyAssignee } from "../family-names";
 import { requestHint } from "../family-requests";
 import { publicProfile } from "../conversation";
 
@@ -93,4 +94,29 @@ it("reserves capacity for other senders and keeps their exchanges separate", () 
   const result = send(2, ask, state);
   expect(result.next?.requests).toHaveLength(11);
   expect(send(2, "Familienanfragen", result.next!).text).not.toContain("Gruppe");
+});
+
+it("never guesses between a short display name and somebody else's first name", () => {
+  const people = [members[0], members[1], { ...members[2], name: "Alex" }];
+  expect(resolveFamilyAssignee("Alex", people).status).toBe("ambiguous");
+  expect(resolveFamilyAssignee("Alex Müller", people)).toMatchObject({ status: "matched", member: members[1] });
+  expect(editMemory(base, memoryCommand(ask)!, now, { ...graph(0), members: people }).next).toBeUndefined();
+});
+
+it("isolates accepted commitments by direction, person, withdrawal and expiry", () => {
+  const open = send(0, ask).next!;
+  const id = open.requests![0].id;
+  const accepted = send(1, "Anfrage " + id + " übernehmen", open).next!;
+  const both = send(2, "Familienanfrage an Alex: Getränkekiste holen?", accepted).next!;
+  const view = (user: number, scope: "mine" | "theirs" | "pending", person: string | null, memory = both, date = now) =>
+    editMemory(memory, { kind: "familyRequest", action: "list", view: scope, person }, date, graph(user)).text;
+  expect(view(1, "mine", "Kim")).toContain("Abholung");
+  expect(view(1, "mine", null)).not.toContain("Getränkekiste");
+  expect(view(1, "pending", "Robin")).toContain("Getränkekiste");
+  expect(view(1, "mine", "Robin")).not.toContain("Abholung");
+  expect(view(0, "theirs", "Alex")).toContain("Abholung");
+  expect(view(0, "mine", "Alex")).not.toContain("Abholung");
+  expect(view(2, "theirs", null)).not.toContain("Abholung");
+  expect(view(1, "mine", null, both, new Date("2026-03-16T00:00:00Z"))).not.toContain("Abholung");
+  expect(view(1, "mine", null, send(0, "Anfrage " + id + " zurückziehen", both).next!)).not.toContain("Abholung");
 });

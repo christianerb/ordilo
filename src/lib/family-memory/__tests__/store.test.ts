@@ -158,6 +158,10 @@ describe("shared family_memory store & Web/iOS <-> WhatsApp parity", () => {
     expect(firstSave.ok).toBe(true);
     if (!firstSave.ok) return;
 
+    const unavailable = await loadFamilyMemory(mockClient, familyId, altKey);
+    expect(unavailable).toMatchObject({ configured: false, revision: null });
+    expect((await loadFamilyMemory(mockClient, familyId, key)).memory).toEqual(firstSave.memory);
+
     // Stale revision fails with conflict
     const conflict = await saveFamilyMemory(mockClient, familyId, emptySharedFamilyMemory(), randomUUID(), key);
     expect(conflict).toEqual({ ok: false, reason: "conflict" });

@@ -89,6 +89,17 @@ describe("family notes in any wording", () => {
     expect(sent?.text).toContain("für die Familie gemerkt");
   });
 
+  it("previews overlapping entries without replacing or sharing them silently", async () => {
+    understood({ text: "Schulmappe im Keller" });
+    const preview = await send("Bitte für alle merken: Schulmappe im Keller");
+    expect(preview?.text).toContain("Schulmappe im Flur");
+    expect(preview?.text).toContain("Schulmappe im Keller");
+    expect(preview?.text).not.toContain("Nüsse");
+    expect(saves()).toHaveLength(0);
+    await decide(tap(preview));
+    expect(notes()).toEqual(["Oma mag keine Nüsse", "Schulmappe im Flur", "Schulmappe im Keller"]);
+  });
+
   it("does not delete or save anything for a misleading beginning", async () => {
     for (const text of ["Vergiss nicht, dass Mia morgen Turnen hat", "Merk dir bitte nichts mehr von allein", "Vergiss es"]) {
       converse.mockResolvedValueOnce({ private: true, text: "ok" });

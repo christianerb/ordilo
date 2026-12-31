@@ -341,6 +341,7 @@ export async function converse(input: Input) {
       ...(input.allowAdvisor && !input.isolated && !input.researchOnly && { canAdvise: true }),
       canSetStyle: !!input.allowStyle,
       canAskFamily: allowHousehold === true && !!input.allowFamily,
+      canReadRide: allowRide || undefined,
       canSetSchedule: allowProactive,
       canPlanMeals: allowHousehold === true,
       canManageNotes: !!input.allowFamilyNotes && !input.isolated && !input.researchOnly,

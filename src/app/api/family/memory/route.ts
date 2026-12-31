@@ -1,3 +1,4 @@
+import { attributeNotes } from "@/lib/family-memory/note-sources";
 import { detailSchema } from "@/lib/agent/personal-details";
 import { maxNotes } from "@/lib/family-memory/limits";
 import { z } from "zod";
@@ -124,7 +125,8 @@ export async function PATCH(request: Request): Promise<Response> {
     return Response.json({ error: patched.error }, { status: 400 });
   }
 
-  const saved = await saveFamilyMemory(serverClient, familyId, patched.next, loaded.revision);
+  const attributed = attributeNotes(loaded.memory, patched.next, auth.user.id, new Date());
+  const saved = await saveFamilyMemory(serverClient, familyId, attributed, loaded.revision);
   if (!saved.ok) {
     const status = saved.reason === "conflict" ? 409 : saved.reason === "too_large" ? 400 : 500;
     const error =

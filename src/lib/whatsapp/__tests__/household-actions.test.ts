@@ -343,6 +343,25 @@ it("checks a transcribed recipient and only queues the request after a signed ye
   expect(state.saves).toBe(1);
 });
 
+it("keeps a report private through a separate signed note review and never shortens it", async () => {
+  const { db, state } = fixture();
+  const text = "Morgen holt Ben Mia ab.";
+  const msg = { command: "text" as const, to: config.number, text, messageId: "incoming" };
+  const partial = await previewRequest(db, config, job, auth, msg, "Ben", "Ben Mia", "de", true);
+  expect(partial.buttons).toBeUndefined();
+  const card = await previewRequest(db, config, job, auth, msg, "Ben", text, "de", true);
+  expect(card.text).toContain(text);
+  expect(card.buttons?.map(button => button.title)).toEqual(["Ja, so fragen", "Notiz prüfen", "Verwerfen"]);
+  state.sealed = storeContext(config, job.binding, job.event_key, auth, card.refs!);
+  const click = { command: "button" as const, to: config.number, text: "ignored", context: "sent", button: card.buttons![1].id };
+  const review = await decideRequest(db, config, job, auth, click);
+  expect(review?.text).toContain(text);
+  expect(review?.refs?.preference?.action).toMatchObject({ kind: "familyNote", action: "add", text });
+  expect(review?.buttons?.[0].title).toBe("Merken");
+  expect(state.saves).toBe(0);
+  expect(deliverWhatsAppMessage).not.toHaveBeenCalled();
+});
+
 it("never sends a voice request on a forwarded, forged or stale confirmation", async () => {
   const { db, state } = fixture();
   const outdated = /^(?!.*niemanden).*„Familienanfragen“/u;

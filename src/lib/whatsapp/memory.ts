@@ -1,3 +1,4 @@
+import { attributeNotes, noteDisplay } from "@/lib/family-memory/note-sources";
 import { buttonDecision, deliveryKey, statusText, transferButton, drainPartnerNotices, nextRequest, removeButton, requestButtons } from "./partner";
 import { askedOn, noticeParties, requestLine, visibleRequests } from "@/lib/agent/family-requests";
 import { currentHandoff, eventLabel, handoffStale, inspectHandoff } from "./agenda-handoff";
@@ -296,7 +297,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
         ? { ...memory, learningOff: true, learning: [], everyday: [], plans: [] }
         : memory;
     const plans = command.kind === "show" && family ? decisionsAt(visible, family.graph, now) : [];
-    const result = editMemory(visible, command, now, family?.graph, ui?.list);
+    const result = editMemory(visible, command, now, family?.graph, ui?.list, noteDisplay(visible, family?.graph));
     if (plans.length && family && (revision || row.family_revision)) {
       return { private: true, conversational: true, learnedPlan: true,
         familyRevision: family.revision, memoryRevision: revision ?? undefined,
@@ -323,6 +324,8 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
         text:result.text + " " + evidence.occupancy };
     }
     if (family && command.kind === "familyRequest" && command.action === "list") {
+      if (("person" in command && command.person) || ("view" in command && command.view && command.view !== "all"))
+        return { private: true, personalLookup: true, text: result.text, familyRevision: family.revision, conversational: true, ...snapshot(row) };
       const rows = visibleRequests(memory, family.graph, now).reverse().sort((a, b) =>
         Date.parse(b.withdrawn?.at ?? b.answered ?? b.created) - Date.parse(a.withdrawn?.at ?? a.answered ?? a.created));
       const first = selected ? rows.find(r => r.id === selected) :
@@ -387,7 +390,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       return null;
     }
     if (supportsShared) {
-      const split = result.next ? sealSplitFitting(result.next, now) : { personalCipher: null, familyCipher: null };
+      const split = result.next ? sealSplitFitting(attributeNotes(memory, result.next, auth.actor, now), now) : { personalCipher: null, familyCipher: null };
       // The database limit applies to base64 ciphertext, not character count.
       if (result.next && !split) {
         return { private: true, text: ui?.full ?? "Der Platz für deine Notizen ist voll. Kürze eine Notiz oder lösche eine mit „Vergiss“." };
@@ -434,6 +437,15 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     if (error || !data) throw new Error("Memory checkpoint failed");
     return null;
   }
+  async function rideEvidence(to: string, person: string, day: string) {
+    const row = await load();
+    if (!row.family_revision) return;
+    const family = await loadFamily(client, config, job.binding, to, auth);
+    if (!family) return;
+    const { sameDayNotes } = await import("./shared-evidence");
+    const notes = sameDayNotes(decode(row), family.graph, person, day);
+    if (notes.length) return { text: notes.join("\n"), familyRevision: family.revision, ...snapshot(row) };
+  }
   async function hasNote(note: string) {
     return noteExists(decode(await load()), note);
   }
@@ -452,7 +464,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     const local = family ? scopedLocalEvidence(memory, family.graph, text, query) : [];
     const base={private:true,conversational:true,...snapshot(row)};
     if (local.length && family) {
-      const answerText=local.length===1?"„"+local[0]+"“":"Welche der Absprachen meinst du genau?";
+      const answerText=local.length===1?"„"+noteDisplay(memory, family.graph)(local[0])+"“":"Welche der Absprachen meinst du genau?";
       // A local note is authorized for display, never for model history.
       // Keep just the masked question for a follow-up, and skip learning.
       const refs = remember(text, "", ctxRev);
@@ -640,5 +652,5 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       familyMemoryRevision: row.family_revision ?? undefined,
     };
   }
-  return { hasNote, retrieve, planningRoutines, recall, reference, summary, path, preferences, handle, profile, routines, weekContext, sharedContext, requestCounts };
+  return { rideEvidence, hasNote, retrieve, planningRoutines, recall, reference, summary, path, preferences, handle, profile, routines, weekContext, sharedContext, requestCounts };
 }

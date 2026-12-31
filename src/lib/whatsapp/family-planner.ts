@@ -349,8 +349,20 @@ export async function familyPlannerReply(
     const interrupted = data && !msg.context && !button && !out.changed && !calendar &&
       out.card.view === "shopping" && !out.choices.some(([, op]) => op.startsWith("take "))
       ? resumeAfterLookup(config, job.binding, auth, data, job.received_at) : undefined;
+    let evidence: Pick<Reply, "familyRevision" | "memoryRevision" | "familyMemoryRevision" | "contextRevision"> | undefined;
+    if (ride?.stance === "status" && ride.day && ride.person && !rideResult?.rideQuestion && !out.changed && !out.choices.length) {
+      const { memoryStore } = await import("./memory");
+      const related = await memoryStore(db, config, job, auth).rideEvidence(msg.to, ride.person, ride.day);
+      if (related) {
+        const { text, ...revisions } = related;
+        const { labels } = await cardCopy("ride", tool?.language, auth.actor);
+        evidence = revisions;
+        out.text += "\n\n" + labels.relatedNotes + "\n" + text;
+      }
+    }
     const buttons = out.choices.map(([title], i) => ({ id: token(config, job.event_key, i), title }));
     return {
+      ...(evidence && { ...evidence, conversational: true }),
       ...message(out.compact || ride ? out.text : linkedText(out.text, out.card.view, out.card.day)),
       fileRef,
       buttons: buttons.length ? buttons : undefined,

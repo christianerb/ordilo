@@ -130,6 +130,7 @@ export const references = z.strictObject({
   birthdayTopic: z.literal(true).optional(),
   preference:pendingPreference.optional(),
   spokenRequest: z.strictObject({
+    reportedLanguage: languageTag.optional(),
     handoff: handoffLink.optional(),
     graph: z.string().length(64), memory: z.uuid().nullable(),
     member: z.uuid(), actor: z.uuid(), name: z.string().max(70), text: z.string().max(160), expires: z.iso.datetime(),

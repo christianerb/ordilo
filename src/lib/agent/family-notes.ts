@@ -50,6 +50,19 @@ function sameWord(a: string, b: string) {
   return short.length >= 4 && long.length - short.length <= 3 && long.startsWith(short);
 }
 
+// Rank overlap only to present alternatives for review. It cannot authorize
+// a replacement, select a person, or infer the meaning of the new note.
+export function relatedNotes(notes: string[], incoming: string) {
+  const tokens = (value: string) => new Set(words(value));
+  const terms = tokens(incoming);
+  return notes.flatMap(note => {
+    const own = tokens(note);
+    const shared = [...own].filter(term => terms.has(term));
+    const score = 2 * shared.length / (terms.size + own.size);
+    return shared.length >= 2 && score >= 0.6 ? [{ note, score }] : [];
+  }).sort((a, b) => b.score - a.score).slice(0, 3).map(hit => hit.note);
+}
+
 export function matchingNotes(notes: string[], current: string, keywords: string[]) {
   const quoted = notes.filter((note) => mentions(current, note));
   if (quoted.length === 1) return quoted;

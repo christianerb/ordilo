@@ -179,11 +179,14 @@ export async function routeAnswer(turn: DialogTurn, cards: Proposals, thread: Th
     }
     const store = memoryStore(client, config, job, auth);
     const { action, person, excerpt } = tool.input;
-    if (action === "list") return store.handle({ kind: "familyRequest", action }, msg.to);
+    if (action === "list") {
+      if (person && !mentionsName(msg.text, person)) return reply("Mit wem möchtest du die Absprachen sehen?");
+      return store.handle({ kind: "familyRequest", action, view: tool.view, person }, msg.to);
+    }
     if (!person || !mentionsName(msg.text, person) || !excerpt || !msg.text.includes(excerpt))
       return reply("Wen soll ich was fragen? Nenn mir bitte den Namen und deine Frage.");
     const { previewRequest } = await import("./spoken-request");
-    return previewRequest(client, config, job, auth, msg, person, excerpt, tool.language);
+    return previewRequest(client, config, job, auth, msg, person, excerpt, tool.language, tool.reported);
   }
   if (answer.proactiveCommand) {
     if (answer.proactiveCommand.kind !== "status") {
