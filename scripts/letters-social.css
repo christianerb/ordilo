@@ -1,0 +1,140 @@
+.cover figure {
+  height: 526px;
+}
+.cover img {
+  width: 505px;
+}
+.cover h1 {
+  font-size: 119px;
+}
+.cover aside + aside {
+  right: 115px;
+  background: #fbe6d6;
+}
+.dates {
+  background: #305460;
+  color: #fdfcfa;
+}
+.dates :is(header, footer) {
+  color: inherit;
+  border-color: #ffffff55;
+}
+.dates figure {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 32px;
+  margin: 46px 0;
+}
+.dates figure div {
+  background: #fbe6d6;
+  border-radius: 24px;
+  padding: 40px 35px 34px;
+  color: #193232;
+  font-size: 43px;
+}
+.dates figure div + div {
+  background: #f7f5f1;
+}
+.dates figure b {
+  display: block;
+  font-size: 92px;
+  letter-spacing: -0.055em;
+  line-height: 1;
+}
+.dates small {
+  display: block;
+  font-size: 39px;
+  margin-top: 12px;
+  padding-bottom: 30px;
+  border-bottom: 3px dashed #30546066;
+}
+.dates strong {
+  display: block;
+  font-weight: 600;
+  font-size: 55px;
+  margin: 30px 0 6px;
+}
+.dates p:last-child {
+  font-size: 46px;
+}
+.reply {
+  background: #e1efe6;
+}
+.poll {
+  margin-top: 52px;
+  background: #fdfcfa;
+  border-radius: 24px;
+  padding: 36px 50px 20px;
+  box-shadow: 0 16px 38px #1932320b;
+}
+.poll small {
+  display: block;
+  font-size: 40px;
+  color: #305460;
+  margin-bottom: 12px;
+}
+.poll div {
+  display: flex;
+  align-items: center;
+  padding: 28px 0;
+  gap: 32px;
+}
+.poll div::before {
+  content: "";
+  width: 46px;
+  height: 46px;
+  border: 5px solid #305460;
+  border-radius: 50%;
+}
+.poll .choice {
+  border-top: 2px solid #d3cec5;
+  font-weight: 650;
+}
+.poll .choice::before {
+  box-shadow: inset 0 0 0 8px #fdfcfa;
+  background: #305460;
+}
+.remind main > img {
+  width: 305px;
+}
+.remind p {
+  font-size: 48px;
+}
+.remind blockquote {
+  font-size: 62px;
+  letter-spacing: -0.04em;
+}
+.download figure {
+  height: 420px;
+}
+.story main {
+  margin-top: 44px;
+}
+.story h1 {
+  font-size: 100px;
+}
+.story p {
+  font-size: 47px;
+  margin-top: 27px;
+}
+.story h2 {
+  margin-top: 29px;
+  font-size: 66px;
+  font-weight: 600;
+  line-height: 1.06;
+  letter-spacing: -0.045em;
+}
+.quiz figure {
+  height: 356px;
+  margin-top: 28px;
+}
+.quiz img {
+  width: 376px;
+  left: 260px;
+}
+.story .poll {
+  margin-top: 26px;
+}
+.story.reply h2 {
+  font-size: 55px;
+}

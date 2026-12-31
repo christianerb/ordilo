@@ -65,6 +65,20 @@ node scripts/render-family-social.mjs
 
 Prüft die Druckansicht jeder Seite, die Anzahl der Seiten und die Linkziele. Prüft die [Vorschau der ersten 15 Motive](familienhelfer-social/uebersicht.png) vor dem Teilen. Jeder Ordner enthält die Bilder in der vorgesehenen Reihenfolge, die Bildbeschreibungen und einen Textentwurf. Die Entwürfe sind für die Zeit nach dem Deployment gedacht.
 
+### Elternpost aus Kita und Schule
+
+Die [Social-Entwürfe zum Lesefest](familienhelfer-social/17-elternbriefe/) enthalten fünf Karten (1080 × 1350), zwei Storys (1080 × 1920), Caption, Sprechertexte, Stickerhinweise und sieben Bildbeschreibungen. Die Termine stammen aus dem erfundenen Beispiel. Vor dem Teilen auf ordilo.de mit dem Handy prüfen, ob der Link direkt zum Check führt, „Lesefest“ die Absage zeigt und das Arbeitsheft ohne Anmeldung lädt.
+
+`node scripts/render-letters-social.mjs` erzeugt die sieben PNGs mit Chromium und der WebP-Vorschau des Arbeitshefts. Bei Änderungen auch die Alt-Texte abgleichen und den freien Platz für die Sticker prüfen.
+
+Das [Arbeitsheft für Elternbriefe](../../public/ratgeber/vorlagen/elternbriefe.pdf) ergänzt `kita-schulbriefe-organisieren`. Seite 1 kann allein für drei eigene Briefe verwendet werden. Seite 2 enthält die erfundenen Schreiben aus dem Ratgeber, Seite 3 die Auflösung. Die Rückgabefrist am 22. Januar bezieht sich auf die Erklärung. Der 25. Januar ist ein eigener Termin zum Nachfragen. Die Zahlungsfrist bleibt offen.
+
+`python3 -B scripts/render-letters-workbook.py` erzeugt PDF und WebP aus dem Projektverzeichnis mit den Werkzeugen für den Schichtplan. Prüft in einer Kopie alle 21 Textfelder, drei Kästchen und drei Links. Markiert testweise nur die Absage zum Lesefest als erledigt. Kontrolliert nach erneutem Öffnen und in der Druckvorschau, dass die anderen Kästchen leer bleiben. Gebt nur die leere Vorlage weiter.
+
+Der [Elternbrief-Check](https://ordilo.de/ratgeber/kita-schulbriefe-organisieren#helfer) verwendet ausschließlich vorgegebene Auswahlmöglichkeiten. Die Auswahl bleibt im Arbeitsspeicher. „Mein Brief“ und die drei Beispiele behalten ihre Häkchen getrennt. Ohne Auswahl druckt „Mein Brief“ eine leere Checkliste mit allen sechs Aufgaben. Die WhatsApp-Erinnerung ist ein Beispiel zum manuellen Senden.
+
+Für den Test in „Mein Brief“ zwei Aufgaben auswählen und eine abhaken. Zum Lesefest wechseln und die Absage abhaken. Zurückwechseln und das Druckbild prüfen. „Zurücksetzen“ löscht die Auswahl in allen vier Ansichten. Automatisierte Prüfung mit `npm run test -- src/content/__tests__/school-letters.test.tsx` und `npm run test:e2e -- e2e/school-letters.spec.ts`.
+
 ### Schichtplan für Eltern
 
 Das [Arbeitsheft für zwei Schichtwochen](../../public/ratgeber/vorlagen/schichtplan-eltern.pdf) gehört zum Ratgeber `wochenplanung-berufstaetige-eltern`. Seite 1 führt durch die Rechnung mit dem Fahrplan. Die Wochen A und B auf den Seiten 2 und 3 sind unabhängig voneinander ausfüllbar. Seite 4 hilft beim Schichttausch. Die Felder enthalten keine Berechnungen und senden keine Daten.
