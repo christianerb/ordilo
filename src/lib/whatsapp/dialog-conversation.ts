@@ -1,5 +1,7 @@
 import "server-only";
 import { shoppingOverview, completedCount } from "./household-reads";
+import { namesOtherPerson } from "@/lib/agent/family-names";
+import { key } from "@/lib/agent/family-graph";
 import { interruptedExchange } from "@/lib/agent/conversation";
 import { archiveEnabled, latestFamilyDocument, searchFamilyArchive } from "./selected-archive";
 import type { Reply } from "./messages";
@@ -62,6 +64,11 @@ export async function conversation(turn: DialogTurn, cards: Proposals, thread: T
       const done = job.research_parent && msg.run ? msg.run.results : [];
       if (msg.run && (msg.run.revision !== currentProfile.revision || done.length >= steps.length)) return stale;
       const focusMatch = focus?.memory === currentProfile.contextRevision;
+      // Preserve the question's field but mark an explicit switch before
+      // interpretation. Never pass the profile names or the prior answer.
+      const family = focus && focusMatch && canUseList ? await getFamily() : undefined;
+      const otherProfileMention = focus && family?.revision === focus.graph && namesOtherPerson(msg.text,
+        [...family.graph.members.map(m => key(m.name)), ...currentProfile.privateNames.map(key)], focus.person);
       const { recentTurns } = await import("@/lib/agent/conversation");
       const productTurn = shoppingCard && !msg.context && lastCard?.productTopic ? lastCard.interrupted : undefined;
       const previousProduct = productTurn && recentTurns(productTurn, currentProfile.contextRevision, job.received_at)
@@ -132,6 +139,7 @@ export async function conversation(turn: DialogTurn, cards: Proposals, thread: T
         allowFamilyDetails:currentProfile.hasDetails,
         allowFamilySource:!!focus?.evidence && focusMatch,
         profileTopic: focusMatch ? focus?.field : undefined,
+        otherProfileMention,
         profileLanguage: focusMatch ? focus?.language : undefined,
         canRepeatField: !!focus?.field && focusMatch,
         allowFamilyFollowUp: !!focus && focusMatch,

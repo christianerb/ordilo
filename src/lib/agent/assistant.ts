@@ -86,6 +86,7 @@ type Input = {
   allowFamilySource?:boolean;
   allowFamilyDocuments?: boolean;
   profileTopic?: import("./family-focus").Focus["field"];
+  otherProfileMention?: boolean;
   profileLanguage?: string;
   allowFamilyFollowUp?: boolean; allowFamily?: boolean; researchOnly?: boolean; originalRequest?: string; pendingTasks?: number; listedTasks?: number;
   requestCounts?: () => Promise<{incoming:number;outgoing:number;familyRevision:string;familyMemoryRevision?:string}>;
@@ -345,7 +346,8 @@ export async function converse(input: Input) {
       canSetSchedule: allowProactive,
       canPlanMeals: allowHousehold === true,
       canManageNotes: !!input.allowFamilyNotes && !input.isolated && !input.researchOnly,
-      hasProfileSubject: hasSubject || undefined,
+      hasProfileSubject: (hasSubject && !input.otherProfileMention) || undefined,
+      ...(hasSubject && input.otherProfileMention && { otherProfileMention: true }),
       profileTopic: hasSubject ? input.profileTopic : undefined,
       sharedNotes: !!reads.familyContext, lookupSources,
       localRecall: allowRecall || undefined,

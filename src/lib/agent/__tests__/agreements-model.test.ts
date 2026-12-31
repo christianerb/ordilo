@@ -1,12 +1,12 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
-import { interpret } from "../turn";
+import { interpret, type ConversationInput } from "../turn";
 
 vi.mock("@/lib/analytics/api-usage", async () => (await import("@/lib/ai/evals/live-fetch")).liveUsage());
 
-const ask = (current: string) => interpret({
+const ask = (current: string, context: Partial<ConversationInput> = {}) => interpret({
   current, pending: false, canReadRide: true, hasPrivateContext: false, currentAt: "2026-03-01T10:00:00+01:00", familyTools: true, canAskFamily: true, sharedNotes: true,
-  canManageNotes: true, lookupSources: ["shopping", "calendar"], style: "Reply in the user's language.",
+  canManageNotes: true, lookupSources: ["shopping", "calendar"], style: "Reply in the user's language.", ...context,
 }, AbortSignal.timeout(25000));
 
 describe.runIf(process.env.ORDILO_AGREEMENTS_MODEL === "1")("agreement boundaries across languages", () => {
@@ -23,6 +23,46 @@ describe.runIf(process.env.ORDILO_AGREEMENTS_MODEL === "1")("agreement boundarie
     ["Wer aus unserer Familie geht zum Fechten?", "participants"],
   ])("returns people as results without demanding a name: %s", async (text, operation) => {
     expect((await ask(text)).directoryGroup?.query.operation).toBe(operation);
+  }, 30000);
+  it.each([
+    ["Und in welchem Jahr wurde Jo geboren?", "Jo", "birthday"],
+    ["When does Li's swimming class begin?", "Li", "routine"],
+  ] as const)("uses the new named subject even after a short aside: %s", async (text, person, profileTopic) => {
+    const turn = await ask(text, { otherProfileMention: true, profileTopic });
+    expect(turn.referenceBasis).toBe("named");
+    expect(turn).toMatchObject({ profile: { person, field: profileTopic, relative: null } });
+  }, 30000);
+  it.each([
+    ["Nein, lieber erst übermorgen.", "2026-03-03"],
+    ["Make that tomorrow instead.", "2026-03-02"],
+    ["Did Alex already agree to take it on?", null],
+  ] as const)("separates time corrections from other questions: %s", async (text, day) => {
+    const result = await ask(text, { pending: true, taskDraft: "current", pendingKind: "task" });
+    if (day) expect(result.draftTiming?.day).toBe(day);
+    else expect(result.draftTiming).toBeUndefined();
+  }, 30000);
+  it("distinguishes known group size from the names being requested", async () => {
+    expect((await ask("Wie heißen meine beiden Töchter?")).profile).toMatchObject({ field: "names", relative: "daughter" });
+    expect((await ask("How many daughters do I have?")).directoryGroup?.query)
+      .toMatchObject({ operation: "countRelatives", relative: "daughter" });
+  }, 30000);
+  it("preserves the full day restriction for an activity search", async () => {
+    const { directoryGroup } = await ask("Wer geht am Wochenende zum Rudern?");
+    expect(directoryGroup?.query).toMatchObject({ operation: "participants", weekday: [6, 7] });
+  }, 30000);
+  it.each([
+    ["Mika hat seine Mütze verloren. Wo ist die Ersatzmütze für Gäste?", "familyNotes"],
+    ["What is the red strap in our hallway used for?", "familyNotes"],
+    ["Where did I put my own wallet?", "lookup"],
+  ])("separates shared information from personal locations: %s", async (text, mode) => {
+    expect((await ask(text, { localRecall: true })).mode).toBe(mode);
+  }, 30000);
+  it("keeps a correction to a reported quantity conversational", async () => {
+    const turn = await ask("One of them broke. Just three now.", {
+      previous: { question: "We're taking four chairs on the picnic.", answer: "Four chairs for the picnic." },
+    });
+    expect(turn.mode).toBe("talk");
+    expect(turn.stance).toBe("correction");
   }, 30000);
   it("uses the current relationship rather than inventing a name", async () => {
     const turn = await ask("Wer ist als mein Partner eingetragen?");

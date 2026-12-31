@@ -18,7 +18,7 @@ import { type Proposals } from "./dialog-proposals";
 import { type Thread } from "./dialog-thread";
 import { readBriefing } from "./dialog-briefings";
 import { type Drafts } from "./dialog-drafts";
-import { recentTurns } from "@/lib/agent/conversation";
+import { previewHistory, recentTurns } from "@/lib/agent/conversation";
 import type { converse } from "@/lib/agent/assistant";
 import type { pendingCalendar } from "./calendar-actions";
 
@@ -186,7 +186,13 @@ export async function routeAnswer(turn: DialogTurn, cards: Proposals, thread: Th
     if (!person || !mentionsName(msg.text, person) || !excerpt || !msg.text.includes(excerpt))
       return reply("Wen soll ich was fragen? Nenn mir bitte den Namen und deine Frage.");
     const { previewRequest } = await import("./spoken-request");
-    return previewRequest(client, config, job, auth, msg, person, excerpt, tool.language, tool.reported);
+    const preview = await previewRequest(client, config, job, auth, msg, person, excerpt, tool.language, tool.reported);
+    if (tool.reported && preview.refs && !once && !msg.context && !transcribed && !msg.fragmentCount &&
+        (preview.refs.spokenRequest || preview.refs.preference?.action.kind === "familyNote")) {
+      preview.refs.interrupted = previewHistory(context?.exchange ?? context?.interrupted,
+        currentProfile.contextRevision, job.received_at, msg.text);
+    }
+    return preview;
   }
   if (answer.proactiveCommand) {
     if (answer.proactiveCommand.kind !== "status") {

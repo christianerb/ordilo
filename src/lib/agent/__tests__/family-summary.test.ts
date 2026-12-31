@@ -41,6 +41,17 @@ it("intersects activity and ISO weekday and keeps unrelated routines private", (
   expect(ask({...query,weekday:7},"Judo")).not.toContain("Paz");
 });
 
+it("grounds activity categories in the current message and respects all requested days", () => {
+  const routines = ["Paz hat samstags um 14 Uhr Fechten", "Sam hat montags um 13 Uhr Fechten"];
+  const query = { operation: "participants" as const, activity: "fencing", weekday: [6, 7] };
+  const read = (text: string) => summarizeFamily({ query }, text, graph, routines);
+  expect(read("Wer geht am Wochenende zum Fechten?")).toContain("Paz");
+  expect(read("Who has fencing on the weekend?")).not.toContain("Sam");
+  expect(read("Who has fencing on the weekend?")).toContain("Paz");
+  expect(read("Wer spielt am Wochenende Tennis?")).not.toMatch(/Sam|Paz/);
+  expect(familySummary.safeParse({ query: { ...query, weekday: [0, 7] } }).success).toBe(false);
+});
+
 it("does not turn a negation, alternative or conflicting note into attendance", () => {
   const query = {operation:"participants",activity:"Fechten",weekday:2} as const;
   const positive = "Paz hat dienstags um 13 Uhr Fechten";

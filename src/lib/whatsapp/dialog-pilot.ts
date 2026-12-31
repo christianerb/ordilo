@@ -13,6 +13,7 @@ import { proposals } from "./dialog-proposals";
 import { loadThread } from "./dialog-thread";
 import { drafts } from "./dialog-drafts";
 import { fileQuestion } from "./dialog-file-question";
+import { previewHistory } from "@/lib/agent/conversation";
 import { conversation } from "./dialog-conversation";
 
 // Resolve explicit protocols first, then interpret the turn with the same
@@ -69,7 +70,20 @@ export async function pilot(turn: DialogTurn, replanned = false): Promise<Reply 
   if (quoted) return quoted;
   const answer = await conversation(turn, cards, thread, draft, { chat, canBrief, replanned });
   if (answer === "replan") return pilot(turn, true);
-  if (answer !== undefined) return answer;
+  function keepSpeaker(result: Reply | null, clarification = false) {
+    if (!result || !canBrief || !thread.profile || turn.once || turn.transcribed || msg.command !== "text") return result;
+    // A follow-up can correct the user's account even if an ambiguous
+    // change to the proposal itself requires another question.
+    const followUp = clarification && draft.taskDraft === "current" && context?.interrupted && !result.refs;
+    if (followUp) result.refs = { visible: [], more: false, filter: { match: null, from: null, through: null } };
+    const refs = result.refs;
+    if (refs && (refs.draftTitle || refs.calendarDraft || followUp) && !refs.interrupted && !refs.exchange) {
+      refs.interrupted = previewHistory(context?.exchange ?? context?.interrupted,
+        thread.profile.contextRevision, job.received_at, msg.text);
+    }
+    return result;
+  }
+  if (answer !== undefined) return keepSpeaker(answer);
   const result = await runAgentTurn({
     actor: auth.actor, taskAccess: turn.taskAccess, pendingCount: sources.length, text: msg.text, received: job.received_at,
     context: context?.familyFocus || context?.planFocus || context?.exchange || context?.draftTitle ? undefined : context, quoted: !!msg.context, part: taskPart, scopes: auth.scopes,
@@ -93,17 +107,18 @@ export async function pilot(turn: DialogTurn, replanned = false): Promise<Reply 
     ...reads,
   });
   switch (result.kind) {
-    case "revise": return draft.revise(result.patch);
+    case "revise": return keepSpeaker(await draft.revise(result.patch));
     case "split":
       if (turn.once) return reply("Bitte frag mich nacheinander, wenn ich mir nichts merken soll.");
       return splitRequests(result.requests);
     case "clarify":
-    case "answer": return { ...reply(result.text), personalLookup: !result.refs || undefined, refs: result.refs };
+    case "answer": return keepSpeaker({ ...reply(result.text), personalLookup: !result.refs || undefined,
+      refs: result.refs }, result.kind === "clarify");
     case "propose":
       if (result.command.action === "tasks.create" && missingTaskTime(msg.text, result.command.values.title)) {
         return reply("Bei der Uhrzeit bin ich unsicher. Wie soll die Aufgabe mit Uhrzeit genau heißen?");
       }
-      return prepare(result.command);
+      return keepSpeaker(await prepare(result.command));
     default: return reply(result.text);
   }
 }

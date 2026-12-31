@@ -512,6 +512,31 @@ it("asks about the reminder instead of denying support after a split", async () 
   expect(calls()).not.toContain("wa_remind");
 });
 
+it("retains the speaker's correction across an ambiguous draft edit without reusing the generated task", async () => {
+  enableConversationPilot();
+  const loop = await import("@/lib/agent/loop");
+  const run = vi.spyOn(loop, "runLoop").mockResolvedValue({ kind: "tasks", access: { language: "de", propose: true } });
+  const first = "Ich bringe diesmal Limo zur Feier mit.";
+  const next = "Stattdessen bringe ich Apfelschorle.";
+  const title = "Vom Planer vorgeschlagener Aufgabentitel";
+  const revision = { ...list, action: "update", purpose: "revision", title: "Apfelschorle", match: "Limo" } as const;
+  const base = rpc.getMockImplementation()!;
+  vi.mocked(understand).mockResolvedValueOnce([{ ...list, action: "create", title, from: null, through: null }])
+    .mockResolvedValueOnce([revision]);
+  try {
+    const preview = await text(first);
+    const sealed = storeContext(config, job.binding, "draft", auth, preview!.refs!);
+    rpc.mockImplementation((name, args) => name === "wa_agent_context" ? { data: { source: "draft", sealed } } :
+      name === "wa_revision_sources" ? { data: ["draft"] } : base(name, args));
+    const result = await text(next);
+    expect(result?.refs?.interrupted).toMatchObject({ question: next, earlier: [{ text: first }], answer: "" });
+    expect(JSON.stringify(result?.refs)).not.toContain(title);
+    expect(JSON.stringify(run.mock.lastCall?.[1].conversation)).not.toContain(title);
+    expect(calls()).not.toContain("wa_decide");
+    expect(calls()).not.toContain("wa_revise");
+  } finally { run.mockRestore(); }
+});
+
 it("reads and previews from meaning without splitting a social aside", async () => {
   enableConversationPilot();
   const loop = await import("@/lib/agent/loop");
@@ -873,7 +898,20 @@ it("previews a natural pickup request with the original clause and never sends i
       const preview = await dialog(db, config, job, auth, { ...msg, text });
       expect(preview?.refs?.spokenRequest).toMatchObject({ text: excerpt, actor: members[1].linked_user_id });
       expect(preview?.buttons?.[0].id).toMatch(/^spoken-request:/);
+      expect(preview?.refs?.interrupted).toBeUndefined();
     }
+    const report = "Ben übernimmt am Freitag den Einkauf.";
+    run.mockResolvedValueOnce({ ...request, reported: true, language: "de",
+      input: { ...request.input, excerpt: report } });
+    const offer = await dialog(db, config, job, auth, { ...msg, text: report });
+    const stored = { source: job.event_key, sealed: storeContext(config, job.binding, job.event_key, auth, offer!.refs!) };
+    const { readContext, readSpokenRequest } = await import("../context");
+    const safe = readContext(config, job.binding, auth, stored);
+    expect(safe?.interrupted).toMatchObject({ question: report, answer: "", earlierOnly: true });
+    expect(safe?.spokenRequest).toBeUndefined();
+    expect(JSON.stringify(safe)).not.toContain(members[1].linked_user_id);
+    expect(readContext(config, randomUUID(), auth, stored)).toBeUndefined();
+    expect(readSpokenRequest(config, job.binding, auth, stored)?.actor).toBe(members[1].linked_user_id);
     expect(calls()).not.toContain("wa_partner_save");
   } finally { run.mockRestore(); }
 });

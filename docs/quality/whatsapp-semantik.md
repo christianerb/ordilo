@@ -97,4 +97,8 @@ Bei einer Frage nach einer Zusage unterscheidet der Gesprächsplan die Richtung 
 
 Bei einer berichteten Zuständigkeit bleibt der vollständige Satz zunächst im Chat. Eine eindeutige Person kann über die signierte Vorschau gefragt werden. Eine gemeinsame Notiz hat eine eigene Vorschau mit eigener Freigabe. Bei der Fahrtensuche können gemeinsame Notizen zur selben Person und zum selben Datum ergänzend erscheinen. Das Datum bezieht sich auf den Zeitpunkt der Notiz. Die Notiz allein belegt keine Zusage.
 
+Erkennt der lokale Vergleich einen anderen Namen in der aktuellen Nachricht, bleibt nur das bisherige Thema als Hilfe. Das Modell erfährt keinen Namen aus dem Verzeichnis. Es darf die vorherige Person dabei nicht stillschweigend übernehmen. Die lokale Prüfung vor dem Lesen bleibt bestehen.
+
+Für eine Rückfrage nach einem Vorschlag bleiben nur die maskierten Worte der Person im bisherigen Chatfenster. Berechtigung, Speicherstand und die ursprüngliche Frist von 30 Minuten gelten weiter. Ein Vorschlag belegt weder eine Zusage noch einen gespeicherten Termin. Bei einer reinen Zeitkorrektur kann der Änderungsplan weder Titel noch Zuständigkeit festlegen.
+
 Die Prüfung der Gesprächslogik umfasst auch `spoken-request` und `shared-evidence`. Die Modellsuite `agreements` vergleicht Zusagen, Fahrten, Berichte, private Mitteilungen und hypothetische oder zitierte Aussagen auf Deutsch, Englisch und Französisch.

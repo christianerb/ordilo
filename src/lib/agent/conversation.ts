@@ -162,6 +162,15 @@ export function interruptedExchange(history: Exchange | undefined, focus: Pick<F
   return earlierUserTurns(history, focus.memory, received);
 }
 
+// A suggestion is not evidence that something was done. Keep only the
+// speaker's masked words in the same private conversation window.
+export function previewHistory(history: Exchange | undefined, revision: string | null, received: string, text: string) {
+  const { exchange } = remember(text, "", revision);
+  exchange.received = new Date(received).toISOString();
+  exchange.earlier = recentTurns(history, revision, received);
+  return earlierUserTurns(exchange, revision, received);
+}
+
 // Carry only masked user turns through a read-only interruption. The model
 // boundary rechecks every timestamp and the current memory revision.
 export function earlierUserTurns(history: Exchange | undefined, revision: string | null, received: string) {
