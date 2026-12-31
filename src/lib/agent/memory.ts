@@ -221,21 +221,10 @@ export function markedNote(text: string, command = memoryCommand(text)) {
   return raw.endsWith(command.note) && raw.slice(0, -command.note.length).trimEnd().endsWith(":");
 }
 
-export type MemoryCommand = NonNullable<ReturnType<typeof memoryCommand>> | Question | { kind: "profiles"; query: ProfileQuery } |
+export type MemoryCommand = NonNullable<ReturnType<typeof memoryCommand>> | { kind: "clearFamilyNotes" } | Question | { kind: "profiles"; query: ProfileQuery } |
   { kind: "cases"; action: "selection"; titles: string[] };
 
 export const noteExists = ({ notes }: Memory, note: string) => notes.some(n => noteKey(n) === noteKey(note));
-
-// Forgetting everything must not switch learning back on after an opt-out.
-export function learningChoices({ learningOff, disabledPlans, disabledEducation, disabledEveryday }: PersonalMemory): Memory | null {
-  const kept = {
-    ...(learningOff && { learningOff }),
-    ...(disabledPlans?.length && { disabledPlans }),
-    ...(disabledEducation?.length && { disabledEducation }),
-    ...(disabledEveryday?.length && { disabledEveryday }),
-  };
-  return Object.keys(kept).length ? { version: 1, notes: [], ...kept } : null;
-}
 
 export type ListCopy = { title: string; empty: string; more: string };
 export function editMemory(current: Memory, command: MemoryCommand, now: Date = new Date(), graph?: FamilyGraph, copy?: ListCopy): { text: string; schoolMember?:string; gap?: KnowledgeGap; next?: Memory | null } {
@@ -384,10 +373,10 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
       if (page > pages.length) return {text:"Die Liste endet auf Seite " + pages.length + "."};
       const next = page < pages.length ? "\n\nWeiter mit „Notizen Seite " + (page+1) + "“." : "";
       return { text:"Das habe ich mir gemerkt" + (pages.length > 1 ? " (" + page + "/" + pages.length + ")" : "") +
-        pages[page-1] + next + "\n\nMit „Vergiss“ und dem genauen Text löschst du eine Notiz. „Vergiss alles“ löscht die ganze Liste." };
+        pages[page-1] + next + "\n\nMit „Vergiss“ und dem genauen Text löschst du eine Notiz. Mit „Vergiss alles“ wählst du zuerst, welche Notizen du löschen möchtest." };
     }
-    case "clear": return { text: "Deine Notizen, Themen, gelernten Angaben und Antwortwünsche sind gelöscht. " + (current.learningOff ? "Automatisches Lernen bleibt aus." :
-      "Wenn ich mir künftig nichts mehr automatisch merken soll, schreib „Lernen aus“."), next: learningChoices(current) };
+    case "clear": return { text: "Wähle zuerst aus, welche Notizen du löschen möchtest. Es wurde nichts gelöscht." };
+    case "clearFamilyNotes": return { text: "Die gemeinsamen Notizen sind gelöscht.", next: { ...current, notes: [] } };
     case "planHints": return {text:command.enabled?
       "Wenn du direkt zu einem Plan für morgen nachfragst, sage ich dir auch, was noch offen ist. Mit „Planhinweise aus“ stoppst du das.":
       "Ich lasse die Zusatzhinweise zu Plänen weg.", next:{...current,planHints:command.enabled}};
@@ -421,6 +410,6 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
   }
   if (keep.length !== notes.length) return { text: "Das habe ich mir schon gemerkt." };
   if (notes.length >= maxNotes) return { text: `Ich habe schon ${maxNotes} Notizen. Welche soll ich vergessen?` };
-  return { text: "Hab ich mir gemerkt. Mit „Was hast du dir gemerkt?“ siehst du deine Liste.",
+  return { text: "Hab ich mir gemerkt. Deine Familie kann die Notiz sehen. Mit „Privat: …“ speicherst du nur für dich.",
     next: { ...current, notes: [...notes, note] } };
 }

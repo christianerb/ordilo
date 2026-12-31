@@ -26,7 +26,7 @@ Der Antwortstil läuft mittlerweile über eine eigene, bestätigungspflichtige V
 2. Der Code prüft den Wortlaut, sucht die passende Notiz und lehnt Zugangsdaten und Nummern ab. Passt mehr als eine Notiz, fragt er nach.
 3. Die Vorschau zeigt den genauen Text. Erst ein Tipp speichert oder löscht. Auch Änderungen am Antwortstil brauchen eine Bestätigung.
 
-Wer das automatische Lernen ausgeschaltet hat, behält diese Wahl auch nach „Vergiss alles“.
+„Vergiss alles“ fragt, welche Notizen gemeint sind. Nach der Wahl zwischen privat und gemeinsam zeigt die zweite Karte die Anzahl und den betroffenen Personenkreis. Nur die Bestätigung löscht. Neue Einträge machen alte Karten ungültig. Anfragen, Zusagen, gelernte Angaben, Vorgänge und Einstellungen bleiben in beiden Fällen erhalten. Einzelne gelernte Angaben lassen sich in der App verwalten.
 
 „Merk dir: …“ mit Doppelpunkt und „Vergiss“ mit dem genauen Text einer Notiz gehen weiter ohne Modell. Ohne Doppelpunkt entscheidet das Modell, was gemeint ist. Das zählt zum KI-Limit und braucht einen Tipp.
 

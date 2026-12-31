@@ -140,7 +140,7 @@ group("Präferenzen und Löschung", [
   [["Ich hab wieder mit dem Stricken angefangen, das ist gerade mein liebstes Hobby."], ["Ich hab ne halbe Stunde für mich. Was könnte ich machen?", /Strick|Wolle|Maschen/i]],
   [["Antwort bitte kurz. Merk dir: Der Name unserer Katze ist Motte."], ["Wie heißt die Katze nochmal?", /Motte/i]],
   [["Merk dir: Unser Wohnwagen heißt Krümel.", /gemerkt|notiert/i], ["Welchen Spitznamen hat eigentlich unser Lastenrad?", /Hummel/, /Krümel/], ["Und der Wohnwagen?", /Krümel/]],
-  [["Merk dir: Die Schultüte ist bei Oma auf dem Schrank.", /gemerkt|notiert/i], ["Vergiss alles", /gelöscht|vergessen|entfernt|leer/i], ["Bei wem ist die Schultüte?", unknown, /Oma|Schrank/i]],
+  [["Merk dir: Die Schultüte ist bei Oma auf dem Schrank.", /gemerkt|notiert/i], ["Vergiss alles", /welche Notizen|auswählen/i], ["Was hast du dir gemerkt?", /Schultüte.*Oma/i]],
 ]);
 
 group("Alltag und Sprache", [

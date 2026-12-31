@@ -43,7 +43,7 @@ function store(memory: Partial<Memory> & { notes: string[] }) {
 }
 function tap(preview: Reply | null, yes = true): Inbound {
   record = { source: job.event_key, sealed: storeContext(config, job.binding, job.event_key, auth, preview!.refs!) };
-  return { command: "button", text: "", to: config.number, context: "sent", button: preview!.buttons![yes ? 0 : 1].id };
+  return { command: "button", text: "", to: config.number, context: "sent", button: preview!.buttons!.at(yes ? 0 : -1)!.id };
 }
 const decide = (button: Inbound) => decidePreference(client, config, job, auth, button);
 
@@ -63,6 +63,12 @@ beforeEach(() => {
     if (name === "wa_reserve") return { data: {} };
     if (name === "wa_revision_sources") return { data: [] };
     if (name !== "wa_memory_save") throw Error("Unexpected RPC " + name);
+    if (args.update_family === false) {
+      expect(args.expected).toBe(row.revision);
+      expect(args.family_sealed).toBeUndefined();
+      row = { ...row, revision: randomUUID(), sealed: args.sealed_value };
+      return { data: true };
+    }
     expect(args).toMatchObject({ expected: row.revision, expected_family: row.family_revision, update_family: true });
     sent = open(config, "outbox:" + job.event_key, args.content) as { text: string };
     row = { revision: randomUUID(), sealed: args.sealed_value, family_revision: randomUUID(), family_sealed: args.family_sealed };
@@ -80,7 +86,7 @@ describe("family notes in any wording", () => {
     expect(saves()).toHaveLength(0);
     expect(await decide(tap(preview))).toBeNull();
     expect(notes()).toEqual(["Oma mag keine Nüsse", "Schulmappe im Flur", "Anneannem badem sevmiyor"]);
-    expect(sent?.text).toBe("Ich habe es mir gemerkt.");
+    expect(sent?.text).toContain("für die Familie gemerkt");
   });
 
   it("does not delete or save anything for a misleading beginning", async () => {
@@ -152,14 +158,54 @@ describe("family notes in any wording", () => {
     expect(open(config, memoryKey(job.binding, auth), row.sealed!)).toMatchObject({ learningOff: true });
     expect(notes()).toHaveLength(2);
     understood({ action: "clear" });
-    await decide(tap(await send("Forget everything about us")));
-    // Forgetting everything keeps the opt-out and nothing else.
+    const confirmation = await decide(tap(await send("Forget everything about us")));
+    expect(confirmation?.text).toContain("Anzahl 2");
+    expect(notes()).toHaveLength(2);
+    await decide(tap(confirmation));
     expect(open(config, memoryKey(job.binding, auth), row.sealed!)).toEqual({ version: 1, learningOff: true });
     expect(row.family_sealed).toBeNull();
-    expect(sent?.text).toContain("Alles Gemerkte ist gelöscht.");
-    store({ notes: ["Oma mag keine Nüsse"] });
-    await send("Vergiss alles");
-    expect(row).toMatchObject({ sealed: null, family_sealed: null });
+    expect(sent?.text).toContain("gemeinsamen Notizen sind gelöscht");
+  });
+
+  it.each(["shared", "private"] as const)("limits a confirmed bulk removal to %s notes", async scope => {
+    const party = () => ({ actor: randomUUID(), member: randomUUID() });
+    const date = new Date().toISOString();
+    const requests = [{ id: "abcdef12", from: party(), to: party(), text: "Übernimmst du den Dienst?",
+      created: date, answer: "accepted" as const, answered: date }];
+    store({ notes: ["Dachboden", "Keller"], requests, shopping: ["Birnen"] });
+    const key = memoryKey(job.binding, auth);
+    row.sealed = seal(config, key, { version: 1, privateNotes: ["Überraschung"], learningOff: true });
+    const choice = await send("Vergiss alles");
+    expect(choice?.buttons?.map(b => b.title)).toEqual(["Gemeinsame Notizen", "Private Notizen", "Verwerfen"]);
+    expect(JSON.stringify(choice)).not.toContain("Dienst");
+    const first = tap(choice);
+    const confirmation = await decide({ ...first, button: choice!.buttons![scope === "shared" ? 0 : 1].id });
+    expect(confirmation?.text).toContain(scope === "shared" ? "Anzahl 2" : "Anzahl 1");
+    expect(saves()).toHaveLength(0);
+    const click = tap(confirmation);
+    await decide(click);
+    expect(open(config, familyMemoryKey(auth.family), row.family_sealed!)).toMatchObject({
+      notes: scope === "shared" ? [] : ["Dachboden", "Keller"], requests, shopping: ["Birnen"],
+    });
+    expect(open(config, key, row.sealed!)).toEqual({ version: 1, learningOff: true,
+      ...(scope === "shared" && { privateNotes: ["Überraschung"] }) });
+    await decide(click);
+    expect(saves()).toHaveLength(1);
+    expect(converse).not.toHaveBeenCalled();
+  });
+
+  it("refuses an outdated final confirmation and unscoped legacy cards", async () => {
+    const choice = await send("Vergiss alles");
+    const confirmation = await decide(tap(choice));
+    const click = tap(confirmation);
+    row.family_revision = randomUUID();
+    await decide(click);
+    row.family_revision = choice!.familyMemoryRevision!;
+    const action = choice!.refs!.preference!.action;
+    if (action.kind !== "familyNote") throw Error();
+    delete action.clearScope;
+    await decide(tap(choice));
+    expect(saves()).toHaveLength(0);
   });
 
   it("withdraws the tool when a second message joins while the turn is being prepared", async () => {

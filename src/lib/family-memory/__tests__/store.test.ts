@@ -205,6 +205,11 @@ describe("shared family_memory store & Web/iOS <-> WhatsApp parity", () => {
     expect(removedPlan.ok && removedPlan.next.plans).toBeUndefined();
     const cleared = applyFamilyMemoryPatch(firstSave.memory, { kind: "clear_all" });
     expect(cleared).toEqual({ ok: true, next: emptySharedFamilyMemory() });
+    const party = () => ({ actor: randomUUID(), member: randomUUID() });
+    const kept = { shopping: ["Tee"], requests: [{ id: "1234abcd", text: "Frühdienst?", from: party(),
+      to: party(), created: new Date().toISOString() }] };
+    expect(applyFamilyMemoryPatch({ ...firstSave.memory, ...kept }, { kind: "clear_all" }))
+      .toEqual({ ok: true, next: { ...emptySharedFamilyMemory(), ...kept } });
   });
 });
 

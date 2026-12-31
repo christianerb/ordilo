@@ -41,24 +41,29 @@ const notes = {
   askReplace: "Soll ich diese Notiz für euch alle ändern?",
   askRemove: "Soll ich diese Notiz für euch alle löschen?",
   askClear:
-    "Soll ich wirklich alles löschen? Weg sind dann für die ganze Familie Notizen, Themen, Anfragen, Einkaufsliste und Gelerntes, dazu deine privaten Einträge und Antwortwünsche.",
+    "Welche Notizen möchtest du löschen? Gemeinsame Notizen betreffen die ganze Familie. Anfragen, Zusagen, Aufgaben und andere Einträge bleiben erhalten. Im nächsten Schritt bestätigst du die Auswahl.",
+  privateNotes: "Private Notizen",
+  sharedNotes: "Gemeinsame Notizen",
+  confirmPrivate: "Private Notizen in diesem Chat löschen? Anzahl {count}. Eure gemeinsamen Notizen und alle anderen Einträge bleiben erhalten.",
+  confirmShared: "Gemeinsame Notizen für die ganze Familie löschen? Anzahl {count}. Private Notizen, Anfragen, Zusagen und alle anderen Einträge bleiben erhalten.",
   askStop: "Soll ich in deinem Chat nichts mehr von allein lernen? Automatisch Gelerntes lösche ich dann für die ganze Familie. Eure Notizen bleiben.",
   before: "Bisher",
   after: "Neu",
   add: "Merken",
   replace: "Ändern",
   remove: "Löschen",
-  clear: "Alles löschen",
+  clear: "Notizen löschen",
   stopLearning: "Lernen beenden",
   cancel: "Verwerfen",
   cancelled: "Ich habe nichts geändert.",
 };
 // Two groups that load side by side. One large group could run out of time.
 const noteReplies = {
-  saved: "Ich habe es mir gemerkt.",
-  changed: "Ich habe die Notiz geändert.",
+  saved: "Ich habe es mir für die Familie gemerkt.",
+  changed: "Ich habe die Notiz für die Familie geändert.",
   removed: "Die Notiz ist gelöscht.",
-  cleared: "Alles Gemerkte ist gelöscht. Ob ich von allein lerne, bleibt wie bisher.",
+  cleared: "Die gemeinsamen Notizen sind gelöscht. Eure Anfragen und Zusagen bleiben erhalten.",
+  clearedPrivate: "Die privaten Notizen in diesem Chat sind gelöscht. Eure gemeinsamen Notizen bleiben erhalten.",
   stopped: "Ich lerne in deinem Chat nichts mehr von allein. Das automatisch Gelernte ist gelöscht.",
   stale: "Eure Notizen haben sich inzwischen geändert. Ich habe nichts geändert.",
   missing: "Dazu finde ich keine Notiz.",
@@ -303,7 +308,7 @@ const buttons: Record<Card, string[]> = {
   subject: [],
   holidays: ["confirm", "cancel"],
   noteReplies: [],
-  notes: ["add", "replace", "remove", "clear", "stopLearning", "cancel"],
+  notes: ["add", "replace", "remove", "privateNotes", "sharedNotes", "clear", "stopLearning", "cancel"],
   timeline: ["save", "replace", "remove", "cancel"],
   step: [],
   style: ["save", "cancel"],
@@ -351,7 +356,7 @@ async function translate(group: Card, target: string) {
   const layout = group === "timeline" ? {
     context: "Personal history. Category labels: an experience, a decision made, a still unresolved matter, a preference, a stated fact. Date fields give the date recorded by you (asOf), correction date (corrected) and expiration date (until). Move {date} to suit local grammar. The cancel button discards a pending edit without changing saved data.",
   } : group === "noteReplies" || group === "notes" ? {
-    context: "Family notes and data controls. The speaker is the assistant. Preserve distinctions between a change to shared notes, erasure of all stored items without changing the existing automatic learning setting, and stopping automatic learning with erasure only of automatically learned facts. Preserve the subject and past or future tense of each individual message.",
+    context: "Family notes and data controls. The speaker is the assistant. Preserve distinctions between a change to shared notes, erasure exclusively of the selected private or shared notes while retaining unrelated records, and stopping automatic learning with erasure only of automatically learned facts. Preserve the subject and past or future tense of each individual message.",
   } : group === "advisor" ? {
     context: "Private, opt-in AI suggestions. Keep distinct the scheduled morning digest, the existing daytime check, chat, individual data permissions, and a test mode that evaluates but does not deliver tips. Dates and topics are inserted locally.",
   } : {};

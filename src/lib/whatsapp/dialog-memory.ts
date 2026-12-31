@@ -16,6 +16,11 @@ export async function memoryRequest(turn: DialogTurn): Promise<Reply | null | un
   if (memory && conversational && ["add", "remove", "replace", "clear", "learningOff"].includes(memory.kind)) {
     if (!auth.scopes.includes("tasks.propose") || msg.fragmentCount || turn.transcribed ||
         msg.forwarded || msg.context || msg.afterFile || msg.part || msg.run || job.research_parent) return;
+    if (memory.kind === "clear") {
+      const { familyNote } = await import("./family-notes");
+      return familyNote(client, config, job, auth, msg,
+        { action: "clear", permission: "explicit", language: "de", text: null, keywords: [] });
+    }
     if (memory.kind === "add" && !markedNote(msg.text, memory)) return;
     if (memory.kind === "remove" && !markedNote(msg.text, memory) &&
         !await memoryStore(client, config, job, auth).hasNote(memory.note)) return;

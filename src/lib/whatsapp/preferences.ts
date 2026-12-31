@@ -39,7 +39,7 @@ export const message = (text: string): Reply => ({
   text,
 });
 export const stale = message("Diese Auswahl ist nicht mehr aktuell. Ich habe nichts geändert.");
-const token = (config: Config, event: string, yes: boolean) =>
+export const preferenceToken = (config: Config, event: string, yes: boolean | "private") =>
   "preference:" + digest(config, "private-preference", JSON.stringify([event, yes]));
 export function allowed(job: Job, auth: Auth, msg: Inbound) {
   return (
@@ -69,8 +69,8 @@ export function preview(
     conversational: true,
     expires,
     buttons: [
-      { title, id: token(config, job.event_key, true) },
-      { title: cancel, id: token(config, job.event_key, false) },
+      { title, id: preferenceToken(config, job.event_key, true) },
+      { title: cancel, id: preferenceToken(config, job.event_key, false) },
     ],
     refs: {
       visible: [],
@@ -198,7 +198,7 @@ export async function decidePreference(
     return stale;
   const pending = readPreference(config, job.binding, auth, quoted.data);
   if (!pending || Date.parse(pending.expires) <= Date.now()) return stale;
-  if (equals(msg.button, token(config, quoted.data.source, false))) {
+  if (equals(msg.button, preferenceToken(config, quoted.data.source, false))) {
     const { action } = pending;
     const ui =
       action.kind === "episode"
@@ -208,8 +208,13 @@ export async function decidePreference(
         : await cardCopy(action.kind === "style" ? "style" : action.kind === "advisor" ? "advisor" : "schedule", pending.language);
     return message(ui.labels.cancelled);
   }
-  if (!equals(msg.button, token(config, quoted.data.source, true))) return stale;
   const { action } = pending;
+  if (action.kind === "familyNote" && action.action === "clear" && action.clearScope === "choose" &&
+      equals(msg.button, preferenceToken(config, quoted.data.source, "private"))) {
+    const { confirmFamilyNote } = await import("./family-notes");
+    return confirmFamilyNote(client, config, job, auth, msg, action, pending.expires, "private");
+  }
+  if (!equals(msg.button, preferenceToken(config, quoted.data.source, true))) return stale;
   if (action.kind === "familyNote") {
     const { confirmFamilyNote } = await import("./family-notes");
     return confirmFamilyNote(client, config, job, auth, msg, action, pending.expires);

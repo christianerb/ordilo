@@ -13,6 +13,7 @@ export const scheduleSnapshot = z.strictObject({
 // What a tap confirms. A stored note is referenced by digest, never copied.
 export const familyNoteChange = z.strictObject({
   kind: z.literal("familyNote"),
+  clearScope: z.enum(["choose", "private", "shared"]).optional(),
   action: z.enum(["add", "replace", "remove", "clear", "stopLearning"]),
   expected: z.uuid().nullable(), expectedFamily: z.uuid().nullable(), language: languageTag,
   previous: z.string().regex(/^[a-f0-9]{64}$/u).nullable(), text: z.string().min(2).max(160).nullable(),
