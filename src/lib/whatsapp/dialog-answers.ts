@@ -61,6 +61,11 @@ export async function routeAnswer(turn: DialogTurn, cards: Proposals, thread: Th
   if (answer.draftTiming) return reschedule(answer.draftTiming, answer.cardLanguage);
   if (answer.draftStatus || answer.draftContent)
     return readDraft(answer.cardLanguage, answer.draftContent, currentProfile.personalRevision ?? undefined);
+  if (answer.familyNote) {
+    if (!canUseList || transcribed) return stale;
+    const { familyNote } = await import("./family-notes");
+    return familyNote(client, config, job, auth, msg, answer.familyNote);
+  }
   if (answer.stylePreview) {
     const { proposeStyle } = await import("./preferences");
     return proposeStyle(client, config, job, auth, msg, answer.stylePreview, answer.cardLanguage);

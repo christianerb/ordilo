@@ -26,6 +26,7 @@ Mit aktiver KI-Einwilligung und Lesefreigabe gelten diese Befehle nur für die f
 
 - „Merk dir: Die Schulmappe ist im Flur“ speichert eine von höchstens fünf Notizen mit je 160 Zeichen. Bitte keine Zugangsdaten senden. Der Filter erkennt nur einige typische Muster.
 - „Was hast du dir gemerkt?“ zeigt Notizen und Antwortwünsche. „Vergiss Die Schulmappe ist im Flur“ entfernt die passende Notiz. „Vergiss alles“ löscht auch die Antwortwünsche. Bereits gesendete Nachrichten bleiben im Chat.
+- Dasselbe geht frei formuliert und in [jeder Sprache](quality/languages.md), zum Beispiel „Oma mag keine Nüsse, merk dir das mal“. Ordilo zeigt dann zuerst eine Vorschau.
 - „Antworte kurz“ und „Antworte wieder normal“ ändern die Bestätigung nach dem Speichern. „Ohne Emojis“ und „Mit Emojis“ steuern das Häkchen beim Abhaken. Titel bleiben unverändert.
 
 Diese Befehle laufen lokal im Server ohne Modellaufruf. Die Notizen werden nur auf Nachfrage angezeigt. Sie lösen keine Aktionen oder zeitgesteuerten Nachrichten aus. Die Daten bleiben verschlüsselt in `wa_memory` über das 30-Minuten-Fenster hinaus gespeichert. Widerruf, Rollenwechsel oder Trennung löschen sie. Das Abschalten des Piloten allein löscht sie nicht. Vor einem Schlüsselwechsel den Speicher leeren. Alte Daten lassen sich ohne alten Schlüssel nicht mehr lesen.

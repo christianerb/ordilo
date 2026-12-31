@@ -29,7 +29,15 @@ it.runIf(process.env.ORDILO_RECALL_MODEL==="1")("routes private recall in four l
         reads:{list:async()=>({tasks:[]}),get:async()=>({})},allowFamily:true,
         allowFamilyDetails:true,allowFamilyFollowUp:source,allowFamilySource:source,canRepeatField:source});
       if (source) expect.soft(result?.memorySource,text).toBe(true);
-      else expect.soft(result?.personalDetail,text).toEqual({field:expected,activity:null,weekday:null,person:"Lou",relative:null,language:["de","en","es","it"][index%4]});
+      else {
+        const detail = result?.personalDetail;
+        // The reader accepts BCP 47 tags. A region can refine the reply language.
+        const language = detail?.language && new Intl.Locale(detail.language).language;
+        expect.soft({ ...detail, language }, text).toEqual({
+          field: expected, activity: null, weekday: null, person: "Lou", relative: null,
+          language: ["de", "en", "es", "it"][index % 4],
+        });
+      }
     }
   } finally {vi.unstubAllEnvs();}
 },180000);

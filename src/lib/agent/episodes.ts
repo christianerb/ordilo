@@ -130,7 +130,7 @@ function withoutDates(text: string) {
     );
 }
 
-function safe(text: string) {
+export function safe(text: string) {
   return (
     line.safeParse(text).success &&
     redactPII(redactSecretsForStorage(text)) === text &&
@@ -140,7 +140,7 @@ function safe(text: string) {
 }
 
 // Short search phrases only select whole words. Keep the text out of the model.
-function mentions(text: string, anchor: string) {
+export function mentions(text: string, anchor: string) {
   const needle = fold(anchor);
   return /[\p{L}\p{N}]/u.test(needle) && wholeWords(fold(text))(needle);
 }

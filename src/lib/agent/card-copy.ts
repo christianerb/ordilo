@@ -33,6 +33,42 @@ const timeline = {
   full: "Dein persönlicher Speicher ist voll. Lösche zuerst einen alten Eintrag.",
   duplicate: "Das steht schon in deinem Verlauf.",
 };
+const notes = {
+  list: "Das habe ich mir für euch gemerkt",
+  empty: "Ich habe mir noch nichts gemerkt.",
+  more: "Das ist nicht alles. Den Rest siehst du in der App.",
+  askAdd: "Soll ich mir das merken? Deine Familie kann es sehen.",
+  askReplace: "Soll ich diese Notiz für euch alle ändern?",
+  askRemove: "Soll ich diese Notiz für euch alle löschen?",
+  askClear:
+    "Soll ich wirklich alles löschen? Weg sind dann für die ganze Familie Notizen, Themen, Anfragen, Einkaufsliste und Gelerntes, dazu deine privaten Einträge und Antwortwünsche.",
+  askStop: "Soll ich in deinem Chat nichts mehr von allein lernen? Automatisch Gelerntes lösche ich dann für die ganze Familie. Eure Notizen bleiben.",
+  before: "Bisher",
+  after: "Neu",
+  add: "Merken",
+  replace: "Ändern",
+  remove: "Löschen",
+  clear: "Alles löschen",
+  stopLearning: "Lernen beenden",
+  cancel: "Verwerfen",
+  cancelled: "Ich habe nichts geändert.",
+};
+// Two groups that load side by side. One large group could run out of time.
+const noteReplies = {
+  saved: "Ich habe es mir gemerkt.",
+  changed: "Ich habe die Notiz geändert.",
+  removed: "Die Notiz ist gelöscht.",
+  cleared: "Alles Gemerkte ist gelöscht. Ob ich von allein lerne, bleibt wie bisher.",
+  stopped: "Ich lerne in deinem Chat nichts mehr von allein. Das automatisch Gelernte ist gelöscht.",
+  stale: "Eure Notizen haben sich inzwischen geändert. Ich habe nichts geändert.",
+  missing: "Dazu finde ich keine Notiz.",
+  ambiguous: "Da passt mehr als eine Notiz.",
+  exact: "Schreib mir bitte den genauen Text der Notiz, die du meinst.",
+  unsafe: "So kann ich mir das nicht merken. Schick mir bitte einen kurzen Satz ohne Zugangsdaten, Nummern oder Geheimnisse.",
+  duplicate: "Das habe ich mir schon gemerkt.",
+  locked: "Zum Ändern fehlt mir hier die Freigabe. Deine Freigaben findest du in Ordilo in den Einstellungen.",
+  full: "Euer Platz für Notizen ist voll. Lösche zuerst eine alte Notiz.",
+};
 const step = {
   missing: "Ich komme gerade nicht an deine Aufgaben ran.",
   partial: "Ich konnte deine Aufgaben gerade nicht alle lesen.",
@@ -218,7 +254,7 @@ const holidays = {
   exists:"Die Ferien stehen schon in eurem Kalender. Ich habe nichts doppelt eingetragen.",
   cancelled:"Ich lasse den Kalender unverändert.",
 };
-const catalog = { holidays, subject, briefing: briefingLabels, overview, reminder, timeline, style, schedule, shopping, partner, ride, task, step, family };
+const catalog = { holidays, subject, briefing: briefingLabels, overview, reminder, timeline, notes, noteReplies, style, schedule, shopping, partner, ride, task, step, family };
 type Card = keyof typeof catalog;
 const buttons: Record<Card, string[]> = {
   briefing: [],
@@ -227,6 +263,8 @@ const buttons: Record<Card, string[]> = {
   family: [],
   subject: [],
   holidays: ["confirm", "cancel"],
+  noteReplies: [],
+  notes: ["add", "replace", "remove", "clear", "stopLearning", "cancel"],
   timeline: ["save", "replace", "remove", "cancel"],
   step: [],
   style: ["save", "cancel"],

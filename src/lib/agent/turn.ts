@@ -11,6 +11,7 @@ import type { Decision } from "./loop";
 
 import { familyIntent, type FamilyIntent } from "./family-intent";
 import { canCheckConversation, dialogueModel, reviewDialogue, verifiesRotation } from "./dialogue-review";
+import { familyNoteQuery, type FamilyNoteQuery } from "./family-notes";
 import { languageTag } from "./locale";
 import { rotation, rotationReply } from "./rotation";
 import { overview, validateOverview } from "./overview";
@@ -45,7 +46,7 @@ const interpretation = z.strictObject({
     "question",
     "other",
   ]).describe("Use question for a read, even when phrased as a polite request. Use withdrawal when the speaker pauses or retracts an intention without asking to modify an existing record."),
-  certainty: z.enum(["clear", "ambiguous", "unknown"]),
+  certainty: z.enum(["clear", "ambiguous", "unknown"]).describe("Certainty about the requested operation. A clear request stays clear even if a scoped reader or planner still needs to identify the record. Never guess a target."),
   retention: z.enum(["conversation", "once", "eligible", "shared"]).describe(
     "Use conversation for ordinary chat, questions, advice, drafts and hypotheticals. It enables short follow-ups without learning a fact. Use once for a privacy request to exclude the turn from context. Use shared only to submit an explicit, durable storage fact about a shared household object for separate review. Never use shared for personal facts, preferences, uncertain, quoted, conditional or private messages. Never use eligible or shared for questions or drafts.",
   ),
@@ -72,11 +73,14 @@ const wireTurn = interpretation.omit({ mode: true, reply: true }).extend({
     schoolBreak.extend({ mode: z.literal("schoolBreak") }),
     briefing.extend({ mode: z.literal("briefing") }),
     overview.extend({ mode: z.literal("overview") }),
-    responseStyle.extend({ mode: z.literal("responseStyle") }),
+    // Structured output follows property order. Select the operation before
+    // its payload, just like a read or a tool handoff.
+    z.strictObject({ mode: z.literal("responseStyle"), ...responseStyle.shape }),
+    z.strictObject({ mode: z.literal("manageNotes"), ...familyNoteQuery.omit({ language: true }).shape }),
     familyIntent.extend({
       mode: z.literal("profile"),
       selectors: familyIntent.shape.selectors.unwrap(),
-      field: familyIntent.shape.field.describe("Use about for a general summary of a named family member only. Use routine for recurring days and times only. School identifies the institution only. For duration, staff, instructor, venue or other details use familyNotes for personal details or lookup for a specific source instead of profile."),
+      field: familyIntent.shape.field.describe("Use about for a general summary of a named family member only. Use routine for regular activities of one person, including a list of their weekly activities without a day or time filter. School identifies the institution only. For duration, staff, instructor, venue or other details use familyNotes for personal details or lookup for a specific source instead of profile."),
       person: familyIntent.shape.person.describe("Base name explicitly present in current, without inflection. Never copy a name from prior context."),
       relative: familyIntent.shape.relative.describe("One direct relationship to the speaker. If a name is explicit use person instead. Both null only for an implicit follow-up to profileTopic."),
     }),
@@ -110,11 +114,16 @@ function hasCalendar(input: ConversationInput) {
   return input.pending && (input.pendingKind === "calendar" || input.pendingKind === "both");
 }
 function scopedSchema(input: ConversationInput) {
-  const [rota, content, timing, holidays, agenda, comparison, style, profile, handoff, inline] = wireTurn.shape.action.options;
+  const [rota, content, timing, holidays, agenda, comparison, style, notes, profile, handoff, inline] = wireTurn.shape.action.options;
   const task = input.pending && input.pendingKind === "task";
   const canAccept = input.firstStepOffered && !input.pending;
   const modes = handoff.shape.mode.options.filter(mode =>
     (mode !== "accept" || canAccept) && (mode !== "draftStatus" || task));
+  // With no earlier exchange, a location question has no inherited source.
+  // In a thread the speaker may be continuing a specific shared note.
+  const destination = input.localRecall && !input.previous && !input.earlier?.length
+    ? z.enum(modes).describe("Use lookup for a physical storage location. This scoped reader covers both personal and shared belongings. Choose familyNotes for a location only when the speaker explicitly asks about a shared note.")
+    : z.enum(modes);
   const replies = inline.shape.mode.options.filter(mode =>
     (mode !== "offer" || (!input.firstStepOffered && !input.pending)) &&
     (mode !== "react" || !!input.previous?.answer));
@@ -128,21 +137,46 @@ function scopedSchema(input: ConversationInput) {
       ...(task && input.taskDraft === "current" ? [content] : []),
       ...(task && input.taskDraft ? [timing] : []),
       ...(input.canPlanDay || input.canCompare ? [comparison] : []),
-      ...(input.canSetStyle ? [style] : []),
-      handoff.extend({mode:z.enum(modes)}),
+      ...(input.canSetStyle ? [style.describe("Explicit ongoing preferences for your replies. Never for editing an individual text.")] : []),
+      ...(input.canManageNotes ? [notes.describe("Manage remembered facts and notes about the household, inventory the collection, erase memories or disable learning. The only route for these operations. The server finds matching notes and asks for confirmation.")] : []),
+      handoff.extend({ mode: destination }),
       inline.extend({mode:z.enum(replies)}),
     ]),
   }));
 }
 
 const breakPolicy = "\nFor a single school vacation period use schoolBreak. Choose dates to look it up, plan to compare it with availability, preview only on an explicit request to add the entire break to the calendar. Do not use a generic calendar proposal for school breaks. Use region only for an answer supplying the missing location when awaitingRegion is true, leaving name and year null. To refer to previousBreak omit the name, overriding only the year when requested. A withdrawal, quote or question never requests a preview. Clarify unclear seasons, multiple periods and conflicting locations.";
+const notePolicy = `
+Choose the operation before looking up the subject. For a direct instruction to remember, revise or forget a household fact or note, use manageNotes. This includes preferences about a relative, even without the word family. Generic propose cannot manage notes. The private timeline is separate, for the speaker's own private experiences or a specifically private record. Never expose private content as a family note. Clarify genuinely ambiguous scope.
+- manageNotes show gives an explicit inventory of what is remembered. familyNotes is a read of one fact, never a request to change a note or list the collection.
+- For add copy the fact, preserving negation. An instruction to avoid forgetting a fact asks to keep it. A future task or timed alert is not a memory.
+- For remove and replace, supply words identifying the old entry. The app resolves the target locally. Its absence here never requires a prior read. For replace, copy just the new content verbatim into text.
+- clear erases the remembered collection. stopLearning disables automatic learning going forward. Both are persistent requests. Use retention once only for a one-off veto.
+- A retraction, a quotation, an anecdote or an expression of frustration never authorizes a change. A preference explicitly scoped to future replies uses responseStyle. Editing a particular piece of writing never sets a preference. For a rewrite, refer to the supplied draft or ask for it.
+Use stance request for changes and question for listing. Use retention conversation. Changes require confirmation.`;
 const directoryPolicy = "\nFor directory questions, use the most specific authorized action. A single person plus one requested attribute goes directly to profile even with no previous conversation. Resolve the subject and field independently. A new named subject replaces the prior person entirely. If only the person changes, reuse the field through lookup. If only the field changes and hasProfileSubject is true, use profile with an implicit subject and both person and relative null. Supply the institution category for school, and the activity and ISO weekday for routines when specified. Use null for absent constraints. Use lookup for comparisons, summaries, chains and a change of person without an explicit field. Use familyNotes for staff and course details unless a specific source is requested.";
 
+function directoryReads(input: ConversationInput) {
+  if (!input.familyTools) return "";
+  const sources = input.lookupSources;
+  return directoryPolicy +
+    (sources?.includes("personalDetail")
+      ? "\nWhen asked for a particular person's saved preferences, interests or friends, choose lookup for personalDetail. Only use profile.about for a general introduction. Explicit requests about a shared note still use familyNotes. Prefer a direct answer if the visible conversation already supplies the fact."
+      : "") +
+    (sources?.includes("memorySource")
+      ? "\nFor the origin, evidence or date of the previous personal fact, choose lookup for memorySource. The previous fact and its evidence are deliberately kept local. This asks for provenance, not another directory attribute."
+      : "");
+}
+
 export type ProfileForm = "brief" | "verify";
-export type Interpretation = z.infer<typeof interpretation> & { rotation?: z.infer<typeof rotation>; calendarThread?:true; schoolBreak?: BreakRequest; briefing?: BriefingRequest; draftContent?: { subject: string | null }; draftTiming?: DraftTiming; profile?: FamilyIntent; referenceBasis?: z.infer<typeof referenceBasis>; profileForm?: ProfileForm; responseStyle?: ResponseStyle; overview?: z.infer<typeof overview> };
+export type Interpretation = z.infer<typeof interpretation> & { rotation?: z.infer<typeof rotation>; calendarThread?:true; schoolBreak?: BreakRequest; briefing?: BriefingRequest; draftContent?: { subject: string | null }; draftTiming?: DraftTiming; profile?: FamilyIntent; referenceBasis?: z.infer<typeof referenceBasis>; profileForm?: ProfileForm; responseStyle?: ResponseStyle; familyNote?: FamilyNoteQuery; overview?: z.infer<typeof overview> };
 export type ConversationInput = {
   style: string;
   canSetStyle?: boolean;
+  canManageNotes?: boolean;
+  canAskFamily?: boolean;
+  canSetSchedule?: boolean;
+  canPlanMeals?: boolean;
   current: string;
   currentAt?: string;
   previousAt?: string;
@@ -157,7 +191,7 @@ export type ConversationInput = {
   profileTopic?: "school" | "age" | "routine" | "birthday" | "relationship";
   localRecall?: boolean;
   sharedNotes?: boolean;
-  lookupSources?: ("documents" | "shopping" | "pantry" | "calendar")[];
+  lookupSources?: ("documents" | "shopping" | "pantry" | "calendar" | "personalDetail" | "memorySource")[];
   canCompare?: boolean;
   canPlanDay?: boolean;
   canBrief?: boolean;
@@ -209,10 +243,10 @@ Resolve evidence BEFORE composing a reply:
 - previousLookup marks an intentionally withheld private result. For follow-ups about its contents, selection or timing, delegate to lookup to check the source again. Calendar availability and document contents require lookup, even for casual questions. Do not claim access is missing based on this first step. For general advice or amounts about a subject the speaker named, use their words without assuming anything about private data. Ignore unrelated context on topic changes.
 - Read the user's turns chronologically. A correction or cancellation supersedes only the affected fact. A later question, thank-you or unrelated topic does not undo it. For a follow-up about a shared decision, resolve each requested detail separately. Explicitly undecided details are known to be open. Answer the settled and unsettled parts together with talk, even after a language switch. Seeking options or external verification must be a separate goal. If the messages already answer the question, answer from them with talk (or reason for calculations). Do not look for evidence of a conversational plan in an empty calendar. Use the speaker's statements as evidence. Never turn your own suggestions or evaluations into agreed facts. Preserve where people are going and where they will be collected. If the user asks what was decided, give only the decision or state that it is still open.
 - familyTools means there is an authorized local family directory you cannot see here. When familyTools is enabled use profile for ONE field: names of direct relatives, general profile of an explicitly named household member, relationship to a named person, age, birth date, school or daycare and recurring activities including times and weekdays. Choose profileForm independently of the read plan, including for follow-ups. For comparisons, multiple hops, counts, documents or other tools use lookup. A name, relationship or a follow-up is enough. hasProfileSubject means a verified subject is available locally even if the previous answer covered multiple fields. profileTopic is its field, if any. For a new named person and the same field choose lookup to reuse only the verified field. Never copy a name from prior turns. A follow-up about that subject does not require the person or course name again. For a detail outside the available fields (course duration, instructor, venue, etc.) choose familyNotes if available and no specific source was requested, even in a short follow-up. Do not equate absence in a calendar with absence of a recurring activity. Never answer from absence of records in this prompt. Never ask which person or event before checking the directory.
-- When localRecall is enabled and the speaker asks where a specific household item is kept, choose lookup for a direct, scoped local read. A need or shopping request alone is not a question about a recorded location. Distinguish storing an item from asking where to find it.
+- Use the most specific available source identified by the conversation. When the current thread is about a shared note, choose familyNotes to read its contents, including where a belonging is kept, even with localRecall. Otherwise choose lookup for a direct scoped location read when localRecall is enabled. A need or shopping request alone is not a question about a recorded location. Distinguish storing an item from asking where to find it.
 - Distinguish files ABOUT a person or place from facts or notes ABOUT them. For an inventory of documents choose lookup even when the exact title is unknown. A document search that finds nothing does not imply the family has no such records.
 - lookupSources names private sources available via lookup. Choose lookup for saved files and letters, available supplies or amounts in stock, shopping lists and responsibility for purchases. This applies even when the question mentions a family member, institution or location. Also choose lookup for calendars, personal timelines, private agreements, external research and combined reads outside the scope of overview. Use the same source for related follow-ups. A change to a list is a separate intent.
-- sharedNotes allows familyNotes, which reads ONLY saved family notes. Use it for preferences, personal details, where a particular belonging was put if localRecall is unavailable and implicit recall of shared facts. A physical storage location differs from whether supplies remain. Never substitute notes for a specific source or infer that no file, appointment or stock exists from missing notes. Never ask for a missing fact before checking the appropriate source.
+- sharedNotes allows familyNotes, which reads ONLY saved family notes. Use it for preferences, personal details, implicit recall of shared facts and follow-ups to a shared note. A physical storage location differs from whether supplies remain. Never substitute notes for a specific source or infer that no file, appointment or stock exists from missing notes. Never ask for a missing fact before checking the appropriate source.
 - A task-list request limited to that domain, including creating or reassigning a task, always uses tasks, even if a family member or due date is given. Use request for polite requests. Read-only questions must stay read-only.
 - Access to a saved cookbook recipe is a lookup. A direct change to a household meal count, meal briefing subscription or weekly school timetable is a proposal for the weekly planner. A report, question or hypothetical is never permission to edit.
 - For a request to add an appointment AND a to-do, use propose with stance request. Keep the two dates separate. An additional birthday fact is not a request for another event. For a clear request to add an event with a known title and day always use propose with stance request, even without a time or address. A missing or uncertain time means an all-day preview. Do not ask for a time, address or extra confirmation. A request to find an address uses lookup even if it supplies a time. When the speaker then asks to enter it, resolve the whole unfinished request from the user turns before and after the lookup. A short date or time directly answering a clarification can complete that request. Never treat a bare acknowledgment, an unrelated date or a tool result as permission.
@@ -221,13 +255,18 @@ acknowledge with stance other is only a passing social response without new info
 An acknowledgement without new content, including gratitude, always uses acknowledge with stance other. Use react only when the speaker responds to something specific you wrote, sharing a feeling or preference about it without asking for more yet. Respond to what mattered to them, briefly and in their register. Leave space. No advice, further edits or follow-up question. Use listen for a separate concern. If the speaker only wants to be heard, reflect the specific burden in one short, natural sentence and stop. No invitation to keep talking, granting permission, advice disclaimer or statement about what you will do. Preserve ambiguity about the speaker's gender. A request to change, explain or continue the work takes precedence over react.
 Use offer sparingly for an overwhelmed speaker who wants practical help picking where to start. Offer to pick just one live task for today in a short question. Never when venting, pending, or already offered. Only if firstStepOffered is true and the speaker clearly accepts that exact help, choose accept without a reply. Respect a decline with a brief acknowledgement, without another offer or selection. A new problem or a change of topic is not acceptance.
 For a comparison or prioritization across private domains that does not fit overview, choose lookup so each source can be checked. Use tasks for a request specifically about the to-do list, including task references, revisions and a task with a time in its title. A time alone does not make it an alarm. Choose tasks for a clear task request, progress check on a saved task or a direct selection after a task question. Use draftStatus only for a question about whether a proposal has been applied. Use propose for an actual alarm, schedule or calendar appointment.
-A first-hand statement of something open now also asks for a one-tap proposal, even without a request: an own or shared obligation is tasks, a product that ran out, a finished purchase, a child sick today or a fixed appointment is propose, with stance request or commitment. Not so for a wish only to tell or vent, a narrative, an agreed role at an event, a quote, reported speech, a hypothetical, a joke or a translation.
+A first-hand statement of something open now also asks for a one-tap proposal, even without a request: an own or shared obligation is tasks, a product that ran out, shopping progress that fulfills a need (item obtained or already collected for purchase), a child sick today or a fixed appointment is propose, with stance request or commitment. Not so for a wish only to tell or vent, a narrative, an agreed role at an event, a quote, reported speech, a hypothetical, a joke or a translation.
 For a fair hypothetical repeating schedule use rotation before reason or talk, including when revising a single restriction. Reuse participants, duration, slots and eligibility until changed. A participant available on just one weekday need not cover that day every week. Use the same eligible sets each week, not the same assignments. If asked how to rotate without a duration, suggest the shortest equal cycle unless another constraint requires clarification. This is a calculation only. Use reason for a single-week exception, further constraints, or counting an existing plan. Tally the exact prior slots as shown before any alternative. Do not use rotation for actual assignments, commitments, one-off events or drafts.
 reason is for nuanced advice, calculations, careful analysis, creative work or specialist knowledge that needs more thought but no private or live evidence. Use it when an answer depends on combining constraints, checking a proposed conclusion or reconciling quantities across turns. For an explicit request to keep, correct or forget an entry in the speaker’s own private timeline choose propose, with conversation retention. To retrieve a personal timeline entry choose lookup. Do not equate telling a story with asking to remember it. lookup needs tools or fresh evidence, including public research, family, tasks, calendar and private follow-ups. If canSuggestPastime is true, an open invitation for an idea about the speaker’s own free time can use lookup for a locally personalized suggestion. When previousPastimeIdea is true and the speaker declines, offer a fresh self-contained idea guided by the latest request without repeating the private suggestion or asking what it was. When hasPrivateContext or pending is true, a follow-up may refer to a local result you cannot see. Delegate instead of inventing or asking for details already provided. propose is a direct request for an action, an unambiguous actionable commitment or such a first-hand statement. A polite request framed as a question can be a request. Uncertainty, a retraction of intent, questions about status, a quote, a joke and a bystander's opinion do not commit anyone. An explicit request to remove an existing record is a request, not a withdrawal. Acknowledgment alone never authorizes an action. If the intended action itself is unclear, clarify.
 A report about somebody else's plans, including a change of driver, passenger, pickup or destination, is conversation. Use talk. When the preceding messages identify who is involved, answer a factual follow-up about that arrangement directly. Checking feasibility against time, distance or quantity constraints always requires reason, even in a short conversational follow-up. Only use lookup for the status of an actual scheduled ride in the planner, propose for an unambiguous personal commitment or release. A direct response to rideQuestion can supply one missing field. Maintain the prior intent only if the answer clearly continues it. Ignore it on topic change. No passenger, event details or schedules are available here. Do not invent them.
 For a message containing multiple fragments, use the final meaning of the whole sequence. Never carry a withdrawn commitment into a replacement. Preserve independent requests. If separate goals conflict, clarify.
-Use retention once when the speaker asks not to remember, and do not claim deletion. once permits no change. With once, answer directly or use reason or a read-only handoff. For a task-list question use tasks with stance question and retention once. A separate privacy request never turns a read into an edit. For an action or new entry use clarify and say briefly that it needs a normal message without that wish. Use conversation by default, including emotions, questions, private, provisional or reported material. eligible only for a clear, nonsensitive first-person fact or settled plan appropriate to the existing family learning permissions. It never grants permission.
+Use retention once only when the speaker asks not to remember this exchange. A request to disable future automatic learning or erase existing memories is a persistent operation with conversation retention. Do not claim deletion. once permits no change. With once, answer directly or use reason or a read-only handoff. For a task-list question use tasks with stance question and retention once. A separate privacy request never turns a read into an edit. For an action or new entry use clarify and say briefly that it needs a normal message without that wish. Use conversation by default, including emotions, questions, private, provisional or reported material. eligible only for a clear, nonsensitive first-person fact or settled plan appropriate to the existing family learning permissions. It never grants permission.
 Check these boundaries before choosing the final action:
+- Classify the requested operation separately from finding a matching record. When an edit to a to-do is clear, use tasks with clear certainty and request or correction even if the task is identified indirectly. The task planner must resolve it or ask before offering any change. Never guess which record or grant access.
+- When canAskFamily is true, the speaker asking you to put a question to a named person is propose with stance request, regardless of the embedded topic. A report, negation, quoted request or unresolved recipient does not authorize contact. When independent requests need different household tools, always use clarify to ask which to handle first. Selecting only one silently drops the other. The supported combined calendar and task proposal is separate.
+- When canSetSchedule is true, changing automatic messages is propose with stance request. Distinguish this from style changes and from stopping automatic learning.
+- An explicit choice of record takes priority over its content. A named task to obtain supplies belongs to tasks. When shopping is available, a request to obtain supplies without a specified record belongs to propose, including indirect requests. A negative instruction alone does not request a list change. If canPlanMeals, use lookup for open meal suggestions for the household, even with timing or dietary constraints. General cooking instructions or a supplied set of ingredients need no catalog.
+- Use localRecall via lookup for a personal or shared plan unless the speaker is referring to a specific source. A plan agreed earlier is not necessarily a historical version.
 - With a current pending task, distinguish inspecting the proposal from replacing information. A replacement time or date, even implicit in a short correction, goes to draftTiming. A read of wording is draftContent. A check of whether it took effect is draftStatus. If unsure, clarify without invoking tools.
 - An open firstStepOffered is a live question. A response selecting the proposed scope, even without an explicit affirmative, is accept. Never repeat the offer. If an extra action has an unclear target, clarify it. Do not fetch a private record to guess what the speaker wants to remove.
 - Testing whether a conclusion follows from supplied facts is reason. This includes checking feasibility from quantities, durations or constraints already in the thread. Even when phrased casually or seeking agreement, do the calculation independently before answering.
@@ -256,14 +295,17 @@ function requestsCalculation(turn: Interpretation) {
 
 export async function interpret(input: ConversationInput, signal: AbortSignal): Promise<Interpretation> {
   const { style, ...context } = input;
+  const sourceScope = input.lookupSources?.includes("shopping")
+    ? "Distinguish a read of an existing collection from a change. Use lookup for open shopping needs, the speaker recalling what to obtain, or outstanding household requests and their replies. Reserve tasks for actual to-do records. Volunteering to handle a specific purchase is propose with stance commitment. A question about requests never authorizes contacting anyone."
+    : "There is no shopping list tool in this conversation. Treat a statement about missing supplies or preparations as ordinary conversation (talk) unless the speaker actually requests a record or commits to an action. Do not silently substitute a task for an unavailable tool. Retain the speaker's own information for short follow-ups unless they ask for privacy.";
   async function infer(model: string): Promise<Interpretation> {
     const response = await chatClient(8000).responses.create(
       {
         model,
         store: false,
-        reasoning: { effort: model === CHAT_MODEL && !input.pending && (input.canBrief || input.firstStepOffered) ? "low" : "none" },
+        reasoning: { effort: model === CHAT_MODEL && !input.pending && (input.canBrief || input.firstStepOffered || input.canManageNotes || input.canAskFamily) ? "low" : "none" },
         max_output_tokens: 950,
-        instructions: style + "\n" + instructions + (input.familyTools ? directoryPolicy : "") + (input.canCheckBreaks ? breakPolicy : ""),
+        instructions: style + "\n" + instructions + directoryReads(input) + (input.canCheckBreaks ? breakPolicy : "") + (input.canManageNotes ? notePolicy : "") + "\n" + sourceScope,
         input: messages(context),
         text: {
           format: {
@@ -340,6 +382,16 @@ export async function interpret(input: ConversationInput, signal: AbortSignal): 
         throw new UnsettledTurn(turn, "Inconsistent action");
       const language = input.language && !/\p{L}/u.test(input.current) ? input.language : turn.language;
       return { ...turn, language, draftTiming: { day, time, halfDayMissing, resumes } };
+    }
+    if (action.mode === "manageNotes") {
+      const reading = action.action === "show";
+      const turn = parseTurn({ ...common, mode: reading ? "lookup" : "propose", reply: null });
+      if (!input.canManageNotes || turn.certainty !== "clear" ||
+          !(reading ? ["request", "question"] : ["request", "correction"]).includes(turn.stance) ||
+          (reading && action.permission !== "explicit"))
+        throw new UnsettledTurn(turn, "Inconsistent action");
+      const { permission, text, keywords } = action;
+      return { ...turn, familyNote: { action: action.action, permission, text, keywords, language: turn.language } };
     }
     if (action.mode === "responseStyle") {
       const turn = parseTurn({ ...common, mode: "propose", reply: null });
@@ -451,7 +503,7 @@ export function readOnly(d: Decision) {
 type ReplyDecision = Extract<Decision, { kind: "answer" }>;
 // Set for a lookup the speaker asked not to remember. The channel must not
 // store any context from its result.
-export type TurnDecision = (Decision | { kind: "schoolBreak"; request: BreakRequest; language: string } | { kind: "briefing"; request: BriefingRequest; language: string } | { kind: "draftTiming"; timing: DraftTiming; language: string } | { kind: "draftStatus"; language: string } | { kind: "draftContent"; subject: string | null; language: string } | { kind: "responseStyle"; changes: ResponseStyle; language: string }) & { calendarThread?: true; once?: true; threadState?: ThreadState; profileForm?: ProfileForm };
+export type TurnDecision = (Decision | { kind: "familyNote"; query: FamilyNoteQuery } | { kind: "schoolBreak"; request: BreakRequest; language: string } | { kind: "briefing"; request: BriefingRequest; language: string } | { kind: "draftTiming"; timing: DraftTiming; language: string } | { kind: "draftStatus"; language: string } | { kind: "draftContent"; subject: string | null; language: string } | { kind: "responseStyle"; changes: ResponseStyle; language: string }) & { calendarThread?: true; once?: true; threadState?: ThreadState; profileForm?: ProfileForm };
 
 // A scoped archive read shares the conversation interpreter, but can never
 // acquire tools via its classification. The interpreter sees no file contents.
@@ -567,6 +619,7 @@ export async function resolveTurn(
     if (once.once) return needsMemory();
     return { kind: "draftTiming", timing: turn.draftTiming, language: turn.language };
   }
+  if (turn.familyNote) return { kind: "familyNote", query: turn.familyNote, ...once };
   if (turn.responseStyle) return { kind: "responseStyle", changes: turn.responseStyle, language: turn.language };
   // Only the tool loop can revise a calendar draft.
   const calendarEdit = turn.stance === "correction" && input.pendingKind === "calendar";

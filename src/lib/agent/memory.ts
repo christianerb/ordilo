@@ -207,10 +207,32 @@ export function memoryCommand(input: string) {
   const note = /^(?:antworte? bitte kurz[.!] +(?=merke? dir:))?(merk(?:e)? dir(?: bitte(?=:))?|vergiss)\b[\s:,]*([\s\S]*)$/i.exec(text);
   if (note) return { kind: /^v/i.test(text) ? "remove" : "add", note: note[2].trim() } as const;
 }
+// Recognize the delimiter on the parsed payload. A colon inside the
+// speaker's sentence does not turn it into a structured command.
+export function markedNote(text: string, command = memoryCommand(text)) {
+  if (!command || (command.kind !== "add" && command.kind !== "remove") || !command.note) return false;
+  const raw = text.trimEnd();
+  return raw.endsWith(command.note) && raw.slice(0, -command.note.length).trimEnd().endsWith(":");
+}
+
 export type MemoryCommand = NonNullable<ReturnType<typeof memoryCommand>> | Question | { kind: "profiles"; query: ProfileQuery } |
   { kind: "cases"; action: "selection"; titles: string[] };
 
-export function editMemory(current: Memory, command: MemoryCommand, now: Date = new Date(), graph?: FamilyGraph): { text: string; schoolMember?:string; gap?: KnowledgeGap; next?: Memory | null } {
+export const noteExists = ({ notes }: Memory, note: string) => notes.some(n => noteKey(n) === noteKey(note));
+
+// Forgetting everything must not switch learning back on after an opt-out.
+export function learningChoices({ learningOff, disabledPlans, disabledEducation, disabledEveryday }: PersonalMemory): Memory | null {
+  const kept = {
+    ...(learningOff && { learningOff }),
+    ...(disabledPlans?.length && { disabledPlans }),
+    ...(disabledEducation?.length && { disabledEducation }),
+    ...(disabledEveryday?.length && { disabledEveryday }),
+  };
+  return Object.keys(kept).length ? { version: 1, notes: [], ...kept } : null;
+}
+
+export type ListCopy = { title: string; empty: string; more: string };
+export function editMemory(current: Memory, command: MemoryCommand, now: Date = new Date(), graph?: FamilyGraph, copy?: ListCopy): { text: string; schoolMember?:string; gap?: KnowledgeGap; next?: Memory | null } {
   const { notes, short, emojis } = current;
   switch (command.kind) {
     case "cases": {
@@ -324,6 +346,17 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
     }
     case "show": {
       const items = [...notes];
+      if (copy) {
+        // Only what the family wrote. The rest of this list is German product text.
+        if (graph) items.push(...decisionsAt(current,graph,now).map(v=>v.name+" · "+v.statement),
+          ...graph.members.flatMap(m=>currentDetails(current.details ?? [],graph,m.name,now).map(d=>m.name+" · "+d.value)));
+        let text = copy.title;
+        for (const item of items) {
+          if (text.length + item.length > 3500) { text += "\n\n" + copy.more; break; }
+          text += "\n• " + item;
+        }
+        return { text: items.length ? text : copy.empty };
+      }
       if (graph) items.push(...decisionsAt(current,graph,now).map(v=>v.name+" · "+v.statement));
       if (current.details?.length && graph) items.push(...showDetails(current.details,graph,now));
       if (current.learning?.length) items.push("Mit „Automatisches Lernen“ siehst du deine Freigaben und was ich gelernt habe.");
@@ -346,7 +379,8 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
       return { text:"Das habe ich mir gemerkt" + (pages.length > 1 ? " (" + page + "/" + pages.length + ")" : "") +
         pages[page-1] + next + "\n\nMit „Vergiss“ und dem genauen Text löschst du eine Notiz. „Vergiss alles“ löscht die ganze Liste." };
     }
-    case "clear": return { text: "Deine Notizen, Themen, gelernten Angaben und Antwortwünsche sind gelöscht. Wenn ich mir künftig nichts mehr automatisch merken soll, schreib „Lernen aus“.", next: null };
+    case "clear": return { text: "Deine Notizen, Themen, gelernten Angaben und Antwortwünsche sind gelöscht. " + (current.learningOff ? "Automatisches Lernen bleibt aus." :
+      "Wenn ich mir künftig nichts mehr automatisch merken soll, schreib „Lernen aus“."), next: learningChoices(current) };
     case "planHints": return {text:command.enabled?
       "Wenn du direkt zu einem Plan für morgen nachfragst, sage ich dir auch, was noch offen ist. Mit „Planhinweise aus“ stoppst du das.":
       "Ich lasse die Zusatzhinweise zu Plänen weg.", next:{...current,planHints:command.enabled}};

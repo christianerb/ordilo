@@ -50,6 +50,7 @@ it("drops an unsupported hint independently of the answer",()=>{
   expect(checkedReply(active,selected,{...verified,timeConsistent:false})).toBeUndefined();
   expect(checkedReply(active,{...selected,evidence:"Wir gehen"},verified)).toBeUndefined();
   expect(checkedReply(active,selected,verified,undefined,new Date(active.expires))).toBeUndefined();
+  expect(hintDeadline(active,"another",{},now)).toBeUndefined();
   const deadline=hintDeadline(active,active.event,{},now);
   expect(checkedReply(active,selected,verified,deadline)).toEqual({
     text:choice.answer+" "+selected.hint,watch:true,expires:deadline});

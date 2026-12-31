@@ -9,6 +9,14 @@ export const scheduleSnapshot = z.strictObject({
   morning_enabled:z.boolean(),morning_time:clockTime,weekly_enabled:z.boolean(),
   weekly_day:weekday,weekly_time:clockTime,nudges_enabled:z.boolean(),timezone:z.string().min(1).max(64),
 });
+// What a tap confirms. A stored note is referenced by digest, never copied.
+export const familyNoteChange = z.strictObject({
+  kind: z.literal("familyNote"),
+  action: z.enum(["add", "replace", "remove", "clear", "stopLearning"]),
+  expected: z.uuid().nullable(), expectedFamily: z.uuid().nullable(), language: languageTag,
+  previous: z.string().regex(/^[a-f0-9]{64}$/u).nullable(), text: z.string().min(2).max(160).nullable(),
+});
+export type FamilyNoteChange = z.infer<typeof familyNoteChange>;
 // A speaker can choose delivery preferences only. No free text, identities or grants.
 export const responseStyle = z.strictObject({
   tone: z.enum(["direct", "warm", "default"]).nullable().describe(
@@ -23,6 +31,7 @@ export const pendingPreference = z.strictObject({
   expires:z.iso.datetime(),
   action:z.discriminatedUnion("kind",[
     episodeChange,
+    familyNoteChange,
     z.strictObject({ kind: z.literal("style"), changes: responseStyle, expected: z.uuid().nullable() }),
     z.strictObject({kind:z.literal("morning"),enabled:z.boolean(),time:clockTime,expected:scheduleSnapshot.nullable()}),
     z.strictObject({kind:z.literal("weekly"),enabled:z.boolean(),time:clockTime,day:weekday,expected:scheduleSnapshot.nullable()}),

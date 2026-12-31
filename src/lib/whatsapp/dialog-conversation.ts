@@ -109,6 +109,7 @@ export async function conversation(turn: DialogTurn, cards: Proposals, thread: T
         allowFamilyDocuments: archiveEnabled(job.binding) && calendarReadEnabled(job.binding),
         firstStepOffered: !!offered && !msg.context && !msg.forwarded && !msg.part && !msg.afterFile &&
           !msg.run && !job.research_parent && !sources.length && offered===berlinDay(new Date(job.received_at)),
+        allowFamilyNotes: !!(canUseList && msg.messageId && !msg.context && !msg.fragmentCount && !transcribed),
         allowStyle: canUseList && !msg.context && !msg.fragmentCount && !transcribed && auth.scopes.includes("tasks.propose"),
         allowTimeline:canUseList && !msg.context && !msg.fragmentCount && !transcribed,
         allowRecall:currentProfile.allowRecall,

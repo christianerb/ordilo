@@ -25,11 +25,14 @@ import {
   compactMemory,
   editMemory,
   hasSharedMemoryData,
+  learningChoices,
+  noteExists,
   memorySchema,
   mergeMemory,
   personalMemorySchema,
   sharedFamilyMemorySchema,
   splitMemory,
+  type ListCopy,
   type Memory,
   type MemoryCommand,
   type PersonalMemory,
@@ -78,6 +81,10 @@ export function decodeMergedMemory(
   return mergeMemory(personal, shared);
 }
 
+// A reply in the speaker's language and the state their tap refers to.
+export type ReplyCopy = { text?: string; full?: string; stale?: string; list?: ListCopy;
+  expected?: { memory: string | null; family: string | null } };
+
 export function memoryStore(client: Client, config: Config, job: Job, auth: Auth) {
   const lease = { job: job.id, claim: job.lease };
   const key = memoryKey(job.binding,auth);
@@ -118,6 +125,16 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       }
     }
     return null;
+  }
+  function choicesToKeep(row: { sealed: string | null }): Memory {
+    const empty = { version: 1 as const, notes: [] };
+    try {
+      const personal = decodePersonalBlob(config, key, row.sealed);
+      return (personal && learningChoices(personal)) ?? empty;
+    } catch {
+      // Keep learning disabled if a key rotation makes the choice unreadable.
+      return { ...empty, learningOff: true };
+    }
   }
   async function load() {
     const { data, error } = await client.rpc("wa_memory_read", lease);
@@ -213,9 +230,11 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       refs: focusFor(command,memory.notes,family,ctxRev,result.schoolMember),
       familyRevision: family.revision, ...snapshot(row) };
   }
-  async function handle(command: MemoryCommand | { kind: "familyRequest"; action: "button"; button: string }, to: string, continuation?: { focus: Focus; current: string }, current = "", offer?:{graph:string;memory:string|null}): Promise<Reply | null> {
+  async function handle(command: MemoryCommand | { kind: "familyRequest"; action: "button"; button: string }, to: string, continuation?: { focus: Focus; current: string }, current = "", offer?:{graph:string;memory:string|null}, ui?: ReplyCopy): Promise<Reply | null> {
     const row = await load();
     const { revision } = row;
+    if (ui?.expected && ((revision ?? null) !== ui.expected.memory || (row.family_revision ?? null) !== ui.expected.family))
+      return { private: true, personalLookup: true, text: ui.stale! };
     if (command.kind === "familyRequest" && command.action === "ask" && !auth.scopes.includes("tasks.propose"))
       return { private: true, text: "Zum Fragen brauche ich deine Schreibfreigabe. Ich habe niemanden benachrichtigt." };
     if (command.kind === "familyRequest" && row.family_revision === undefined)
@@ -228,7 +247,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     if (command.kind === "shopping" && row.family_revision === undefined)
       return { private: true, text: "Die gemeinsame Einkaufsliste ist noch nicht verfügbar." };
     // Never persist the filtered read view when editing unrelated preferences.
-    const memory = command.kind === "clear" ? { version: 1 as const, notes: [] }
+    const memory: Memory = command.kind === "clear" ? choicesToKeep(row)
       : command.kind === "show" ? decode(row) : decodeMergedMemory(config, key, auth.family, row);
     if (offer && (family?.revision!==offer.graph || revision!==offer.memory))
       return {private:true,text:"Deine Angaben haben sich geändert. Mit „Gedächtnis einrichten“ kannst du neu wählen."};
@@ -249,7 +268,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
         ? { ...memory, learningOff: true, learning: [], everyday: [], plans: [] }
         : memory;
     const plans = command.kind === "show" && family ? decisionsAt(visible, family.graph, now) : [];
-    const result = editMemory(visible, command, now, family?.graph);
+    const result = editMemory(visible, command, now, family?.graph, ui?.list);
     if (plans.length && family && (revision || row.family_revision)) {
       return { private: true, conversational: true, learnedPlan: true,
         familyRevision: family.revision, memoryRevision: revision ?? undefined,
@@ -316,7 +335,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
         ? birthdayRefs() : focusFor(command,memory.notes,family,ctxRev,result.schoolMember),
       familyRevision: family.revision, conversational: true, ...snapshot(row) };
     const response = { private: true, text: offer && command.kind==="learningOff"
-      ? "Alles klar, dann bleibt das automatische Lernen aus." : result.text };
+      ? "Alles klar, dann bleibt das automatische Lernen aus." : (result.next !== undefined && ui?.text) || result.text };
     if (result.next === undefined) return { ...response, ...snapshot(row) };
     const supportsShared = row.family_revision !== undefined;
     const content = seal(config, "outbox:" + job.event_key, { ...response, to });
@@ -336,7 +355,7 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       const split = result.next ? sealSplitFitting(result.next, now) : { personalCipher: null, familyCipher: null };
       // The database limit applies to base64 ciphertext, not character count.
       if (result.next && !split) {
-        return { private: true, text: "Der Platz für deine Notizen ist voll. Kürze eine Notiz oder lösche eine mit „Vergiss“." };
+        return { private: true, text: ui?.full ?? "Der Platz für deine Notizen ist voll. Kürze eine Notiz oder lösche eine mit „Vergiss“." };
       }
       const args = {
         ...lease,
@@ -374,6 +393,9 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     });
     if (error || !data) throw new Error("Memory checkpoint failed");
     return null;
+  }
+  async function hasNote(note: string) {
+    return noteExists(decode(await load()), note);
   }
   async function retrieve(query:PrivateQuery,text:string,to:string,expected:string|null,turn?:{
     previous?:string;focus?:{event:string;memory:string|null;graph:string};hints:boolean
@@ -578,5 +600,5 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       familyMemoryRevision: row.family_revision ?? undefined,
     };
   }
-  return { retrieve, planningRoutines, recall, reference, summary, path, preferences, handle, profile, routines, weekContext, sharedContext, requestCounts };
+  return { hasNote, retrieve, planningRoutines, recall, reference, summary, path, preferences, handle, profile, routines, weekContext, sharedContext, requestCounts };
 }

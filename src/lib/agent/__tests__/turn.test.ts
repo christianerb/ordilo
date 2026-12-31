@@ -709,3 +709,36 @@ it.each(["Una precisión sobre la fiesta", "Au sujet de cette fête"])(
       expect(turn.mode).toBe("listen");
     }
   });
+
+it("selects note and style operations before emitting their payload", async () => {
+  create.mockResolvedValueOnce(ok(inline));
+  await interpret({ ...input, canManageNotes: true, canSetStyle: true }, signal);
+  const choices: { properties: { mode: { const?: string } } }[] =
+    create.mock.calls[0][0].text.format.schema.properties.action.anyOf;
+  for (const mode of ["manageNotes", "responseStyle"]) {
+    const choice = choices.find(c => c.properties.mode.const === mode);
+    expect(Object.keys(choice?.properties ?? {})[0]).toBe("mode");
+  }
+});
+
+it("offers note management only for an authorized, clear request and respects a retention veto", async () => {
+  const request = { ...input, current: "Remember the bag is green.", canManageNotes: true };
+  const action = { mode: "manageNotes", action: "add", text: "the bag is green", keywords: [], permission: "explicit" };
+  const statement = { action, language: "en", stance: "request", certainty: "clear", retention: "conversation" };
+  const tools = vi.fn();
+  create.mockResolvedValue(ok(statement));
+  await expect(resolveTurn(request, signal, tools)).resolves.toMatchObject({
+    kind: "familyNote", query: { action: "add", text: action.text, language: "en" },
+  });
+  await expect(resolveTurn({ ...request, canManageNotes: false }, signal, tools)).rejects.toThrow("Inconsistent action");
+  const schemas = create.mock.calls.map(([r]) => JSON.stringify(r.text.format.schema));
+  expect(schemas[0]).toContain("manageNotes");
+  expect(schemas[1]).not.toContain("manageNotes");
+  for (const delta of [{ stance: "reported" }, { stance: "question" }, { certainty: "ambiguous" }]) {
+    create.mockResolvedValueOnce(ok({ ...statement, ...delta }));
+    await expect(resolveTurn(request, signal, tools)).rejects.toThrow("Inconsistent action");
+  }
+  create.mockResolvedValueOnce(ok({ ...statement, retention: "once" }));
+  await expect(resolveTurn(request, signal, tools)).resolves.toMatchObject({ kind: "answer", retention: "once" });
+  expect(tools).not.toHaveBeenCalled();
+});

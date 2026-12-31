@@ -2,7 +2,7 @@ import "server-only";
 import type { Reply } from "./messages";
 import { learningFeatureEnabled } from "@/lib/agent/capabilities";
 import { profilesAllowed } from "./family";
-import { memoryCommand } from "@/lib/agent/memory";
+import { markedNote, memoryCommand } from "@/lib/agent/memory";
 import { memoryStore } from "./memory";
 import { watchesEnabled } from "./reminders";
 import { reply, type DialogTurn } from "./dialog-turn";
@@ -11,6 +11,15 @@ import { reply, type DialogTurn } from "./dialog-turn";
 export async function memoryRequest(turn: DialogTurn): Promise<Reply | null | undefined> {
   const { client, config, job, auth, msg, enabled, conversational, unlinkedFileQuestion } = turn;
   const memory = enabled && !unlinkedFileQuestion && memoryCommand(msg.text);
+  // The local note protocol requires a delimiter or an exact stored
+  // payload. A free-form sentence alone cannot authorize an edit.
+  if (memory && conversational && ["add", "remove", "replace", "clear", "learningOff"].includes(memory.kind)) {
+    if (!auth.scopes.includes("tasks.propose") || msg.fragmentCount || turn.transcribed ||
+        msg.forwarded || msg.context || msg.afterFile || msg.part || msg.run || job.research_parent) return;
+    if (memory.kind === "add" && !markedNote(msg.text, memory)) return;
+    if (memory.kind === "remove" && !markedNote(msg.text, memory) &&
+        !await memoryStore(client, config, job, auth).hasNote(memory.note)) return;
+  }
   const semanticStyle = conversational && memory &&
     (memory.kind === "length" || memory.kind === "tone" || memory.kind === "style");
   if (memory && !semanticStyle) {

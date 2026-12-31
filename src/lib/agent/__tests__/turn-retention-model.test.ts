@@ -30,6 +30,8 @@ it.runIf(process.env.ORDILO_SOURCE_MODEL === "1")("distinguishes notes from live
   for (const [current, expected, localRecall] of [
     ["Wo hatten wir den Ersatzschlüssel hingelegt?", "familyNotes"],
     ["Wo hatten wir den Ersatzschlüssel hingelegt?", "lookup", true],
+    ["Where did we put the travel charger?", "lookup", true],
+    ["Según nuestra nota familiar, ¿dónde está el cargador?", "familyNotes", true],
     ["Sind im Vorratsschrank noch Linsen da?", "lookup"],
     ["Who is getting the lentils on the grocery list?", "lookup"],
     ["Was steht in den abgelegten Unterlagen zum Schwimmkurs?", "lookup"],
