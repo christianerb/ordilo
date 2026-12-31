@@ -1,7 +1,7 @@
 import "server-only";
 import type { Memory } from "@/lib/agent/memory";
 import type { Database } from "@/types/database";
-import { askedOn, visibleRequests } from "@/lib/agent/family-requests";
+import { askedOn, noticeParties, visibleRequests } from "@/lib/agent/family-requests";
 import { proactiveFeatureEnabled } from "@/lib/agent/capabilities";
 import type { createClient } from "@/lib/supabase/admin";
 import { digest, equals, proactiveTemplates, type Config } from "./config";
@@ -20,14 +20,17 @@ export function requestButtons(config: Config, binding: string, r: Request) {
 }
 
 export function removeButton(config: Config, binding: string, r: Request) {
-  return { title: "Anfrage entfernen", id: "partner:" + digest(config, "partner-remove",
-    JSON.stringify([binding, r.id, r.created, r.from.actor, r.to.actor, r.text])) };
+  return { title: r.answer === "accepted" ? "Zurückziehen" : "Anfrage entfernen",
+    id: "partner:" + digest(config, "partner-remove", JSON.stringify([binding, r])) };
 }
 
 export function buttonDecision(config: Config, binding: string, memory: Memory, actor: string, button: string) {
   for (const r of memory.requests ?? []) {
-    if (r.from.actor === actor && equals(removeButton(config, binding, r).id, button))
-      return { kind: "familyRequest", action: "decide", id: r.id, op: "löschen" } as const;
+    if (r.withdrawn) continue;
+    if ((r.from.actor === actor || (r.to.actor === actor && r.answer === "accepted")) &&
+        equals(removeButton(config, binding, r).id, button))
+      return { kind: "familyRequest", action: "decide", id: r.id,
+        op: r.answer === "accepted" ? "zurückziehen" : "löschen" } as const;
     if (r.to.actor !== actor || r.answer) continue;
     const index = requestButtons(config, binding, r).findIndex(b => equals(b.id, button));
     if (index >= 0) return { kind: "familyRequest", action: "decide", id: r.id,
@@ -35,11 +38,17 @@ export function buttonDecision(config: Config, binding: string, memory: Memory, 
   }
 }
 
+export function nextRequest(config: Config, binding: string, revision: string | null, id: string) {
+  return { title: "Weitere ansehen", id: "partner:" + digest(config, "partner-page",
+    JSON.stringify([binding, revision, id])) };
+}
+
 type Delivery = Database["public"]["Tables"]["wa_partner_outbox"]["Row"];
 
 export function deliveryKey(config: Config, r: Request) {
   return digest(config, "partner-delivery", JSON.stringify([
     r.id, r.created, r.from.actor, r.to.actor, r.text, r.answer ?? null,
+    ...(r.withdrawn ? [r.withdrawn.by, r.withdrawn.at] : []),
   ]));
 }
 
@@ -110,8 +119,7 @@ async function dispatch(client: Client, config: Config, item: Delivery, now: Dat
   const memory = decodeMergedMemory(config, "", row.family_id, { sealed: null, family_sealed: row.family_sealed });
   const r = visibleRequests(memory, family.graph, now).find(request => deliveryKey(config, request) === item.ticket);
   if (!r) return cancel(); // Deleted, answered, expired or no longer a family member.
-  const target = r.answer ? r.from : r.to;
-  const author = r.answer ? r.to : r.from;
+  const { target, author } = noticeParties(r);
   if ((reporting ? author : target).actor !== row.actor_id) return cancel();
   const other = family.graph.members.find(m => m.id === (reporting ? target : author).member);
   if (!other) return cancel();
@@ -142,7 +150,9 @@ async function dispatch(client: Client, config: Config, item: Delivery, now: Dat
     await deliverWhatsAppMessage(config, to, { private: true, text: statusText(latest.data ?? item, name) + datedQuote });
     return;
   }
-  const message: Reply = r.answer
+  const message: Reply = r.withdrawn
+    ? { private: true, text: name + " hat die Absprache zurückgezogen. Bitte klärt neu, wer übernimmt." + datedQuote }
+    : r.answer
     ? { private: true, text: name + (r.answer === "accepted" ? " hat zugesagt." : " kann leider nicht.") + datedQuote }
     : { private: true, text: name + (asked ? " hat dich am " + asked + ", gefragt" : " fragt dich") + quote + "\nKannst du das übernehmen?",
         buttons: requestButtons(config, binding, r) };

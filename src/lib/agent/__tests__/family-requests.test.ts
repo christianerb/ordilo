@@ -34,7 +34,9 @@ it.each(["übernehmen", "ablehnen"])("allows only the addressed account to %s, t
   expect(send(0, "Familienanfragen", answered).text).toContain(op === "übernehmen" ? "zugesagt" : "abgelehnt");
   expect(send(1, decision, answered).next).toBeUndefined();
   expect(send(1, "Anfrage " + id + " löschen", answered).next).toBeUndefined();
-  expect(send(0, "Anfrage " + id + " löschen", answered).next?.requests).toEqual([]);
+  const removal = send(0, "Anfrage " + id + " löschen", answered);
+  if (op === "ablehnen") expect(removal.next?.requests).toEqual([]);
+  else expect(removal.next).toBeUndefined();
   expect(requestHint({ ...answered, initiative: true }, graph(0), now)).toContain("Familienanfragen");
 });
 
@@ -54,4 +56,41 @@ it("checks opt-in, expiry, ambiguous names, linked profiles and both parties on 
   expect(requestHint(enabled, replaced, now)).toBe("");
   expect(editMemory(state, memoryCommand("Familienanfragen")!, now, replaced).text).not.toContain("Abholung am Freitag?");
   expect(send(0, "Familienanfrage an Kim: Test").next).toBeUndefined();
+});
+
+it("protects the same obligation across recipients and resolves dates at creation", () => {
+  const open = send(0, "Familienanfrage an Alex: Abholung morgen?").next!;
+  const conflict = "Familienanfrage an Robin: ABHOLUNG am Dienstag!";
+  expect(send(0, "Familienanfrage an Robin:  ABHOLUNG   Montag!", open).next).toBeUndefined();
+  expect(send(0, conflict, open).next?.requests).toHaveLength(2);
+  const accepted = send(1, "Anfrage " + open.requests![0].id + " übernehmen", open).next!;
+  expect(send(0, "Familienanfrage an Robin: Abholung morgen", accepted).text).toContain("zugesagt");
+  expect(send(0, "Familienanfrage an Robin: Abholung morgen", accepted, new Date(+now + 86400000)).next).toBeDefined();
+  const old = send(0, "Familienanfrage an Robin: Abholung morgen").next!.requests![0];
+  const raced = { ...accepted, requests: [...accepted.requests!, old] };
+  const duplicate = send(2, "Anfrage " + old.id + " übernehmen", raced);
+  expect(duplicate.next).toBeUndefined();
+  expect(duplicate.text).not.toContain("Alex");
+});
+
+it.each([0, 1])("keeps an explicit withdrawal visible to both participants only, initiated by %i", actor => {
+  const open = send(0, ask).next!;
+  const cmd = "Anfrage " + open.requests![0].id;
+  const accepted = send(1, cmd + " übernehmen", open).next!;
+  expect(send(2, cmd + " zurückziehen", accepted).next).toBeUndefined();
+  const next = send(actor, cmd + " zurückziehen", accepted).next!;
+  for (const p of [0,1]) expect(send(p, "Familienanfragen", next).text).toContain("zurückgezogen");
+  expect(send(2, "Familienanfragen", next).text).not.toContain("zurückgezogen");
+  expect(send(1, cmd + " übernehmen", next).next).toBeUndefined();
+  expect(send(0, ask, next).next?.requests).toHaveLength(2);
+  expect(requestHint({ ...next, initiative: true }, graph(1-actor), now)).toContain("Neues");
+});
+
+it("reserves capacity for other senders and keeps their exchanges separate", () => {
+  let state = base;
+  for (let i=0; i<10; i++) state = send(0, ask + " Gruppe " + i, state).next!;
+  expect(send(0, ask, state).next).toBeUndefined();
+  const result = send(2, ask, state);
+  expect(result.next?.requests).toHaveLength(11);
+  expect(send(2, "Familienanfragen", result.next).text).not.toContain("Gruppe");
 });

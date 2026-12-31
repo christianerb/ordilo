@@ -5,7 +5,7 @@ import { resolveFamilyAssignee } from "@/lib/agent/family-names";
 import { digest, equals, type Config } from "./config";
 import { readSpokenRequest } from "./context";
 import { loadFamily, profilesAllowed } from "./family";
-import { memoryStore } from "./memory";
+import { decodeMergedMemory, memoryKey, memoryStore } from "./memory";
 import type { Inbound, Reply } from "./messages";
 
 type Args = Parameters<typeof memoryStore>;
@@ -25,10 +25,12 @@ export async function previewRequest(client: Args[0], config: Config, job: Args[
   if (consent.error || !consent.data) return stale;
   const family = await loadFamily(client, config, job.binding, msg.to, auth);
   if (!family) return stale;
-  const candidate = editRequests({ version: 1, notes: [] }, { kind: "familyRequest", action: "ask", name, text },
+  const memory = decodeMergedMemory(config, memoryKey(job.binding, auth), auth.family, consent.data);
+  const candidate = editRequests(memory, { kind: "familyRequest", action: "ask", name, text },
     new Date(), family.graph);
-  const target = candidate.next?.requests?.[0]?.to;
-  if (!target) return { ...stale, text: candidate.text };
+  const target = candidate.next?.requests?.at(-1)?.to;
+  if (!target) return { ...stale, text: candidate.text, familyRevision: family.revision,
+    familyMemoryRevision: consent.data.family_revision ?? undefined };
   const fullName = family.graph.members.find(m => m.id === target.member)?.name;
   if (!fullName || fullName.length > 70) return stale;
   const { labels } = await cardCopy("partner",language,auth.actor);
