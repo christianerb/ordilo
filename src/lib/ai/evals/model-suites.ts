@@ -108,6 +108,11 @@ export const suites: Record<string, Suite> = {
     env: { ORDILO_APPOINTMENT_TIME_MODEL: "1" },
     files: agent("calendar-evidence calendar-range"),
   },
+  uploadDialogue: {
+    tests: tests("upload-dialogue-model"),
+    env: { ORDILO_UPLOAD_MODEL: "1" },
+    files: agent("upload-excerpts turn assistant document-answer"),
+  },
   documents: {
     tests: tests("document-reading-model"),
     env: { ORDILO_DOCUMENT_MODEL: "1" },

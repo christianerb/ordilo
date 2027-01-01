@@ -135,6 +135,7 @@ export async function conversation(turn: DialogTurn, cards: Proposals, thread: T
           learningFeatureEnabled(job.binding) && !job.research_parent && !msg.afterFile,
         canCheckBreaks: canUseList && (!msg.context || !!context?.holidayPlace || !!context?.exchange?.holiday),
         pendingBreak: schoolQuestion,
+        recentUpload: thread.upload?.focus,
         canBrief, allowCalendarProposal: canProposeCalendar,
         calendarDraft: pending?.command,
         taskDraft: pending ? undefined : taskDraft,

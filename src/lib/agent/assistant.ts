@@ -71,6 +71,7 @@ type Input = {
   allowHousehold?: boolean | "shopping";
   briefingTopic?: boolean;
   canBrief?: boolean;
+  recentUpload?: import("./turn").UploadFocus;
   canCheckBreaks?: boolean;
   pendingBreak?: BreakPeriod & {language:string;original?:{text:string;at:string}};
   birthdayTopic?: boolean;
@@ -356,6 +357,7 @@ export async function converse(input: Input) {
       sharedNotes: !!reads.familyContext, lookupSources,
       localRecall: allowRecall || undefined,
       ...(input.canBrief && { canBrief:true }),
+      recentUpload: input.recentUpload,
       ...(canCheckBreaks && { canCheckBreaks:true, previousBreak:holiday.safeParse(prior).data,
         awaitingRegion:!!input.pendingBreak }),
       canPlanDay: aggregate && !!daySlots,
@@ -504,6 +506,10 @@ Bei Ideen für Geschenke oder Freizeit nutze vor der Empfehlung familyContext, s
     if (!input.taskDraft || input.pendingTasks !== 1 || input.isolated || input.researchOnly || calendarDraft)
       throw Error("Unexpected draft timing");
     return { draftTiming: decision.timing, cardLanguage: decision.language };
+  }
+  if (decision.kind === "recentUpload") {
+    if (!input.recentUpload || input.isolated || input.researchOnly) throw Error("Unexpected upload");
+    return { uploadRead: true as const, cardLanguage: decision.language };
   }
   if (decision.kind === "briefing") {
     if (!input.canBrief || input.isolated || input.researchOnly) throw Error("Unexpected briefing");

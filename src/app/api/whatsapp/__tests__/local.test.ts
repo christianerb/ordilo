@@ -28,6 +28,8 @@ import { CHAT_MODEL, GENERAL_MODEL } from "@/lib/ai/models";
 const realFamily = process.env.ORDILO_FAMILY_MODEL === "1";
 const modelFetch = globalThis.fetch;
 let realRecall = false;
+let uploadScenario: "photo" | "day" | undefined;
+const liveUpload = process.env.ORDILO_UPLOAD_MODEL === "1";
 let measuring = false;
 let decisions: string[] = [];
 let benchmarking = false;
@@ -108,6 +110,20 @@ vi.mock("@/lib/analytics/api-usage", () => ({
       if (String(_url) !== "https://api.openai.com/v1/responses" || ![CHAT_MODEL, GENERAL_MODEL].includes(request.model))
         throw Error("Unexpected model request");
       return measureFamilyCall(() => modelFetch(_url, { ...init, redirect: "error" }), decisions, request);
+    }
+    if (uploadScenario && ["conversation_turn", "upload_excerpts"].includes(request.text?.format?.name)) {
+      if (liveUpload) {
+        expect(String(_url)).toBe("https://api.openai.com/v1/responses");
+        return modelFetch(_url, { ...init, redirect: "error" });
+      }
+      const action = uploadScenario === "day"
+        ? { mode: "briefing", period: "tomorrow", planning: false } : { mode: "recentUpload" };
+      const result = request.text.format.name === "upload_excerpts"
+        ? { lines: JSON.parse(request.input).lines.map(([i]: [number]) => i) }
+        : { language: "de", stance: "question", certainty: "clear", retention: "conversation",
+            ...(request.text.format.schema.properties.profileForm && { referenceBasis: "other", profileForm: "normal" }), action };
+      return Response.json({ object: "response", status: "completed", output: [{ type: "message",
+        content: [{ type: "output_text", text: JSON.stringify(result) }] }] });
     }
     if (request.text?.format?.name === "message_sequence") {
       const result = {take:1,meaning:"pause",reply:"Vale, espero.",once:false};
@@ -314,7 +330,10 @@ localTest("carries both speakers through signed WhatsApp follow-ups", () => runS
 
 localTest("confirms a mixed calendar and task request independently after a lookup", () => runSigned("calendar"), 30000);
 
-async function runSigned(benchmark: boolean | "preferences" | "thread" | "calendar", rounds: Sample[][] = [], onboarding=false, recall=false, dialogue=false) {
+localTest("keeps an unquoted photo through an audio note, interruption, recall and tomorrow's agenda",
+  () => runSigned("photo"), 100000);
+
+async function runSigned(benchmark: boolean | "photo" | "preferences" | "thread" | "calendar", rounds: Sample[][] = [], onboarding=false, recall=false, dialogue=false) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
   expect(url).toMatch(/^http:\/\/(localhost|127\.0\.0\.1):\d+$/);
   const number = "49123456789";
@@ -324,12 +343,16 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
   vi.stubEnv("WHATSAPP_NUMBER", number);
   vi.stubEnv("WHATSAPP_PHONE_NUMBER_ID", "123");
   vi.stubEnv("WHATSAPP_GRAPH_VERSION", "v23.0");
-  if (!benchmark || !realFamily) vi.stubEnv("OPENAI_API_KEY", randomUUID());
+  if (benchmark === "photo" && liveUpload) {
+    if (!process.env.OPENAI_API_KEY) throw Error("Missing model key");
+  } else if (!benchmark || !realFamily) vi.stubEnv("OPENAI_API_KEY", randomUUID());
   vi.stubEnv("BILLING_ENTITLEMENTS_ENABLED", "0");
   const config = whatsappConfig()!;
   const local = fetch;
-  const bytes = Buffer.from("%PDF-1.7\nexample");
-  const media = { id: "98765", sha256: createHash("sha256").update(bytes).digest("base64"), mime_type: "application/pdf" };
+  const bytes = benchmark === "photo"
+    ? Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l3cAAAAASUVORK5CYII=", "base64")
+    : Buffer.from("%PDF-1.7\nexample");
+  const media = { id: "98765", sha256: createHash("sha256").update(bytes).digest("base64"), mime_type: benchmark === "photo" ? "image/png" : "application/pdf" };
   const download = "https://lookaside.fbsbx.com/whatsapp_business/attachments/test";
   const audio = { id: "98766", mime_type: "audio/ogg; codecs=opus", voice: true,
     sha256: createHash("sha256").update(silence).digest("base64") };
@@ -425,6 +448,59 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
     const binding = await admin.rpc("stage_channel", { actor, family, provider: "whatsapp",
       digest: digest(config, "sender", number), display_name: "Test", scopes: ["tasks.read", "tasks.propose"] }).throwOnError();
     await session.rpc("manage_channels", { family, operation: "allow", connection_id: binding.data, scopes: ["tasks.read", "tasks.propose"] }).throwOnError();
+    if (benchmark === "photo") {
+      vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", binding.data);
+      vi.stubEnv("ORDILO_AGENT_CALENDAR_BINDING", binding.data);
+      vi.stubEnv("ORDILO_AGENT_LOOP", "1");
+      vi.stubEnv("ORDILO_AGENT_WHATSAPP", "1");
+      vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", number);
+      vi.stubEnv("ORDILO_AGENT_WEB", "0");
+      vi.stubEnv("ORDILO_AGENT_LEARNING_BINDING", "0");
+      const ask = (body: string) => send({ type: "text", text: { body } });
+      const latest = () => replies.at(-1)?.text?.body ?? "";
+      const day = berlinDay(new Date(nextBerlinMidnight(Date.now())));
+      const markdown = ["Einladung zum 8. Geburtstag!", day + " um 14:30 Uhr", "Klettergarten Waldtal",
+        "Abholen 17:15 Uhr", "Bitte Sportsachen anziehen."].join("\n");
+      const previousTranscript = transcript;
+      try {
+        uploadScenario = "photo";
+        await send({ type: "image", image: media });
+        expect(latest()).toContain("Familienposteingang");
+        transcript = "Lies mir das mal vor";
+        await send({ type: "audio", audio });
+        expect(recordings).toBe(1);
+        expect(latest()).toContain("Sobald");
+        vi.mocked(runOcr).mockResolvedValueOnce({ pages: [{ page_number: 1, ocr_markdown: markdown, layout_json: null }],
+          page_count: 1, full_markdown: markdown, metadata: null });
+        vi.mocked(runExtraction).mockResolvedValueOnce({ title: "Einladung", document_type: "letter", summary: markdown,
+          suggested_category: "Familie", family_members: [], organizations: [], dates: [], amounts: [], tasks: [],
+          facts: [], tags: [], needs_user_review: false });
+        for (const job_type of ["ocr", "analyze", "reindex"]) {
+          expect((await runPendingJobs(admin, 1)).results).toEqual([expect.objectContaining({ job_type, outcome: "done" })]);
+        }
+        await admin.rpc("wa_release_files").throwOnError();
+        await drainWhatsApp(admin);
+        for (const fact of ["Geburtstag", "14:30", "17:15", "Waldtal", "Sportsachen"]) expect(latest()).toContain(fact);
+        await ask("Offene Aufgaben");
+        expect(latest()).not.toContain("Waldtal");
+        await ask("In den Foto von gerade");
+        expect(latest()).toContain("Waldtal");
+        await ask("Was hab ich dir zuletzt geschickt");
+        expect(latest()).toContain("Foto");
+        expect(latest()).toContain("Geburtstag");
+        uploadScenario = "day";
+        await ask("Was steht morgen an");
+        for (const fact of ["Überblick", "Hinweis", "Geburtstag", "14:30", "17:15"]) expect(latest()).toContain(fact);
+        expect((await admin.from("calendar_events").select("id").eq("family_id", family).throwOnError()).data).toEqual([]);
+        expect((await admin.from("tasks").select("id").eq("family_id", family).throwOnError()).data).toEqual([]);
+        expect(downloads).toBe(1);
+        expect(replies).toHaveLength(7);
+      } finally {
+        uploadScenario = undefined;
+        transcript = previousTranscript;
+      }
+      return;
+    }
     if (benchmark === "preferences") {
       for (const setting of ["ORDILO_AGENT_WHATSAPP_BINDINGS","ORDILO_AGENT_FAMILY_READ_BINDING","ORDILO_AGENT_PROACTIVE_BINDING"])
         vi.stubEnv(setting,binding.data);

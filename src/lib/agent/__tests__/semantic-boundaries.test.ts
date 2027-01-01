@@ -14,6 +14,7 @@ const routers = [
   ...readdirSync("src/lib/whatsapp").filter(name => /^(?:dialog-.+|advisor(?:-.+)?)\.ts$/.test(name))
     .map(name => "whatsapp/" + name.slice(0, -3)),
   "whatsapp/agenda-handoff", "whatsapp/shared-evidence", "whatsapp/spoken-request", "whatsapp/family-notes", "whatsapp/proactive", "whatsapp/proactive-schedule",
+  "whatsapp/recent-upload", "whatsapp/documents", "agent/document-followup", "agent/upload-excerpts",
   "whatsapp/routing", "whatsapp/voice-note", "whatsapp/inbox", "whatsapp/private-requests",
   "whatsapp/holidays", "agent/school-holidays", "whatsapp/dialog", "whatsapp/worker", "whatsapp/family-planner",
 ];
@@ -24,6 +25,19 @@ const reviewed: Record<string, string[]> = {
     // Use the previous locale for a value with no letters. Reject unsafe generated text.
     String.raw`/\p{L}/u.test(input.current)`,
     String.raw`/[\p{Cc}]|https?:|www\./iu.test(text)`,
+  ],
+  // Legacy filing protocol, archive fallback without a recent upload and
+  // explicit local plan. None of these can select an earlier attachment.
+  "whatsapp/documents": [
+    "/^(leg(e)? (das|es) (mal )?(an|ab)|speicher(e)? (das|es))[.!]?$/i.test(msg.text)",
+    String.raw`/\b(dokument|datei|brief|pdf|schreiben|darin|da drin)\b/iu.test(msg.text)`,
+    String.raw`/^(wer|was|wieso|wann|wo|wie|bis|ab|welch|steht|ist|gibt)|\?$/iu.test(msg.text)`,
+    "/brief|dokument/iu.test(msg.text)",
+  ],
+  // Local caption privacy and single-line validation before consent.
+  "agent/document-followup": [
+    String.raw`text.normalize("NFKC").replace(/\p{Cf}/gu, "").toLowerCase()`,
+    String.raw`/[\r\n]|[?？]./u.test(text)`,
   ],
   "whatsapp/dialog-turn": [
     // Reject typed decisions on legacy or quoted cards. No write permission.
