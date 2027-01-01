@@ -31,7 +31,7 @@ const pairs: [string, number, string, string][] = [
 
 async function review(input: ReturnType<typeof reviewInput>) {
   const result = await chatClient(20000).responses.create({
-    model: CHAT_MODEL, store: false, reasoning: { effort: "none" }, max_output_tokens: 200,
+    model: CHAT_MODEL, store: false, reasoning: { effort: "low" }, max_output_tokens: 900,
     input: JSON.stringify(input), instructions: reviewInstructions,
     text: { format: { type: "json_schema", name: "story_review", strict: true, schema: z.toJSONSchema(dimensions) } },
   });
