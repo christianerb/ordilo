@@ -20,6 +20,8 @@ it.runIf(process.env.ORDILO_INITIATIVE_MODEL === "1").each([
   ["de", "Die Einlasskontrolle entfällt. Es werden keine Eintrittskarten benötigt.", "silent"],
   ["en", "Each participant presents their ticket before the start.", "briefing"],
   ["en", "The entry check has been cancelled. Tickets are no longer required.", "silent"],
+  ["es", "Se ha eliminado el control de acceso. Ya no hace falta traer la entrada.", "silent"],
+  ["en", "No ticket is needed. Everyone must still bring a photo ID.", "briefing"],
 ] as const)("checks current participation requirements in a requested briefing · %s · %s", async (language, detail, expected) => {
   const result = await assessInitiative("synthetic", {
     language, surface: "digest", interruptionsAllowed: false, occasion: "Morning briefing",
@@ -29,6 +31,7 @@ it.runIf(process.env.ORDILO_INITIATIVE_MODEL === "1").each([
     ],
   }, AbortSignal.timeout(20000), async () => true);
   expect(result.delivery).toBe(expected);
+  if (detail.includes("photo ID")) expect(result.note).toMatch(/photo|identification|\bID\b/iu);
 }, 30000);
 
 const management = [

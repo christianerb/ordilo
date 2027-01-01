@@ -26,7 +26,7 @@ export type InitiativeEvidence = z.infer<typeof evidence>;
 
 const choice = z.strictObject({
   timing: z.enum(["incompatible", "compatible", "notApplicable"]).describe("Compare commitments for the same person. A fixed obligation during that person's occupied interval is incompatible even if no end time is stated for the obligation. Relative order that avoids overlap, such as a later errand, is compatible."),
-  need: z.enum(["unmet", "requestedReport", "none"]).describe("After applying ALL updates, is there still a concrete need beyond the ordinary response? An obsolete, separately scheduled action that can still be avoided is unmet. A pause overrides earlier requests. Paused, fully resolved or no remaining action = none."),
+  need: z.enum(["unmet", "requestedReport", "none"]).describe("After applying ALL updates, is there still a concrete need beyond the ordinary response? Reserve requestedReport for a specific check whose outcome the recipient asked to receive. A preference for preparation reminders only covers outstanding requirements. An obsolete, separately scheduled action that can still be avoided is unmet. A pause overrides earlier requests. Paused, fully resolved or no remaining action = none."),
   delivery: z.enum(["silent", "inline", "briefing", "defer", "now"]),
   reason: z.enum(["conflict", "preparation", "followUp", "deadline", "change", "goal", "none"]),
   primary: z.int().nullable().describe("Index of the actionable record in facts, starting at zero."),
@@ -37,7 +37,7 @@ const choice = z.strictObject({
 export type InitiativeChoice = z.infer<typeof choice>;
 // Both independent passes need the same distinction between a future
 // prerequisite and evidence that someone has already taken care of it.
-const preparation = "An explicit participation requirement is an actionable preparation need, even in a declarative sentence about the future. In a requested family briefing it may concern participating household members. A requirement alone proves neither completion nor neglect. Drop it if provided, waived, cancelled, already handled or confirmed as someone else's responsibility. Never imply that the recipient forgot it.";
+const preparation = "An explicit participation requirement is an actionable preparation need, even in a declarative sentence about the future. In a requested family briefing it may concern participating household members. A requirement alone proves neither completion nor neglect. Drop it if provided, waived, cancelled, already handled or confirmed as someone else's responsibility. A request for preparation tips does not request an update on each requirement. If all requirements were waived, nothing remains to prepare. Suppress the extra note unless an independently planned action would still be wasted or the person requested the result of that specific check. A partial waiver only resolves what it covers. Never imply that the recipient forgot it.";
 const review = z.strictObject({
   grounded: z.boolean().describe("Every factual claim follows from the cited facts together and the stated occasion, including faithful translation or a direct deduction. Reject added details."),
   current: z.boolean().describe("The observation still applies after considering ALL facts, including uncited updates and corrections."),

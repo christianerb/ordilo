@@ -366,6 +366,8 @@ async function translate(group: Card, target: string) {
     terminology: "Anfragen are requests between relatives. Zusagen are accepted commitments. Merken means saving a note for later. Verwerfen discards a pending suggestion. Buttons name the action taken on tap. A warning about similar entries instructs the reader to discard the proposal and specify the desired change if something is wrong.",
   } : group === "advisor" ? {
     context: "Private, opt-in AI suggestions. Keep distinct the scheduled morning digest, the existing daytime check, chat, individual data permissions, and a test mode that evaluates but does not deliver tips. Dates and topics are inserted locally.",
+  } : group === "scheduleStatus" ? {
+    context: "Status of recurring family briefings. On and off are current states, not commands. Daily includes weekends. The dailyOff text describes the schedule only if enabled later. Soon means due shortly. Next identifies the following scheduled delivery. Retain all placeholders verbatim, without inferring an AM or PM time.",
   } : {};
   // Ground every field in its own German source, including short action labels.
   const schema = z.strictObject(Object.fromEntries(Object.entries(original).map(([key, source]) => [
