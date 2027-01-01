@@ -4,6 +4,7 @@ import { chatClient } from "@/lib/ai/chat-client";
 import { CHAT_MODEL, GENERAL_MODEL } from "@/lib/ai/models";
 import { withUsageScope } from "@/lib/analytics/api-usage";
 import { cardTranslationEnabled } from "./capabilities";
+import { appointment } from "./appointment-labels";
 import { activityLabels } from "./family-activities";
 import { languageTag } from "./locale";
 
@@ -301,9 +302,10 @@ const advisor = {
   digest: "Morgenbriefing und Chat", urgent: "Auch zeitkritische Hinweise im Tagescheck",
   paused: "Pausiert bis einschließlich {date}", preferred: "Bevorzugte Themen",
 };
-const catalog = { advisor, holidays, subject, briefing: briefingLabels, overview, reminder, timeline, notes, noteReplies, style, schedule, scheduleStatus, shopping, partner, ride, task, step, family };
+const catalog = { appointment, advisor, holidays, subject, briefing: briefingLabels, overview, reminder, timeline, notes, noteReplies, style, schedule, scheduleStatus, shopping, partner, ride, task, step, family };
 type Card = keyof typeof catalog;
 const buttons: Record<Card, string[]> = {
+  appointment: ["create", "move", "delete", "cancel"],
   advisor: ["save", "cancel"],
   briefing: [],
   overview: [],
@@ -364,6 +366,8 @@ async function translate(group: Card, target: string) {
     context: "Family notes and data controls. Preserve distinctions between a change to shared notes, erasure exclusively of the selected private or shared notes while retaining unrelated records, and stopping automatic learning with erasure only of automatically learned facts. Preserve the subject and past or future tense of each individual message.",
     audience: "Two distinct owners. German du, dir and dein address one adult informally, including their private chat. German euch and eure refer to all household members together. A plural possessive for shared records is intentional. If plural could suggest politeness, explicitly name the family as the owner. Für die Familie means for the family as a whole.",
     terminology: "Anfragen are requests between relatives. Zusagen are accepted commitments. Merken means saving a note for later. Verwerfen discards a pending suggestion. Buttons name the action taken on tap. A warning about similar entries instructs the reader to discard the proposal and specify the desired change if something is wrong.",
+  } : group === "appointment" ? {
+    context: "Calendar previews. The three ask fields are questions before any write. The create, move and delete buttons confirm the indicated change. Cancel dismisses an unconfirmed proposal, never a saved appointment. Times, dates, names and places are inserted later. Overlap warnings refer to other events.",
   } : group === "advisor" ? {
     context: "Private, opt-in AI suggestions. Keep distinct the scheduled morning digest, the existing daytime check, chat, individual data permissions, and a test mode that evaluates but does not deliver tips. Dates and topics are inserted locally.",
   } : {};

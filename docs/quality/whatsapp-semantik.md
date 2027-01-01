@@ -24,6 +24,8 @@ Ausgangsstand ist `fa4cc0d`. Die Tabelle benennt auch zurückgebaute Ausweichweg
 | Ablage und Erinnerung | direkte Ortsauskunft über `household-location.ts` | Einen Standort nennen, nach ihm fragen und etwas einkaufen sind verschiedene Absichten. | Freigaben, geprüfte Quelle, Aktualität und separate Prüfung der Speicherung |
 | Einkauf und Wochenplan | `candidate`, freie Zusagen als direkter Klick, deutsche Frageanfänge im Eingangsweg | Freie Nachrichten auch nach einer Karte über das Modell einordnen. Die Karte liefert nur den belegten Bezug. | Tag, Listenstand, Empfänger, Gültigkeit und Signatur der Auswahl |
 
+Die Sprache einer Terminvorschau folgt der Dialogplanung. Titel, Datum, Uhrzeit, Zuständigkeit und Überschneidungen werden lokal eingesetzt. Ein Knopfdruck löst keine Übersetzung aus.
+
 ## Was lokal bleibt
 
 - Kontosteuerung, Einwilligung, Widerruf, Datenschutz, Freigaben und Fehlerbehandlung bleiben auch bei einem Modellausfall verfügbar. Die bisherigen direkten Abmeldebefehle für Briefings und Familienhinweise können ausschließlich den jeweiligen Versand ausschalten.

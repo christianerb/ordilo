@@ -5,16 +5,21 @@ import { checkSlot } from "@/lib/agent/availability";
 import { parseGermanCalendarDate } from "@/lib/agent/calendar-request";
 import type { createClient } from "@/lib/supabase/admin";
 import { digest, open, seal, type Config } from "./config";
+import { cardCopy, fillCopy } from "@/lib/agent/card-copy";
+import { languageTag } from "@/lib/agent/locale";
+import { appointment } from "@/lib/agent/appointment-labels";
 import type { Inbound, Reply } from "./messages";
 
 const repeats = ["none","weekly","biweekly","monthly","yearly"] as const;
-const rhythms: Record<typeof repeats[number], string> = { none: "", weekly: "wöchentlich", biweekly: "alle zwei Wochen", monthly: "monatlich", yearly: "jährlich" };
+const rhythms = { none: "", weekly: appointment.weekly, biweekly: appointment.biweekly,
+  monthly: appointment.monthly, yearly: appointment.yearly };
 const event = z.object({
   title: z.string().trim().min(1).max(160), day: z.iso.date(),
   start: z.iso.time({ precision: -1 }).nullable(), end: z.iso.time({ precision: -1 }).nullable(),
 });
 const existing = event.extend({ location: calendarLocation.nullish(), id: z.uuid(), responsibleMemberId: z.uuid().nullable().optional() });
 const draft = event.extend({
+  locale: languageTag.optional(),
   location: calendarLocation.optional(),
   taskSource: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   action: z.enum(["create", "move", "delete"]), repeat: z.enum(repeats),
@@ -46,10 +51,11 @@ function shiftedEnd(start: string, previous?: { start: string | null; end: strin
   return clock(Math.floor(end/60)+":"+String(end%60).padStart(2,"0"));
 }
 const label = (day: string) => day.split("-").reverse().join(".");
-const results: Record<string,string> = {
-  created: "Steht im Familienkalender.", moved: "Hab den Termin verschoben.", deleted: "Hab den Termin gelöscht.",
-  cancelled: "Alles klar, ich lasse den Kalender so.", exists: "Der Termin steht schon im Kalender.",
-};
+const resultKeys = ["created", "moved", "deleted", "cancelled", "exists"] as const;
+function receipt(status: unknown, labels = appointment) {
+  const key = resultKeys.find(key => key === status);
+  return key && labels[key];
+}
 const stale = "Der Vorschlag ist nicht mehr gültig. Schick mir den Termin bitte noch mal.";
 const helpText = "Wie heißt der Termin und an welchem Tag ist er? Für einen ganztägigen Termin reicht zum Beispiel „Termin Schulfest morgen“.";
 
@@ -73,7 +79,7 @@ export async function proposeCalendarAction(
   config: Config,
   job: Job,
   family: string,
-  input: CalendarProposalInput, taskSource?: string,
+  input: CalendarProposalInput, taskSource?: string, copy?: { language?: string; actor: string },
 ): Promise<Reply> {
   const { action, title, day } = input;
   const from = input.start ?? undefined;
@@ -115,7 +121,7 @@ export async function proposeCalendarAction(
   if (!parsed.success) return calendarReply(start
     ? "Von wann bis wann geht „" + title + "“ am " + label(next ?? day) + "? Start und Ende müssen am selben Tag liegen."
     : helpText);
-  return previewCalendar(client, config, job, family, parsed.data);
+  return previewCalendar(client, config, job, family, parsed.data, undefined, copy);
 }
 
 type Draft = z.infer<typeof draft>;
@@ -130,36 +136,42 @@ type Revision = {
 
 async function previewCalendar(
   client: ReturnType<typeof createClient>, config: Config, job: Job, family: string,
-  command: Draft, ref?: Reference | "resume",
+  command: Draft, ref?: Reference | "resume", copy?: { language?: string; actor: string },
 ): Promise<Reply> {
   const { action, day, start, end } = command;
-  const when = label(day) + (start ? " von " + start + " bis " + end + " Uhr" : " ganztägig");
-  const ownerNote = action === "create" && command.responsibleName ? " (zuständig: " + command.responsibleName + ")" : "";
-  const place = command.location ? "\nOrt: " + command.location : "";
-  const oldTime = command.oldStart ? command.oldStart + "–" + command.oldEnd + " Uhr" : "ganztägig";
-  const change = action === "move"
-    ? "vom " + label(command.oldDay!) + " (" + oldTime + ") auf den " + when + " verschieben"
-    : "am " + when + (command.repeat !== "none" ? ", " + rhythms[command.repeat] : "") + ownerNote + (action === "delete" ? " löschen" : " eintragen");
+  const { labels, locale } = await cardCopy("appointment", copy?.language ?? command.locale, copy?.actor);
+  const date = (value: string) => locale === "de" ? label(value) :
+    new Intl.DateTimeFormat(locale, { dateStyle: "long", timeZone: "UTC", calendar: "gregory" }).format(new Date(value));
+  let when = start && end ? fillCopy(labels.time, { date: date(day), start, end }) : date(day) + " " + labels.allDay;
+  if (command.repeat !== "none") when += ", " + (locale === "de" ? rhythms : labels)[command.repeat];
+  if (action === "create" && command.responsibleName)
+    when += " (" + fillCopy(labels.owner, { name: command.responsibleName }) + ")";
+  const place = command.location ? "\n" + fillCopy(labels.place, { place: command.location }) : "";
+  const oldTime = command.oldStart && command.oldEnd
+    ? fillCopy(labels.range, { start: command.oldStart, end: command.oldEnd }) : labels.allDay;
+  const question = action === "move"
+    ? fillCopy(labels.askMove, { title: command.title, previous: date(command.oldDay!) + " (" + oldTime + ")", when })
+    : fillCopy(action === "delete" ? labels.askDelete : labels.askCreate, { title: command.title, when });
   const warning = action === "delete" || !start || !end ? "" :
-    await checkSlot(client, family, { day, start, end, id: command.id });
+    await checkSlot(client, family, { day, start, end, id: command.id }, labels);
   if (ref !== "resume") {
-    const cipher = seal(config, "calendar:" + job.event_key, command);
+    const cipher = seal(config, "calendar:" + job.event_key, { ...command, locale });
     if (await calendarRpc(client, job, ref ? "revise" : "prepare", { ...ref, cipher }) !== "prepared") return calendarReply(stale);
   }
-  const scope = command.repeat === "none" || !start ? "" : "Ich prüfe nur den ersten Termin der Serie. ";
+  const scope = command.repeat === "none" || !start ? "" : labels.first + " ";
   const button = (op: string, btnTitle: string) => ({
     title: btnTitle,
     id: "cal:" + op + ":" + job.event_key + ":" + digest(config, "calendar", op + ":" + job.event_key),
   });
   return {
-    ...calendarReply(scope + warning + "Soll ich „" + command.title + "“ " + change + "?" + place),
+    ...calendarReply(scope + warning + question + place),
     refs: action === "delete" ? undefined : {
       calendarDraft: true, calendarTask: command.taskSource, visible: [], more: false, filter: { match: null, from: null, through: null },
     },
     expires: new Date(Date.parse(job.received_at) + 900000).toISOString(),
     buttons: [
-      button("apply", action === "delete" ? "Löschen" : action === "move" ? "Verschieben" : "Eintragen"),
-      button("cancel", "Abbrechen"),
+      button("apply", labels[action]),
+      button("cancel", labels.cancel),
     ],
   };
 }
@@ -224,10 +236,13 @@ export async function calendarAction(client: ReturnType<typeof createClient>, co
     const ref = { source_key: key, reply_to: digest(config,"sent",msg.context) };
     const value = await calendarRpc(client, job, "read", ref);
     if (!value) return calendarReply(stale);
-    if (Object.hasOwn(results,value)) return calendarReply(results[value]);
-    const command = draft.parse(open(config,"calendar:"+key,value));
+    const previous = receipt(value);
+    if (previous) return calendarReply(previous);
+    const { locale, ...command } = draft.parse(open(config,"calendar:"+key,value));
     const outcome = await calendarRpc(client, job, op, { ...ref, cipher: value, command });
-    return calendarReply(results[outcome] ?? stale);
+    // Button clicks may reuse checked labels but never pay for translation.
+    const { labels } = await cardCopy("appointment", locale);
+    return calendarReply(receipt(outcome, labels) ?? stale);
   }
   if (msg.command !== "text" || msg.part || msg.afterFile) return;
   // A retry may resume a validated, committed preview. New messages always
