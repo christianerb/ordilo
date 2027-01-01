@@ -699,7 +699,17 @@
 }
 
 @media print {
-  .journal-widget[data-kind="closure"] .widget-heading h2 {
+  .journal-widget[data-kind="council"] .council-line {
+    padding-top: 7pt;
+    min-height: 43pt;
+    border-bottom: 1px solid #81988f;
+    color: var(--primary);
+  }
+  .journal-widget[data-kind="council"] .council-line strong {
+    margin-left: 8pt;
+    color: black;
+  }
+  .journal-widget:is([data-kind="closure"], [data-kind="council"]) .widget-heading h2 {
     color: var(--primary);
     font: 600 22pt/1.15 var(--font-sans);
   }

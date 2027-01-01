@@ -207,11 +207,12 @@ Löscht Punkte ohne Neuigkeiten. Wartet bei dringenden Änderungen auf eine ausd
   },
   {
     slug: "familienrat-ablauf",
+    helper: "council",
     title: "Familienrat in 15 Minuten – Ablauf und Vorlage",
     topic: "Mental Load",
     description:
-      "Familienrat mit Kindern in 15 Minuten. Mit Fragen zum Vorlesen, einer Vorlage und fünf Schultagen am Beispiel Turnbeutel. Wer muss noch ans Packen erinnern?",
-    updated: "2027-01-01",
+      "Familienrat mit Kindern in 15 Minuten. Mit Fragen zum Vorlesen, einer PDF-Vorlage und einem interaktiven Rückblick. Wer denkt noch an den Turnbeutel?",
+    updated: "2027-01-02",
     answer:
       "Im Familienrat erzählt ihr reihum, was diese Woche gut lief und wo es gehakt hat. Wählt eine Situation aus. Vereinbart, wer den ersten Schritt macht und was daran erinnert. Legt einen Termin für zwei Fragen fest. Was ging leichter? Wer musste noch mitdenken?",
     sections: [
@@ -269,6 +270,8 @@ Am Donnerstag packt Liv wieder selbst und bittet um Hilfe mit dem Knoten. Jo hil
 **„Wer hatte es noch im Kopf?“** „Ich habe beide Male die Sachen rausgelegt“, sagt Jo. „Dienstag habe ich dich noch gefragt“, erinnert sich Kim. „Donnerstag wollte ich schon wieder fragen.“ Genau das gehört zum Mental Load. Kim geht den Stundenplan im Kopf durch, auch wenn die Frage am Ende unausgesprochen bleibt.
 
 **„Was lassen wir nächste Woche weg?“** „Ich schaue gleich beim Abräumen auf den Plan“, schlägt Jo vor. „Du kannst die Frage nach dem Sport weglassen. Wenn ich beim Nachsehen Hilfe brauche, melde ich mich.“ Liv möchte das Bild auch für die Schwimmtasche ausprobieren. Das besprechen alle erst nächste Woche.
+
+Vergleicht im [Familienrat-Rückblick](#helfer) Dienstag und Donnerstag. An beiden Abenden ist der Beutel fertig. Welche Frage kann Kim beim nächsten Mal weglassen? Wählt dann „Unser Fall“ für eure eigene Abmachung.
 
 Wenn bei euch nur ein Sporttag war, fragt nach genau diesem Morgen. Falls der Unterricht ausfiel, probiert die Abmachung am nächsten Sporttag aus. Ihr braucht keine Punkte für gutes oder schlechtes Verhalten.`,
       },

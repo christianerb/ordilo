@@ -72,6 +72,10 @@ Prüft die Druckansicht jeder Seite, die Anzahl der Seiten und die Linkziele. Pr
 
 `python3 -B scripts/render-council-workbook.py` erzeugt das A4-Heft und die WebP-Vorschau mit den Werkzeugen für den Schichtplan. Zum Prüfen in einer Kopie nur am Dienstag „Entfällt“ ankreuzen. Die übrigen Tage müssen nach dem Speichern und erneuten Öffnen frei bleiben. Auch die 26 Textfelder, den Ausdruck und die Links zu `#turnbeutel` und `#rueckblick` prüfen. Vor der Veröffentlichung funktionieren die neuen Sprungmarken nur im Entwurf. Gebt nur das leere Formular mit der Beispielseite weiter.
 
+Der [Familienrat-Rückblick](https://ordilo.de/ratgeber/familienrat-ablauf#helfer) trennt den ersten Anstoß, stilles Nachprüfen und erbetene Hilfe. In „Unser Fall“ bleibt die Auswahl beim Wechsel zu Dienstag oder Donnerstag erhalten. „Kein Anlass“ verwirft die beiden Folgeantworten. Die Beispiele zeigen zwei mögliche Absprachen und lassen sich einzeln ausdrucken. Zurücksetzen oder Neuladen löscht die Auswahl. Eine einmalige Erinnerung richtet ihr bei Bedarf separat im verbundenen Ordilo-Chat ein.
+
+Prüft mit `npm run test -- src/content/__tests__/family-council.test.tsx` und nach dem Build mit `npm run test:e2e -- e2e/family-council.spec.ts`. Wählt im eigenen Fall „Von selbst“, „Nein“ und „Ja“. Vergleicht den Ausdruck mit Donnerstag. Dort gehört die Bitte um Hilfe beim Knoten zu Livs Beispiel. Wechselt zurück und prüft, ob die drei eigenen Antworten noch ausgewählt sind.
+
 ### Schließtage von Kita und Hort
 
 [„Mittwoch kann ich.“](familienhelfer-social/18-schliesstage/) enthält fünf Karten (1080 × 1350) und zwei Storys (1080 × 1920) mit [Caption](familienhelfer-social/18-schliesstage/caption.txt), [Bildbeschreibungen](familienhelfer-social/18-schliesstage/alt-text.txt) und [Sprechertexten und Stickern](familienhelfer-social/18-schliesstage/story.txt). Die Umfrage bezieht sich auf Mittwoch. 30 Minuten Fahrt plus 15 Minuten bis zu Jos Ankunft ergeben 45 Minuten ohne Betreuung.
