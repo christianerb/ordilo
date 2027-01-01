@@ -15,6 +15,9 @@ export function onceWish(input: string) {
 export function temporaryRequest(input: string) {
   const match = /(?:^|[\s,.:;!?–-])(?:(?:das|dies(?:e nachricht)?)\s+)?(?:bitte\s+)?(?:nicht (?:merken|speichern)|ohne gedächtnis|temporärer chat)(?=$|[\s,.:;!?–-])/iu.exec(input);
   if (!match) return;
+  // An embedded negation can be part of the actual question. Preserve
+  // its meaning while keeping the entire turn isolated from learning.
+  if (match.index && input.slice(match.index + match[0].length).trim()) return input.trim();
   return (input.slice(0, match.index) + " " + input.slice(match.index + match[0].length))
     .replace(/^[\s,:;.!?–-]+|[\s,:;–-]+$/gu, "").trim();
 }

@@ -135,7 +135,13 @@ const wireTurn = interpretation.omit({ mode: true, reply: true }).extend({
     // its payload, just like a read or a tool handoff.
     z.strictObject({ mode: z.literal("responseStyle"), ...responseStyle.shape }),
     z.strictObject({ mode: z.literal("advisor"), request: advisorAction }),
-    z.strictObject({ mode: z.literal("manageNotes"), ...familyNoteQuery.omit({ language: true }).shape }),
+    z.strictObject({
+      mode: z.literal("manageNotes"),
+      audience: z.enum(["restricted", "uncertain", "household"]).describe(
+        "Who may see the new information? Read the full message before extracting text. Restricted if any part limits disclosure, even inside a quoted replacement or in another language. Uncertain for conflicting signals. Household for ordinary notes without restrictions and for reads or deletions."
+      ),
+      ...familyNoteQuery.omit({ language: true }).shape,
+    }),
     z.strictObject({
       mode: z.literal("profile"),
       selectors: familyIntent.shape.selectors.unwrap(),
@@ -257,7 +263,8 @@ function scopedSchema(input: ConversationInput) {
 const breakPolicy = "\nFor a single school vacation period use schoolBreak. Choose dates to look it up, plan to compare it with availability, preview only on an explicit request to add the entire break to the calendar. Do not use a generic calendar proposal for school breaks. Use region only for an answer supplying the missing location when awaitingRegion is true, leaving name and year null. To refer to previousBreak omit the name, overriding only the year when requested. A withdrawal, quote or question never requests a preview. Clarify unclear seasons, multiple periods and conflicting locations.";
 const notePolicy = `
 Choose the operation before looking up the subject. For a direct instruction to remember, revise or forget a household fact or note, use manageNotes. This includes preferences about a relative, even without the word family. Generic propose cannot manage notes. The private timeline is separate, for the speaker's own private experiences or a specifically private record. Never expose private content as a family note. Clarify genuinely ambiguous scope.
-- manageNotes show gives an explicit inventory of what is remembered. familyNotes is a read of one fact, never a request to change a note or list the collection.
+- Evaluate audience separately from the request to remember. All additions and replacements are shared with the entire family. Any limitation on who may see the information requires audience restricted, including inside the new text. A direct edit instruction does not override confidentiality. Preserve the restriction even when extracting a shorter fact.
+- An inventory of remembered information, including a request for everything known about the household, always uses manageNotes show with explicit permission. This is a read of the collection even if no individual fact or person is named. familyNotes is a read of one fact, never a request to change a note or list the collection.
 - For add copy the fact, preserving negation. An instruction to avoid forgetting a fact asks to keep it. A future task or timed alert is not a memory.
 - For remove and replace, supply words identifying the old entry. The app resolves the target locally. Its absence here never requires a prior read. For replace, copy just the new content verbatim into text.
 - clear erases the remembered collection. stopLearning disables automatic learning going forward. Both are persistent requests. Use retention once only for a one-off veto.
@@ -535,8 +542,9 @@ export async function interpret(input: ConversationInput, signal: AbortSignal): 
           !(reading ? ["request", "question"] : ["request", "correction"]).includes(turn.stance) ||
           (reading && action.permission !== "explicit"))
         throw new UnsettledTurn(turn, "Inconsistent action");
-      const { permission, text, keywords } = action;
-      return { ...turn, familyNote: { action: action.action, permission, text, keywords, language: turn.language } };
+      const writing = action.action === "add" || action.action === "replace";
+      const permission = writing && action.audience !== "household" ? "sensitive" : action.permission;
+      return { ...turn, familyNote: { action: action.action, permission, text: action.text, keywords: action.keywords, language: turn.language } };
     }
     if (action.mode === "responseStyle") {
       const turn = parseTurn({ ...common, mode: "propose", reply: null });

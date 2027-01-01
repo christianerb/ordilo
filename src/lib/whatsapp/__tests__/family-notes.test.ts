@@ -109,11 +109,42 @@ describe("family notes in any wording", () => {
     expect(saves()).toHaveLength(0);
   });
 
-  it("keeps marked commands and exact notes free of the model", async () => {
-    expect(await send("Merk dir: Turnbeutel im Auto")).toBeNull();
+  it.each(["Merk dir: Geschenk für Bo, aber das bleibt unter uns",
+    "Merk dir bitte: Surprise, don't tell Enno",
+    "Ändere Notiz „Schulmappe im Flur“ in „Geschenk im Schrank, solo para mí“"])(
+    "reads the full restriction and never learns the rejected edit: %s", async text => {
+      understood({ permission: "sensitive", text: "Geschenk" });
+      const result = await send(text);
+      expect(converse).toHaveBeenLastCalledWith(expect.objectContaining({ text, allowFamilyNotes: true }));
+      expect(result?.buttons).toBeUndefined();
+      expect(saves()).toHaveLength(0);
+      const { shouldStageLearning } = await import("../inbox");
+      expect(shouldStageLearning(job, message(text), {})).toBe(false);
+    });
+
+  it("requires a signed preview even for a marked command and keeps exact removal local", async () => {
+    understood({ text: "Turnbeutel im Auto" });
+    const preview = await send("Merk dir: Turnbeutel im Auto");
+    expect(preview?.text).toContain("Familie");
+    expect(saves()).toHaveLength(0);
+    await decide(tap(preview));
     expect(await send("Vergiss Schulmappe im Flur")).toBeNull();
     expect(notes()).toEqual(["Oma mag keine Nüsse", "Turnbeutel im Auto"]);
-    expect(converse).not.toHaveBeenCalled();
+    expect(converse).toHaveBeenCalledOnce();
+  });
+
+  it("does not learn a private statement even if it is classified as ordinary talk", async () => {
+    const { shouldStageLearning } = await import("../inbox");
+    expect(shouldStageLearning(job, message("Keep this private, I bought a present."), {})).toBe(false);
+  });
+
+  it("lets a question about a private school reach the interpreter", async () => {
+    for (const text of ["Ist das eine private Schule?", "Does Bo go to a private school?"]) {
+      converse.mockResolvedValueOnce({ private: true, text: "ok" });
+      expect((await send(text))?.text).toBe("ok");
+      expect(converse).toHaveBeenLastCalledWith(expect.objectContaining({ text }));
+    }
+    expect(saves()).toHaveLength(0);
   });
 
   it("names the exact note before it is deleted or replaced", async () => {

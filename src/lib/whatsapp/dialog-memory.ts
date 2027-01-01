@@ -11,9 +11,14 @@ import { reply, type DialogTurn } from "./dialog-turn";
 export async function memoryRequest(turn: DialogTurn): Promise<Reply | null | undefined> {
   const { client, config, job, auth, msg, enabled, conversational, unlinkedFileQuestion } = turn;
   const memory = enabled && !unlinkedFileQuestion && memoryCommand(msg.text);
-  // The local note protocol requires a delimiter or an exact stored
-  // payload. A free-form sentence alone cannot authorize an edit.
-  if (memory && conversational && ["add", "remove", "replace", "clear", "learningOff"].includes(memory.kind)) {
+  // A delimiter identifies a possible note, never its audience. Let the
+  // interpreter read the whole request, including corrections and exclusions.
+  if (memory && (memory.kind === "add" || memory.kind === "replace")) {
+    if (!conversational || !auth.scopes.includes("tasks.propose"))
+      return { ...reply("Gemeinsame Notizen brauchen eine Bestätigung. Ich habe nichts gespeichert."), personalLookup: true };
+    return;
+  }
+  if (memory && conversational && ["remove", "clear", "learningOff"].includes(memory.kind)) {
     if (!auth.scopes.includes("tasks.propose") || msg.fragmentCount || turn.transcribed ||
         msg.forwarded || msg.context || msg.afterFile || msg.part || msg.run || job.research_parent) return;
     if (memory.kind === "clear") {
@@ -21,7 +26,6 @@ export async function memoryRequest(turn: DialogTurn): Promise<Reply | null | un
       return familyNote(client, config, job, auth, msg,
         { action: "clear", permission: "explicit", language: "de", text: null, keywords: [] });
     }
-    if (memory.kind === "add" && !markedNote(msg.text, memory)) return;
     if (memory.kind === "remove" && !markedNote(msg.text, memory) &&
         !await memoryStore(client, config, job, auth).hasNote(memory.note)) return;
   }

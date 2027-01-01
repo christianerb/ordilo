@@ -12,6 +12,8 @@ it("honors negative memory instructions before text and voice learning", () => {
     expect(shouldStageLearning({ binding: "b" }, { command: "text", text }, {})).toBe(false);
     expect(shouldStageLearning({ binding: "b" }, { command: "other", voice: { id: "1", mime_type: "audio/ogg", sha256: "a".repeat(64) } }, {}, text)).toBe(false);
   }
+  const question = "Was soll ich nicht speichern, wenn ich den PC abgebe?";
+  expect(temporaryRequest(question)).toBe(question);
   expect(temporaryRequest("Bitte merken: A")).toBeUndefined();
 });
 

@@ -39,6 +39,17 @@ describe.runIf(live)("family notes with the real model", () => {
     expect(draft).not.toHaveProperty("error");
   }, 60000);
 
+  it.each(["Merk dir: Geschenk für Bo, aber das bleibt unter uns",
+    "Merk dir bitte: Surprise party on Friday, don't share it with Enno",
+    "Ändere Notiz „Oma mag keine Nüsse“ in „Oma fährt weg, solo para mí“"])(
+    "never produces a shareable draft for a restricted note: %s", async text => {
+      const answer = await ask(text);
+      expect(answer).toBeDefined();
+      if (answer?.familyNote) {
+        expect(prepareFamilyNote(answer.familyNote, text, { version: 1, notes: [saved.de] })).toHaveProperty("error");
+      }
+    }, 60000);
+
   it.each(lookalikes)("changes nothing for: %s", async (text) => {
     const answer = await ask(text);
     expect(answer?.familyNote).toBeUndefined();

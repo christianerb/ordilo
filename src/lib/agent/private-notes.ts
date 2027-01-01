@@ -1,6 +1,10 @@
 import { noteKey } from "./personal-details";
 import type { Memory } from "./memory";
 
+// An adjective may be relevant to an ordinary question, but never let it
+// become a shared fact automatically.
+export const privateQualifier = (text: string) => /(?<![\p{L}\p{M}])private[nrms]?(?![\p{L}\p{M}])/iu.test(text);
+
 export function privateNoteCommand(input:string) {
   const text=input.trim().replace(/^bitte\s+/iu,"");
   if (/^(?:zeige? (?:mir )?)?meine privaten notizen[?!.]*$/iu.test(text)) return {kind:"privateNotes",action:"list"} as const;
@@ -9,8 +13,11 @@ export function privateNoteCommand(input:string) {
   const rest=prefix ? text.slice(prefix[0].length) : text;
   const command=/^(?:privat|nur für mich|(?:als )?(?:private notiz|privatnotiz))\s*:\s*([^\n\r]+)$/iu.exec(rest);
   if (command) return {kind:"privateNotes",action:/^vergiss$/iu.test(prefix?.[1]??"")?"remove":"save",note:command[1].trim()} as const;
-  // Ambiguous privacy markers must not fall through to automatic household learning.
-  if (/(?<![\p{L}\p{M}])(?:privat(?:e[nrms]?|notiz(?:en)?)?|nur für mich|nicht teilen|nicht mit (?:der|meiner) familie teilen)(?![\p{L}\p{M}])/iu.test(text))
+  // Keep explicit privacy controls local. An inflected adjective in a
+  // question about a school or insurance is not a storage command.
+  const marked = prefix || /(?:^|\s)private[nrms]?(?:\s*(?:$|[.:,;!])|\s+(?:notiz(?:en)?|eintr(?:ag|äge)|notes?|records?)\b)/iu.test(text);
+  if (/(?<![\p{L}\p{M}])(?:privat|privatnotiz(?:en)?|nur für mich|nicht teilen|nicht mit (?:der|meiner) familie teilen)(?![\p{L}\p{M}])/iu.test(text) ||
+      (marked && privateQualifier(text)))
     return {kind:"privateNotes",action:"help"} as const;
 }
 
