@@ -436,6 +436,12 @@
   }
 }
 
+.journal-article:has(#turnbeutel) table {
+  overflow-wrap: normal;
+}
+.journal-article:has(#turnbeutel) tr > :first-child {
+  white-space: nowrap;
+}
 .journal-article > h1 {
   font-size: clamp(2.35rem, 5.25vw, 4rem);
   hyphens: auto;
