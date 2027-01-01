@@ -421,7 +421,8 @@ export function runLoop(actor: string, input: LoopInput): Promise<TurnDecision> 
         allowRide: input.allowRide && (writable || !!conversation.rideQuestion ||
           turn.stance === "question" || turn.stance === "request"),
         instructions: input.instructions + "\nReply in " + turn.language + ". Current stance: " + turn.stance +
-          (writable ? ". Only propose the explicit change." : ". Read only. No changes, requests, subscriptions or offers."),
+          (writable ? ". Only propose the requested action." : ". Read only. No changes, requests, subscriptions or offers.") +
+          (writable && input.allowCalendarProposal ? "\nFor calendar entries, first identify the requested operation independently of the date and time. A request to enter an appointment is CREATE, even when the speaker corrects the time while dictating it. Only use MOVE if the speaker asks to reschedule an existing entry. A rejected alternative gives no evidence that an entry exists. Resolve the final replacement time before filling in start. Never put a rejected value in any field." : ""),
         allowReminder: writable && input.allowReminder,
         allowCalendarProposal: writable && input.allowCalendarProposal,
         allowCalendarRevision: writable && input.allowCalendarRevision,
