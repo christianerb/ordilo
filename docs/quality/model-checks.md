@@ -54,7 +54,7 @@ Datei in `model-suites.ts` eintragen und mindestens einen eindeutigen Fall ergä
 
 ### Rückfragen zum letzten WhatsApp-Anhang
 
-`ORDILO_UPLOAD_MODEL=1 npx vitest run src/lib/agent/__tests__/upload-dialogue-model.test.ts` prüft die Auswahl der Quelle und der belegten Zeilen in `upload-excerpts.ts`. Die Beispiele umfassen Sprachnachrichten als Transkript, einen Sprachwechsel, eine Unterbrechung und einen Themenwechsel. Das Modell bekommt nur maskierte Textstellen und liefert Zeilennummern.
+`ORDILO_UPLOAD_MODEL=1 npx vitest run src/lib/agent/__tests__/upload-dialogue-model.test.ts` prüft die Auswahl der Quelle und der belegten Zeilen in `upload-excerpts.ts`. Die Beispiele umfassen Sprachnachrichten als Transkript, einen Sprachwechsel, eine Unterbrechung und einen Themenwechsel. Wenn die Gesprächsentscheidung eine freie Antwort oder Rückfrage vorsieht, prüft `upload_reference` anhand der maskierten Nachricht, ob die Person bereits den Anhang als Quelle benannt hat. Dabei sieht das Modell keinen Dateiinhalt. Für den eigentlichen Leseauftrag erhält `upload_excerpts` maskierte Textstellen und liefert Zeilennummern.
 
 `ORDILO_UPLOAD_MODEL=1 npm run eval:agent` prüft den Verlauf zusätzlich mit signierten Nachrichten und einer lokalen Datenbank. Die Einladung ist erfunden. Das Profil enthält bereits eine private Notiz. Der Test prüft die Zustellung der direkten und nachgereichten Antworten und stellt sicher, dass der Inhalt der Notiz lokal bleibt. Texterkennung, Transkription und WhatsApp-Versand sind simuliert. Ohne die Variable läuft auch die Gesprächsentscheidung in diesem Test lokal mit vorgegebenen Antworten.
 

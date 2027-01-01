@@ -28,7 +28,7 @@ import { CHAT_MODEL, GENERAL_MODEL } from "@/lib/ai/models";
 const realFamily = process.env.ORDILO_FAMILY_MODEL === "1";
 const modelFetch = globalThis.fetch;
 let realRecall = false;
-let uploadScenario: "photo" | "day" | undefined;
+let uploadScenario: "photo" | "interrupted" | "day" | undefined;
 const liveUpload = process.env.ORDILO_UPLOAD_MODEL === "1";
 let measuring = false;
 let decisions: string[] = [];
@@ -111,15 +111,18 @@ vi.mock("@/lib/analytics/api-usage", () => ({
         throw Error("Unexpected model request");
       return measureFamilyCall(() => modelFetch(_url, { ...init, redirect: "error" }), decisions, request);
     }
-    if (uploadScenario && ["conversation_turn", "upload_excerpts"].includes(request.text?.format?.name)) {
+    if (uploadScenario && ["conversation_turn", "upload_reference", "upload_excerpts"].includes(request.text?.format?.name)) {
       expect(JSON.stringify(request)).not.toContain("Dachboden");
       if (liveUpload) {
         expect(String(_url)).toBe("https://api.openai.com/v1/responses");
         return modelFetch(_url, { ...init, redirect: "error" });
       }
       const action = uploadScenario === "day"
-        ? { mode: "briefing", period: "tomorrow", planning: false } : { mode: "recentUpload" };
-      const result = request.text.format.name === "upload_excerpts"
+        ? { mode: "briefing", period: "tomorrow", planning: false }
+        : uploadScenario === "interrupted" ? { mode: "clarify", reply: "Was möchtest du dazu wissen?" }
+        : { mode: "recentUpload" };
+      const result = request.text.format.name === "upload_reference" ? { source: "lastAttachment" }
+        : request.text.format.name === "upload_excerpts"
         ? { lines: JSON.parse(request.input).lines.map(([i]: [number]) => i) }
         : { language: "de", stance: "question", certainty: "clear", retention: "conversation",
             ...(request.text.format.schema.properties.profileForm && { referenceBasis: "other", profileForm: "normal" }), action };
@@ -488,8 +491,10 @@ async function runSigned(benchmark: boolean | "photo" | "preferences" | "thread"
         for (const fact of ["Geburtstag", "14:30", "17:15", "Waldtal", "Sportsachen"]) expect(latest()).toContain(fact);
         await ask("Offene Aufgaben");
         expect(latest()).not.toContain("Waldtal");
+        uploadScenario = "interrupted";
         await ask("In den Foto von gerade");
         expect(latest()).toContain("Waldtal");
+        uploadScenario = "photo";
         await ask("Was hab ich dir zuletzt geschickt");
         expect(latest()).toContain("Foto");
         expect(latest()).toContain("Geburtstag");
