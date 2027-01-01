@@ -469,7 +469,14 @@ it("passes prior turns to both models for a conversational follow-up", async () 
   const result = await resolveTurn({ ...input, previous, earlier, current: "Et la deuxième ?" }, signal, vi.fn());
   expect(result).toMatchObject({ kind: "answer", retention: "conversation" });
   expect(create.mock.calls[0][0].text.format.schema.properties.retention.description).toContain("without learning");
-  expect(JSON.parse(create.mock.calls[2][0].input)).toMatchObject({ earlier, previous, current: "Et la deuxième ?" });
+  expect(JSON.parse(create.mock.calls[2][0].input)).toMatchObject({
+    history: [
+      { speaker: "user", ...earlier[0] },
+      { speaker: "user", text: previous.question },
+      { speaker: "assistant", text: previous.answer },
+    ],
+    current: "Et la deuxième ?",
+  });
   for (const [payload] of create.mock.calls.slice(0, 2)) {
     expect(payload.input).toMatchObject([
       { role: "user", content: expect.stringContaining(earlier[0].text) },

@@ -94,7 +94,38 @@ it("checks a comparison against earlier eligible drafts but never a withheld loo
   const comparison: Interpretation = { ...turn, mode: "reason", stance: "request", reply: null };
   create.mockResolvedValueOnce(accept);
   expect(await reviewDialogue(followUp, comparison, "comparison", signal)).toBe("comparison");
-  expect(JSON.parse(create.mock.calls[0][0].input).earlier).toEqual(context.earlier);
+  expect(JSON.parse(create.mock.calls[0][0].input).history).toEqual([
+    { speaker: "user", text: "Sin prisas.", at: context.earlier![0].at },
+    { speaker: "assistant", text: "earlier-answer" },
+    { speaker: "user", text: context.previous!.question },
+    { speaker: "assistant", text: context.previous!.answer },
+  ]);
   await reviewDialogue({ ...followUp, previousLookup: "calendar" }, comparison, "comparison", signal);
   expect(create).toHaveBeenCalledOnce();
+});
+
+it("reviews a replacement and its independent verification against the same ordered reports", async () => {
+  const at = "2027-01-02T10:00:00Z";
+  const request: ConversationInput = {
+    ...context, current: "Who is still going?", currentAt: at,
+    earlier: [{ text: "Ada and Leo will go.", at, state: "reported", answer: "Sounds good." }],
+    previous: { question: "Leo cancelled.", answer: "So both will go?" },
+    previousAt: at, previousState: "correction",
+  };
+  const draft: Interpretation = { ...turn, language: "en", mode: "talk", stance: "question", reply: "Both." };
+  create.mockResolvedValueOnce(ok({ outcome: "revise", issue: "unsupported", revision: "Only Ada." }))
+    .mockResolvedValueOnce(accept);
+  expect(await reviewDialogue(request, draft, "Both.", signal)).toBe("Only Ada.");
+  expect(create).toHaveBeenCalledTimes(2);
+  for (const [i, [call]] of create.mock.calls.entries()) {
+    expect(JSON.parse(call.input)).toEqual({
+      history: [
+        { speaker: "user", text: "Ada and Leo will go.", at, state: "reported" },
+        { speaker: "assistant", text: "Sounds good." },
+        { speaker: "user", text: "Leo cancelled.", at, state: "correction" },
+        { speaker: "assistant", text: "So both will go?" },
+      ],
+      current: request.current, currentAt: at, language: "en", mode: "talk", draft: i ? "Only Ada." : "Both.",
+    });
+  }
 });
