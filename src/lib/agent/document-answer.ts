@@ -10,8 +10,8 @@ import { withUsageScope } from "@/lib/analytics/api-usage";
 
 const selection = z.strictObject({ passage: z.number().int().nullable() });
 const mask = (text: string) => redactPII(redactSecretsForStorage(text));
-// Keep written German dates ("12. Mai") in a single verifiable quote.
-export const sentenceBreak = /\n+|(?<=[.!?])(?!\s+(?:Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember)\b)\s+/iu;
+// Preserve ordinals in dates and headings, e.g. "12. Mai" or "8. Geburtstag".
+export const sentenceBreak = /\n+|(?<=[.!?])(?<!\b\d\.)(?<!\b\d\d\.)(?!\s+(?:Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember)\b)\s+/iu;
 type Page = { page_number: number | null; ocr_markdown: string | null };
 
 // Only the selected original passage may leave the server as an answer.

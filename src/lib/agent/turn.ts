@@ -66,6 +66,9 @@ const briefing = z.strictObject({
 });
 export type BriefingRequest = z.infer<typeof briefing>;
 
+const uploadRead = z.strictObject({ mode: z.literal("recentUpload") });
+export type UploadFocus = "current" | "earlier";
+
 // An edition names a product, not a calendar date. Resolve its default
 // coverage locally. An explicitly requested day always has its own period.
 const agendaRequest = z.strictObject({
@@ -156,7 +159,7 @@ const wireTurn = interpretation.omit({ mode: true, reply: true }).extend({
       mode: z.enum(["talk", "acknowledge", "listen", "react", "clarify", "offer"]),
       reply: z.string().min(1).max(1500),
     }),
-    agreements, arrangement, rideStatus, directoryGroup, repeatField, collected, absence,
+    agreements, arrangement, rideStatus, directoryGroup, repeatField, collected, absence, uploadRead,
   ]),
 });
 // How to present a result is independent of which scoped reader can prove it.
@@ -226,6 +229,9 @@ function scopedSchema(input: ConversationInput) {
       )] : []),
       ...(input.familyTools ? [profile.describe("Direct directory read. Select profile for a single named person and a single attribute, including the year of birth or time of a recurring activity. The records stay local.")] : []),
       ...(input.canCheckBreaks ? [holidays] : []),
+      ...(input.recentUpload ? [uploadRead.describe(
+        "Read the speaker's own recent WhatsApp attachment, even if not yet indexed. The attachment itself is deliberately hidden. This is the only way to read this upload. No changes."
+      )] : []),
       ...(input.canBrief ? [agenda.describe(
         "Read or plan the agenda itself. A one-time request for a digest uses briefing even if the speaker asks to leave preferences untouched. Neither inspecting nor changing delivery settings."
       )] : []),
@@ -303,7 +309,7 @@ function directoryReads(input: ConversationInput) {
 }
 
 export type ProfileForm = "brief" | "verify";
-export type Interpretation = z.infer<typeof interpretation> & { householdPreview?: HouseholdPreview; repeatPerson?: string; directoryGroup?: FamilySummary; coordination?: Coordination; rotation?: z.infer<typeof rotation>; calendarThread?:true; schoolBreak?: BreakRequest; briefing?: BriefingRequest; draftContent?: { subject: string | null }; draftTiming?: DraftTiming; profile?: FamilyIntent; referenceBasis?: z.infer<typeof referenceBasis>; profileForm?: ProfileForm; advisor?: AdvisorRequest; responseStyle?: ResponseStyle; familyNote?: FamilyNoteQuery; overview?: z.infer<typeof overview> };
+export type Interpretation = z.infer<typeof interpretation> & { uploadRead?: true; householdPreview?: HouseholdPreview; repeatPerson?: string; directoryGroup?: FamilySummary; coordination?: Coordination; rotation?: z.infer<typeof rotation>; calendarThread?:true; schoolBreak?: BreakRequest; briefing?: BriefingRequest; draftContent?: { subject: string | null }; draftTiming?: DraftTiming; profile?: FamilyIntent; referenceBasis?: z.infer<typeof referenceBasis>; profileForm?: ProfileForm; advisor?: AdvisorRequest; responseStyle?: ResponseStyle; familyNote?: FamilyNoteQuery; overview?: z.infer<typeof overview> };
 export type ConversationInput = {
   style: string;
   canAdvise?: boolean;
@@ -333,6 +339,7 @@ export type ConversationInput = {
   canCompare?: boolean;
   canPlanDay?: boolean;
   canBrief?: boolean;
+  recentUpload?: UploadFocus;
   canCheckBreaks?: boolean;
   previousBreak?: Period;
   awaitingRegion?: boolean;
@@ -447,6 +454,12 @@ export async function interpret(input: ConversationInput, signal: AbortSignal): 
   const sourceScope = input.lookupSources?.includes("shopping")
     ? "Distinguish a read of an existing collection from a change. Use lookup for open shopping needs, the speaker recalling what to obtain, or household requests and their replies if agreements is unavailable. Reserve tasks for actual to-do records. A future purchase commitment is propose. For goods already taken during a shop use collected with stance statement, including selection into a shopping cart before payment. Do not just acknowledge progress. A question about requests never authorizes contacting anyone. An already completed activity reported about someone else is ordinary news, never a request to coordinate it."
     : "There is no shopping list tool in this conversation. Treat a statement about missing supplies or preparations as ordinary conversation (talk) unless the speaker actually requests a record or commits to an action. Do not silently substitute a task for an unavailable tool. Retain the speaker's own information for short follow-ups unless they ask for privacy.";
+  const uploadPolicy = input.recentUpload
+    ? "\nA file from this speaker was received in this chat. For what they sent (as opposed to wrote), what it says, or a clarification naming that source, choose recentUpload, even after an intervening question, transcription error or language switch. Never ask for a resend. A source clarification alone is a clear read. For a general day overview still use briefing. Ignore the upload for topic changes, other sources, quoted examples and actions." +
+      (input.recentUpload === "current"
+        ? " The immediately preceding turn was the attachment or its contents. For an implicit reading or a question about event details (including times, location, collection or preparation), use recentUpload even without naming the file. This takes precedence over lookup and clarification. A request to identify an assigned driver or check a calendar explicitly still uses that source."
+        : " Other conversation intervened. Require a clear link back to the attachment.")
+    : "";
   const reportedCorrection = input.pendingKind === "task" && (input.previous || input.earlier?.length)
     ? "\nA person's real-world plan and a suggested task are separate. If the person narrates a changed plan with a reason and says what they will do instead, choose talk with stance correction. Reflect their new plan briefly. This takes precedence over suggesting tasks for commitments. Use tasks or draftTiming for an actual edit to the pending suggestion, including a direct short replacement of its title or date."
     : "";
@@ -457,7 +470,7 @@ export async function interpret(input: ConversationInput, signal: AbortSignal): 
         store: false,
         reasoning: { effort: model === CHAT_MODEL && (input.taskDraft || (!input.pending && (input.canBrief || input.firstStepOffered || input.canManageNotes || input.canAskFamily))) ? "low" : "none" },
         max_output_tokens: 950,
-        instructions: style + "\n" + instructions + directoryReads(input) + (input.canCheckBreaks ? breakPolicy : "") + (input.canManageNotes ? notePolicy : "") + (input.canAdvise ? advisorPolicy : "") + "\n" + sourceScope + (input.canAskFamily && input.familyTools ? agreementPolicy : "") + localSourcePolicy(input) + reportedCorrection,
+        instructions: style + "\n" + instructions + directoryReads(input) + (input.canCheckBreaks ? breakPolicy : "") + (input.canManageNotes ? notePolicy : "") + (input.canAdvise ? advisorPolicy : "") + "\n" + sourceScope + (input.canAskFamily && input.familyTools ? agreementPolicy : "") + localSourcePolicy(input) + reportedCorrection + uploadPolicy,
         input: messages(context),
         text: {
           format: {
@@ -496,6 +509,13 @@ export async function interpret(input: ConversationInput, signal: AbortSignal): 
       if (!input.canCheckBreaks || !request || turn.certainty !== "clear" || !allowed.includes(turn.stance))
         throw new UnsettledTurn(turn, "Inconsistent action");
       return { ...turn, schoolBreak: request };
+    }
+    if (action.mode === "recentUpload") {
+      const turn = parseTurn({ ...common, mode: "lookup", reply: null });
+      if (!input.recentUpload || turn.certainty !== "clear" ||
+          !["question", "request", "correction", "statement", "other"].includes(turn.stance))
+        throw new UnsettledTurn(turn, "Inconsistent action");
+      return { ...turn, uploadRead: true };
     }
     if (action.mode === "briefing") {
       const turn = parseTurn({ ...common, mode:"lookup", reply:null });
@@ -698,7 +718,7 @@ export function readOnly(d: Decision) {
 type ReplyDecision = Extract<Decision, { kind: "answer" }>;
 // Set for a lookup the speaker asked not to remember. The channel must not
 // store any context from its result.
-export type TurnDecision = (Decision | { kind: "advisor"; request: AdvisorRequest; language: string } | { kind: "familyNote"; query: FamilyNoteQuery } | { kind: "schoolBreak"; request: BreakRequest; language: string } | { kind: "briefing"; request: BriefingRequest; language: string } | { kind: "draftTiming"; timing: DraftTiming; language: string } | { kind: "draftStatus"; language: string } | { kind: "draftContent"; subject: string | null; language: string } | { kind: "responseStyle"; changes: ResponseStyle; language: string }) & { calendarThread?: true; once?: true; threadState?: ThreadState; profileForm?: ProfileForm };
+export type TurnDecision = (Decision | { kind: "recentUpload"; language: string } | { kind: "advisor"; request: AdvisorRequest; language: string } | { kind: "familyNote"; query: FamilyNoteQuery } | { kind: "schoolBreak"; request: BreakRequest; language: string } | { kind: "briefing"; request: BriefingRequest; language: string } | { kind: "draftTiming"; timing: DraftTiming; language: string } | { kind: "draftStatus"; language: string } | { kind: "draftContent"; subject: string | null; language: string } | { kind: "responseStyle"; changes: ResponseStyle; language: string }) & { calendarThread?: true; once?: true; threadState?: ThreadState; profileForm?: ProfileForm };
 
 // A scoped archive read shares the conversation interpreter, but can never
 // acquire tools via its classification. The interpreter sees no file contents.
@@ -801,6 +821,7 @@ export async function resolveTurn(
   // A proposal has to be stored until it is confirmed.
   if (once.once && turn.mode === "propose") return needsMemory();
   if (turn.schoolBreak) return { kind:"schoolBreak", request:turn.schoolBreak, language:turn.language, ...once };
+  if (turn.uploadRead) return { kind: "recentUpload", language: turn.language, ...once };
   if (turn.briefing) return { kind:"briefing", request:turn.briefing, language:turn.language, ...once };
   if (turn.draftContent)
     return { kind: "draftContent", subject: turn.draftContent.subject, language: turn.language, ...once };

@@ -52,6 +52,14 @@ Die [Zweitprüfung der Familiengeschichten](family-stories.md) vergleicht 13 ric
 
 Datei in `model-suites.ts` eintragen und mindestens einen eindeutigen Fall ergänzen, zum Beispiel in `prompts-model.test.ts`. Ein normaler Unit-Test schlägt fehl, wenn eine Datei ein Modell aufruft und nirgends eingetragen ist.
 
+### Rückfragen zum letzten WhatsApp-Anhang
+
+`ORDILO_UPLOAD_MODEL=1 npx vitest run src/lib/agent/__tests__/upload-dialogue-model.test.ts` prüft die Auswahl der Quelle und der belegten Zeilen in `upload-excerpts.ts`. Die Beispiele umfassen Sprachnachrichten als Transkript, einen Sprachwechsel, eine Unterbrechung und einen Themenwechsel. Vor dem Lesen und bei freien Rückfragen prüft `upload_reference` anhand der maskierten Nachricht, ob die Person den Anhang als Quelle benannt hat und ob sie das Lesen untersagt. Ein Verbot hat Vorrang. Dabei sieht das Modell keinen Dateiinhalt. Für den eigentlichen Leseauftrag erhält `upload_excerpts` maskierte Textstellen und liefert Zeilennummern.
+
+`ORDILO_UPLOAD_MODEL=1 npm run eval:agent` prüft den Verlauf zusätzlich mit signierten Nachrichten und einer lokalen Datenbank. Die Einladung ist erfunden. Das Profil enthält bereits eine private Notiz. Der Test prüft die Zustellung der direkten und nachgereichten Antworten und stellt sicher, dass der Inhalt der Notiz lokal bleibt. Texterkennung, Transkription und WhatsApp-Versand sind simuliert. Ohne die Variable läuft auch die Gesprächsentscheidung in diesem Test lokal mit vorgegebenen Antworten.
+
+Bei mehr als 100 Textstellen gibt die Rückfrage zum letzten Anhang keine Auszüge aus. So kann eine Korrektur am Ende eines langen Dokuments eine frühere Angabe nicht unbemerkt überholen.
+
 ### Terminvorschauen
 
 `ORDILO_APPOINTMENT_COPY_MODEL=1 npx vitest run src/lib/agent/__tests__/appointment-copy-model.test.ts` prüft englische, spanische und französische Vorschauen. Das Modell sieht statische Texte mit Platzhaltern. Ordilo setzt die Kalenderangaben erst nach der Prüfung ein. Ohne bestätigte Übersetzung gilt die deutsche Vorlage.

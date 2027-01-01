@@ -16,6 +16,9 @@ import { pendingReminders, watchesEnabled, offerReminder } from "./reminders";
 import { reply, stale, type DialogTurn } from "./dialog-turn";
 import { type Proposals } from "./dialog-proposals";
 import { type Thread } from "./dialog-thread";
+import { answerUpload } from "./recent-upload";
+import { uploadReference } from "@/lib/agent/upload-excerpts";
+import { waitForFile } from "./documents";
 import { readBriefing } from "./dialog-briefings";
 import { type Drafts } from "./dialog-drafts";
 import { previewHistory, recentTurns } from "@/lib/agent/conversation";
@@ -57,7 +60,33 @@ export async function routeAnswer(turn: DialogTurn, cards: Proposals, thread: Th
   if(answer.offerStep && answer.refs && !msg.context && !sources.length){
     return {...answer, refs:{...answer.refs,social:{turn:"overwhelmed" as const,depth:1,firstStepDay:berlinDay(new Date(job.received_at))}}};
   }
-  if (answer.briefing) return readBriefing(turn, canBrief, answer.briefing, answer.cardLanguage);
+  const exchange = answer.refs?.exchange;
+  const checkSource = canUseList && !pending && !sources.length && !calendarThread &&
+    answer.text && exchange?.language && !exchange.lookup && !exchange.webLookup && !answer.fileSearch &&
+    !answer.calendarRead && !answer.weekVersion && !answer.offerStep;
+  const source = thread.upload && (answer.uploadRead || checkSource)
+    ? await uploadReference(auth.actor, msg.text, thread.upload.focus === "current").catch(() => undefined)
+    : undefined;
+  if (answer.uploadRead || source === "lastAttachment") {
+    const uploadLanguage = answer.uploadRead ? answer.cardLanguage : exchange?.language;
+    if (!uploadLanguage || !thread.upload || !canUseList || msg.context || msg.fragmentCount) return stale;
+    const upload = thread.upload;
+    const revisions = {
+      memoryRevision: currentProfile.personalRevision ?? undefined,
+      contextRevision: currentProfile.contextRevision ?? undefined,
+    };
+    if (source !== "lastAttachment") {
+      const notice = source === "declined" ? "Ich lese die Datei nicht vor." : "Ich konnte deine Frage keiner Datei sicher zuordnen.";
+      return { ...reply(notice), ...revisions, personalLookup: true, conversational: true };
+    }
+    const reading = await answerUpload(client, auth, turn.lease, upload, msg.text, uploadLanguage, {
+      defer: once ? undefined : notice => waitForFile(client, config, job, msg, upload.document, notice,
+        { language: uploadLanguage, ...revisions }),
+    });
+    if (reading === null) return null; // The encrypted continuation owns delivery.
+    return reading ? { ...reading, ...revisions } : stale;
+  }
+  if (answer.briefing) return readBriefing(turn, canBrief, answer.briefing, answer.cardLanguage, thread.upload);
   if (answer.draftTiming) return reschedule(answer.draftTiming, answer.cardLanguage);
   if (answer.draftStatus || answer.draftContent)
     return readDraft(answer.cardLanguage, answer.draftContent, currentProfile.personalRevision ?? undefined);

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { documentFollowup } from "@/lib/agent/document-followup";
+import { readUpload, recentUpload } from "./recent-upload";
 import { archiveEnabled } from "./selected-archive";
 import "server-only";
 import { contractAnswer, contractQuestion } from "@/lib/agent/contract-date";
@@ -31,8 +32,8 @@ const uploadOffer = attachment.extend({
 const expired = reply("Diese Auswahl ist abgelaufen. Schick mir die Datei bitte noch einmal.");
 const consent = reply("Für die Texterkennung brauche ich deine KI-Einwilligung in Ordilo.");
 const saved = (fileRef: string, searchable: boolean) => ({
-  ...reply("Die Datei ist im Familienposteingang angekommen. Ich lese sie ein und lege sie für eure Familie ab." +
-    (searchable ? " Antworte hier mit deiner Frage. Später geht auch „Suche in meinen Dateien nach Elternabend“." : "")),
+  ...reply("Die Datei ist im Familienposteingang angekommen. Ich lese sie gerade ein." +
+    (searchable ? " Du kannst mir schon jetzt eine Frage dazu schreiben oder sprechen." : "")),
   fileRef,
 });
 
@@ -86,11 +87,11 @@ async function save(client: Client, config: Config, auth: Access, lease: Lease, 
   return saved(doc, searchable);
 }
 
-export async function waitForFile(client: Client, config: Config, job: Job, msg: Inbound, doc: string, notice: string) {
+export async function waitForFile(client: Client, config: Config, job: Job, msg: Inbound, doc: string, notice: string, uploadRead?: Inbound["uploadRead"]) {
   const next = digest(config, "after-file", job.event_key);
   const { data, error } = await client.rpc("wa_wait_for_file", {
     job: job.id, claim: job.lease, doc, next_key: next,
-    sealed: seal(config, "inbox:" + next, { command: "other", text: msg.text, to: msg.to, afterFile: doc }),
+    sealed: seal(config, "inbox:" + next, { command: "other", text: msg.text, to: msg.to, afterFile: doc, uploadRead }),
     acknowledgement: seal(config, "outbox:" + job.event_key, {
       ...reply(notice), to: msg.to, deferred: true,
       // A caption belongs to this upload itself. A separate question has a previous source.
@@ -184,6 +185,12 @@ export async function fileDialog(client: Client, config: Config, job: Job, auth:
   const lease = { job: job.id, claim: job.lease };
   if (msg.afterFile) {
     if (msg.failureOnly) return { ...reply("Ich konnte diese Datei nicht einlesen. Schick sie bitte noch einmal als gut lesbares Bild oder als PDF ohne Passwort."), statusFile: msg.afterFile };
+    if (msg.uploadRead) {
+      const { language, ...revisions } = msg.uploadRead;
+      const reading = await readUpload(client, auth, lease, msg.afterFile, msg.text, language).catch(() => undefined);
+      const answer = reading && reading !== "pending" ? reading : reply("Ich konnte die Datei nicht zuverlässig auslesen.");
+      return { ...answer, ...revisions, deferred: true, statusFile: msg.afterFile };
+    }
     const result = await question(client, auth, lease, job.event_key, msg.afterFile, msg.text);
     return result && { ...result, deferred: true, statusFile: msg.afterFile };
   }
@@ -255,6 +262,12 @@ export async function fileDialog(client: Client, config: Config, job: Job, auth:
       return result && { ...result, fileSearch: true };
     }
   }
+  // The conversational reader can resolve unquoted questions after an
+  // interruption. Keep explicit protocols and local, no-model reads intact.
+  if (!action && !request && !wants && !msg.context && !msg.forwarded && !msg.run && searchable &&
+      job.subject && auth.scopes?.includes("tasks.read") && (asksAboutFile || continuation) &&
+      !wantsPlan(msg.text) && !extractRequest(msg.text) &&
+      await recentUpload(client, { ...job, subject: job.subject }).catch(() => undefined)) return;
   if (!data) {
     if (action) return expired;
     if (request) return explicit ? quote : undefined;
