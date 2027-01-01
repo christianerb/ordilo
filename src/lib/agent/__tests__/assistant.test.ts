@@ -1020,5 +1020,7 @@ it("preserves a separately verified time after a venue lookup and asks on confli
     const answer = await send(result);
     expect(answer?.calendarOffer).toBeUndefined();
     expect(answer?.text).toContain("Uhrzeit");
+    expect(answer?.refs?.exchange).toMatchObject({ question: text, webLookup: true });
+    expect(JSON.stringify(answer?.refs)).not.toContain("Abre de");
   }
 });
