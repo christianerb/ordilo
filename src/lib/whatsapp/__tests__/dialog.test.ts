@@ -141,20 +141,22 @@ it.each(["open", "done", "unavailable", "no-read"])("checks the saved result aft
   expect(calls().includes("channel_tasks")).toBe(status !== "no-read");
 });
 
-it("keeps memory commands local and binds encrypted notes to a single connection", async () => {
+it("rejects shared writes without interactive consent and binds private notes to one connection", async () => {
   vi.stubEnv("ORDILO_AGENT_WHATSAPP", "1");
   vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", job.binding);
-  expect(await text("Merk dir: Schulmappe im Flur")).toBeNull();
+  expect((await text("Merk dir: Schulmappe im Flur"))?.text).toContain("nichts gespeichert");
+  expect(calls()).toEqual([]);
+  expect(await text("Privat: Schulmappe im Flur")).toBeNull();
   expect(calls()).toEqual(["wa_memory_read", "wa_memory_save"]);
   expect(JSON.stringify(rpc.mock.calls)).not.toContain("Schulmappe");
   const data = { revision: randomUUID(), sealed: rpc.mock.calls[1][1].sealed_value };
   rpc.mockResolvedValueOnce({ data });
-  const result = await text("Was hast du dir gemerkt?");
+  const result = await text("Meine privaten Notizen");
   expect(result?.memoryRevision).toBe(data.revision);
   expect(result?.text).toContain("Schulmappe im Flur");
   rpc.mockResolvedValueOnce({ data });
   await expect(dialog(client, config, job, { ...auth, actor: randomUUID() },
-    { command: "text", to: config.number, text: "Was hast du dir gemerkt?" })).rejects.toThrow();
+    { command: "text", to: config.number, text: "Meine privaten Notizen" })).rejects.toThrow();
   expect(understand).not.toHaveBeenCalled();
 });
 

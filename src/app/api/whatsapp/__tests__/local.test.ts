@@ -18,6 +18,7 @@ import { createClient as adminClient } from "@/lib/supabase/admin";
 import { appendFileSync } from "node:fs";
 import { familyReport } from "@/lib/ai/evals/family-report";
 import { byName, byRole, familyPlans, previous, summary as planSummary, type RecordedPlan } from "@/lib/ai/evals/family-plans";
+import { memoryCommand } from "@/lib/agent/memory";
 import { family100 } from "@/lib/ai/evals/family-100";
 import { familyCases, familyNotes, familyProfiles } from "@/lib/ai/evals/whatsapp-family-v1";
 
@@ -32,6 +33,7 @@ let decisions: string[] = [];
 let benchmarking = false;
 let recorded: RecordedPlan | undefined;
 let explicitSubject = false;
+let notePlan: { mode: "manageNotes"; audience: "household"; permission: "explicit"; action: "add" | "replace"; text: string; keywords: string[] } | undefined;
 // The synthetic family runs 100 questions plus follow-ups in a single day.
 // Keep the real quota for every other test and all production messages.
 vi.mock("@/lib/ai/rate-limit",async original => {
@@ -143,7 +145,7 @@ vi.mock("@/lib/analytics/api-usage", () => ({
         : followUp ? "implicit" : plannedRead ? "relative" : "other";
       const presentation = request.text.format.schema?.properties?.profileForm ? {profileForm:"normal",referenceBasis} : {};
       return Response.json({object:"response",status:"completed",output:[{type:"message",
-        content:[{type:"output_text",text:JSON.stringify({...common,...presentation,action})}]}]});
+        content:[{type:"output_text",text:JSON.stringify({...common,...presentation,action:notePlan ?? action})}]}]});
     }
     if (request.text?.format?.name === "plan_observation" && /Pilze|Schwimmkarten/.test(request.input)) {
       const answer={intent:"ignore",speaker:false,subject:"",topic:"",anchor:null,evidence:"",previous:null};
@@ -402,6 +404,19 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
     const signature = "sha256=" + createHmac("sha256", config.secret).update(body).digest("hex");
     expect((await POST(new Request(url, { method: "POST", body, headers: { "x-hub-signature-256": signature } }))).status).toBe(200);
     await drainWhatsApp(admin);
+  }
+  // Fixture setup uses a recorded interpretation and a real, bound tap.
+  async function approveNote(body: string) {
+    const intent = memoryCommand(body);
+    if (intent?.kind !== "add" && intent?.kind !== "replace") throw Error("Missing test note");
+    notePlan = { mode: "manageNotes", audience: "household", permission: "explicit", action: intent.kind, text: intent.note, keywords: [] };
+    try { await send({ type: "text", text: { body } }); } finally { notePlan = undefined; }
+    const card = replies.at(-1)?.interactive;
+    expect(card?.action.buttons[0].reply.title).toBe(intent.kind === "add" ? "Merken" : "Ändern");
+    expect(JSON.stringify(card)).toContain(intent.note);
+    await send({ type: "interactive", context: { id: "sent-" + replies.length },
+      interactive: { type: "button_reply", button_reply: card!.action.buttons[0].reply } });
+    expect(replies.at(-1)?.text?.body).toMatch(/für die Familie (gemerkt|geändert)/);
   }
   try {
     await admin.from("families").insert({ id: family, name: "Test", created_by: actor }).throwOnError();
@@ -725,7 +740,7 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
         expect(afterCancel).toContain("Lua");
         return;
       }
-      for (const note of familyNotes) expect(await ask("Merk dir: " + note)).toContain("gemerkt");
+      for (const note of familyNotes) await approveNote("Merk dir: " + note);
       vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", randomUUID());
       expect(await read(familyCases[0].question,"denied")).toContain("keine Familienprofile lesen");
       vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", binding.data);
@@ -735,7 +750,10 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
       expect(new Set(family100.map(item => item.question)).size).toBe(100);
       expect(familyPlans).toHaveLength(family100.length);
       for (const [index, item] of family100.entries()) {
-        if (item.before) expect(await ask(item.before)).toMatch(/gemerkt|geändert|gelöscht/);
+        if (item.before) {
+          if (memoryCommand(item.before)?.kind === "remove") expect(await ask(item.before)).toContain("gelöscht");
+          else await approveNote(item.before);
+        }
         if (item.locked) vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", "");
         const start = performance.now();
         measuring = realFamily;
@@ -944,7 +962,7 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
       pathRead = true;
       expect(await ask("Who is my maternal grandfather?")).toContain("Olin");
       pathRead = "school";
-      expect(await ask("Merk dir: Olin besucht die Schule Nord")).toContain("gemerkt");
+      await approveNote("Merk dir: Olin besucht die Schule Nord");
       expect(await ask("Wie heißt die Schule von dem Vater meiner Mutter?")).toContain("Schule Nord");
       pathRead = false;
 
@@ -1121,19 +1139,18 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
     const due = async () => (await session.from("tasks").select("due_date").eq("id", task.data.id).single()).data?.due_date;
     expect(await due()).toBe("2027-01-07");
     await ask("Merk dir: Die Schulmappe ist im Flur");
-    expect(replies.at(-1)?.text?.body).toContain("Hab ich mir gemerkt");
+    expect(replies.at(-1)?.text?.body).toContain("nichts gespeichert");
     await ask("Antworte bitte kurz");
     await ask("Was hast du dir gemerkt?");
-    expect(replies.at(-1)?.text?.body).toContain("Schulmappe");
+    expect(replies.at(-1)?.text?.body).not.toContain("Schulmappe");
     await clickProposal(monday);
     expect(replies.at(-1)?.text?.body).toContain("ist eingetragen");
     expect(await due()).toBe("2027-01-11");
     expect(replies.at(-1)?.text?.body).toContain("11. Januar");
-    // No interactive consent in the legacy channel. A broad command cannot reset memory.
+    // Without interactive consent the legacy channel must not publish the note.
     await ask("Vergiss alles");
     await ask("Was hast du dir gemerkt?");
-    expect(replies.at(-1)?.text?.body).toContain("Schulmappe");
-    await ask("Vergiss Die Schulmappe ist im Flur");
+    expect(replies.at(-1)?.text?.body).not.toContain("Schulmappe");
 
     vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", number);
     const uploadEvent = randomUUID();
@@ -1241,7 +1258,7 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
     await send({ type: "audio", audio });
     expect(recordings).toBe(1);
     await ask("Merk dir: Ausflug", saved);
-    expect(replies.at(-1)?.text?.body).toContain("Hab ich mir gemerkt");
+    expect(replies.at(-1)?.text?.body).toContain("nichts gespeichert");
     await ask("Vergiss alles", saved);
     expect(replies.at(-1)?.text?.body).toContain("nichts gelöscht");
     await ask("Wann geht es los?", saved);
@@ -1261,7 +1278,7 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
     await breakTurn("Hamburg",{...season,purpose:"region",name:null,region:"hamburg"}, "sent-" + replies.length);
     expect(replies.at(-1)?.text?.body).toContain("22. Oktober 2027");
     flow.passed("Recherche", 1);
-    await ask("Merk dir: Wir sind in Hamburg");
+    await approveNote("Merk dir: Wir sind in Hamburg");
     vi.stubEnv("ORDILO_AGENT_LOOP", "1");
     vi.stubEnv("ORDILO_AGENT_CALENDAR_BINDING", binding.data);
     const occupied = await admin.from("calendar_events").insert({ family_id: family, created_by: actor,
@@ -1340,11 +1357,11 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
     vi.stubEnv("ORDILO_AGENT_PROACTIVE_BINDING","");
 
     vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING",binding.data);
-    await ask("Merk dir: Hanna hat donnerstags um 15 Uhr Schwimmen");
+    await approveNote("Merk dir: Hanna hat donnerstags um 15 Uhr Schwimmen");
     await withPlan(byName("Hanna","routine","swimming"), () => ask("Wann hat Hanna Schwimmen?"));
     expect(replies.at(-1)?.text?.body).toContain("donnerstags um 15 Uhr");
     flow.passed("Familienwissen", 1);
-    await ask("Ändere Notiz „Hanna hat donnerstags um 15 Uhr Schwimmen“ in „Hanna hat mittwochs um 16 Uhr Schwimmen“");
+    await approveNote("Ändere Notiz „Hanna hat donnerstags um 15 Uhr Schwimmen“ in „Hanna hat mittwochs um 16 Uhr Schwimmen“");
     await withPlan(byName("Hanna","routine","swimming"), () => ask("Wann hat Hanna Schwimmen?"));
     expect(replies.at(-1)?.text?.body).toContain("mittwochs um 16 Uhr");
     flow.passed("Familienwissen", 2);
@@ -1377,7 +1394,7 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
     flow.passed("Proaktive Hinweise", 1);
     await clickProposal(replies.length);
     await session.from("tasks").update({ title: "Neuer Stand" }).eq("id", task.data.id).throwOnError();
-    await ask("Merk dir: Jeden "+weekday+" um 9 Uhr Frühstück");
+    await approveNote("Merk dir: Jeden "+weekday+" um 9 Uhr Frühstück");
     // Leave the earlier voice reminder scheduled so delivery order cannot mask the briefing.
     const briefingKey = digest(config, "reminder", digest(config, "inbound", briefingId));
     await db.from("wa_reminders").update({ send_at: new Date(Date.now()+20000).toISOString() })

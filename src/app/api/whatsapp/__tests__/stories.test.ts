@@ -12,6 +12,7 @@ import { familyYear, yearEvidence } from "@/lib/ai/evals/family-year";
 import { householdObservation, observeHouseholdNote, applyHouseholdNote } from "@/lib/agent/observe-household";
 import type { SharedFamilyMemory } from "@/lib/agent/memory";
 import type { Turn } from "@/lib/ai/evals/family-stories";
+import { memoryCommand } from "@/lib/agent/memory";
 import { stories, gradeStoryTurn, household, householdNotes, type Story } from "@/lib/ai/evals/family-stories";
 import { createClient as adminClient } from "@/lib/supabase/admin";
 import { matchesRetentionValue } from "@/lib/ai/evals/family-story-report";
@@ -72,9 +73,9 @@ const smoke: Story = { id: "smoke", group: "local", turns: [
   ["Und Bo?", /07.08.2019/], ["Welche Schule besucht Tilda?", /Lindenwald/],
 ] };
 
-// Only the built-in offline smoke conversation has a recorded interpreter.
+// Only built-in offline smoke fixtures have recorded interpretations.
 // Keep the signed webhook, authorization, subject validation and readers real.
-// Arbitrary input, selected stories, stress runs, MCP and live calls never use it.
+// Arbitrary input, selected stories, MCP and live calls never use them.
 const replaySmoke = !live && process.env.ORDILO_STRESS !== "1" &&
   (process.env.ORDILO_STORIES === "smoke" || (qa && !process.env.ORDILO_QA_SOCKET &&
    !process.env.ORDILO_QA_STORY && (process.env.ORDILO_QA_MESSAGES ?? "[]") === "[]"));
@@ -85,9 +86,14 @@ const plans = [
   {kind:"family",intent:byName("Tilda","school")},
 ] as const;
 let stepIndex = 0;
+const offlineNotes = new Map<string, string>();
 vi.mock("@/lib/agent/loop", async original => {
   const agent = await original<typeof import("@/lib/agent/loop")>();
   const runLoop: typeof agent.runLoop = async (actor,input) => {
+    const fixture = !live && offlineNotes.get(input.conversation?.current ?? "");
+    if (fixture) return { kind: "familyNote", query: {
+      action: "add", text: fixture, permission: "explicit", language: "de", keywords: [],
+    }};
     if (!replaySmoke || stepIndex >= plans.length) return agent.runLoop(actor,input);
     expect(input.conversation?.current).toBe(smoke.turns[stepIndex][0]);
     expect(input.allowFamily).toBe(true);
@@ -220,8 +226,25 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1" && (qa || live || process.env.ORDIL
       const result = await POST(new Request(url, { method: "POST", body: payload, headers: { "x-hub-signature-256": signature } }));
       expect(result.status).toBe(200);
     }
+    // Only the synthetic author of a concrete fixture may approve it. A
+    // missing, wrong or unsolicited card must still fail the original trial.
+    async function approveFixture(number: string, body: string) {
+      const intent = memoryCommand(body);
+      if (intent?.kind !== "add" && intent?.kind !== "replace") return;
+      const queue = responses.get(number)!;
+      const card = queue[0], button = card?.buttons[0];
+      if (queue.length !== 1 || !button?.id.startsWith("preference:") ||
+          button.title !== (intent.kind === "add" ? "Merken" : "Ändern") ||
+          !card.text.includes("„" + intent.note + "“") ||
+          (intent.kind === "replace" && !card.text.includes("„" + intent.previous + "“"))) return;
+      queue.shift();
+      await receive(number, { context: card.id, button: button.id });
+      await drainWhatsApp(admin);
+    }
     function stressSmoke(i:number): ReturnType<typeof stressYear> {
       const name = profiles[i][1];
+      const note = "Die Luftpumpe ist im Fach " + name;
+      offlineNotes.set("Merk dir: " + note, note);
       return [
         {elapsed:365,rows:[
           {group:"storage",turn:["Merk dir: Die Luftpumpe ist im Fach "+name],stored:["Luftpumpe",name]},
@@ -320,6 +343,7 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1" && (qa || live || process.env.ORDIL
             await new Promise(resolve=>setTimeout(resolve,1000));
             await drainWhatsApp(admin);
           }
+          for (const {number, year} of active) await approveFixture(number, year[month].rows[step].turn[0]);
           await Promise.all(active.map(async ({actor,number,year,family,story})=>{
             const {group,turn,stored}=year[month].rows[step];
             const replies=responses.get(number)!.splice(0);
@@ -553,6 +577,7 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1" && (qa || live || process.env.ORDIL
           }));
           await Promise.all(active.map(() => drainWhatsApp(admin)));
           for (const { story, actor, number } of active) {
+            await approveFixture(number, story.turns[step][0]);
             const replies = responses.get(number)!.splice(0);
             const trace = traces.get(actor)!;
             const answer = replies[0]?.text ?? "";

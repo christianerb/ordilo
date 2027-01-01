@@ -1,3 +1,5 @@
+import { privateQualifier } from "@/lib/agent/private-notes";
+import { memoryCommand } from "@/lib/agent/memory";
 import "server-only";
 import { captureRequest, captureSelection } from "@/lib/agent/capture";
 import { conversationalPilot, extendedPilot, learningFeatureEnabled } from "@/lib/agent/capabilities";
@@ -35,6 +37,12 @@ export function shouldStageLearning(
 ) {
   if (!job.binding || job.research_parent || msg.fragmentCount) return false;
   if (temporaryRequest(transcript ?? msg.text ?? "") !== undefined) return false;
+  // An explicit edit that was declined or misunderstood cannot be learned
+  // through the background observer instead.
+  const input = transcript ?? msg.text ?? "";
+  if (privateQualifier(input)) return false;
+  const request = memoryCommand(input);
+  if (request?.kind === "add" || request?.kind === "replace" || request?.kind === "privateNotes") return false;
   if (captureSelection(transcript ?? msg.text ?? "")) return false;
   if (captureRequest(transcript ?? msg.text ?? "") !== undefined) return false;
   if (response.personalLookup || response.fileSearch || response.deferred || response.archiveDoc) return false;

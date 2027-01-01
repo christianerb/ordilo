@@ -774,7 +774,7 @@ it("selects the agenda, advisor, note and style operations before emitting their
 
 it("offers note management only for an authorized, clear request and respects a retention veto", async () => {
   const request = { ...input, current: "Remember the bag is green.", canManageNotes: true };
-  const action = { mode: "manageNotes", action: "add", text: "the bag is green", keywords: [], permission: "explicit" };
+  const action = { mode: "manageNotes", audience: "household", action: "add", text: "the bag is green", keywords: [], permission: "explicit" };
   const statement = { action, language: "en", stance: "request", certainty: "clear", retention: "conversation" };
   const tools = vi.fn();
   create.mockResolvedValue(ok(statement));
@@ -788,6 +788,12 @@ it("offers note management only for an authorized, clear request and respects a 
   for (const delta of [{ stance: "reported" }, { stance: "question" }, { certainty: "ambiguous" }]) {
     create.mockResolvedValueOnce(ok({ ...statement, ...delta }));
     await expect(resolveTurn(request, signal, tools)).rejects.toThrow("Inconsistent action");
+  }
+  for (const audience of ["restricted", "uncertain"]) {
+    create.mockResolvedValueOnce(ok({ ...statement, action: { ...action, audience } }));
+    await expect(resolveTurn(request, signal, tools)).resolves.toMatchObject({
+      kind: "familyNote", query: { permission: "sensitive" },
+    });
   }
   create.mockResolvedValueOnce(ok({ ...statement, retention: "once" }));
   await expect(resolveTurn(request, signal, tools)).resolves.toMatchObject({ kind: "answer", retention: "once" });

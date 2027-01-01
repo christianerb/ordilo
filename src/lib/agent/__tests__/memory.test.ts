@@ -83,7 +83,7 @@ it("pages through all 200 long notes without truncating entries", () => {
 it("reserves private commands without trapping unrelated compound nouns",()=>{
   expect(memoryCommand("Vergiss die Privatversicherung liegt im Ordner")?.kind).toBe("remove");
   expect(memoryCommand("Welche Privatschule besucht Bo?")?.kind).not.toBe("privateNotes");
-  for (const text of ["Merk dir als private Notiz: Test","Privatnotiz: Test","Merk dir das bitte im Privaten","Privat: Test"]) {
+  for (const text of ["My private notes about travel", "Keep this private.", "Mein privater Eintrag", "Merk dir als private Notiz: Test","Privatnotiz: Test","Merk dir das bitte im Privaten","Privat: Test"]) {
     expect(memoryCommand(text)?.kind).toBe("privateNotes");
   }
 });

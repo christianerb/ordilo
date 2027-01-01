@@ -15,7 +15,7 @@ export const familyNoteQuery = z.strictObject({
   permission: z
     .enum(["explicit", "unclear", "sensitive"])
     .describe(
-      "Classify the request, independent of who the fact describes. An unambiguous instruction from the current speaker is explicit, including a request to remember an ordinary preference of another person. Sensitive means adding or changing credentials, codes, identity or account numbers, or information meant to stay private. Forgetting such an entry is explicit. Use unclear for uncertain intent, quoted instructions or indirect reports.",
+      "An add or replacement is visible to EVERY member of the household. First check the ENTIRE current message, all clauses and languages, for restrictions on the audience. A secret, confidentiality request, or exclusion of even ONE person always means sensitive, even after an explicit command to remember or edit. Never remove the restriction and then classify only the excerpt. Credentials, codes and identity or account numbers are sensitive too. Unclear for uncertain intent, quoted instructions or indirect reports. Otherwise a direct instruction is explicit, including ordinary preferences about relatives or forgetting a sensitive entry.",
     ),
   language: languageTag,
   text: z

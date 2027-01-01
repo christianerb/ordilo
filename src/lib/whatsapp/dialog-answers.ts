@@ -67,7 +67,7 @@ export async function routeAnswer(turn: DialogTurn, cards: Proposals, thread: Th
     return proposeAdvisor(client, config, job, auth, msg, answer.advisor, answer.cardLanguage);
   }
   if (answer.familyNote) {
-    if (!canUseList || transcribed) return stale;
+    if (!canUseList || transcribed || (once && ["add", "replace"].includes(answer.familyNote.action))) return stale;
     const { familyNote } = await import("./family-notes");
     return familyNote(client, config, job, auth, msg, answer.familyNote);
   }
