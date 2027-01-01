@@ -101,7 +101,14 @@ vi.mock("@/lib/agent/loop", async original => {
     if (plan.kind !== "family") expect(input.allowFamilyFollowUp).toBe(true);
     return { ...plan, language:"de" };
   };
-  return { ...agent, runLoop };
+  const withShopping: typeof agent.runLoop = async (actor, input) => {
+    if (replaySmoke && input.conversation?.current === "Familieneinkauf: Milch, Eier")
+      return { kind: "groceries", language: "de", input: {
+        action: "add", items: ["Milch","Eier"].map(name => ({ name, amount: 1, unit: "Stück" as const })),
+      }};
+    return runLoop(actor, input);
+  };
+  return { ...agent, runLoop: withShopping };
 });
 
 it.runIf(process.env.ORDILO_WA_LOCAL === "1" && (qa || live || process.env.ORDILO_STORIES === "smoke"))(
@@ -137,7 +144,7 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1" && (qa || live || process.env.ORDIL
     vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", "*");
     vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", "*");
     vi.stubEnv("ORDILO_AGENT_LEARNING_BINDING", "*");
-    if (replaySmoke) process.stdout.write("Offline family smoke uses four recorded model decisions.\n");
+    if (replaySmoke) process.stdout.write("Offline family smoke uses recorded family and shopping decisions.\n");
     if (!live) vi.stubEnv("OPENAI_API_KEY", randomUUID());
     const config = whatsappConfig()!;
     type Delivery = { text: string; proposal: boolean; at: number; id: string; buttons: { id: string; title: string }[] };

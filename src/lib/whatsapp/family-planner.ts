@@ -114,6 +114,9 @@ export async function familyPlannerReply(
       "Ich habe nichts mit der Familie geteilt. Mit „Privat: …“ kannst du eine persönliche Notiz speichern.",
     );
   }
+  // A list label is navigation, never evidence for individual products.
+  // Read the complete message in the dialog and require a signed edit.
+  if (kind === "listEdit") return;
   try {
     const { data, error } = await db.rpc("wa_agent_context", {
       job: job.id,

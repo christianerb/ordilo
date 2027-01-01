@@ -103,7 +103,9 @@ export async function familyChecks(chat: Chat, storyId?: string) {
   await clearPrivate(true);
   await ask("Mara", "Meine privaten Notizen", /keine privaten/i, /Mondperle/);
 
-  const cart = await ask("Mara", "Familieneinkauf: Milch, Eier", /Milch/);
+  const suggestion = await ask("Mara", "Familieneinkauf: Milch, Eier", /Milch/);
+  check("Vor der Bestätigung ist die Liste leer", (await chat.state()).shopping.length === 0);
+  const cart = await chat.send("Mara", "", { turn: suggestion.turn, button: 1 });
   await ask("Enno", "Einkaufsliste", /Eier/);
   const initial = await chat.state();
   check("Beide Lebensmittel gespeichert", initial.shopping.length === 2 &&

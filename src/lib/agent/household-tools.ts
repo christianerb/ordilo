@@ -18,7 +18,7 @@ export type RideTool = {kind:"ridePlan"; input:RideInput; language?:string};
 export type RideHint = Pick<RideInput,"leg"|"stance"> & { missing:"person"|"when"|"event" };
 export const groceriesInput = z.strictObject({
   action: z.enum(["list", "mine", "free", "all", "owner", "compare", "stock", "pantry", "add", "claim", "release", "bought"]),
-  items: z.array(ingredient).max(15).describe("Empty for list, mine, free, all, compare and stock. One product for owner and pantry. Copy complete product names from current including qualifiers. Only owner and pantry may repeat previousProduct exactly for a follow-up. Convert kg/l to g/ml. Default to 1 Stück."),
+  items: z.array(ingredient).max(15).describe("Empty for list, mine, free, all, compare and stock. One product for owner and pantry. Only for an unambiguous change to the shared family list. Read the entire message across languages and respect audience restrictions. Return only final, affirmed products after resolving changes of mind, even in a labelled list. Exclude negated or superseded products and any instruction text. Copy complete product names from current including qualifiers. Only owner and pantry may repeat previousProduct exactly for a follow-up. Convert kg/l to g/ml. Default to 1 Stück."),
 });
 export const mealInput = z.strictObject({
   action: z.enum(["suggest", "day", "week", "fill"]),
