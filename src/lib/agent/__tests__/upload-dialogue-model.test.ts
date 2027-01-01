@@ -22,13 +22,17 @@ function ask(current: string, recentUpload: UploadFocus, voice = false) {
 
 describe.runIf(process.env.ORDILO_UPLOAD_MODEL === "1")("recent WhatsApp attachment", () => {
   it.each([
-    ["In den Foto von gerade", true],
-    ["From the page I just sent you", true],
-    ["Was habe ich eben geschrieben?", false],
-    ["Was steht morgen an?", false],
-    ["Lies das Foto bitte nicht vor.", false],
-  ] as const)("checks the source independently before an inline reply to %s", async (message, expected) => {
-    expect(await uploadReference("synthetic", message, false)).toBe(expected);
+    ["In den Foto von gerade", false, "lastAttachment"],
+    ["From the page I just sent you", false, "lastAttachment"],
+    ["Was hab ich dir zuletzt geschickt", true, "lastAttachment"],
+    ["Wann holen wir die Kinder ab?", true, "lastAttachment"],
+    ["Was habe ich eben geschrieben?", false, "other"],
+    ["Was steht morgen an?", false, "other"],
+    ["Lies das Foto bitte nicht vor.", false, "declined"],
+    ["Don't read out the attachment", true, "declined"],
+    ["No leas la foto en voz alta", false, "declined"],
+  ] as const)("checks the source and permission independently for %s", async (message, adjacent, expected) => {
+    expect(await uploadReference("synthetic", message, adjacent)).toBe(expected);
   }, 10000);
 
   it.each([

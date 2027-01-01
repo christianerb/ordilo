@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { beforeEach, expect, it, vi } from "vitest";
 import { answerUpload, recentUpload } from "../recent-upload";
 import type { Backend } from "../job";
-import { uploadExcerpts } from "@/lib/agent/upload-excerpts";
+import { uploadExcerpts, uploadReference } from "@/lib/agent/upload-excerpts";
 
 const create = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/ai/chat-client", () => ({ chatClient: () => ({ responses: { create } }) }));
@@ -102,6 +102,14 @@ it("keeps the existing agenda when the note will not fit, and reports a reading 
   expect(result?.text).toContain("nicht zuverlässig");
   expect(result?.fileRef).toBeUndefined();
   expect(rpc).not.toHaveBeenCalledWith("wa_file_edit", expect.anything());
+});
+
+it("honors a veto even when the file is unambiguous", async () => {
+  create.mockResolvedValueOnce({ status: "completed", output_text: JSON.stringify({
+    source: "lastAttachment", restriction: "doNotRead",
+  }) });
+  expect(await uploadReference(actor, "Please leave that attachment alone", true)).toBe("declined");
+  expect(create.mock.calls[0][0].input).not.toContain("Geburtstag");
 });
 
 it("never cites an early time when a later correction would fall outside the evidence window", async () => {

@@ -64,8 +64,10 @@ export async function routeAnswer(turn: DialogTurn, cards: Proposals, thread: Th
   const checkSource = canUseList && !pending && !sources.length && !calendarThread &&
     answer.text && exchange?.language && !exchange.lookup && !exchange.webLookup && !answer.fileSearch &&
     !answer.calendarRead && !answer.weekVersion && !answer.offerStep;
-  if (answer.uploadRead || (checkSource && thread.upload &&
-      await uploadReference(auth.actor, msg.text, thread.upload.focus === "current").catch(() => false))) {
+  const source = thread.upload && (answer.uploadRead || checkSource)
+    ? await uploadReference(auth.actor, msg.text, thread.upload.focus === "current").catch(() => undefined)
+    : undefined;
+  if (answer.uploadRead || source === "lastAttachment") {
     const uploadLanguage = answer.uploadRead ? answer.cardLanguage : exchange?.language;
     if (!uploadLanguage || !thread.upload || !canUseList || msg.context || msg.fragmentCount) return stale;
     const upload = thread.upload;
@@ -73,6 +75,10 @@ export async function routeAnswer(turn: DialogTurn, cards: Proposals, thread: Th
       memoryRevision: currentProfile.personalRevision ?? undefined,
       contextRevision: currentProfile.contextRevision ?? undefined,
     };
+    if (source !== "lastAttachment") {
+      const notice = source === "declined" ? "Ich lese die Datei nicht vor." : "Ich konnte deine Frage keiner Datei sicher zuordnen.";
+      return { ...reply(notice), ...revisions, personalLookup: true, conversational: true };
+    }
     const reading = await answerUpload(client, auth, turn.lease, upload, msg.text, uploadLanguage, {
       defer: once ? undefined : notice => waitForFile(client, config, job, msg, upload.document, notice,
         { language: uploadLanguage, ...revisions }),

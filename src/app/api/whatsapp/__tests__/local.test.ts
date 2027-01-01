@@ -121,7 +121,7 @@ vi.mock("@/lib/analytics/api-usage", () => ({
         ? { mode: "briefing", period: "tomorrow", planning: false }
         : uploadScenario === "interrupted" ? { mode: "clarify", reply: "Was möchtest du dazu wissen?" }
         : { mode: "recentUpload" };
-      const result = request.text.format.name === "upload_reference" ? { source: "lastAttachment" }
+      const result = request.text.format.name === "upload_reference" ? { restriction: "none", source: "lastAttachment" }
         : request.text.format.name === "upload_excerpts"
         ? { lines: JSON.parse(request.input).lines.map(([i]: [number]) => i) }
         : { language: "de", stance: "question", certainty: "clear", retention: "conversation",
