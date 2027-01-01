@@ -37,6 +37,11 @@ export const suites: Record<string, Suite> = {
     env: { ORDILO_RECALL_MODEL: "1" },
     files: [...understanding, ...tools],
   },
+  appointmentCopy: {
+    tests: tests("appointment-copy-model"),
+    env: { ORDILO_APPOINTMENT_COPY_MODEL: "1" },
+    files: agent("card-copy appointment-labels"),
+  },
   continuity: {
     tests: tests("implicit-model"),
     env: { ORDILO_CONTEXT_PROBE: "1" },

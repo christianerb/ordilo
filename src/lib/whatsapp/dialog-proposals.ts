@@ -65,7 +65,7 @@ export function proposals(turn: DialogTurn) {
       { id: button("reject", job.event_key, translated?.locale), title: translated?.cancel ?? "Abbrechen" },
     ] };
   }
-  async function offerCalendar(event: CalendarProposal, taskSource?: string) {
+  async function offerCalendar(event: CalendarProposal, taskSource?: string, language = msg.partAccess?.language) {
     let responsibleMemberId: string | null = null;
     let responsibleName: string | null = null;
     if (event.assignee?.trim()) {
@@ -83,7 +83,7 @@ export function proposals(turn: DialogTurn) {
       ...event,
       responsibleMemberId,
       responsibleName,
-    }, taskSource);
+    }, taskSource, { language, actor: auth.actor });
   }
   function splitRequests(requests: Intent[]) {
     return splitMessages(requests.map(part => ({ ...msg, part, partAccess: turn.taskAccess })));
@@ -102,7 +102,7 @@ export function proposals(turn: DialogTurn) {
     !job.research_parent && !msg.part && !msg.afterFile;
   function offerAppointment(proposal: CalendarProposal, language = "de") {
     const { task, ...event } = proposal;
-    if (!task) return offerCalendar(event);
+    if (!task) return offerCalendar(event, undefined, language);
     if (!canProposeCalendar || msg.forwarded || msg.run || msg.context ||
         event.action !== "create" || event.newDay !== null) return stale;
     // A missing end defaults to one hour. Validate the entire pair before

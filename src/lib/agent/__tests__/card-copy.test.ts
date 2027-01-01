@@ -282,3 +282,39 @@ it("translates a subject clarification without the name, previous reply or house
   expect(JSON.parse(create.mock.calls[0][0].input).original).toEqual({clarify:"Welche Person meinst du genau?"});
   for (const [request] of create.mock.calls) expect(request.input).not.toContain(actor);
 });
+
+it("localizes a signed calendar preview without transmitting the event or translating on a tap", async () => {
+  const { proposeCalendarAction, calendarAction, resumeCalendar } = await import("@/lib/whatsapp/calendar-actions");
+  translation({
+    askCreate: "Add {title} on {when}?", allDay: "all day", owner: "owner: {name}",
+    place: "Location: {place}", create: "Add", cancel: "Discard", created: "Added.",
+  });
+  const config = { access: "", secret: "", phoneId: "123", number: "491700000000", verify: "", version: "v23.0", key: "07".repeat(32) };
+  const job = { id: 1, lease: "lease", event_key: "a".repeat(64), received_at: "2027-01-01T10:00:00Z" };
+  let saved = "";
+  const rpc = vi.fn(async (_: string, args: { operation: string; cipher?: string; command?: object }) => {
+    if (args.operation === "prepare") {
+      saved = args.cipher!;
+      return { data: "prepared" };
+    }
+    if (args.operation === "apply") return { data: "created" };
+    return { data: saved };
+  });
+  const client = { rpc } as unknown as Parameters<typeof proposeCalendarAction>[0];
+  const preview = await proposeCalendarAction(client, config, job, "family", {
+    action: "create", title: "Lunafest", day: "2027-05-21", location: "Heideweg", responsibleName: "Rin",
+  }, undefined, { language: "en-US", actor });
+  expect(preview.text).toBe("Add Lunafest on May 21, 2027 all day (owner: Rin)?\nLocation: Heideweg");
+  expect(preview.buttons?.map(button => button.title)).toEqual(["Add", "Discard"]);
+  expect((await resumeCalendar(client, config, { ...job, attempts: 2 }, "family"))?.text).toBe(preview.text);
+  const applied = await calendarAction(client, config, job, {
+    command: "button", button: preview.buttons![0].id, context: "sent", text: "", to: config.number,
+  }, "family");
+  expect(applied?.text).toBe("Added.");
+  const write = rpc.mock.calls.at(-1)![1].command;
+  expect(write).toMatchObject({ title: "Lunafest", day: "2027-05-21" });
+  expect(write).not.toHaveProperty("locale");
+  expect(create).toHaveBeenCalledTimes(2);
+  for (const secret of [actor, "Lunafest", "Heideweg", "Rin", "2027"])
+    expect(JSON.stringify(create.mock.calls)).not.toContain(secret);
+});

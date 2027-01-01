@@ -38,6 +38,10 @@ Beide Befehle brauchen `OPENAI_API_KEY` und verursachen Kosten. Alle Testdaten s
 
 Datei in `model-suites.ts` eintragen und mindestens einen eindeutigen Fall ergänzen, zum Beispiel in `prompts-model.test.ts`. Ein normaler Unit-Test schlägt fehl, wenn eine Datei ein Modell aufruft und nirgends eingetragen ist.
 
+### Terminvorschauen
+
+`ORDILO_APPOINTMENT_COPY_MODEL=1 npx vitest run src/lib/agent/__tests__/appointment-copy-model.test.ts` prüft englische, spanische und französische Vorschauen. Das Modell sieht statische Texte mit Platzhaltern. Ordilo setzt die Kalenderangaben erst nach der Prüfung ein. Ohne bestätigte Übersetzung gilt die deutsche Vorlage.
+
 ### Korrektur übersetzter Beschriftungen
 
 Jeder Text und jede Schaltfläche brauchen eine eigene Bewertung. Fehlt eine oder ist die Bedeutung unklar, reicht die Freigabe der Karte allein nicht aus. Bei genau einer beanstandeten Beschriftung darf die Prüfung für diese einen Ersatz vorschlagen. Ordilo prüft die ganze Karte noch einmal lokal und mit einem unabhängigen Aufruf von `card_check` im bisherigen Zeitbudget. Der zweite Aufruf erhält nur die statischen Texte und die übersetzte Karte. Bei einer erneuten Ablehnung bleibt Deutsch aktiv. Die Suite `prompts` prüft echte Übersetzungen. Die lokalen Tests prüfen unter anderem ungültige Platzhalter und eine zweite Ablehnung.

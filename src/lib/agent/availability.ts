@@ -1,5 +1,7 @@
 import "server-only";
 import { z } from "zod";
+import { appointment } from "./appointment-labels";
+import { fillCopy } from "./card-copy";
 import { eventOccursOn } from "@/lib/calendar";
 import { checkPeriod, InvalidCalendarFilter } from "./matching-days";
 import type { createClient } from "@/lib/supabase/admin";
@@ -74,7 +76,7 @@ const timedEvent = event.extend({
 });
 type Slot = { day: string; start: string; end: string; id?: string };
 
-export function overlapNotice(rows: unknown, slot: Slot) {
+export function overlapNotice(rows: unknown, slot: Slot, labels = appointment) {
   let sameDay = false;
   let sameDayTitle: string | undefined;
   for (const row of z.array(timedEvent).max(maxEvents).parse(rows)) {
@@ -85,28 +87,27 @@ export function overlapNotice(rows: unknown, slot: Slot) {
       if (!sameDayTitle && title) sameDayTitle = title;
     } else if (row.starts_time < slot.end + ":00" && row.ends_time > slot.start + ":00") {
       if (title) {
-        return `In dieser Zeit steht schon „${title}“ (${row.starts_time.slice(0, 5)}–${row.ends_time.slice(0, 5)} Uhr) im Familienkalender. `;
+        const range = fillCopy(labels.range, { start: row.starts_time.slice(0, 5), end: row.ends_time.slice(0, 5) });
+        return fillCopy(labels.overlapNamed, { title, range }) + " ";
       }
-      return "In dieser Zeit steht schon ein Termin im Familienkalender. ";
+      return labels.overlap + " ";
     }
   }
   if (!sameDay) return "";
-  return sameDayTitle
-    ? `An dem Tag steht außerdem ganztägig „${sameDayTitle}“ im Familienkalender. `
-    : "An dem Tag gibt es auch einen ganztägigen oder mehrtägigen Eintrag. ";
+  return (sameDayTitle ? fillCopy(labels.busyNamed, { title: sameDayTitle }) : labels.busy) + " ";
 }
 
-export async function checkSlot(client: ReturnType<typeof createClient>, family: string, slot: Slot) {
+export async function checkSlot(client: ReturnType<typeof createClient>, family: string, slot: Slot, labels = appointment) {
   try {
     const { data,error } = await client.from("calendar_events")
       .select("id,title,starts_on,ends_on,recurrence,recurrence_until,recurrence_exceptions,all_day,starts_time,ends_time")
       .eq("family_id",family).lte("starts_on",slot.day).or(activeFrom(slot.day))
       .limit(maxEvents + 1).abortSignal(AbortSignal.timeout(2500));
-    if (!error) return overlapNotice(data,slot);
+    if (!error) return overlapNotice(data, slot, labels);
   } catch {
     // Incomplete data must not be interpreted as a free slot.
   }
-  return "Ich konnte Überschneidungen gerade nicht prüfen. ";
+  return labels.unavailable + " ";
 }
 
 function toDayEntries(items: z.infer<typeof timedEvent>[]): CalendarDayEntry[] {
