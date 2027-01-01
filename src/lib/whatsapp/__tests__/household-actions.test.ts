@@ -6,7 +6,7 @@ import { storeContext } from "../context";
 import { daycarePreview, decideDaycare } from "../daycare";
 import { familyMemoryCipherConfig, familyMemoryKey, memoryStore } from "../memory";
 import { decideRequest, previewRequest } from "../spoken-request";
-import { drainPartnerNotices, deliveryKey, deliveryStatus, statusText, buttonDecision } from "../partner";
+import { drainPartnerNotices, deliveryKey, deliveryStatus, statusText, buttonDecision, removeButton } from "../partner";
 import { sealRecipient } from "../proactive-schedule";
 import { deliverWhatsAppMessage } from "../worker";
 import type { Memory } from "@/lib/agent/memory";
@@ -322,6 +322,24 @@ it("requires an actual parent link, confirmed account email and positive attenda
   expect(decline.text).not.toContain("Guten Tag");
 });
 
+it.each([
+  "Kannst du Montag oder Dienstag einkaufen?",
+  "Kannst du kommenden Freitag das Paket holen?",
+  "Could you pick up groceries on Monday or Tuesday?",
+])("keeps a scheduling choice in a regular signed family request: %s", async text => {
+  const { db, state } = fixture();
+  const msg = { command: "text" as const, to: config.number, text: "Frag Ben: " + text };
+  const card = await previewRequest(db, config, job, auth, msg, "Ben", text);
+  expect(card.refs?.spokenRequest?.text).toBe(text);
+  expect(card.refs?.spokenRequest?.handoff).toBeUndefined();
+  expect(card.buttons).toHaveLength(2);
+  expect(state.saves).toBe(0);
+  state.sealed = storeContext(config, job.binding, job.event_key, auth, card.refs!);
+  const click = { command: "button" as const, to: config.number, text: "", context: "sent", button: card.buttons![0].id };
+  expect(await decideRequest(db, config, job, auth, click)).toBeNull();
+  expect(state.saves).toBe(1);
+});
+
 it("checks a transcribed recipient and only queues the request after a signed yes", async () => {
   const { db, state } = fixture();
   const msg = { command: "text" as const, to: config.number, text: "Frag Ben, ob er Mia abholt" };
@@ -393,4 +411,36 @@ it("offers opt-in at pairing without overwriting a newer preference", async () =
     broken = fail;
     await expect(answerChoice(db, config, job, click)).rejects.toThrow();
   }
+});
+
+it("invalidates old removal controls when a person accepts and rechecks the withdrawing actor", () => {
+  const before = removeButton(config, job.binding, request);
+  const accepted = { ...request, answer: "accepted" as const, answered: new Date().toISOString() };
+  const shared = { ...memory, requests: [accepted] };
+  expect(buttonDecision(config, job.binding, shared, from.actor, before.id)).toBeUndefined();
+  const after = removeButton(config, job.binding, accepted);
+  expect(buttonDecision(config, job.binding, shared, from.actor, after.id)?.op).toBe("zurückziehen");
+  expect(buttonDecision(config, job.binding, shared, randomUUID(), after.id)).toBeUndefined();
+  expect(buttonDecision(config, binding, shared, to.actor, after.id)).toBeUndefined();
+});
+
+it("can reach older long requests and does not let a page button mutate them", async () => {
+  const { db } = fixture();
+  const rows = Array.from({length: 10}, (_, i) => ({...request, id:String(i).padStart(8, "0"),
+    text: "Gruppe " + i + " " + "x".repeat(145) }));
+  const state = { revision: null, family_revision: randomUUID(), sealed: null,
+    family_sealed: seal(familyMemoryCipherConfig(config), familyMemoryKey(auth.family), { ...memory, requests: rows }) };
+  vi.spyOn(db, "rpc").mockImplementation((name) => {
+    expect(name).toBe("wa_memory_read");
+    return { data: state } as never;
+  });
+  const reader = memoryStore(db, config, job, auth);
+  let page = await reader.handle({kind:"familyRequest", action:"list"}, phone);
+  for (let i=9; i>=0; i--) {
+    expect(page!.text).toContain("Gruppe " + i);
+    expect(page!.text.length).toBeLessThanOrEqual(1024);
+    page = await reader.handle({kind:"familyRequest", action:"button", button: page!.buttons!.at(-1)!.id}, phone);
+  }
+  state.family_revision = randomUUID();
+  expect((await reader.handle({kind:"familyRequest", action:"button", button:page!.buttons!.at(-1)!.id}, phone))?.buttons).toBeUndefined();
 });

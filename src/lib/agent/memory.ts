@@ -6,7 +6,7 @@ import { privateNoteCommand, editPrivateNotes } from "./private-notes";
 import { planGrant, planCommand, controlPlans, decisionsAt } from "./plan-history";
 import { isEverydayAllowed, everydayGrant, everydayKind, everydayCommand, everydayStatus, controlEveryday } from "./everyday";
 import {currentDetails,activeDetails,noteKey,detailSchema,detailCommand,editDetail,showDetails} from "./personal-details";
-import { familyRequests, requestCommand, editRequests } from "./family-requests";
+import { familyRequests, requestCommand, editRequests, type RequestCommand } from "./family-requests";
 import { authorizedMember, controlLearning, learningCommand, learningSchema, recallEducation } from "./learning";
 import { topicCommand, topicSchema, topicTurn } from "./topics";
 import { key, profileAnswer, type FamilyGraph, type ProfileQuery } from "./family-graph";
@@ -221,7 +221,7 @@ export function markedNote(text: string, command = memoryCommand(text)) {
   return raw.endsWith(command.note) && raw.slice(0, -command.note.length).trimEnd().endsWith(":");
 }
 
-export type MemoryCommand = NonNullable<ReturnType<typeof memoryCommand>> | { kind: "clearFamilyNotes" } | Question | { kind: "profiles"; query: ProfileQuery } |
+export type MemoryCommand = NonNullable<ReturnType<typeof memoryCommand>> | RequestCommand | { kind: "clearFamilyNotes" } | Question | { kind: "profiles"; query: ProfileQuery } |
   { kind: "cases"; action: "selection"; titles: string[] };
 
 export const noteExists = ({ notes }: Memory, note: string) => notes.some(n => noteKey(n) === noteKey(note));

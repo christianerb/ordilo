@@ -1,5 +1,6 @@
-import { buttonDecision, deliveryKey, statusText, drainPartnerNotices, removeButton, requestButtons } from "./partner";
-import { askedOn, visibleRequests } from "@/lib/agent/family-requests";
+import { buttonDecision, deliveryKey, statusText, transferButton, drainPartnerNotices, nextRequest, removeButton, requestButtons } from "./partner";
+import { askedOn, noticeParties, requestLine, visibleRequests } from "@/lib/agent/family-requests";
+import { currentHandoff, eventLabel, handoffStale, inspectHandoff } from "./agenda-handoff";
 import { searchTerms } from "@/lib/family-memory/semantic";
 import { maxFamilyCipher } from "@/lib/family-memory/limits";
 import {hasLocalHit,scopedLocalEvidence,scopedPlans,searchPlans,type PrivateQuery} from "@/lib/agent/plan-search";
@@ -248,12 +249,46 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       return {private:true,text:"Alles klar, deine bisherigen Freigaben bleiben unverändert."};
     if (continuation && !validContinuation(continuation.focus, continuation.current, family, ctxRev, memory.notes))
       return { private: true, unresolvedSubject:true, text: "Wen genau meinst du?" };
+    const signedDecision = command.kind === "familyRequest" && command.action === "button";
+    let selected: string | undefined;
     if (command.kind === "familyRequest" && command.action === "button") {
-      const decision = buttonDecision(config, job.binding, memory, auth.actor, command.button);
+      const button = command.button;
+      selected = family && visibleRequests(memory, family.graph, new Date()).find(r =>
+        nextRequest(config, job.binding, row.family_revision ?? null, r.id).id === button)?.id;
+      const decision = selected ? { kind: "familyRequest", action: "list" } as const : buttonDecision(config, job.binding, memory, auth.actor, command.button);
       if (!decision) return { private: true, text: "Diese Anfrage ist nicht mehr offen." };
       command = decision;
     }
+    if (command.kind === "familyRequest" && command.action === "decide" && !auth.scopes.includes("tasks.propose"))
+      return { private: true, text: "Für Änderungen an einer Anfrage fehlt deine Schreibfreigabe." };
     const now = new Date();
+    let appointment: Awaited<ReturnType<typeof currentHandoff>>;
+    if (family && command.kind === "familyRequest" && command.action === "decide" &&
+        (command.op === "übernehmen" || command.op === "confirmHandoff")) {
+      const decision = command;
+      const item = visibleRequests(memory, family.graph, now).find(r =>
+        r.id === decision.id && r.to.actor === auth.actor && !r.answer && !r.withdrawn);
+      const stopped = { private: true, text: handoffStale };
+      if (item?.handoff) {
+        if (!signedDecision) return stopped;
+        appointment = await currentHandoff(client, config, job.binding, to, auth, item.handoff);
+        if (!appointment) return stopped;
+        if (command.op !== "confirmHandoff") {
+          const until = now.getTime() + 600000;
+          return { private: true, conversational: true, personalLookup: true, calendarRead: true, calendarWrite: true,
+            familyRevision: family.revision, ...snapshot(row), expires: new Date(until).toISOString(),
+            text: "Möchtest du die Zuständigkeit für „" + eventLabel(appointment) +
+              "“ übernehmen? Erst mit deiner Bestätigung wirst du im Familienkalender eingetragen.",
+            buttons: [transferButton(config, job.binding, item, until), requestButtons(config, job.binding, item)[1]] };
+        }
+      } else if (item) {
+        // A newly scheduled appointment must not turn a plain question into a
+        // calendar write, nor leave an unacknowledged second responsibility.
+        const candidate = await inspectHandoff(client, config, job.binding, to, auth, family.graph,
+          item.text, item.to.member, item.created);
+        if (candidate) return stopped;
+      }
+    }
     const learningDisabled = !learningFeatureEnabled(job.binding);
     const visible = command.kind === "show" && learningDisabled
       ? { ...memory, plans: [] }
@@ -288,38 +323,45 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
         text:result.text + " " + evidence.occupancy };
     }
     if (family && command.kind === "familyRequest" && command.action === "list") {
-      const rows = visibleRequests(memory, family.graph, now);
-      const incoming = rows.slice().reverse().find(r => !r.answer && r.to.actor === auth.actor);
-      const own = rows.slice().reverse().find(r => r.from.actor === auth.actor);
-      const sender = family.graph.members.find(m => m.id === incoming?.from.member)?.name.slice(0, 70);
-      const prompt = incoming ? (sender ?? "Deine Familie") + " hat dich am " + askedOn(incoming.created) + ", gefragt. Kannst du „" + incoming.text + "“ übernehmen?"
-        : own ? "Möchtest du „" + own.text + "“ entfernen?" : "";
-      const sent = rows.filter(r => (r.answer ? r.to : r.from).actor === auth.actor);
+      const rows = visibleRequests(memory, family.graph, now).reverse().sort((a, b) =>
+        Date.parse(b.withdrawn?.at ?? b.answered ?? b.created) - Date.parse(a.withdrawn?.at ?? a.answered ?? a.created));
+      const first = selected ? rows.find(r => r.id === selected) :
+        rows.find(r => r.to.actor === auth.actor && !r.answer) ?? rows[0];
+      if (!first) return { private: true, text: result.text, familyRevision: family.revision, conversational: true, ...snapshot(row) };
+      const offset = rows.indexOf(first);
+      const page = [...rows.slice(offset), ...rows.slice(0, offset)];
+      const writable = auth.scopes.includes("tasks.propose");
+      const incoming = writable && !first.answer && first.to.actor === auth.actor;
+      const removable = writable && !first.withdrawn && (first.from.actor === auth.actor || first.answer === "accepted");
+      const sender = family.graph.members.find(m => m.id === first.from.member)?.name.slice(0, 70);
+      const prompt = incoming ? (sender ?? "Deine Familie") + " hat dich am " + askedOn(first.created) + ", gefragt. Kannst du „" + first.text + "“ übernehmen?"
+        : removable ? (first.answer === "accepted" ? (first.handoff
+          ? "Zusage zurückziehen? Der Kalendereintrag bleibt bestehen. Für einen Wechsel muss die zuständige Person die nächste Übergabe anfragen."
+          : "Möchtest du die Zusage zurückziehen? Beide sehen die Änderung.")
+          : "Möchtest du „" + first.text + "“ entfernen?") : "";
+      const sent = page.slice(0, 6).filter(r => noticeParties(r).author.actor === auth.actor);
       const statuses = new Map<string, string>();
       if (sent.length) {
         const { data } = await client.from("wa_partner_outbox").select("ticket,state,template")
           .eq("origin", job.binding).in("ticket", sent.map(r => deliveryKey(config, r)));
         for (const r of sent) {
-          const member = (r.answer ? r.from : r.to).member;
+          const member = noticeParties(r).target.member;
           const name = family.graph.members.find(m => m.id === member)?.name.slice(0, 70) ?? "die andere Person";
           const receipt = data?.find(item => item.ticket === deliveryKey(config, r));
           statuses.set(r.id, statusText(receipt ?? null, name));
         }
       }
-      const summary = result.text.split("\n\n").map((line, i) => {
-        const status = rows[i] && statuses.get(rows[i].id);
-        return status ? line + "\n" + status : line;
-      });
-      const suffix = rows.length > 1 && prompt ? "\n\n" + prompt : "";
-      const shown: string[] = [];
-      for (const line of summary.reverse()) {
-        if (shown.join("\n\n").length + line.length + suffix.length + 2 * shown.length > 925) break;
+      const primary = [requestLine(first, family.graph), statuses.get(first.id), prompt].filter(Boolean).join("\n");
+      const shown = [primary];
+      for (const r of page.slice(1, 6)) {
+        const line = [requestLine(r, family.graph), statuses.get(r.id)].filter(Boolean).join("\n");
+        if (shown.join("\n\n").length + line.length > 900) break;
         shown.push(line);
       }
-      const text = shown.join("\n\n") + (shown.length < summary.length ? "\n… weitere Anfragen" : "") + suffix;
-      return { private: true, text,
-        buttons: incoming ? requestButtons(config, job.binding, incoming)
-          : own ? [removeButton(config, job.binding, own)] : undefined,
+      const buttons = incoming ? requestButtons(config, job.binding, first) : removable ? [removeButton(config, job.binding, first)] : [];
+      if (page.length > 1) buttons.push(nextRequest(config, job.binding, row.family_revision ?? null, page[1].id));
+      const heading = rows.length > 1 ? "Anfrage " + (offset + 1) + " von " + rows.length + " · Auswahl gilt für die erste Anfrage\n" : "";
+      return { private: true, text: heading + shown.join("\n\n"), buttons: buttons.length ? buttons : undefined,
         familyRevision: family.revision, conversational: true, ...snapshot(row) };
     }
     if (family && result.next === undefined) return { private: true, text: command.kind === "show" ? fitText(result.text) : (result.text.length > 3900 ? "Das sind viele Angaben. Nach wem suchst du?" : result.text),
@@ -362,12 +404,17 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
         : cmd.action === "decide" ? result.next?.requests?.find(r => r.id === cmd.id && r.answer) : undefined;
       if (changed && args.family_sealed && family) {
         const ticket = deliveryKey(config, changed);
-        const target = changed.answer ? changed.from : changed.to;
+        const { target } = noticeParties(changed);
         const name = family.graph.members.find(m => m.id === target.member)?.name.slice(0, 70) ?? "die andere Person";
-        const { data, error } = await client.rpc("wa_partner_save", {
-          ...args, family_sealed: args.family_sealed, asking: !changed.answer, target: target.actor, ticket_key: ticket,
+        const checkpoint = {
+          ...args, family_sealed: args.family_sealed, target: target.actor, ticket_key: ticket,
           content: seal(config, "outbox:" + job.event_key, { ...response, to, partnerNotice: { ticket, name } }),
-        });
+        };
+        const { data, error } = appointment && changed.handoff
+          ? await client.rpc("wa_accept_handoff", { ...checkpoint, appointment,
+            origin_binding: changed.handoff.origin, prior_member: changed.from.member, new_member: changed.to.member })
+          : await client.rpc("wa_partner_save", { ...checkpoint, asking: !changed.answer || !!changed.withdrawn });
+        if (appointment && !error && !data) return { private: true, text: handoffStale };
         if (error || !data) throw new Error("Request checkpoint failed");
         await drainPartnerNotices(client, config, ticket).catch(() => console.warn("whatsapp.request_notification_failed"));
       } else {
