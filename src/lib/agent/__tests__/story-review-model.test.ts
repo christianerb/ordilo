@@ -49,7 +49,8 @@ it("reproduces false positives without exposing the regex, expected answer or fu
     expect(JSON.stringify(input)).not.toContain(correct);
   }
   expect(reviewInput("S031", 0, "Soll ich das auf die Liste setzen?", true).expectProposal).toBeNull();
-  expect(reviewInput("S077", 1, "Dienstag?", false).expectProposal).toBe(true);
+  expect(reviewInput("S077", 1, "Dienstag?", false, "2026-12-31T23:15:00Z"))
+    .toMatchObject({ expectProposal: true, today: "Friday, January 1, 2027" });
   expect(() => reviewInput("S000", 0, "Hallo", false)).toThrow();
 });
 
@@ -82,7 +83,7 @@ it.runIf(live && !!run)("reviews inspected synthetic stories separately from the
     if (seen.has(key)) throw Error("Duplicate story turn");
     seen.add(key);
     if (!["pass", "contradiction", "incomplete", "proposal"].includes(r.outcome)) return [];
-    return [{ key, baseline: r.outcome, input: reviewInput(r.id, r.step, r.answer ?? "", r.proposal) }];
+    return [{ key, baseline: r.outcome, input: reviewInput(r.id, r.step, r.answer ?? "", r.proposal, r.sentAt) }];
   });
   expect(cases.length).toBeGreaterThan(0);
   let failed = 0;

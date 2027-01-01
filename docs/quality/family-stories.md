@@ -69,7 +69,7 @@ Der bestehende signierte Integrationstest deckte danach auf, dass nach einer Sch
 
 ## Unabhängige Prüfung der Bedeutung
 
-Die ursprüngliche Wertung bleibt unverändert. Eine zusätzliche Modellprüfung liest die Nutzertexte bis zur jeweiligen Frage und die erfundenen Familienfakten. Sie sieht weder die regulären Ausdrücke noch die alte Wertung. Sie prüft Antwortinhalt, Korrekturen und Unsicherheit, erfundene Angaben, Sprachwechsel und vorgeschlagene Aktionen. Die vorherigen Antworten des Bots fehlen in diesem zweiten Blick. Bei unklaren Bezügen lohnt sich die manuelle Prüfung.
+Die ursprüngliche Wertung bleibt unverändert. Eine zusätzliche Modellprüfung liest die Nutzertexte bis zur jeweiligen Frage und die erfundenen Familienfakten. Sie sieht weder die regulären Ausdrücke noch die alte Wertung. Sie prüft Antwortinhalt, Korrekturen und Unsicherheit, erfundene Angaben, Sprachwechsel und vorgeschlagene Aktionen. Neue Läufe liefern das lokale Bezugsdatum für relative Wochentage. Bei älteren Läufen ohne Zeitangabe kann die Zweitprüfung diese Umrechnung nur eingeschränkt bewerten. Die vorherigen Antworten des Bots fehlen in diesem zweiten Blick. Bei unklaren Bezügen lohnt sich die manuelle Prüfung.
 
 Zur Kalibrierung dienen 13 gezielt ausgewählte Falschantworten, die bisher durchgehen, und je eine korrekte Antwort. Diese 26 Aufrufe messen die Qualität der Prüfung. Sie erlauben keine Aussage über die Fehlerquote des Bots.
 

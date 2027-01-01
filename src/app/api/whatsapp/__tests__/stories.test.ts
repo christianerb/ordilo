@@ -546,6 +546,7 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1" && (qa || live || process.env.ORDIL
         for (let step=0; step<Math.max(...batch.map(b => b.story.turns.length)); step++) {
           const active = batch.filter(b => b.story.turns[step]);
           if (aging) await Promise.all(active.filter(b=>step===b.story.turns.length-1).map(age));
+          const sentAt = new Date().toISOString();
           const start = performance.now();
           await Promise.all(active.map(({ actor, number, story }) => {
             traces.set(actor, { calls: [], errors: [], routes: [] });
@@ -564,7 +565,7 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1" && (qa || live || process.env.ORDIL
               : gradeStoryTurn(story.turns[step], answer, replies[0]?.proposal ?? false);
             const row = { fingerprint, id: story.id, step, group: story.group, outcome, ...trace, ...snapshot,
               ms: replies.length ? Math.round(replies[0].at-start) : null, proposal: replies[0]?.proposal ?? false,
-              ...(live && process.env.ORDILO_STORY_INSPECT === "1" ? { answer } : {}) };
+              ...(live && process.env.ORDILO_STORY_INSPECT === "1" ? { answer, sentAt } : {}) };
             appendFileSync(output, JSON.stringify(row) + "\n");
             results.set(actor, [...(results.get(actor) ?? []), row]);
           }
