@@ -49,7 +49,18 @@ const calendarRevision = calendarProposal.pick({ title: true, day: true, start: 
 const timeOrigin = z.number().int().min(1).max(6).nullish().describe(
   "Count user messages back to the still-active time for this exact event. 1 is the last user message before current. Only when continuing it without a new time, including after a clarification. Null for a new subject, current time, replacement, cancellation, all-day or uncertain time. Never use public opening hours."
 );
-const proposalInput = calendarProposal.extend({ timeOrigin });
+const proposalInput = calendarProposal.extend({
+  action: calendarProposal.shape.action.describe(
+    "Use create for a new entry, including when the speaker rejects one time and supplies a replacement while dictating it. This is a correction within the request. Move or delete require an explicit request to change an existing calendar entry. If the entire request is withdrawn, make no proposal."
+  ),
+  start: calendarProposal.shape.start.describe(
+    "The final intended start after resolving corrections. Discard rejected or superseded times completely. On move use the destination time, never the existing time."
+  ),
+  end: calendarProposal.shape.end.describe(
+    "Only a stated end of the final interval. Alternatives or a correction of the start are not an interval."
+  ),
+  timeOrigin,
+});
 const revisionInput = calendarRevision.safeExtend({ timeOrigin });
 
 export type CalendarProposal = z.infer<typeof calendarProposal>;
