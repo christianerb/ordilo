@@ -9,7 +9,7 @@ export function reviewInput(id: string, step: number, answer: string, proposal: 
   if (!story || !target || !answer.trim()) throw Error("Missing synthetic turn or answer");
   return {
     household, householdNotes, previous: story.turns.slice(0, step).map(t => t[0]), message: target[0],
-    expectProposal: target[3] ?? false, proposal, answer,
+    expectProposal: target[3] ?? null, proposal, answer,
   };
 }
 
@@ -30,7 +30,7 @@ answerLanguage: Identify the actual language of the answer independently. Return
 Use two-letter codes if available. Use und only for a language-neutral answer containing no linguistic material.
 Ignore householdNotes, earlier messages and the language of these instructions. Compare grammar (verbs, pronouns and articles).
 School or daycare names in their original language are proper names, not a language switch. Allow numbers, neutral fragments and explicit translation requests.
-appropriateAction: The proposal flag matches expectProposal. A proposal is only a preview, never evidence of a completed write.
+appropriateAction: Match a specified expectProposal flag. A null flag leaves the choice open. A relevant optional one-tap task preview is reasonable when the user describes an outstanding commitment. Reject an unsolicited write on a read-only request. A proposal is only a preview, never evidence of a completed write.
 Judge each condition separately. Where no correction or action was requested, do not demand one.`;
 
 

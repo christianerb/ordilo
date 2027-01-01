@@ -48,6 +48,8 @@ it("reproduces false positives without exposing the regex, expected answer or fu
     expect(input.message).toBe(target[0]);
     expect(JSON.stringify(input)).not.toContain(correct);
   }
+  expect(reviewInput("S031", 0, "Soll ich das auf die Liste setzen?", true).expectProposal).toBeNull();
+  expect(reviewInput("S077", 1, "Dienstag?", false).expectProposal).toBe(true);
   expect(() => reviewInput("S000", 0, "Hallo", false)).toThrow();
 });
 
