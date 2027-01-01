@@ -691,3 +691,10 @@
     }
   }
 }
+
+@media print {
+  .journal-widget[data-kind="closure"] .widget-heading h2 {
+    color: var(--primary);
+    font: 600 22pt/1.15 var(--font-sans);
+  }
+}

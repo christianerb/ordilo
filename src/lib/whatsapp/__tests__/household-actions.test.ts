@@ -322,6 +322,24 @@ it("requires an actual parent link, confirmed account email and positive attenda
   expect(decline.text).not.toContain("Guten Tag");
 });
 
+it.each([
+  "Kannst du Montag oder Dienstag einkaufen?",
+  "Kannst du kommenden Freitag das Paket holen?",
+  "Could you pick up groceries on Monday or Tuesday?",
+])("keeps a scheduling choice in a regular signed family request: %s", async text => {
+  const { db, state } = fixture();
+  const msg = { command: "text" as const, to: config.number, text: "Frag Ben: " + text };
+  const card = await previewRequest(db, config, job, auth, msg, "Ben", text);
+  expect(card.refs?.spokenRequest?.text).toBe(text);
+  expect(card.refs?.spokenRequest?.handoff).toBeUndefined();
+  expect(card.buttons).toHaveLength(2);
+  expect(state.saves).toBe(0);
+  state.sealed = storeContext(config, job.binding, job.event_key, auth, card.refs!);
+  const click = { command: "button" as const, to: config.number, text: "", context: "sent", button: card.buttons![0].id };
+  expect(await decideRequest(db, config, job, auth, click)).toBeNull();
+  expect(state.saves).toBe(1);
+});
+
 it("checks a transcribed recipient and only queues the request after a signed yes", async () => {
   const { db, state } = fixture();
   const msg = { command: "text" as const, to: config.number, text: "Frag Ben, ob er Mia abholt" };

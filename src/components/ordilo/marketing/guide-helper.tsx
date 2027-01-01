@@ -10,10 +10,12 @@ import { MentalLoad, Week, Emergency, Cleaning } from "./family-planners";
 import { Archive, Fees, Letter, Notice } from "./document-helpers";
 import { LetterCheck } from "./letter-check";
 import { SchoolCheck } from "./school-check";
+import { ClosureCheck } from "./closure-check";
 
 const widgets = {
   mental: MentalLoad,
   week: Week,
+  closure: ClosureCheck,
   mail: LetterCheck,
   school: SchoolCheck,
   cleaning: Cleaning,
@@ -27,6 +29,7 @@ const widgets = {
 const artwork = {
   mental: "erinnerung",
   week: "kalender",
+  closure: "kalender",
   mail: "schulbrief",
   school: "schulbrief",
   cleaning: "regen",

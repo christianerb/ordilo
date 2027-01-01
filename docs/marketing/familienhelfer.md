@@ -10,7 +10,7 @@ Die [Keyword-Planner-Erhebung](keyword-planner-2026-10-21.csv) nennt für Deutsc
 | wochenplan-familie | Fahrten und Vertretung für sieben Tage festhalten | Wechselmodell, Einschulung |
 | haushaltsplan-familie | Verantwortung bei Schichtwechsel verteilen | Einkaufsliste, Aufgaben für Kinder |
 | putzplan-vorlage | Putzdienste verteilen und rotieren | Haushaltsplan |
-| familienkalender-organisieren | Einträge und Änderungen abstimmen | Apps vergleichen |
+| familienkalender-organisieren | Schließtage mit Wegen und Zusagen planen | Fünf Tage prüfen, Rückruf vormerken, Apps vergleichen |
 
 ## Vor und nach Veröffentlichung
 
@@ -55,6 +55,7 @@ Die Vorlagen stehen in `public/ratgeber/vorlagen/`. Der Pfad unter `/ratgeber` b
 | Wechselmodell | [Übergabe zwischen Haushalten](../../public/ratgeber/vorlagen/uebergabe-zwei-haushalte.pdf) | [Wo ist das Lesebuch?](familienhelfer-social/12-wechselmodell/) |
 | Erste Schulwoche | [Rücklaufzettel mit Beispiel](../../public/ratgeber/vorlagen/schulstart.pdf) | [Wer übernimmt um 11:30 Uhr?](familienhelfer-social/15-schulstart/) |
 | Kita-Abholung durch Großeltern | [Abholplan für Oma und Opa](../../public/ratgeber/vorlagen/grosseltern.pdf) | [Oma muss um 17 Uhr los](familienhelfer-social/16-grosseltern/) |
+| Schließtage im Frühdienst | [Fünf Tage mit Betreuung und Rückfragen](../../public/ratgeber/vorlagen/schliesstage.pdf) | [„Mittwoch kann ich.“](familienhelfer-social/18-schliesstage/) |
 
 Zum erneuten Erzeugen aus dem Projektverzeichnis mit installiertem Playwright Chromium oder gesetztem `PW_CHROMIUM_PATH` dienen diese Befehle.
 
@@ -64,6 +65,20 @@ node scripts/render-family-social.mjs
 ```
 
 Prüft die Druckansicht jeder Seite, die Anzahl der Seiten und die Linkziele. Prüft die [Vorschau der ersten 15 Motive](familienhelfer-social/uebersicht.png) vor dem Teilen. Jeder Ordner enthält die Bilder in der vorgesehenen Reihenfolge, die Bildbeschreibungen und einen Textentwurf. Die Entwürfe sind für die Zeit nach dem Deployment gedacht.
+
+### Schließtage von Kita und Hort
+
+[„Mittwoch kann ich.“](familienhelfer-social/18-schliesstage/) enthält fünf Karten (1080 × 1350) und zwei Storys (1080 × 1920) mit [Caption](familienhelfer-social/18-schliesstage/caption.txt), [Bildbeschreibungen](familienhelfer-social/18-schliesstage/alt-text.txt) und [Sprechertexten und Stickern](familienhelfer-social/18-schliesstage/story.txt). Die Umfrage bezieht sich auf Mittwoch. 30 Minuten Fahrt plus 15 Minuten bis zu Jos Ankunft ergeben 45 Minuten ohne Betreuung.
+
+`node scripts/render-closure-social.mjs` erzeugt die sieben PNGs mit Chromium und der WebP-Vorschau des Arbeitshefts. Entwürfe erst nach Freigabe und Deployment verwenden. Vorher am Handy den Stickerlink aus `story.txt` auf ordilo.de öffnen, „Sams Woche“ wählen und beide Lücken prüfen. Sicherstellen, dass auch das PDF ohne Anmeldung lädt. In den Storys bleibt Platz für Sticker zwischen 1420 und 1610 Pixeln.
+
+Das [Arbeitsheft für fünf Schließtage](../../public/ratgeber/vorlagen/schliesstage.pdf) ergänzt `familienkalender-organisieren`. Seite 1 lässt sich einzeln ausdrucken. Seite 2 zeigt die erste und die letzte Stunde des Betreuungsbedarfs an zwei verschiedenen Tagen der erfundenen Augustwoche.
+
+`python3 -B scripts/render-closure-workbook.py` erzeugt PDF und WebP mit den Werkzeugen für den Schichtplan. Prüft in einer Kopie die 30 Textfelder und fünf Kästchen. Hakt testweise nur Freitag ab, nachdem Opa bis 14:45 Uhr zugesagt hat. Mittwoch bleibt von 6:30 bis 7:15 Uhr offen. Prüft nach erneutem Öffnen auch die Druckansicht und die Links zu `#vorlage` und `#nachhaken`. Gebt nur den leeren Plan mit Beispielseite weiter.
+
+Im [Schließtage-Planer](https://ordilo.de/ratgeber/familienkalender-organisieren#helfer) bleiben „Meine Woche“ und „Sams Woche“ getrennt. Der Planer rechnet für Montag bis Freitag jeweils mit einem Bedarf und bis zu zwei Betreuungszeiten am selben Tag. Nur ausdrücklich bestätigte Zeiten zählen. Änderungen an einer Betreuungszeit entfernen ihren Haken. Der Ausdruck zeigt die gewählte Woche. Beim Neuladen gehen die Eingaben verloren. Eine WhatsApp-Erinnerung muss separat im verbundenen Chat bestätigt werden.
+
+Prüft mit `npm run test -- src/content/__tests__/closure-check.test.tsx` und nach dem Build mit `npm run test:e2e -- e2e/closure-check.spec.ts`. Im Beispiel zuerst Freitag aufrufen und die zweite Zeit bestätigen. Danach muss nur Mittwoch offen sein. Zu „Meine Woche“ wechseln und prüfen, dass keine Beispielzeiten mitkommen. Beim Zurücksetzen werden beide Wochen auf ihren Anfangsstand zurückgesetzt.
 
 ### Elternpost aus Kita und Schule
 

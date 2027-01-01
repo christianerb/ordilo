@@ -34,22 +34,28 @@ export async function inspectHandoff(client: Backend, config: Config, binding: s
   auth: Auth, graph: FamilyGraph, text: string, target: string, received: string) {
   const dates = calendarDates(text);
   if (!dates.length || !calendarReadEnabled(binding)) return;
-  if (dates.length !== 1 || unsupportedCalendarDate(text)) return { problem: "Welcher Tag ist gemeint? Bitte schick die Anfrage für einen einzelnen Tag." };
-  const day = parseGermanCalendarDate(dates[0][0], received);
-  if (!day || day < berlinDay(new Date())) return;
-  const { data, error } = await client.from("calendar_events").select(columns)
-    .eq("family_id", auth.family).eq("starts_on", day).limit(101);
+  // Possible days may help find a conflicting event. They cannot select one
+  // for transfer unless the original request identified a single valid day.
+  const today = berlinDay(new Date());
+  const days = [...new Set(dates.map(([value]) => parseGermanCalendarDate(value, received))
+    .filter(day => day >= today))];
+  if (!days.length) return;
+  const query = client.from("calendar_events").select(columns).eq("family_id", auth.family);
+  const { data, error } = await (days.length === 1 ? query.eq("starts_on", days[0]) :
+    query.in("starts_on", days)).limit(101);
   if (error || !data || data.length > 100) return { problem: "Ich kann den Kalender gerade nicht sicher prüfen. Bitte versuche es noch einmal." };
   const subjects = graph.members.filter(m => !m.linked_user_id && mentionsName(text, m.name));
   const exact = data.filter(event => mentionsName(text, event.title));
   const matches = exact.length ? exact : data.filter(event =>
     subjects.some(member => mentionsName(event.title, member.name)));
   if (!matches.length) return;
+  if (dates.length !== 1 || unsupportedCalendarDate(text))
+    return { problem: "Welcher Tag ist gemeint? Bitte schick die Anfrage für einen einzelnen Tag." };
   if (matches.length !== 1) return { problem: "Mehrere Termine passen. Bitte klärt die Zuständigkeit zuerst im Familienkalender." };
   const event = matches[0];
   const owner = graph.members.find(m => m.id === event.responsible_member_id);
   if (owner?.id === target) return;
-  if (event.starts_time && event.starts_on === berlinDay(new Date())) {
+  if (event.starts_time && event.starts_on === today) {
     const clock = new Intl.DateTimeFormat("de-DE", { hour:"2-digit", minute:"2-digit", timeZone:"Europe/Berlin" }).format(new Date());
     if (event.starts_time.slice(0,5) <= clock) return { problem: "Dieser Termin hat schon begonnen. Bitte prüfe das Datum." };
   }

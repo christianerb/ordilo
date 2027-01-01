@@ -1,17 +1,6 @@
 // Render only the draft carousel and stories for the school letter check.
-import { readFileSync } from "node:fs";
-import { mkdir } from "node:fs/promises";
-import { chromium } from "playwright";
+import { art, data, renderSocial } from "./social-renderer.mjs";
 
-const dir = "docs/marketing/familienhelfer-social/17-elternbriefe";
-const data = (path, type) =>
-  "data:" + type + ";base64," + readFileSync(path).toString("base64");
-const css = ["school", "letters"]
-  .map((name) => readFileSync(`scripts/${name}-social.css`, "utf8"))
-  .join("\n")
-  .replace("FIGTREE", data("src/assets/fonts/Figtree.ttf", "font/ttf"));
-const art = (name) =>
-  `<img alt="" src="${data("public/ordilo-" + name + ".webp", "image/webp")}">`;
 const paper = data("public/ratgeber/vorlagen/elternbriefe.webp", "image/webp");
 const poll = `<figure class="poll">
     <small>Lesefest in der Aula</small>
@@ -79,51 +68,12 @@ const stories = [
   ],
 ];
 
-const browser = await chromium.launch({
-  executablePath: process.env.PW_CHROMIUM_PATH,
+await renderSocial({
+  dir: "docs/marketing/familienhelfer-social/17-elternbriefe",
+  theme: "letters",
+  slides,
+  stories,
+  topic: "Elternpost",
+  series: "Lesefest",
+  tool: "Elternbrief-Check",
 });
-try {
-  await mkdir(dir, { recursive: true });
-  const page = await browser.newPage();
-  for (const pack of [slides, stories]) {
-    const story = pack === stories;
-    await page.setViewportSize({ width: 1080, height: story ? 1920 : 1350 });
-    for (const [i, [kind, html]] of pack.entries()) {
-      const last = i === pack.length - 1;
-      const name = (story ? "story-" : "") + "0" + (i + 1);
-      const footer = last
-        ? "Elternbrief-Check"
-        : 'Weiter <svg width="82" height="42"><path d="M1 21H77L58 2M77 21L58 40" stroke="currentColor" stroke-width="5" fill="none"/></svg>';
-      await page.setContent(`<!doctype html><html lang="de"><style>${css}</style>
-        <article class="${kind} ${story ? "story" : ""}">
-          <header><b>Ordilo</b>Elternpost · ${i + 1} / ${pack.length}</header>
-          <main>${html}</main>
-          ${story ? "" : `<footer><span>${last ? "ordilo.de/ratgeber" : "Lesefest"}</span>${footer}</footer>`}
-        </article></html>`);
-      await page.evaluate(async (story) => {
-        await document.fonts.ready;
-        await Promise.all([...document.images].map((img) => img.decode()));
-        // Keep the story sticker area free, including absolute-positioned artwork.
-        const bottom = story
-          ? 1390
-          : document.querySelector("footer").getBoundingClientRect().top - 35;
-        for (const el of document.querySelectorAll("header, main, main *")) {
-          const r = el.getBoundingClientRect();
-          if (
-            r.left < 0 ||
-            r.right > innerWidth ||
-            r.bottom > bottom ||
-            el.scrollWidth > el.clientWidth + 1
-          ) {
-            throw new Error(
-              `${document.querySelector("article").className} ${el.tagName} overflows at ${r.bottom} (limit ${bottom})`,
-            );
-          }
-        }
-      }, story);
-      await page.screenshot({ path: dir + "/" + name + ".png" });
-    }
-  }
-} finally {
-  await browser.close();
-}
