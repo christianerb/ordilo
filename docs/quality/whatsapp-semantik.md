@@ -92,6 +92,8 @@ Nach der Überarbeitung kurzer Sprachwechsel und der Ferienabfragen lief derselb
 
 Die Prüfung der Gesprächslogik erfasst auch die Einstellungen, den Kontext und die Auswahl [zusätzlicher Hinweise](initiative.md). Ein Vergleich mit der aktuellen Nachricht stellt sicher, dass ein übernommenes Thema wörtlich von der Person stammt. Die Entscheidung über Absicht und Zeitpunkt trifft das Modell. Die Anwendung prüft Bestätigung, Zugriffsrechte, Versandfenster und die Aktualität der Belege.
 
+Bei Vorbereitungshinweisen zählt nur die noch offene Pflicht. Eine teilweise Befreiung hebt andere Bedingungen nicht auf. Die Bitte um Hinweise unterscheidet sich von einer ausdrücklich angeforderten Prüfung mit Rückmeldung. Für die Statusanzeige werden nur statische Beschriftungen übersetzt.
+
 ## Zusagen und Übergaben
 
 Eine Anfrage ist an zwei verknüpfte Konten gebunden. Die Liste zeigt nur die eigenen Anfragen und wechselt über signierte Seiten zur nächsten. Bei einer zurückgezogenen Zusage sehen beide den Widerruf bis zum Ablauf der Anfrage. Eine Nachricht an die andere Person setzt die üblichen Freigaben voraus.

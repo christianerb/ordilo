@@ -370,6 +370,8 @@ async function translate(group: Card, target: string) {
     context: "Calendar previews. The three ask fields are questions before any write. The create, move and delete buttons confirm the indicated change. Cancel dismisses an unconfirmed proposal, never a saved appointment. Times, dates, names and places are inserted later. Overlap warnings refer to other events.",
   } : group === "advisor" ? {
     context: "Private, opt-in AI suggestions. Keep distinct the scheduled morning digest, the existing daytime check, chat, individual data permissions, and a test mode that evaluates but does not deliver tips. Dates and topics are inserted locally.",
+  } : group === "scheduleStatus" ? {
+    context: "Status of recurring family briefings. On and off are current states, not commands. Daily includes weekends. The dailyOff text describes the schedule only if enabled later. Familienhinweise are notifications for the family. The {name} field is the title of a briefing. Soon means due shortly. Next identifies the following scheduled delivery. Only the text inside braces is a variable. The German time marker Uhr is outside the placeholder. Translate or omit it as appropriate in the target language. {time} is a complete clock time.",
   } : {};
   // Ground every field in its own German source, including short action labels.
   const schema = z.strictObject(Object.fromEntries(Object.entries(original).map(([key, source]) => [
