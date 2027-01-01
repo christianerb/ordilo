@@ -109,7 +109,10 @@ export function parseMessages(config: Config, body: unknown) {
       const code = /^Ordilo ([\w-]{32})$/.exec(text)?.[1];
       const button = msg.type === "interactive" && msg.interactive?.type === "button_reply"
         ? msg.interactive.button_reply?.id : undefined;
-      const command = code ? "pair" : /^(stop|stopp)$/i.test(text) ? "stop"
+      // Only a standalone control message from the sender can disconnect.
+      // Questions, references and forwarded speech remain ordinary messages.
+      const disconnect = !msg.context?.forwarded && !msg.context?.frequently_forwarded && /^stopp?[.!]*$/i.test(text);
+      const command = code ? "pair" : disconnect ? "stop"
         : button ? "button" : text && text.length <= 1500 ? "text" : "other";
       const event_id = digest(config, "inbound", msg.id);
       const file = msg.type === "image" || msg.type === "document";

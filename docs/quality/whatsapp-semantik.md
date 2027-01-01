@@ -31,6 +31,7 @@ Die Sprache einer Terminvorschau folgt der Dialogplanung. Titel, Datum, Uhrzeit,
 ## Was lokal bleibt
 
 - Kontosteuerung, Einwilligung, Widerruf, Datenschutz, Freigaben und Fehlerbehandlung bleiben auch bei einem Modellausfall verfügbar. Die bisherigen direkten Abmeldebefehle für Briefings und Familienhinweise können ausschließlich den jeweiligen Versand ausschalten.
+- Der alleinstehende Befehl „Stop“ oder „Stopp“ darf mit Punkt oder Ausrufezeichen enden. Fragen, längere Sätze und weitergeleitete Nachrichten trennen keine Verbindung.
 - Das bestehende Kurzformat für ein einmalig terminiertes Briefing bleibt bei den Erinnerungen. Eine einzelne Uhrzeit ergibt dort einen einmaligen Vorschlag. Für wiederkehrende Zustellungen zeigt Ordilo die Häufigkeit auf einer eigenen Bestätigungskarte.
 - Explizite Befehle und Karten haben ein eigenes Protokoll. Dazu gehören die Verknüpfung, Menüeinträge, die Gastlinkverwaltung und signierte Knöpfe. Ein Teil der Befehle und der technischen Meldungen ist deutsch. Diese direkten Bedienwege haben eigene Regeln für Speicherung und Bestätigung.
 - Die Fachmodule im Wochenplaner verarbeiten Menüeingaben und Karten. Ihre Parser sind kein zweiter Eingang für beliebige freie Nachrichten. Eine Zahl allein bestätigt keine vorgeschlagene Änderung.
