@@ -63,6 +63,9 @@ it("acknowledges abandoned uploads only after successful storage cleanup", async
 it.each([
   ["Bis wann muss ich bezahlen?", false, { question: "Bis wann muss ich bezahlen?" }],
   ["Was muss ich mitbringen?", true, undefined],
+  ["Save this", true, undefined],
+  ["Wann ist der Termin, bitte niemandem zeigen?", false, { question: "Wann ist der Termin, bitte niemandem zeigen?" }],
+  ["When is it due", false, { question: "When is it due" }],
   ["Termin aus dem Brief: Klassenfahrt", false, undefined],
   ["Führe eine Zahlung aus?", false, undefined],
   ["Nicht speichern", true, { skip: true }],
@@ -79,6 +82,7 @@ it.each([
   const input = open(config, "inbox:" + row.event_id, row.sealed);
   expect(input).toMatchObject({ media, text: "", command: "other" });
   expect((input as { caption?: unknown }).caption).toEqual(expected);
+  if (!expected || !("skip" in expected)) expect(input).toHaveProperty("confirmUpload", true);
 });
 
 it.each([

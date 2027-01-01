@@ -15,7 +15,7 @@ export function whatsappHelp(input: string, binding: string) {
     "„Vorrat“ und „Ausgaben“ zeigen eure gespeicherten Angaben. „Essensbriefing an“ ergänzt das aktive Morgenbriefing.",
   ].join("\n\n");
   if (topic === "dateien" || topic === "dokumente") return [
-    "Schick mir im Einzelchat ein PDF, JPG oder PNG bis 4 MB. Mit deiner KI-Einwilligung lege ich es automatisch für eure Familie ab. Schreib deine Frage direkt unter das Foto. „Privat:“ oder „Nicht speichern“ als Bildunterschrift verhindert die Ablage.",
+    "Schick mir im Einzelchat ein PDF, JPG oder PNG bis 4 MB. Mit deiner KI-Einwilligung lege ich Dateien ohne Text automatisch für eure Familie ab. Steht eine Frage dabei, frage ich vor dem Download nach. „Privat:“ oder „Nicht speichern“ als Bildunterschrift verhindert die Ablage.",
     "Auch Jahre später kannst du fragen „Zeig mir nochmal den Vertrag von 2022“. Oder schreib „Suche in meinen Dateien nach Schulfahrt“. Mit „Die von 2021“ oder „Nächster Treffer“ suchst du weiter.",
     "Du kannst auch die ursprüngliche Datei oder meine Eingangsbestätigung zitieren und zum Beispiel fragen „Bis wann muss ich kündigen?“",
     archiveEnabled(binding) ? "Für freigegebene Familiendokumente aus anderen Quellen schreib „Suche im Archiv nach Schulfahrt“." : "",

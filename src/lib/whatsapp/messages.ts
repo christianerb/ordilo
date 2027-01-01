@@ -120,11 +120,13 @@ export function parseMessages(config: Config, body: unknown) {
       // retain the filename as an offer. Malformed captions fail closed.
       const stop = typeof meta?.caption === "string" && /^stopp?[.!]?$/iu.test(meta.caption.trim());
       const parsedCaption = stop ? { skip: true as const } : documentCaption(meta?.caption);
-      const confirmUpload = !parsedCaption && needsStorageDecision(meta?.caption) ? true : undefined;
       const filename = media && !parsedCaption?.skip ? displayFilename(meta?.filename, media.mime_type) : undefined;
       // Honor an explicit opt-out even on forwarded media. A forwarded
       // question may never trigger processing on the sender's behalf.
       const forwarded = msg.context?.forwarded || msg.context?.frequently_forwarded || undefined;
+      // A question is never permission. Only the sender can request direct filing.
+      const confirmUpload = !parsedCaption?.skip &&
+        (needsStorageDecision(meta?.caption) || (forwarded && Boolean(meta?.caption))) ? true : undefined;
       const caption = forwarded && !parsedCaption?.skip ? undefined : parsedCaption;
       const voice = msg.type === "audio" ? spoken.safeParse(msg.audio).data : undefined;
       const input: Inbound = {

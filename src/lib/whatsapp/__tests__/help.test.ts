@@ -9,6 +9,7 @@ it("describes automatic filing and only advertises enabled family archive access
     vi.stubEnv("ORDILO_AGENT_ARCHIVE_BINDING","0");
     const help = whatsappHelp("Hilfe Dateien",binding);
     expect(help).toContain("automatisch");
+    expect(help).toContain("vor dem Download");
     expect(help).toContain("Jahre später");
     expect(help).toContain("Nicht speichern");
     expect(help).not.toContain("Suche im Archiv");

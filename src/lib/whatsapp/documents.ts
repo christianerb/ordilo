@@ -25,7 +25,9 @@ type Job = { id: number; lease: string; event_key: string; binding: string; rece
 type Access = { actor: string; family: string; scopes?: string[] };
 type Lease = { job: number; claim: string };
 const reply = (text: string): Reply => ({ private: true, text });
-const uploadOffer = attachment.extend({ filename: z.string().max(200).optional() });
+const uploadOffer = attachment.extend({
+  filename: z.string().max(200).optional(), question: z.string().min(1).max(500).optional(),
+});
 const expired = reply("Diese Auswahl ist abgelaufen. Schick mir die Datei bitte noch einmal.");
 const consent = reply("Für die Texterkennung brauche ich deine KI-Einwilligung in Ordilo.");
 const saved = (fileRef: string, searchable: boolean) => ({
@@ -206,32 +208,29 @@ export async function fileDialog(client: Client, config: Config, job: Job, auth:
     if (msg.caption && "skip" in msg.caption) return reply("Ich habe diese Datei nicht in Ordilo gespeichert.");
     if (!auth.scopes?.includes("tasks.read")) return reply("Bitte erlaube in Ordilo zuerst den Familienassistenten.");
     if (!await hasAiDataSharingConsent(auth.actor, client)) return consent;
-    if (msg.confirmUpload) {
-      // The old two-step offer protocol is still bound to the receipt,
-      // actor and connection. Unrecognized captions never authorize a download.
+    if (msg.confirmUpload || msg.caption) {
+      // Also protect older sealed inbox entries without confirmUpload.
+      const question = searchable && !msg.forwarded ? msg.caption?.question : undefined;
       const offer = await client.rpc("wa_file_edit", {
         ...lease, kind: "offer", source_key: job.event_key, reply_to: null, doc: null, path: null, mime: null,
-        sealed: seal(config, label(job.event_key), { ...msg.media, filename: msg.filename }),
+        sealed: seal(config, label(job.event_key), { ...msg.media, filename: msg.filename, question }),
       });
       if (offer.error) throw Error("Cannot offer upload");
       if (!offer.data) return expired;
-      return { ...reply("Soll ich die Datei für deine Familie in Ordilo speichern? Bisher habe ich sie nicht heruntergeladen."),
+      return { ...reply("Soll ich die Datei für deine Familie in Ordilo speichern? Bisher habe ich sie nicht heruntergeladen." +
+          (question ? " Erst nach deiner Bestätigung lese ich sie für deine Frage." : "")),
         buttons: [{ id: button("store", job.event_key), title: "Ja, ablegen" },
           { id: button("discard", job.event_key), title: "Abbrechen" }] };
     }
     // A worker can lose its lease after committing but before sending the receipt.
     const { data, error } = await client.rpc("wa_file_context", lease);
     if (error) throw new Error("Cannot check upload checkpoint");
-    const receipt = data?.source === job.event_key && data.document
+    return data?.source === job.event_key && data.document
       ? saved(data.document, searchable)
       : await save(client, config, auth, lease, {
         source: job.event_key, context: null, media: msg.media, searchable, binding: job.binding,
-        to: msg.to, filename: msg.filename, hasQuestion: Boolean(searchable && msg.caption && !msg.forwarded),
+        to: msg.to, filename: msg.filename,
       });
-    if (!searchable || !receipt.fileRef || !msg.caption || msg.forwarded) return receipt;
-    const pending = await waitForFile(client, config, job, { ...msg, text: msg.caption.question }, receipt.fileRef,
-      "Die Datei ist im Familienposteingang angekommen. Sobald ich sie gelesen habe, antworte ich auf deine Frage.");
-    return pending === null ? null : receipt;
   }
   // Legacy and current offers use the same signed actions.
   const action = msg.command === "button" && /^(store|discard):/.exec(msg.button ?? "")?.[1];
@@ -326,8 +325,14 @@ export async function fileDialog(client: Client, config: Config, job: Job, auth:
     });
     return result.data ? reply("Alles klar, ich lege die Datei nicht ab.") : expired;
   }
-  const media = uploadOffer.parse(open(config, label(data.source), data.offer));
-  return save(client, config, auth, lease, {
-    source: data.source, context, media, searchable, binding: job.binding, to: msg.to, filename: media.filename,
+  if (!await hasAiDataSharingConsent(auth.actor, client)) return consent;
+  const { question: caption, filename, ...media } = uploadOffer.parse(open(config, label(data.source), data.offer));
+  const receipt = await save(client, config, auth, lease, {
+    source: data.source, context, media, searchable, binding: job.binding, to: msg.to, filename,
+    hasQuestion: Boolean(searchable && caption),
   });
+  if (!searchable || !caption || !receipt.fileRef) return receipt;
+  const pending = await waitForFile(client, config, job, { ...msg, media, text: caption }, receipt.fileRef,
+    "Die Datei ist im Familienposteingang. Sobald ich sie gelesen habe, antworte ich auf deine Frage.");
+  return pending === null ? null : receipt;
 }
