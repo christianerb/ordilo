@@ -23,6 +23,10 @@ Die Gruppe [Eigeninitiative](initiative.md) prüft die Auswahl zwischen Schweige
 
 Pull Requests aus Forks und von Dependabot bekommen das Secret nicht. Ändern sie Anweisungen, bleibt der Check rot und jemand aus dem Team übernimmt den Lauf.
 
+### Nachfragen zu erzählten Plänen
+
+`ORDILO_REPORTED_PLANS_MODEL=1 npx vitest run src/lib/agent/__tests__/reported-plans-model.test.ts` prüft offene Entscheidungen, nachträglich bestätigte Pläne und den Wechsel vom Gespräch zur direkten Profilfrage. Die Testfamilien sind erfunden.
+
 ## Lokal
 
 Die App und dieser Modelltest lesen `OPENAI_API_KEY`. Die lokale WhatsApp-Simulation akzeptiert bei `--live` zusätzlich `OpenAIKey`. Umgebungsvariablen aus der Entwicklungsumgebung oder dem App-Deployment stehen GitHub Actions nicht automatisch zur Verfügung. Beim Fehler `OPENAI_API_KEY is missing` die Freigabe des Actions-Secrets für den aktuellen Job prüfen. Den Schlüsselwert dabei weder ausgeben noch ins Repository kopieren.

@@ -42,6 +42,11 @@ export const suites: Record<string, Suite> = {
     env: { ORDILO_CONTEXT_PROBE: "1" },
     files: [...understanding, ...agent("assistant plan-search plan-reply observe-plan plan-history")],
   },
+  reportedPlans: {
+    tests: tests("reported-plans-model"),
+    env: { ORDILO_REPORTED_PLANS_MODEL: "1" },
+    files: agent("turn plan"),
+  },
   character: {
     tests: tests("character-model"),
     env: { ORDILO_CHARACTER_MODEL: "1" },

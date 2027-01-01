@@ -273,6 +273,9 @@ function directoryReads(input: ConversationInput) {
   if (!input.familyTools) return "";
   const sources = input.lookupSources;
   return directoryPolicy +
+    (input.previous || input.earlier?.length
+      ? "\nBefore a directory read, distinguish a reported plan from a stored attribute. When a follow-up asks whether a possibility just discussed has become definite, use talk and answer from the speaker's own words. Resolve a clear pronoun against that plan. Say what is still conditional and what has or has not been confirmed. A tentative plan is evidence of neither registration nor non-registration. Preserve the scope of any correction. Explicit requests to check a record or change a preview still use the corresponding authorized tool."
+      : "") +
     (input.otherProfileMention
       ? "\nA name in current rules out inheriting a person or inferring a relationship. For a single person's attribute select profile directly, even for a short name and a question about just the year or time. Retain the requested field and supply the base name yourself. Only use lookup to recover an omitted field or when profile cannot represent the question."
       : "") +
@@ -432,6 +435,9 @@ export async function interpret(input: ConversationInput, signal: AbortSignal): 
   const sourceScope = input.lookupSources?.includes("shopping")
     ? "Distinguish a read of an existing collection from a change. Use lookup for open shopping needs, the speaker recalling what to obtain, or household requests and their replies if agreements is unavailable. Reserve tasks for actual to-do records. A future purchase commitment is propose. For goods already taken during a shop use collected with stance statement, including selection into a shopping cart before payment. Do not just acknowledge progress. A question about requests never authorizes contacting anyone. An already completed activity reported about someone else is ordinary news, never a request to coordinate it."
     : "There is no shopping list tool in this conversation. Treat a statement about missing supplies or preparations as ordinary conversation (talk) unless the speaker actually requests a record or commits to an action. Do not silently substitute a task for an unavailable tool. Retain the speaker's own information for short follow-ups unless they ask for privacy.";
+  const reportedCorrection = input.pendingKind === "task" && (input.previous || input.earlier?.length)
+    ? "\nA person's real-world plan and a suggested task are separate. If the person narrates a changed plan with a reason and says what they will do instead, choose talk with stance correction. Reflect their new plan briefly. This takes precedence over suggesting tasks for commitments. Use tasks or draftTiming for an actual edit to the pending suggestion, including a direct short replacement of its title or date."
+    : "";
   async function infer(model: string): Promise<Interpretation> {
     const response = await chatClient(8000).responses.create(
       {
@@ -439,7 +445,7 @@ export async function interpret(input: ConversationInput, signal: AbortSignal): 
         store: false,
         reasoning: { effort: model === CHAT_MODEL && (input.taskDraft || (!input.pending && (input.canBrief || input.firstStepOffered || input.canManageNotes || input.canAskFamily))) ? "low" : "none" },
         max_output_tokens: 950,
-        instructions: style + "\n" + instructions + directoryReads(input) + (input.canCheckBreaks ? breakPolicy : "") + (input.canManageNotes ? notePolicy : "") + (input.canAdvise ? advisorPolicy : "") + "\n" + sourceScope + (input.canAskFamily && input.familyTools ? agreementPolicy : "") + localSourcePolicy(input),
+        instructions: style + "\n" + instructions + directoryReads(input) + (input.canCheckBreaks ? breakPolicy : "") + (input.canManageNotes ? notePolicy : "") + (input.canAdvise ? advisorPolicy : "") + "\n" + sourceScope + (input.canAskFamily && input.familyTools ? agreementPolicy : "") + localSourcePolicy(input) + reportedCorrection,
         input: messages(context),
         text: {
           format: {
