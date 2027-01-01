@@ -27,10 +27,10 @@ beforeEach(() => {
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
-function webhook(text: string, phone = "123", valid = true) {
+function webhook(text: string, phone = "123", valid = true, context?: Record<string, boolean>) {
   const body = JSON.stringify({ object: "whatsapp_business_account", entry: [{ changes: [{
     field: "messages", value: { messaging_product: "whatsapp", metadata: { phone_number_id: phone },
-      messages: [{ id: "msg", from: number, timestamp: "1797422400", type: "text", text: { body: text } }] },
+      messages: [{ id: "msg", from: number, timestamp: "1797422400", type: "text", context, text: { body: text } }] },
   }] }] });
   const signature = createHmac("sha256", secret).update(valid ? body : body + " ").digest("hex");
   return POST(new Request(origin, { method: "POST", body, headers: { "x-hub-signature-256": "sha256=" + signature } }));
@@ -51,6 +51,18 @@ it("verifies the raw body and receiver before acknowledging a durable event", as
   expect(JSON.stringify(row)).not.toContain(number);
   expect(JSON.stringify(row)).not.toContain("Offene Aufgaben");
   expect(() => open(whatsappConfig()!, "wrong", row.sealed)).toThrow();
+});
+
+it.each([
+  ["Stopp!", undefined, "stop"], [" STOP. ", undefined, "stop"], ["stop!!", undefined, "stop"],
+  ["Stopp?", undefined, "text"], ["„Stopp“", undefined, "text"], ["Stopp, doch erst morgen", undefined, "text"],
+  ["Stop", { forwarded: true }, "text"], ["Stopp!", { frequently_forwarded: true }, "text"],
+] as const)("limits disconnect to a direct standalone control in %s", async (text, context, command) => {
+  expect((await webhook(text, "123", true, context)).status).toBe(200);
+  const [, row] = rpc.mock.calls[0];
+  expect(row.command).toBe(command);
+  expect(open(whatsappConfig()!, "inbox:" + row.event_id, row.sealed))
+    .toMatchObject({ command, text: command === "stop" ? "" : text });
 });
 
 it("pairs using only the code digest and rejects a different browser origin", async () => {
