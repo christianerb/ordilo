@@ -48,6 +48,7 @@ export const metadata = { ...indexMetadata, alternates: null };
 const toolDetails = {
   mental: [HeartHandshake, "Unsichtbare Arbeit aufteilen"],
   week: [CalendarDays, "Termine und Wege planen"],
+  closure: [CalendarClock, "Wo fehlt noch Betreuung für Kita oder Hort?"],
   mail: [MailCheck, "Rückgabe, Termin und Zahlung trennen"],
   school: [School, "Betreuung und Abholung prüfen"],
   cleaning: [Sparkles, "Putzdienste verteilen"],
