@@ -23,6 +23,8 @@ import { type Proposals } from "./dialog-proposals";
 import { type Thread } from "./dialog-thread";
 import { type Drafts } from "./dialog-drafts";
 import { paused } from "./dialog-paused";
+import { uploadPlan } from "@/lib/agent/upload-excerpts";
+import { uploadReply } from "./dialog-upload";
 import { routeAnswer } from "./dialog-answers";
 
 // Build the model context from the same authorized thread used for actions.
@@ -98,6 +100,20 @@ export async function conversation(turn: DialogTurn, cards: Proposals, thread: T
       const schoolQuestion = canUseList && context?.holidayPlace
         ? await pendingBreak(client,source,context.holidayPlace,currentProfile.contextRevision) : undefined;
       if (msg.context && context?.holidayPlace && !schoolQuestion) return stale;
+      if (thread.upload && canUseList && !msg.context && !msg.fragmentCount) {
+        const upload = thread.upload;
+        const uploadDraft = pending?.file?.source === upload.source && pending.file.doc === upload.document;
+        const adjacent = upload.focus === "current" && !sources.length && (!pending || uploadDraft);
+        const plan = await uploadPlan(auth.actor, msg.text, adjacent, !!upload.waiting?.length);
+        if (plan.intent !== "other") {
+          if (refresh && !replanned && !transcribed) {
+            const arrived = await refresh();
+            if (arrived?.pause) return paused(turn, arrived.pause, arrived.once);
+            if (arrived) return "replan";
+          }
+          return uploadReply(turn, upload, plan, currentProfile, uploadDraft);
+        }
+      }
       let courtesy = false;
       let calendarThread = false;
       const answer = await converse({

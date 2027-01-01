@@ -45,6 +45,8 @@ export const inbound = z.object({
   afterFile: z.uuid().optional(),
   // Only for the sealed continuation of an already metered upload question.
   uploadRead: z.strictObject({
+    calendar: z.strictObject({ intent: z.enum(["calendarStatus", "calendarPreview"]), source: z.string().length(64) }).optional(),
+    summary: z.boolean().optional(),
     language: languageTag,
     memoryRevision: z.uuid().optional(),
     contextRevision: z.uuid().optional(),
@@ -73,6 +75,7 @@ export const replySchema = z.object({
   placeLookup: z.boolean().optional(),
   fileSearch: z.boolean().optional(),
   fileRef: z.uuid().optional(),
+  fileWork: z.enum(["process", "release"]).optional(),
   statusFile: z.uuid().optional(),
   deferred: z.boolean().optional(),
   permissionStatus: z.boolean().optional(),

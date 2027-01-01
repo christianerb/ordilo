@@ -13,7 +13,7 @@ import { digest, whatsappConfig } from "@/lib/whatsapp/config";
 import { runPendingJobs } from "@/lib/jobs";
 import { runOcr } from "@/lib/ai/ocr";
 import { runExtraction } from "@/lib/ai/extraction";
-import { drainWhatsApp } from "@/lib/whatsapp/worker";
+import { drainWhatsApp, processWhatsAppUploads, releaseWhatsAppFiles } from "@/lib/whatsapp/worker";
 import { createClient as adminClient } from "@/lib/supabase/admin";
 import { appendFileSync } from "node:fs";
 import { familyReport } from "@/lib/ai/evals/family-report";
@@ -28,7 +28,7 @@ import { CHAT_MODEL, GENERAL_MODEL } from "@/lib/ai/models";
 const realFamily = process.env.ORDILO_FAMILY_MODEL === "1";
 const modelFetch = globalThis.fetch;
 let realRecall = false;
-let uploadScenario: "photo" | "interrupted" | "day" | undefined;
+let uploadScenario: "photo" | "interrupted" | "day" | "status" | "calendarStatus" | "calendarPreview" | undefined;
 const liveUpload = process.env.ORDILO_UPLOAD_MODEL === "1";
 let measuring = false;
 let decisions: string[] = [];
@@ -121,9 +121,13 @@ vi.mock("@/lib/analytics/api-usage", () => ({
         ? { mode: "briefing", period: "tomorrow", planning: false }
         : uploadScenario === "interrupted" ? { mode: "clarify", reply: "Was möchtest du dazu wissen?" }
         : { mode: "recentUpload" };
-      const result = request.text.format.name === "upload_reference" ? { restriction: "none", source: "lastAttachment" }
+      const intent = uploadScenario === "day" ? "other" : ["photo", "interrupted"].includes(uploadScenario) ? "summary" : uploadScenario;
+      const result = request.text.format.name === "upload_reference" ? { restriction: "none", target: "explicitFile",
+        stance: intent === "calendarPreview" ? "request" : "question", retention: "conversation", language: "de", intent }
         : request.text.format.name === "upload_excerpts"
-        ? { lines: JSON.parse(request.input).lines.map(([i]: [number]) => i) }
+        ? { lines: JSON.parse(request.input).lines.map(([i]: [number]) => i),
+            event: { language: "de", heading: 0, date: 1, time: 1, venue: "Klettergarten Waldtal", address: "Waldstr. 17-19",
+              additional: { label: "Abholen", clock: "17 15", marksEnd: true }, note: "Bitte Sportsachen anziehen." } }
         : { language: "de", stance: "question", certainty: "clear", retention: "conversation",
             ...(request.text.format.schema.properties.profileForm && { referenceBasis: "other", profileForm: "normal" }), action };
       return Response.json({ object: "response", status: "completed", output: [{ type: "message",
@@ -335,7 +339,7 @@ localTest("carries both speakers through signed WhatsApp follow-ups", () => runS
 localTest("confirms a mixed calendar and task request independently after a lookup", () => runSigned("calendar"), 30000);
 
 localTest("keeps an unquoted photo through an audio note, interruption, recall and tomorrow's agenda",
-  () => runSigned("photo"), 100000);
+  () => runSigned("photo"), liveUpload ? 300000 : 150000);
 
 async function runSigned(benchmark: boolean | "photo" | "preferences" | "thread" | "calendar", rounds: Sample[][] = [], onboarding=false, recall=false, dialogue=false) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -430,7 +434,7 @@ async function runSigned(benchmark: boolean | "photo" | "preferences" | "thread"
     }] }] });
     const signature = "sha256=" + createHmac("sha256", config.secret).update(body).digest("hex");
     expect((await POST(new Request(url, { method: "POST", body, headers: { "x-hub-signature-256": signature } }))).status).toBe(200);
-    await drainWhatsApp(admin);
+    return drainWhatsApp(admin);
   }
   // Fixture setup uses a recorded interpretation and a real, bound tap.
   async function approveNote(body: string) {
@@ -455,6 +459,7 @@ async function runSigned(benchmark: boolean | "photo" | "preferences" | "thread"
     if (benchmark === "photo") {
       vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", binding.data);
       vi.stubEnv("ORDILO_AGENT_CALENDAR_BINDING", binding.data);
+      vi.stubEnv("ORDILO_AGENT_CALENDAR_WRITE_BINDING", binding.data);
       vi.stubEnv("ORDILO_AGENT_LOOP", "1");
       vi.stubEnv("ORDILO_AGENT_WHATSAPP", "1");
       vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", number);
@@ -463,8 +468,8 @@ async function runSigned(benchmark: boolean | "photo" | "preferences" | "thread"
       const ask = (body: string) => send({ type: "text", text: { body } });
       const latest = () => replies.at(-1)?.text?.body ?? "";
       const day = berlinDay(new Date(nextBerlinMidnight(Date.now())));
-      const markdown = ["Einladung zum 8. Geburtstag!", day + " um 14:30 Uhr", "Klettergarten Waldtal",
-        "Abholen 17:15 Uhr", "Bitte Sportsachen anziehen."].join("\n");
+      const markdown = ["Einladung zum 8. Geburtstag!", day + " um 14:30 Uhr", "Klettergarten Waldtal Abholen",
+        "(Waldstr.", "17-19) 17 15", "Bitte Sportsachen anziehen."].join("\n");
       const previousTranscript = transcript;
       try {
         // Both the continuation and immediate reads must survive delivery
@@ -472,23 +477,34 @@ async function runSigned(benchmark: boolean | "photo" | "preferences" | "thread"
         await ask("Privat: Geschenk im Dachboden");
         expect(latest()).toContain("Nur für diese WhatsApp-Verbindung");
         uploadScenario = "photo";
-        await send({ type: "image", image: media });
+        expect(await send({ type: "image", image: media })).toBe(true);
         expect(latest()).toContain("Familienposteingang");
         transcript = "Lies mir das mal vor";
         await send({ type: "audio", audio });
         expect(recordings).toBe(1);
         expect(latest()).toContain("Sobald");
+        await ask("Was steht da drum");
+        expect(latest()).toContain("vorgemerkt");
+        uploadScenario = "status";
+        await ask("Fertig?");
+        expect(latest()).toContain("Sobald");
+        const beforeDelivery = replies.length;
         vi.mocked(runOcr).mockResolvedValueOnce({ pages: [{ page_number: 1, ocr_markdown: markdown, layout_json: null }],
           page_count: 1, full_markdown: markdown, metadata: null });
         vi.mocked(runExtraction).mockResolvedValueOnce({ title: "Einladung", document_type: "letter", summary: markdown,
           suggested_category: "Familie", family_members: [], organizations: [], dates: [], amounts: [], tasks: [],
           facts: [], tags: [], needs_user_review: false });
-        for (const job_type of ["ocr", "analyze", "reindex"]) {
-          expect((await runPendingJobs(admin, 1)).results).toEqual([expect.objectContaining({ job_type, outcome: "done" })]);
-        }
-        await admin.rpc("wa_release_files").throwOnError();
-        await drainWhatsApp(admin);
+        await processWhatsAppUploads(admin);
+        expect(replies).toHaveLength(beforeDelivery + 1);
+        await releaseWhatsAppFiles(admin);
+        expect(replies).toHaveLength(beforeDelivery + 1);
+        expect((await runPendingJobs(admin, 1)).results).toEqual([expect.objectContaining({ job_type: "reindex", outcome: "done" })]);
+        expect(latest()).toContain("Klettergarten Waldtal, Waldstr. 17-19");
+        expect(latest()).toContain("Abholen · 17:15");
         for (const fact of ["Geburtstag", "14:30", "17:15", "Waldtal", "Sportsachen"]) expect(latest()).toContain(fact);
+        await ask("Fertig?");
+        expect(latest()).toContain("eingelesen");
+        expect(latest()).not.toContain("Waldtal");
         await ask("Offene Aufgaben");
         expect(latest()).not.toContain("Waldtal");
         uploadScenario = "interrupted";
@@ -504,7 +520,35 @@ async function runSigned(benchmark: boolean | "photo" | "preferences" | "thread"
         expect((await admin.from("calendar_events").select("id").eq("family_id", family).throwOnError()).data).toEqual([]);
         expect((await admin.from("tasks").select("id").eq("family_id", family).throwOnError()).data).toEqual([]);
         expect(downloads).toBe(1);
-        expect(replies).toHaveLength(8);
+        expect(replies).toHaveLength(11);
+        uploadScenario = "calendarStatus";
+        await ask("Steht das jetzt als Termin drin?");
+        expect(latest()).toContain("keinen passenden Eintrag");
+        expect(latest()).not.toContain("Sportsachen");
+        expect(replies.at(-1)?.interactive).toBeUndefined();
+        uploadScenario = "calendarPreview";
+        await ask("Trag es als Termin ein");
+        const preview = replies.at(-1)?.interactive;
+        expect(preview?.action.buttons[0].reply.id).toMatch(/^cal:apply:/);
+        for (const fact of ["Geburtstag", "14:30", "17:15", "Waldtal", "Waldstr. 17-19", "Abholen"])
+          expect(JSON.stringify(preview)).toContain(fact);
+        const events = async () => (await admin.from("calendar_events").select("title,starts_on,starts_time,ends_time,location")
+          .eq("family_id", family).throwOnError()).data;
+        expect(await events()).toEqual([]);
+        const button = { type: "interactive", context: { id: "sent-" + replies.length },
+          interactive: { type: "button_reply", button_reply: preview!.action.buttons[0].reply } };
+        uploadScenario = "calendarStatus";
+        await ask("Steht das jetzt als Termin drin?");
+        expect(latest()).toContain("wartet noch auf deine Bestätigung");
+        expect(await events()).toEqual([]);
+        await send(button);
+        await send(button);
+        expect(await events()).toEqual([{ title: "Einladung zum 8. Geburtstag!", starts_on: day, starts_time: "14:30:00",
+          ends_time: "17:15:00", location: "Klettergarten Waldtal, Waldstr. 17-19" }]);
+        uploadScenario = "calendarStatus";
+        await ask("Steht der Termin vom letzten Foto im Kalender?");
+        expect(latest()).toContain("Ja, dieser Termin steht im Familienkalender.");
+        expect(replies).toHaveLength(17);
       } finally {
         uploadScenario = undefined;
         transcript = previousTranscript;

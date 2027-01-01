@@ -45,6 +45,7 @@ async function processJob(client: Backend, config: Config, job: Job) {
   if (result.finish === "retry") return finish("retry");
   if (result.finish === "outbox") return finish("outbox", result.content);
   await terminal("sent", result.content);
+  if (result.fileWork) return result.fileWork;
   // A delayed confirmation can land inside the dispatch window. The clock is
   // read after the checkpoint, because the write itself can take that long.
   return result.reminderDue !== undefined && result.reminderDue <= Date.now() + 30000 ? "wake" as const : undefined;
@@ -52,7 +53,8 @@ async function processJob(client: Backend, config: Config, job: Job) {
 
 export async function drainWhatsApp(client: Backend, remindersOnly = false) {
   const config = whatsappConfig();
-  if (!config) return;
+  if (!config) return false;
+  let uploaded = false;
   for (let i = 0; i < 12; i++) {
     let job: Job | undefined;
     try {
@@ -61,11 +63,15 @@ export async function drainWhatsApp(client: Backend, remindersOnly = false) {
       if (!data) {
         // Completing a staged turn can unblock a follow-up that already arrived.
         if (!remindersOnly && await runLearning(client, config)) continue;
-        return;
+        return uploaded;
       }
       job = jobSchema.parse(data);
       const start = Date.now();
       const result = await processJob(client, config, job);
+      if (result === "process") uploaded = true;
+      // Analysis may have completed while the question acknowledgement
+      // was in flight. SQL can only release it after the sent checkpoint.
+      if (result === "release") await releaseReady(client);
       if (result === "wake" && !remindersOnly) {
         const released = await client.rpc("wa_release_reminders", {});
         if (released.error) throw Error("Reminder release failed");
@@ -82,4 +88,35 @@ export async function drainWhatsApp(client: Backend, remindersOnly = false) {
   }
   // Delivery has priority. Failed learning jobs never retry a response.
   if (!remindersOnly) await runLearning(client,config);
+  return uploaded;
+}
+
+// Run only after a committed upload receipt, outside the webhook response.
+// The ordinary scheduler owns retries and backlogs. The same row locks and
+// unique event keys protect this fast path against a concurrent cron tick.
+export async function processWhatsAppUploads(client: Backend) {
+  try {
+    const { runPendingJobs } = await import("@/lib/jobs");
+    for (let pass = 0; pass < 2; pass++) {
+      if (!(await runPendingJobs(client, 3)).claimed) break;
+    }
+  } catch {
+    console.warn("whatsapp.document_worker_unavailable");
+  }
+  await releaseWhatsAppFiles(client);
+}
+
+async function releaseReady(client: Backend) {
+  try {
+    const { error } = await client.rpc("wa_release_files", {});
+    if (error) throw Error("Release failed");
+  } catch {
+    // A scheduled retry can release the same keys. Keep draining other jobs.
+    console.warn("whatsapp.document_release_unavailable");
+  }
+}
+
+export async function releaseWhatsAppFiles(client: Backend) {
+  await releaseReady(client);
+  await drainWhatsApp(client);
 }

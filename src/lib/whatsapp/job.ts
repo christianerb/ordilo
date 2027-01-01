@@ -22,7 +22,7 @@ export type DropReason =
 // that a split, a saved card or a memory edit already closed the job.
 export type Outcome =
   | { drop: DropReason }
-  | { finish: "outbox" | "sent"; content: string; reminderDue?: number }
+  | { finish: "outbox" | "sent"; content: string; fileWork?: "process" | "release"; reminderDue?: number }
   | { finish: "retry" };
 
 export async function authority(client: Backend, job: Job) {

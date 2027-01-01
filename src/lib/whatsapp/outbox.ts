@@ -41,6 +41,6 @@ export async function processOutbox(client: Backend, config: Config, job: Job, p
     if (delivery.outsideWindow) return { drop: "outside_window" };
     return { finish: "retry" };
   }
-  return { finish: "sent", content: delivery.sentDigest,
+  return { finish: "sent", content: delivery.sentDigest, fileWork: output.fileWork,
     reminderDue: output.reminder && !output.buttons && !output.expires ? reminderDue : undefined };
 }

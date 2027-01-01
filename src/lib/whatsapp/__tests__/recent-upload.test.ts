@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { beforeEach, expect, it, vi } from "vitest";
 import { answerUpload, recentUpload } from "../recent-upload";
 import type { Backend } from "../job";
-import { uploadExcerpts, uploadReference } from "@/lib/agent/upload-excerpts";
+import { selectUpload, uploadPlan } from "@/lib/agent/upload-excerpts";
 
 const create = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/ai/chat-client", () => ({ chatClient: () => ({ responses: { create } }) }));
@@ -17,7 +17,7 @@ const lease = { job: job.id, claim: job.lease };
 const receipt = { id: 20, file_ref: document, event_key: upload.source, sent_digest: "d".repeat(64), file_result: false };
 const page = "Einladung zum 8. Geburtstag!\n12. März 2027, 14:30 Uhr\nAbholen 17:15\nPasswort: test123";
 const active = { status: "confirmed", document_type: "letter", mime_type: "image/png", ocr_text: page, corrections_text: null };
-const select = (lines: number[]) => create.mockResolvedValue({ status: "completed", output_text: JSON.stringify({ lines }) });
+const select = (lines: number[]) => create.mockResolvedValue({ status: "completed", output_text: JSON.stringify({ lines, event: null }) });
 beforeEach(() => {
   create.mockReset();
   select([0, 1, 2]);
@@ -44,7 +44,7 @@ it("checks an interrupted upload against its receipt and the current sender befo
   expect(query.eq).toHaveBeenCalledWith("phase", "sent");
   expect(query.lt).toHaveBeenCalledWith("id", job.id);
   expect(query.gte).toHaveBeenCalledWith("received_at", "2027-03-11T12:30:00.000Z");
-  expect(query.limit).toHaveBeenCalledWith(8);
+  expect(query.limit).toHaveBeenCalledWith(16);
   expect(rpc).toHaveBeenCalledWith("wa_file_context", { ...lease, reply_to: receipt.sent_digest });
   expect(await recentUpload(fixture({ rows: [{ id: 21, file_origin: receipt.id }, receipt] }).client, job)).toEqual(upload);
 });
@@ -106,9 +106,9 @@ it("keeps the existing agenda when the note will not fit, and reports a reading 
 
 it("honors a veto even when the file is unambiguous", async () => {
   create.mockResolvedValueOnce({ status: "completed", output_text: JSON.stringify({
-    source: "lastAttachment", restriction: "doNotRead",
+    target: "explicitFile", stance: "negative", intent: "summary", language: "en", retention: "conversation", restriction: "doNotRead",
   }) });
-  expect(await uploadReference(actor, "Please leave that attachment alone", true)).toBe("declined");
+  expect((await uploadPlan(actor, "Please leave that attachment alone", true, false)).intent).toBe("declined");
   expect(create.mock.calls[0][0].input).not.toContain("Geburtstag");
 });
 
@@ -116,19 +116,72 @@ it("never cites an early time when a later correction would fall outside the evi
   const lines = [{ text: "Treffen um 13:15 Uhr." },
     ...Array.from({ length: 99 }, (_, i) => ({ text: "Eintrag " + i })),
     { text: "Änderung auf der letzten Seite: Das Treffen fällt aus." }];
-  expect(await uploadExcerpts(actor, lines, { purpose: "question", question: "Wann treffen wir uns?" })).toEqual([]);
+  expect(await selectUpload(actor, lines, { purpose: "question", question: "Wann treffen wir uns?" })).toEqual({ quotes: [] });
   expect(create).not.toHaveBeenCalled();
 });
 
 it("rejects wrong dates, omissions, cancellations and fabricated excerpt indexes", async () => {
   const lines = [{ text: "Party am 12. März 2027" }, { text: "Am Park" }];
   const day = { purpose: "day" as const, day: "2027-03-12" };
-  expect(await uploadExcerpts(actor, lines, { ...day, day: "2027-03-11" })).toEqual([]);
-  expect(await uploadExcerpts(actor, [...lines, { text: "Neuer Termin am 13. März 2027" }], day)).toEqual([]);
-  expect(await uploadExcerpts(actor, [...lines, { text: "Die Party ist abgesagt." }], day)).toEqual([]);
+  expect(await selectUpload(actor, lines, { ...day, day: "2027-03-11" })).toEqual({ quotes: [] });
+  expect(await selectUpload(actor, [...lines, { text: "Neuer Termin am 13. März 2027" }], day)).toEqual({ quotes: [] });
+  expect(await selectUpload(actor, [...lines, { text: "Die Party ist abgesagt." }], day)).toEqual({ quotes: [] });
   expect(create).not.toHaveBeenCalled();
   for (const invalid of [[1], [0, 3]]) {
     select(invalid);
-    expect(await uploadExcerpts(actor, lines, day)).toEqual([]);
+    expect(await selectUpload(actor, lines, day)).toEqual({ quotes: [] });
   }
+});
+
+it("distinguishes a pending question from the upload's failure notice", async () => {
+  const withFailure = { ...receipt, waiting_key: "failure" };
+  expect(await recentUpload(fixture({ rows: [withFailure] }).client, job)).toEqual(upload);
+  const question = { id: 21, file_origin: receipt.id, waiting_key: "answer" };
+  expect(await recentUpload(fixture({ rows: [question, withFailure] }).client, job))
+    .toEqual({ ...upload, waiting: ["answer"] });
+});
+
+it.each(["analyzing", "confirmed"])("does not start another answer for a queued request while %s", async status => {
+  const { client } = fixture({ row: { status } });
+  const defer = vi.fn();
+  const calendar = vi.fn();
+  const repeated = await answerUpload(client, { actor, family }, lease, upload, "Add it", "en", { waiting: true, calendar, defer });
+  expect(repeated?.text).toContain("already queued");
+  const progress = await answerUpload(client, { actor, family }, lease, upload, "Ready?", "en", { status: true, waiting: true });
+  expect(progress?.text).toContain(status === "confirmed" ? "file is ready" : "still reading");
+  expect(create).not.toHaveBeenCalled();
+  expect(defer).not.toHaveBeenCalled();
+  expect(calendar).not.toHaveBeenCalled();
+});
+
+it("checks file linkage before extracting or preparing a calendar preview", async () => {
+  const { client } = fixture({ denied: "wa_file_edit" });
+  const calendar = vi.fn();
+  await answerUpload(client, { actor, family }, lease, upload, "Add it", "en", { calendar });
+  expect(create).not.toHaveBeenCalled();
+  expect(calendar).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["implicit", "request", false], ["different", "request", true], ["explicitFile", "quoted", true],
+  ["explicitFile", "hypothetical", true], ["explicitFile", "question", true], ["explicitFile", "negative", true],
+])("rejects a conflicting preview plan with target %s and stance %s", async (target, stance, adjacent) => {
+  create.mockResolvedValueOnce({ status: "completed", output_text: JSON.stringify({
+    target, stance, restriction: "none", language: "de", retention: "conversation", intent: "calendarPreview",
+  }) });
+  expect((await uploadPlan(actor, "Beispiel", Boolean(adjacent), false)).intent).toBe("other");
+});
+
+it("does not repeat a calendar entry in tomorrow's file note", async () => {
+  const { client } = fixture();
+  const day = "2027-03-12";
+  const listed = [{ title: "Einladung zum 8. Geburtstag!", start: "14:30", end: "17:15", allDay: false }];
+  create.mockResolvedValue({ status: "completed", output_text: JSON.stringify({
+    lines: [0, 1, 2], event: { language: "de", heading: 0, date: 1, time: 1, venue: null, address: null, note: null,
+      additional: { label: "Abholen", clock: "17:15", marksEnd: true } },
+  }) });
+  expect(await answerUpload(client, { actor, family }, lease, upload, "", "de", { day, listed })).toBeUndefined();
+  const other = [{ ...listed[0], title: "Zahnarzt" }];
+  expect((await answerUpload(client, { actor, family }, lease, upload, "", "de", { day, listed: other }))?.text)
+    .toContain("Abholen · 17:15");
 });

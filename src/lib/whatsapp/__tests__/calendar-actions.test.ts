@@ -359,3 +359,29 @@ it.each([
   expect(await calendarAction(client, config, job, { command: "text", to: config.number, text }, family)).toBeUndefined();
   expect(rpc).not.toHaveBeenCalled();
 });
+
+it("keeps a file reference on resumed cards and refuses a click after access is lost", async () => {
+  const results: Record<string, string> = { prepare: "prepared", apply: "created" };
+  const { client, getSavedCipher, rpc } = makeClient([], results);
+  const file = { source: "b".repeat(64), doc: "00000000-0000-4000-8000-000000000003" };
+  const card = await proposeCalendarAction(client, config, job, family, {
+    action: "create", title: "Ferienfest", day: "2026-12-18", start: "15:00",
+  }, undefined, undefined, file);
+  expect(card.fileRef).toBe(file.doc);
+  expect(card.text).not.toContain(file.source);
+  results.resume = getSavedCipher();
+  results.followup = JSON.stringify({ source: job.event_key, cipher: results.resume });
+  const msg = { command: "text" as const, to: config.number, text: "Noch offen?" };
+  // Only the file check succeeds here. The other RPCs use their normal fixtures.
+  rpc.mockImplementationOnce(async () => ({ data: results.resume, error: null }))
+    .mockImplementationOnce(async () => ({ data: "allowed", error: null }));
+  const again = await calendarAction(client, config, { ...job, attempts: 2 }, msg, family);
+  expect(again?.fileRef).toBe(file.doc);
+  expect(await pendingCalendar(client, config, job, msg)).toBeUndefined();
+  const response = await calendarAction(client, config, job, {
+    command: "button", to: config.number, text: "", button: card.buttons![0].id, context: "sent-1",
+  }, family);
+  expect(response?.text).toContain("nicht mehr gültig");
+  expect(rpc.mock.calls.map(([name]) => name)).toContain("wa_file_access");
+  expect(rpc.mock.calls.some(([, args]) => args.operation === "apply")).toBe(false);
+});

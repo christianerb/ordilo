@@ -69,7 +69,9 @@ export function documentRequest(text: string, quoted = false) {
     const tail = input.slice(match[0].length);
     if (tail && !/^[: ]+[^:\r\n]{1,120}$/u.test(tail)) continue;
     const calendar = !/^(?:aufgabe|task|tâche|tarea|compito|tarefa)$/iu.test(match[1]);
-    return { calendar, title: tail.replace(/^[: ]+/u, "").trim() || (calendar ? "Termin aus dem Brief" : "Brief bearbeiten") };
+    const title = tail.replace(/^[: ]+/u, "").trim();
+    return { calendar, title: title || (calendar ? "Termin aus dem Brief" : "Brief bearbeiten"),
+      ...(calendar && title && { customTitle: true }) };
   }
   const match = spokenRequest.exec(input) ?? (quoted ? quotedRequest.exec(input) : null);
   if (!match) return;
