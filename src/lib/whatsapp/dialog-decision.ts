@@ -47,8 +47,26 @@ export async function decideTask(turn: DialogTurn): Promise<Reply> {
     if (id.success && auth.scopes.includes("tasks.read")) {
       const result = await reads.get({ id: id.data }).catch(() => null);
       const task = taskSummarySchema.safeParse(result?.task);
-      if (task.success && task.data.id === id.data) return receipt(savedText(task.data, job.received_at,
-        await memoryStore(client, config, job, auth).preferences()));
+      if (task.success && task.data.id === id.data) {
+        const prefs = await memoryStore(client, config, job, auth).preferences();
+        if (turn.conversational && task.data.status === "open") {
+          // A receipt reflects the committed assignment, never the name from
+          // an old proposal. Failure to resolve it cannot replay the write.
+          try {
+            const consent = await client.rpc("wa_memory_read", lease);
+            const family = consent.data && !consent.error ? await turn.getFamily() : undefined;
+            if (family && consent.data) {
+              const owner = (await turn.resolveTaskAssignees([id.data])).get(id.data);
+              if (owner) return { ...receipt(savedText(task.data, job.received_at, prefs, owner)),
+                conversational: true, familyRevision: family.revision,
+                memoryRevision: consent.data.revision ?? undefined };
+            }
+          } catch {
+            // Keep the generic receipt when profiles are unavailable.
+          }
+        }
+        return receipt(savedText(task.data, job.received_at, prefs));
+      }
     }
     return receipt("Alles klar, die Änderung ist gespeichert.");
   }

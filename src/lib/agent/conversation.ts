@@ -94,6 +94,8 @@ export function lookupTrace() {
       calendarRead = true;
       if (term) calendarTerm = term;
     },
+    // A contextual read must not displace a specific document or calendar.
+    familyNotes() { last ??= "familyContext"; },
     document(source: "latestDocument" | "searchDocuments") {
       last = source;
       documentRead = true;
@@ -160,6 +162,15 @@ export function interruptedExchange(history: Exchange | undefined, focus: Pick<F
   if (focus.evidence || focus.gap || !focus.field ||
       !["birthday", "age", "relationship"].includes(focus.field)) return;
   return earlierUserTurns(history, focus.memory, received);
+}
+
+// A suggestion is not evidence that something was done. Keep only the
+// speaker's masked words in the same private conversation window.
+export function previewHistory(history: Exchange | undefined, revision: string | null, received: string, text: string) {
+  const { exchange } = remember(text, "", revision);
+  exchange.received = new Date(received).toISOString();
+  exchange.earlier = recentTurns(history, revision, received);
+  return earlierUserTurns(exchange, revision, received);
 }
 
 // Carry only masked user turns through a read-only interruption. The model

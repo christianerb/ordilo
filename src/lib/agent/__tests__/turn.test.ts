@@ -581,6 +581,26 @@ it("previews only a clear lasting style request in scope, never a transient or r
   expect(tools).not.toHaveBeenCalled();
 });
 
+it("reuses just the previous field for a verified change of person", async () => {
+  const request = { ...input, current: "And the same for Jules?", familyTools: true,
+    otherProfileMention: true, profileTopic: "school" as const };
+  const lookup = { action: { mode: "repeatField", person: "Jules" }, referenceBasis: "named",
+    profileForm: "normal", language: "en", certainty: "clear", stance: "question", retention: "conversation" };
+  create.mockResolvedValue(ok(lookup));
+  const tools = vi.fn();
+  expect(await resolveTurn(request, signal, tools)).toMatchObject({
+    kind: "familyReference", query: { field: "previous", person: "Jules" },
+  });
+  for (const change of [{ profileTopic: undefined }, { otherProfileMention: false }])
+    await expect(resolveTurn({ ...request, ...change }, signal, tools)).rejects.toThrow("Inconsistent action");
+  create.mockResolvedValueOnce(ok({ action: lookup.action, language: lookup.language,
+    certainty: lookup.certainty, stance: lookup.stance, retention: lookup.retention }));
+  await expect(resolveTurn({ ...request, familyTools: false }, signal, tools)).rejects.toThrow("Inconsistent action");
+  create.mockResolvedValueOnce(ok({ ...lookup, referenceBasis: "implicit" }));
+  await expect(resolveTurn(request, signal, tools)).rejects.toThrow("Inconsistent subject");
+  expect(tools).not.toHaveBeenCalled();
+});
+
 it.each(["brief", "verify"])(
   "keeps %s scoped to a verified family read", async profileForm => {
     const action = { mode: "profile", selectors: null, field: "school", person: "Nina", relative: null };
@@ -710,12 +730,36 @@ it.each(["Una precisión sobre la fiesta", "Au sujet de cette fête"])(
     }
   });
 
-it("selects note and style operations before emitting their payload", async () => {
+it.each([true, false])("keeps local reads separate from the shared note capability (%s)", async sharedNotes => {
   create.mockResolvedValueOnce(ok(inline));
-  await interpret({ ...input, canManageNotes: true, canSetStyle: true }, signal);
+  await interpret({ ...input, localRecall: true, sharedNotes }, signal);
+  const choices: { properties: { mode: { const?: string; enum?: string[] } } }[] =
+    create.mock.calls[0][0].text.format.schema.properties.action.anyOf;
+  const destinations = choices.flatMap(c => c.properties.mode.enum ?? [c.properties.mode.const]);
+  expect(destinations.includes("familyNotes")).toBe(sharedNotes);
+  for (const mode of ["lookup", "propose", "tasks"]) {
+    expect(choices.some(c => c.properties.mode.const === mode)).toBe(true);
+    expect(destinations.filter(value => value === mode)).toHaveLength(1);
+  }
+});
+
+it.each([["morningEdition", "today"], ["eveningEdition", "tomorrow"], ["dayAfterTomorrow", "dayAfterTomorrow"]])(
+  "resolves the requested digest scope locally: %s", async (period, expected) => {
+    const turn = { language: "en", stance: "request", certainty: "clear", retention: "conversation",
+      action: { mode: "briefing", period, planning: false } };
+    create.mockResolvedValue(ok(turn));
+    await expect(resolveTurn({ ...input, canBrief: true }, signal, vi.fn())).resolves.toMatchObject({
+      kind: "briefing", request: { period: expected, planning: false },
+    });
+    await expect(resolveTurn({ ...input, canBrief: false }, signal, vi.fn())).rejects.toThrow("Unclear overview");
+  });
+
+it("selects the agenda, advisor, note and style operations before emitting their payload", async () => {
+  create.mockResolvedValueOnce(ok(inline));
+  await interpret({ ...input, canManageNotes: true, canSetStyle: true, canBrief: true, canAdvise: true }, signal);
   const choices: { properties: { mode: { const?: string } } }[] =
     create.mock.calls[0][0].text.format.schema.properties.action.anyOf;
-  for (const mode of ["manageNotes", "responseStyle"]) {
+  for (const mode of ["manageNotes", "responseStyle", "briefing", "advisor"]) {
     const choice = choices.find(c => c.properties.mode.const === mode);
     expect(Object.keys(choice?.properties ?? {})[0]).toBe("mode");
   }
@@ -741,4 +785,32 @@ it("offers note management only for an authorized, clear request and respects a 
   create.mockResolvedValueOnce(ok({ ...statement, retention: "once" }));
   await expect(resolveTurn(request, signal, tools)).resolves.toMatchObject({ kind: "answer", retention: "once" });
   expect(tools).not.toHaveBeenCalled();
+});
+
+it("offers only grounded shopping and absence previews without a second planner", async () => {
+  const request = { ...input, current: "Zwiebeln liegen schon im Korb.", familyTools: true, canAskFamily: true,
+    lookupSources: ["shopping" as const] };
+  const proposal = { referenceBasis:"other", profileForm:"normal", language:"de", certainty:"clear", stance:"statement",
+    retention:"conversation", action:{ mode:"collected", items:[{ name:"Zwiebeln", amount:1, unit:"Stück" }] } };
+  const delegate = vi.fn();
+  create.mockResolvedValueOnce(ok(proposal));
+  await expect(resolveTurn(request,signal,delegate)).resolves.toMatchObject({
+    kind:"groceries", input:{action:"bought", items:proposal.action.items},
+  });
+  const absence = { ...proposal, referenceBasis:"named", action:{mode:"absencePreview", child:"Eli", day:null} };
+  create.mockResolvedValueOnce(ok(absence));
+  await expect(resolveTurn({ ...request, current:"Eli ist heute krank." },signal,delegate)).resolves.toMatchObject({
+    kind:"daycareDraft", input:{child:"Eli", day:null},
+  });
+  const invalid: [object, Partial<Parameters<typeof resolveTurn>[0]>][] = [
+    [proposal, {lookupSources:[]}], [proposal,{current:"Nur Kartoffeln."}], [proposal,{pending:true}],
+    [{...proposal, stance:"question"},{}], [{...proposal, stance:"reported"},{}],
+    [absence,{}], [absence,{current:"Eli ist krank.",canAskFamily:false}],
+    [{...absence, retention:"once"},{current:"Eli ist krank."}],
+  ];
+  for (const [plan, context] of invalid) {
+    create.mockResolvedValueOnce(ok(plan));
+    await expect(resolveTurn({ ...request, ...context },signal,delegate)).rejects.toThrow("Inconsistent action");
+  }
+  expect(delegate).not.toHaveBeenCalled();
 });

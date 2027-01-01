@@ -18,7 +18,7 @@ import { type Proposals } from "./dialog-proposals";
 import { type Thread } from "./dialog-thread";
 import { readBriefing } from "./dialog-briefings";
 import { type Drafts } from "./dialog-drafts";
-import { recentTurns } from "@/lib/agent/conversation";
+import { previewHistory, recentTurns } from "@/lib/agent/conversation";
 import type { converse } from "@/lib/agent/assistant";
 import type { pendingCalendar } from "./calendar-actions";
 
@@ -144,7 +144,15 @@ export async function routeAnswer(turn: DialogTurn, cards: Proposals, thread: Th
   }
   if (answer.calendarOffer) {
     if (!calendarWrites(job.binding, msg.to, auth.scopes)) return stale;
-    return offerAppointment(answer.calendarOffer, answer.cardLanguage);
+    const preview = await offerAppointment(answer.calendarOffer, answer.cardLanguage);
+    // A reported change may refer to a proposed event that was never saved.
+    // Preserve the speaker's words across a failed lookup, without reviving
+    // the old draft, its controls, or any result from the calendar.
+    if (!pending || !canBrief || transcribed || once || !preview || preview.refs || preview.buttons?.length)
+      return preview;
+    return { ...preview, refs: { visible: [], more: false, filter: { match: null, from: null, through: null },
+      interrupted: previewHistory(context?.exchange ?? context?.interrupted,
+        currentProfile.contextRevision, job.received_at, msg.text) } };
   }
   if (answer.household) {
     if (!canUseList || (msg.context && (!shoppingCard || answer.household.kind !== "groceries"))) return stale;
@@ -179,11 +187,20 @@ export async function routeAnswer(turn: DialogTurn, cards: Proposals, thread: Th
     }
     const store = memoryStore(client, config, job, auth);
     const { action, person, excerpt } = tool.input;
-    if (action === "list") return store.handle({ kind: "familyRequest", action }, msg.to);
+    if (action === "list") {
+      if (person && !mentionsName(msg.text, person)) return reply("Mit wem möchtest du die Absprachen sehen?");
+      return store.handle({ kind: "familyRequest", action, view: tool.view, person }, msg.to);
+    }
     if (!person || !mentionsName(msg.text, person) || !excerpt || !msg.text.includes(excerpt))
       return reply("Wen soll ich was fragen? Nenn mir bitte den Namen und deine Frage.");
     const { previewRequest } = await import("./spoken-request");
-    return previewRequest(client, config, job, auth, msg, person, excerpt, tool.language);
+    const preview = await previewRequest(client, config, job, auth, msg, person, excerpt, tool.language, tool.reported);
+    if (tool.reported && preview.refs && !once && !msg.context && !transcribed && !msg.fragmentCount &&
+        (preview.refs.spokenRequest || preview.refs.preference?.action.kind === "familyNote")) {
+      preview.refs.interrupted = previewHistory(context?.exchange ?? context?.interrupted,
+        currentProfile.contextRevision, job.received_at, msg.text);
+    }
+    return preview;
   }
   if (answer.proactiveCommand) {
     if (answer.proactiveCommand.kind !== "status") {

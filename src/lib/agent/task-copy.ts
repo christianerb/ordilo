@@ -106,17 +106,19 @@ export function proposalText(p: Preview, received: string, assigneeName?: string
   return "Soll ich " + task + (old && next === undefined ? " für " + old : "") + " " + changes.join(" und ") + "?";
 }
 
-export function savedText(task: TaskSummary, received: string, preferences: Preferences = {}) {
+export function savedText(task: TaskSummary, received: string, preferences: Preferences = {}, assignee?: string) {
   const style=replyStyle(preferences);
   const title = quote(task.title);
   if (task.status === "done") return title + " ist abgehakt." +
     (!style.celebrate ? "" : " ✅");
   if (task.status !== "open") return "Alles klar, die Änderung ist gespeichert.";
+  if (assignee) return title + (task.due_date ? " für " + dayLabel(task.due_date, received) : " ohne Datum") +
+    " ist eingetragen. Zuständig ist " + displayTitle(assignee) + ".";
   if (style.direct) return "Eingetragen. " + title + (task.due_date ? " für "+dayLabel(task.due_date,received) : " ohne Datum")+".";
   if (style.warm && !style.compact) return "Hab ich dir eingetragen. " + title + (task.due_date ? " für "+dayLabel(task.due_date,received) : " ohne Datum")+".";
   if (style.compact) return title + " ist eingetragen" +
     (task.due_date ? " für " + dayLabel(task.due_date, received) : " ohne Datum") + ".";
   return task.due_date
-    ? title + " steht jetzt für " + dayLabel(task.due_date, received) + " auf deiner Liste."
-    : title + " steht jetzt ohne Datum auf deiner Liste.";
+    ? title + " steht jetzt für " + dayLabel(task.due_date, received) + " auf der Liste."
+    : title + " steht jetzt ohne Datum auf der Liste.";
 }

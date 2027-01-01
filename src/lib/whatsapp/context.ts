@@ -39,8 +39,12 @@ function decodeContext(
 }
 
 // A quoted thought preview is not a conversation turn or a pending task.
-export function readContext(...args: Parameters<typeof decodeContext>) {
+export function readContext(...args: Parameters<typeof decodeContext>): Context | undefined {
   const refs = decodeContext(...args);
+  // A report may be followed by a correction instead of a button tap.
+  // Never expose the selectable action, account or response to the planner.
+  if (refs?.interrupted && (refs.spokenRequest || refs.preference?.action.kind === "familyNote"))
+    return { visible: [], more: false, filter: { match: null, from: null, through: null }, interrupted: refs.interrupted };
   return refs?.preference || refs?.capture || refs?.absence || refs?.spokenRequest ? undefined : refs;
 }
 

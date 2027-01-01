@@ -33,7 +33,9 @@ export function resolveFamilyIntent(intent: FamilyIntent, current: string): Memo
     if (field === "relationship") return { kind: "family", field: "role", person };
   }
   const relation = relative ? roles[relative] : undefined;
-  if (field === "names" && relation) return { kind: "family", field: "relative", person: "", relation };
+  // A role specified without a name asks for the people occupying that
+  // role. The inverse direction requires an explicit name above.
+  if ((field === "names" || field === "relationship") && relation) return { kind: "family", field: "relative", person: "", relation };
   if (field === "school" || field === "routine") return { kind: "family", field, person: person ?? "", relation, ...filtersFor(field,intent.selectors) };
 }
 

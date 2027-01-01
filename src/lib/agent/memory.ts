@@ -16,6 +16,9 @@ import { z } from "zod";
 
 import { maxNotes, maxDetails } from "@/lib/family-memory/limits";
 export { maxNotes };
+const noteSources = z.array(z.strictObject({
+  key: z.string().length(64), actor: z.uuid(), at: z.iso.datetime(), learned: z.literal(true).optional(),
+})).max(maxNotes).optional();
 export const memorySchema = z.strictObject({
   version: z.literal(1),
   cases: caseBook.optional(),
@@ -33,6 +36,7 @@ export const memorySchema = z.strictObject({
   requests: familyRequests.optional(),
   topics: z.array(topicSchema).max(5).optional(),
   notes: z.array(z.string().min(1).max(160)).max(maxNotes),
+  noteSources,
   emojis: z.boolean().optional(),
   planHints:z.boolean().optional(),
   initiative:z.boolean().optional(),
@@ -67,6 +71,7 @@ export const sharedFamilyMemorySchema = z.strictObject({
   requests: familyRequests.optional(),
   topics: z.array(topicSchema).max(5).optional(),
   notes: z.array(z.string().min(1).max(160)).max(maxNotes),
+  noteSources,
 });
 
 export type Memory = z.infer<typeof memorySchema>;
@@ -94,6 +99,7 @@ export function splitMemory(memory: Memory): { personal: PersonalMemory; shared:
   const shared: SharedFamilyMemory = {
     version: 1,
     notes: memory.notes,
+    ...(memory.noteSources?.length ? { noteSources: memory.noteSources } : {}),
     ...(memory.shopping?.length ? { shopping: memory.shopping } : {}),
     ...(memory.learning?.length ? { learning: memory.learning } : {}),
     ...(memory.plans?.length ? { plans: memory.plans } : {}),
@@ -114,6 +120,7 @@ export function mergeMemory(
   const source: SharedFamilyMemory = shared ?? {
     version: 1,
     notes: legacy?.notes ?? [],
+    noteSources: legacy?.noteSources,
     shopping: legacy?.shopping,
     learning: legacy?.learning,
     plans: legacy?.plans,
@@ -139,6 +146,7 @@ export function mergeMemory(
     ...(base.tone !== undefined ? { tone: base.tone } : {}),
     ...(base.short !== undefined ? { short: base.short } : {}),
     notes: source.notes,
+    ...(source.noteSources?.length ? { noteSources: source.noteSources } : {}),
     ...(source.shopping?.length ? { shopping: source.shopping } : {}),
     ...(source.learning?.length ? { learning: source.learning } : {}),
     ...(source.plans?.length ? { plans: source.plans } : {}),
@@ -227,7 +235,7 @@ export type MemoryCommand = NonNullable<ReturnType<typeof memoryCommand>> | Requ
 export const noteExists = ({ notes }: Memory, note: string) => notes.some(n => noteKey(n) === noteKey(note));
 
 export type ListCopy = { title: string; empty: string; more: string };
-export function editMemory(current: Memory, command: MemoryCommand, now: Date = new Date(), graph?: FamilyGraph, copy?: ListCopy): { text: string; schoolMember?:string; gap?: KnowledgeGap; next?: Memory | null } {
+export function editMemory(current: Memory, command: MemoryCommand, now: Date = new Date(), graph?: FamilyGraph, copy?: ListCopy, displayNote: (text: string) => string = text => text): { text: string; schoolMember?:string; gap?: KnowledgeGap; next?: Memory | null } {
   const { notes, short, emojis } = current;
   switch (command.kind) {
     case "cases": {
@@ -332,15 +340,15 @@ export function editMemory(current: Memory, command: MemoryCommand, now: Date = 
           ? "Unter „" + command.topic + "“ finde ich in deinen Notizen nichts."
           : "In deinen Notizen steht dazu noch nichts."};
       }
-      return { text: hits.length === 1 ? "Du hast mir das hier gesagt\n„" + hits[0] + "“"
-        : "Das habe ich mir dazu gemerkt\n• " + hits.join("\n• ") };
+      return { text: hits.length === 1 ? "In euren gemeinsamen Notizen steht\n" + displayNote(hits[0])
+        : "Das habe ich mir dazu gemerkt\n• " + hits.map(displayNote).join("\n• ") };
     }
     case "shopping": {
       const result = editShopping(current.shopping ?? [], command);
       return result.updated ? { text: result.text, next: { ...current, shopping: result.updated } } : { text: result.text };
     }
     case "show": {
-      const items = [...notes];
+      const items = notes.map(displayNote);
       if (copy) {
         // Only what the family wrote. The rest of this list is German product text.
         if (graph) items.push(...decisionsAt(current,graph,now).map(v=>v.name+" · "+v.statement),

@@ -4,6 +4,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { conversation, day, fixtureTask, received, tomorrow } from "@/lib/ai/evals/agent-dialog";
 import {storeContext} from "../context";
 import { dialog } from "../dialog";
+import { dialogTurn } from "../dialog-turn";
+import { decideTask } from "../dialog-decision";
 import { understand } from "../intent";
 import { digest } from "../config";
 
@@ -96,6 +98,29 @@ it("authenticates conversation snapshots against the entire access boundary", as
   }
   expect(readContext(config, randomUUID(), auth, data)).toBeUndefined();
   expect(readContext(config, job.binding, auth, { ...data, source: randomUUID() })).toBeUndefined();
+});
+
+it("binds a post-commit assignee receipt to the authorized memory and directory revisions", async () => {
+  const turn = dialogTurn(client, config, job, auth,
+    { command: "button", to: config.number, text: "", context: "sent" },
+    { unlinkedFileQuestion: false, transcribed: false });
+  turn.msg.button = turn.button("confirm", job.event_key);
+  turn.enabled = true;
+  turn.conversational = true;
+  const revision = randomUUID();
+  const graphRevision = digest(config, "family-read", randomUUID());
+  turn.getFamily = async () => ({ revision: graphRevision, graph: { actor: auth.actor, members: [], edges: [] } });
+  turn.resolveTaskAssignees = async () => new Map([[day[1].id, "Ada"]]);
+  rpc.mockImplementation(async name => {
+    if (name === "wa_decide") return { data: { state: "completed", taskId: day[1].id } };
+    if (name === "channel_tasks") return { data: { task: day[1] } };
+    if (name === "wa_memory_read") return { data: { revision, sealed: null } };
+    return { data: null };
+  });
+  const result = await decideTask(turn);
+  expect(result).toMatchObject({ conversational: true, memoryRevision: revision, familyRevision: graphRevision });
+  expect(result.text).toContain("Zuständig ist Ada.");
+  expect(calls().filter(name => name === "wa_decide")).toHaveLength(1);
 });
 
 it.each(["open", "done", "unavailable", "no-read"])("checks the saved result after the button only (%s)", async status => {
@@ -487,6 +512,31 @@ it("asks about the reminder instead of denying support after a split", async () 
   expect(calls()).not.toContain("wa_remind");
 });
 
+it("retains the speaker's correction across an ambiguous draft edit without reusing the generated task", async () => {
+  enableConversationPilot();
+  const loop = await import("@/lib/agent/loop");
+  const run = vi.spyOn(loop, "runLoop").mockResolvedValue({ kind: "tasks", access: { language: "de", propose: true } });
+  const first = "Ich bringe diesmal Limo zur Feier mit.";
+  const next = "Stattdessen bringe ich Apfelschorle.";
+  const title = "Vom Planer vorgeschlagener Aufgabentitel";
+  const revision = { ...list, action: "update", purpose: "revision", title: "Apfelschorle", match: "Limo" } as const;
+  const base = rpc.getMockImplementation()!;
+  vi.mocked(understand).mockResolvedValueOnce([{ ...list, action: "create", title, from: null, through: null }])
+    .mockResolvedValueOnce([revision]);
+  try {
+    const preview = await text(first);
+    const sealed = storeContext(config, job.binding, "draft", auth, preview!.refs!);
+    rpc.mockImplementation((name, args) => name === "wa_agent_context" ? { data: { source: "draft", sealed } } :
+      name === "wa_revision_sources" ? { data: ["draft"] } : base(name, args));
+    const result = await text(next);
+    expect(result?.refs?.interrupted).toMatchObject({ question: next, earlier: [{ text: first }], answer: "" });
+    expect(JSON.stringify(result?.refs)).not.toContain(title);
+    expect(JSON.stringify(run.mock.lastCall?.[1].conversation)).not.toContain(title);
+    expect(calls()).not.toContain("wa_decide");
+    expect(calls()).not.toContain("wa_revise");
+  } finally { run.mockRestore(); }
+});
+
 it("reads and previews from meaning without splitting a social aside", async () => {
   enableConversationPilot();
   const loop = await import("@/lib/agent/loop");
@@ -848,7 +898,20 @@ it("previews a natural pickup request with the original clause and never sends i
       const preview = await dialog(db, config, job, auth, { ...msg, text });
       expect(preview?.refs?.spokenRequest).toMatchObject({ text: excerpt, actor: members[1].linked_user_id });
       expect(preview?.buttons?.[0].id).toMatch(/^spoken-request:/);
+      expect(preview?.refs?.interrupted).toBeUndefined();
     }
+    const report = "Ben übernimmt am Freitag den Einkauf.";
+    run.mockResolvedValueOnce({ ...request, reported: true, language: "de",
+      input: { ...request.input, excerpt: report } });
+    const offer = await dialog(db, config, job, auth, { ...msg, text: report });
+    const stored = { source: job.event_key, sealed: storeContext(config, job.binding, job.event_key, auth, offer!.refs!) };
+    const { readContext, readSpokenRequest } = await import("../context");
+    const safe = readContext(config, job.binding, auth, stored);
+    expect(safe?.interrupted).toMatchObject({ question: report, answer: "", earlierOnly: true });
+    expect(safe?.spokenRequest).toBeUndefined();
+    expect(JSON.stringify(safe)).not.toContain(members[1].linked_user_id);
+    expect(readContext(config, randomUUID(), auth, stored)).toBeUndefined();
+    expect(readSpokenRequest(config, job.binding, auth, stored)?.actor).toBe(members[1].linked_user_id);
     expect(calls()).not.toContain("wa_partner_save");
   } finally { run.mockRestore(); }
 });
@@ -1064,6 +1127,43 @@ it("checks both sources on a combined unlinked letter and calendar question", as
       text:"Wann ist das Festival laut Brief und Kalender?"},undefined,true);
     expect(result).toMatchObject({calendarRead:true,fileSearch:true,refs:{exchange:{answer:"",calendarDay:"2027-02-04",lookup:"calendar"}}});
   } finally { lookup.mockRestore(); search.mockRestore(); run.mockRestore(); }
+});
+
+it.each([false, true])("retains a reported change after an unmatched calendar lookup only with retention (once=%s)", async once => {
+  enableConversationPilot();
+  const loop = await import("@/lib/agent/loop");
+  const event = { title: "Generated appointment", day: "2027-04-12", start: null, end: null, repeat: null, newDay: null };
+  const run = vi.spyOn(loop, "runLoop")
+    .mockResolvedValueOnce({ kind: "calendarProposal", proposal: { action: "create", ...event } })
+    .mockResolvedValueOnce({ kind: "calendarProposal", proposal: { action: "delete", ...event }, once: once || undefined });
+  const base = rpc.getMockImplementation()!;
+  let cipher: string;
+  const history = { source: job.event_key, sealed: "" };
+  rpc.mockImplementation((name, args) => {
+    if (name === "wa_agent_context" && history.sealed) return { data: history };
+    if (name !== "wa_calendar") return base(name, args);
+    if (args.operation === "followup") return { data: JSON.stringify({ source: job.event_key, cipher }) };
+    if (args.operation === "lookup") return { data: "[]" };
+    cipher = args.cipher;
+    return { data: "prepared" };
+  });
+  const first = "Our choir is performing on Monday.";
+  const correction = "The performance is off, no new date yet.";
+  const preview = await text(first);
+  history.sealed = storeContext(config, job.binding, job.event_key, auth, preview!.refs!);
+  const next = { ...job, id: 2, event_key: digest(config, "inbound", "new-message") };
+  const result = await dialog(client, config, next, auth, { command: "text", to: config.number, text: correction });
+  expect(result?.buttons).toBeUndefined();
+  expect(rpc.mock.calls.filter(([name]) => name === "wa_calendar").map(([, args]) => args.operation))
+    .toEqual(["prepare", "followup", "lookup"]);
+  if (once) expect(result?.refs).toBeUndefined();
+  else {
+    expect(result?.refs?.interrupted).toMatchObject({ question: correction, answer: "", earlierOnly: true, earlier: [{ text: first }] });
+    expect(result?.refs?.calendarSource).toBeUndefined();
+    expect(result?.refs?.calendarDraft).toBeUndefined();
+    expect(JSON.stringify(result?.refs)).not.toContain(event.title);
+  }
+  run.mockRestore();
 });
 
 it("continues an encrypted calendar preview across a natural language title change", async () => {

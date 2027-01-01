@@ -89,6 +89,17 @@ describe("family notes in any wording", () => {
     expect(sent?.text).toContain("für die Familie gemerkt");
   });
 
+  it("previews overlapping entries without replacing or sharing them silently", async () => {
+    understood({ text: "Schulmappe im Keller" });
+    const preview = await send("Bitte für alle merken: Schulmappe im Keller");
+    expect(preview?.text).toContain("Schulmappe im Flur");
+    expect(preview?.text).toContain("Schulmappe im Keller");
+    expect(preview?.text).not.toContain("Nüsse");
+    expect(saves()).toHaveLength(0);
+    await decide(tap(preview));
+    expect(notes()).toEqual(["Oma mag keine Nüsse", "Schulmappe im Flur", "Schulmappe im Keller"]);
+  });
+
   it("does not delete or save anything for a misleading beginning", async () => {
     for (const text of ["Vergiss nicht, dass Mia morgen Turnen hat", "Merk dir bitte nichts mehr von allein", "Vergiss es"]) {
       converse.mockResolvedValueOnce({ private: true, text: "ok" });
@@ -230,7 +241,10 @@ describe("family notes in any wording", () => {
   it("answers in the speaker's language without sending a note to the translator", async () => {
     create.mockImplementation(async ({ input }: { input: string }) => {
       const data = JSON.parse(input);
-      return { status: "completed", output_text: JSON.stringify(data.result ? { issue: null, approved: true }
+      return { status: "completed", output_text: JSON.stringify(data.result ? {
+        comparisons: Object.fromEntries(Object.keys(data.original).map(key => [key, "equivalent"])),
+        issue: null, approved: true, correction: null,
+      }
         : "list" in data.original ? { ...data.original, list: "Esto es lo que he guardado", askAdd: "¿Lo guardo para tu familia?", add: "Guardar" } : data.original) };
     });
     understood({ action: "show", language: "es" });

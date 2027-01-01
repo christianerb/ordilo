@@ -7,6 +7,7 @@ import { key } from "@/lib/agent/family-graph";
 import { mentionsProfile } from "@/lib/agent/family-names";
 import { learningFeatureEnabled, learningWorkerEnabled } from "@/lib/agent/capabilities";
 import { authorizedMember, eligible, learn, validUntil } from "@/lib/agent/learning";
+import { attributeNotes } from "@/lib/family-memory/note-sources";
 import { compactMemory, memoryCommand, memorySchema, personalMemorySchema, sharedFamilyMemorySchema, splitMemory } from "@/lib/agent/memory";
 import { explicitColor, explicitFriend, applyEveryday, everydayKind, everydaySubject, isEverydayAllowed, speakerProfile } from "@/lib/agent/everyday";
 import { observeEveryday } from "@/lib/agent/observe-everyday";
@@ -270,7 +271,7 @@ async function proposal(client:Client,config:Config,job:z.infer<typeof queueEntr
     }
     const raw = await observeHouseholdNote(job.actor, turn.text, memory.notes);
     const updated = applyHouseholdNote(memory, turn.text, raw);
-    if (updated) next = updated;
+    if (updated) next = attributeNotes(memory, updated, job.actor, new Date(), true);
   }
   if (!next || (await loadFamily(client,config,job.binding,turn.to,job))?.revision!==turn.graph) return { cipher: null };
   const now=new Date();

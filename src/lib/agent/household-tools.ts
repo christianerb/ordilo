@@ -55,5 +55,5 @@ export type WeekTool =
   | { kind: "groceries"; language?:string; input: z.infer<typeof groceriesInput> }
   | { kind: "mealPlan"; language?:string; input: z.infer<typeof mealInput> };
 export type HouseholdTool = WeekTool | RideTool
-  | { kind: "partnerRequest"; language?:string; input: z.infer<typeof requestInput> }
+  | { kind: "partnerRequest"; language?:string; reported?: true; view?: "mine" | "theirs" | "pending" | "all"; input: z.infer<typeof requestInput> }
   | { kind: "daycareDraft"; input: z.infer<typeof absenceInput> };

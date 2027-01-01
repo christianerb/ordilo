@@ -12,6 +12,15 @@ it("asks before creating and describes the actual saved task afterward", () => {
   expect(savedText({ ...day[1], status: "done" }, received)).toContain("abgehakt");
 });
 
+it("names the committed assignee even with compact or warm copy", () => {
+  for (const style of [{ short: true }, { tone: "warm" as const }, {}]) {
+    const text = savedText(day[1], received, style, "Ada");
+    expect(text).toContain("Zuständig ist Ada.");
+    expect(text).not.toContain("deiner Liste");
+  }
+  expect(savedText(day[1], received)).not.toContain("deiner Liste");
+});
+
 it("keeps all changes visible and distinguishes removing a date from leaving it alone", () => {
   const base = { action: "tasks.update" as const, ...target };
   expect(proposalText({ ...base, values: { title: "Termin", due_date: "2026-12-18" } }, received))

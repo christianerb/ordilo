@@ -28,15 +28,11 @@ export function resolveFamilyAssignee<T extends { id: string; name: string }>(
 ): { status: "matched"; member: T } | { status: "ambiguous"; names: string[] } | { status: "none" } {
   const target = key(rawName ?? "");
   if (!target) return { status: "none" };
-  const exact = members.filter(m => key(m.name) === target);
-  if (exact.length === 1) return { status: "matched", member: exact[0] };
-  if (exact.length > 1) return { status: "ambiguous", names: exact.map(m => m.name) };
-  const firstMatches = members.filter(m => {
-    const first = words(m.name)[0];
-    return first ? first === target : false;
-  });
-  if (firstMatches.length === 1) return { status: "matched", member: firstMatches[0] };
-  if (firstMatches.length > 1) return { status: "ambiguous", names: firstMatches.map(m => m.name) };
+  // A short display name and a longer one can share the same first name.
+  // Never privilege a short exact match over a second possible recipient.
+  const matches = members.filter(m => key(m.name) === target || words(m.name)[0] === target);
+  if (matches.length === 1) return { status: "matched", member: matches[0] };
+  if (matches.length > 1) return { status: "ambiguous", names: matches.map(m => m.name) };
   return { status: "none" };
 }
 

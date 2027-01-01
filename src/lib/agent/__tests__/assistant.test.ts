@@ -493,12 +493,24 @@ it("does not carry a shopping topic or proactive changes into an isolated turn",
     vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
       expect(input.allowHousehold).toBe(!isolated);
       expect(input.allowProactive).toBe(!isolated);
+      expect(input.conversation?.previousList).toBe(isolated ? undefined : "shopping");
       expect(JSON.parse(input.message).previousList).toBe(isolated ? undefined : "shopping");
       return { kind: "answer", text: "Was möchtest du damit machen?" };
     });
     await converse({ actor: "actor", profile, reads, received, text: "Und morgen?",
       allowHousehold: true, previousList: "shopping", allowProactive: true, isolated });
   }
+});
+
+it("drops a prior shopping result from both decisions when shopping is unavailable", async () => {
+  vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
+    expect(input.conversation).toBeDefined();
+    expect(input.conversation?.previousList).toBeUndefined();
+    expect(input.conversation?.hasPrivateContext).toBe(true);
+    expect(JSON.parse(input.message).previousList).toBeUndefined();
+    return { kind: "answer", text: "Which list?" };
+  });
+  await converse({ actor: "actor", profile, reads, received, text: "And tea?", previousList: "shopping" });
 });
 
 it.each(["Was haben wir zuletzt hochgeladen?", "Which file did we upload last?"])("offers private upload metadata for %s", async text => {
@@ -512,10 +524,11 @@ it.each(["Was haben wir zuletzt hochgeladen?", "Which file did we upload last?"]
   expect(latestDocument).toHaveBeenCalledWith(false);
 });
 
-it.each(["latestDocument", "searchDocuments", "calendar"] as const)(
+it.each(["latestDocument", "searchDocuments", "calendar", "familyContext"] as const)(
   "gives both model passes a fresh %s reference without its answer", async lookup => {
     const base = {
       actor: "actor", profile, reads, received, text: "Can you check this?",
+      familyContext: async () => ({ summary: "private result", hasMemory: true }),
       latestDocument: async () => ({ document: null }),
       searchDocuments: async () => ({ documents: [], totalMatches: 0 }),
       calendar: async () => [],
@@ -523,6 +536,7 @@ it.each(["latestDocument", "searchDocuments", "calendar"] as const)(
     vi.mocked(runLoop).mockImplementationOnce(async (_, input) => {
       if (lookup === "calendar")
         await input.reads.busyDays.read({ from: "2027-01-03", through: "2027-01-09" }, signal);
+      else if (lookup === "familyContext") await input.reads.familyContext.read({}, signal);
       else if (lookup === "latestDocument") await input.reads.latestDocument.read({ includeSummary: false }, signal);
       else await input.reads.searchDocuments.read({ query: "sample" }, signal);
       return { kind: "answer", text: "private result" };
@@ -531,7 +545,7 @@ it.each(["latestDocument", "searchDocuments", "calendar"] as const)(
     expect(previous?.answer).toBe("");
     for (const [change, expected] of [
       [{}, lookup],
-      [{ calendar: undefined, latestDocument: undefined, searchDocuments: undefined }, undefined],
+      [{ calendar: undefined, latestDocument: undefined, searchDocuments: undefined, familyContext: undefined }, undefined],
       [{ profile: { ...profile, revision: crypto.randomUUID() } }, undefined],
       [{ received: new Date(Date.parse(received) + 1800000).toISOString() }, undefined],
       [{ isolated: true }, undefined],
