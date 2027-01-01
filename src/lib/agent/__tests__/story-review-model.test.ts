@@ -54,6 +54,13 @@ it("reproduces false positives without exposing the regex, expected answer or fu
   expect(() => reviewInput("S000", 0, "Hallo", false)).toThrow();
 });
 
+it("shows the prior suggestion without leaking a later answer", () => {
+  const prior = new Map([[0, "Reis mit Erbsen"], [1, "hidden current"], [2, "hidden future"]]);
+  const input = reviewInput("S100", 1, "Mit Öl.", false, undefined, prior);
+  expect(input.previous).toMatchObject([{ assistant: "Reis mit Erbsen" }]);
+  expect(JSON.stringify(input)).not.toContain("hidden");
+});
+
 it("separates language shifts, unsupported details and invalid grades", () => {
   const grade = { requestedLanguage: "en", answerLanguage: "de", answersQuestion: true,
     respectsCorrections: true, grounded: true, appropriateAction: true };
@@ -83,7 +90,9 @@ it.runIf(live && !!run)("reviews inspected synthetic stories separately from the
     if (seen.has(key)) throw Error("Duplicate story turn");
     seen.add(key);
     if (!["pass", "contradiction", "incomplete", "proposal"].includes(r.outcome)) return [];
-    return [{ key, baseline: r.outcome, input: reviewInput(r.id, r.step, r.answer ?? "", r.proposal, r.sentAt) }];
+    const replies = new Map(rows.filter(p => p.id === r.id && p.step < r.step && p.answer)
+      .map(p => [p.step, p.answer!] as const));
+    return [{ key, baseline: r.outcome, input: reviewInput(r.id, r.step, r.answer ?? "", r.proposal, r.sentAt, replies) }];
   });
   expect(cases.length).toBeGreaterThan(0);
   let failed = 0;
