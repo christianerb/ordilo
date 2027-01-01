@@ -19,6 +19,7 @@ function follow(question: string, current: string, pending = false) {
 describe.runIf(process.env.ORDILO_REPORTED_PLANS_MODEL === "1")("plans in the current conversation", () => {
   it.each([
     ["Bo geht ab Frühjahr vermutlich zum Fußball, wenn er einen Platz bekommt.", "Ist er da schon angemeldet?", /offen|nicht|unklar|weiß|keine|unbestätigt/iu],
+    ["Bo kommt eventuell zum Schwimmen, falls es klappt.", "Hat er schon einen festen Platz?", /offen|nicht|unklar|weiß|keine|unbestätigt|unbekannt/iu],
     ["Rin might start dance if a place opens up.", "Is she definitely going?", /if|not|n't|uncertain|depends|might|no\b/iu],
     ["Quizá Ava vaya a natación si consigue plaza.", "¿Está apuntada ya?", /no |falta|pendiente|depende|si consigue/iu],
   ] as const)("keeps a condition open across a pronoun in %s", async (report, question, uncertainty) => {
@@ -26,8 +27,7 @@ describe.runIf(process.env.ORDILO_REPORTED_PLANS_MODEL === "1")("plans in the cu
     expect(result.kind).toBe("answer");
     if (result.kind === "answer") {
       expect(result.text).toMatch(uncertainty);
-      if (question === "Ist er da schon angemeldet?")
-        expect(result.text).not.toMatch(/^\s*(?:ja|nein)\b|\bist (?:noch )?nicht angemeldet\b/iu);
+      expect(result.text).not.toMatch(/^\s*(?:(?:ja|nein)\b|noch nicht\s*(?:[.,!–—]|$))|\bist (?:noch )?nicht angemeldet\b/iu);
     }
   }, 35000);
 

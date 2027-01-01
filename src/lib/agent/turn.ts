@@ -249,7 +249,12 @@ function scopedSchema(input: ConversationInput) {
       handoff.extend({ mode: z.literal("propose") }).describe(
         "Request a change or a preview without a dedicated action. A preview is private until explicitly confirmed." + shoppingPreview),
       handoff.extend({ mode: z.enum(modes) }),
-      inline.extend({mode:z.enum(replies)}),
+      inline.extend({
+        mode: z.enum(replies),
+        reply: input.previous || input.earlier?.length
+          ? inline.shape.reply.describe("For a factual follow-up, first distinguish evidence for, evidence against, and missing evidence. If the outcome is unknown, make the limits of the conversation the subject of your first sentence. Even a short negative answer would wrongly imply that the outcome is known.")
+          : inline.shape.reply,
+      }),
     ]),
   }));
 }
