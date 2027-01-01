@@ -1,9 +1,8 @@
 import "server-only";
 import { z } from "zod";
-import { calendarPrefix } from "./permissions";
 import { calendarLocation } from "@/lib/agent/contracts";
 import { checkSlot } from "@/lib/agent/availability";
-import { calendarDates, hasCalendarTask, parseGermanCalendarDate, unsupportedCalendarDate } from "@/lib/agent/calendar-request";
+import { parseGermanCalendarDate } from "@/lib/agent/calendar-request";
 import type { createClient } from "@/lib/supabase/admin";
 import { digest, open, seal, type Config } from "./config";
 import type { Inbound, Reply } from "./messages";
@@ -231,46 +230,7 @@ export async function calendarAction(client: ReturnType<typeof createClient>, co
     return calendarReply(results[outcome] ?? stale);
   }
   if (msg.command !== "text" || msg.part || msg.afterFile) return;
-  // Recover the exact replacement before either the local parser or the
-  // general dialog can apply the request a second time.
-  const resumed = await resumeCalendar(client, config, job, family);
-  if (resumed) return resumed;
-  // Only the explicit command form lives here. Free text must first
-  // be interpreted with the authorized open preview in the dialog.
-  if (!calendarPrefix.test(msg.text)) return;
-  if (hasCalendarTask(msg.text)) return;
-  const command = parseCalendarCommand(msg.text, job.received_at);
-  if (command) return proposeCalendarAction(client, config, job, family, command);
-}
-
-export function parseCalendarCommand(text: string, received: string) {
-  const prefix = calendarPrefix.exec(text);
-  if (!prefix || unsupportedCalendarDate(text)) return;
-  const verb = prefix[1]?.toLowerCase();
-  const action = verb === "lösche" ? "delete" : verb ? "move" : "create";
-  const body = text.slice(prefix[0].length).trim().replace(/\s+/gu, " ");
-  const [first, next, extra] = calendarDates(body);
-  if (!first || extra || !body.slice(0, first.index).endsWith(" ")) return;
-  const title = body.slice(0, first.index).replace(/ (?:am )?$/iu, "");
-  const day = parseGermanCalendarDate(first[0], received);
-  const after = first.index + first[0].length;
-  if (next && (action !== "move" || !/^ auf (?:den )?$/iu.test(body.slice(after, next.index)))) return;
-  const newDay = next ? parseGermanCalendarDate(next[0], received) : null;
-  let rest = body.slice(next ? next.index + next[0].length : after).replace(/^[, ]+|[.!]$/gu, "").trim();
-  const frequency = /(?:^| )(wöchentlich|alle zwei wochen|monatlich|jährlich)$/iu.exec(rest);
-  const repeat = repeats.find(key => rhythms[key].toLowerCase() === frequency?.[1].toLowerCase()) ?? "none";
-  if (frequency) rest = rest.slice(0, frequency.index).trim();
-  if (action === "create")
-    rest = rest.replace(/(?:^|[, ]+)(?:ganztägig|ohne uhrzeit|(?:uhr)?zeit (?:ist )?(?:noch )?(?:offen|unbekannt|unklar|egal))$/iu, "");
-
-  // A standalone house number must stay part of the address.
-  const range = /(?:^|[, ]+)(?:(?:um|von) )?(\d{1,2}(?::\d\d)?)(?: uhr)?\s*(?:bis|[-–—])\s*(\d{1,2}(?::\d\d)?)(?: uhr)?(?=$|[, ])/iu.exec(rest);
-  const addressNumbers = range && range.index > 0 && !/[:\p{L}]/u.test(range[0]);
-  const time = addressNumbers ? undefined : range ?? /(?:^|[, ]+)(?:(?:um|von) (\d{1,2}(?::\d\d)?)(?: uhr)?|(\d{1,2}:\d\d)(?: uhr)?)(?=$|[, ])/iu.exec(rest);
-  const from = time?.[1] ?? time?.[2];
-  if (time) rest = (rest.slice(0, time.index) + " " + rest.slice(time.index + time[0].length)).replace(/^[, ]+|[, ]+$/gu, "");
-  const location = action === "create" && rest ? /^(?:im|in|bei|am) (.+)$/iu.exec(rest)?.[1] : undefined;
-  if (rest && (!location || /\b(?:um|von|bis|uhr|uhrzeit|aufgabe)\b|\d:\d/iu.test(location))) return;
-  return { action, title, day, newDay, repeat, location,
-    start: from ? clock(from) : null, end: time && range ? clock(range[2]) : null } as const;
+  // A retry may resume a validated, committed preview. New messages always
+  // go to the conversational planner with the current draft and permissions.
+  return resumeCalendar(client, config, job, family);
 }

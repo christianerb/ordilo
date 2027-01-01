@@ -397,6 +397,8 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")(
     });
     const timed = (location: string | null = null) => entry(title, day, location, "14:30", "16:30");
     const cake = { title: taskTitle, due_date: deadline };
+    const appointment = (fields: object = {}) => propose({ location: null, task: null, ...fields });
+    const party = appointment({ start: "14:30", end: "16:30" });
     const basic = "Termin Kindergeburtstag 10.01";
     const range = "14:30 Uhr - 16:30 Uhr";
     let i = 200;
@@ -517,12 +519,11 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")(
       mkdirSync("test-results/ordilo", { recursive: true });
       writeFileSync("test-results/ordilo/calendar-lab.json", JSON.stringify(report, null, 2));
     }
-    const local = "lokal",
-      scripted = "Modellantwort vorgegeben",
+    const scripted = "Modellantwort vorgegeben",
       probe = "Kontextprüfung";
     try {
-      await test("01 Ganztägig, Bestätigung und Doppelklick", local, async ({ send, tap, check }) => {
-        const [card] = await send(basic);
+      await test("01 Ganztägig, Bestätigung und Doppelklick", scripted, async ({ send, tap, check }) => {
+        const [card] = await send(basic, appointment());
         await check();
         expect(card.text).toContain("10.01." + year + " ganztägig");
         await tap(card);
@@ -531,7 +532,7 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")(
         await check([entry()]);
       });
       await test("02 Kurzes Datum, Zeitspanne und alte Buttons", scripted, async ({ send, tap, check }) => {
-        const [original] = await send("Termin Kindergeburtstag 11.01");
+        const [original] = await send("Termin Kindergeburtstag 11.01", appointment({ day: laterDay }));
         const [changed] = await send("10.01", reschedule({ day }));
         expect(changed.text).toContain("10.01." + year);
         const [final] = await send(range, setRange);
@@ -541,105 +542,106 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")(
         await tap(final);
         await check([timed()]);
       });
-      await test("03 Nach Speicherung eine Uhrzeit ergänzen", local, async ({ send, tap, check }) => {
-        const [card] = await send(basic);
+      await test("03 Nach Speicherung eine Uhrzeit ergänzen", scripted, async ({ send, tap, check }) => {
+        const [card] = await send(basic, appointment());
         await tap(card);
-        const [move] = await send("Verschiebe Termin Kindergeburtstag 10.01 von 14:30 bis 16:30 Uhr");
+        const [move] = await send("Verschiebe Termin Kindergeburtstag 10.01 von 14:30 bis 16:30 Uhr", appointment({ action: "move", start: "14:30", end: "16:30" }));
         await check([entry()]);
         await tap(move);
         await check([timed()]);
       });
-      await test("04 Abbruch und späterer Klick auf Eintragen", local, async ({ send, tap, check }) => {
-        const [card] = await send(basic);
+      await test("04 Abbruch und späterer Klick auf Eintragen", scripted, async ({ send, tap, check }) => {
+        const [card] = await send(basic, appointment());
         await tap(card, 1);
         await tap(card);
         await check();
       });
       await test(
         "05 Zwei getrennte Nachrichten mit identischem Termin",
-        local,
+        scripted,
         async ({ send, tap, check }) => {
           for (let i = 0; i < 2; i++) {
-            const [card] = await send(basic);
+            const [card] = await send(basic, appointment());
             await tap(card);
             await check([entry()]);
           }
         },
       );
-      await test("06 Derselbe eingehende Webhook zweimal", local, async ({ send, tap, check }) => {
+      await test("06 Derselbe eingehende Webhook zweimal", scripted, async ({ send, tap, check }) => {
         const id = randomUUID();
-        const [card] = await send(basic, undefined, { id });
-        expect(await send(basic, undefined, { id })).toHaveLength(0);
+        const [card] = await send(basic, appointment(), { id });
+        expect(await send(basic, appointment(), { id })).toHaveLength(0);
         await tap(card);
         await check([entry()]);
       });
-      await test("07 Partner klickt fremden Kalenderbutton", local, async ({ send, tap, check }) => {
-        const [card] = await send(basic);
+      await test("07 Partner klickt fremden Kalenderbutton", scripted, async ({ send, tap, check }) => {
+        const [card] = await send(basic, appointment());
         await tap(card, 0, true);
         await check();
         await tap(card);
         await check([entry()]);
       });
-      await test("08 Abgelaufene Vorschau", local, async ({ send, tap, check, expire }) => {
-        const [card] = await send(basic);
+      await test("08 Abgelaufene Vorschau", scripted, async ({ send, tap, check, expire }) => {
+        const [card] = await send(basic, appointment());
         await expire();
         await tap(card);
         await check();
       });
-      await test("09 Schreibrecht entzogen", local, async ({ send, tap, check, revoke }) => {
-        const [card] = await send(basic);
+      await test("09 Schreibrecht entzogen", scripted, async ({ send, tap, check, revoke }) => {
+        const [card] = await send(basic, appointment());
         await revoke();
         await tap(card);
         await check();
       });
-      await test("10 Ungültiges Datum und rückwärts laufende Zeit", local, async ({ send, check }) => {
+      await test("10 Ungültiges Datum und rückwärts laufende Zeit", scripted, async ({ send, check }) => {
         for (const text of ["Termin Test 31.02.2027", "Termin Test 10.01 von 16:30 bis 14:30 Uhr"]) {
-          const [card] = await send(text);
+          const [card] = await send(text, text.includes("31.02") ? ask("Welches Datum meinst du?") :
+            appointment({ start: "16:30", end: "14:30" }));
           expect(card.buttons).toHaveLength(0);
           await check();
         }
       });
-      await test("11 Nur Startzeit", local, async ({ send, tap, check }) => {
-        const [card] = await send(basic + " um 14:30 Uhr");
+      await test("11 Nur Startzeit", scripted, async ({ send, tap, check }) => {
+        const [card] = await send(basic + " um 14:30 Uhr", appointment({ start: "14:30" }));
         await tap(card);
         await check([entry(title, day, null, "14:30", "15:30")]);
       });
-      await test("12 Ausgeschriebener Zeitraum", local, async ({ send, tap, check }) => {
-        const [card] = await send(basic + " von 14:30 Uhr bis 16:30 Uhr");
+      await test("12 Ausgeschriebener Zeitraum", scripted, async ({ send, tap, check }) => {
+        const [card] = await send(basic + " von 14:30 Uhr bis 16:30 Uhr", party);
         await tap(card);
         await check([timed()]);
       });
-      await test("13 Zeitspanne mit Bindestrich im ersten Satz", local, async ({ send, tap, check }) => {
-        const [card] = await send(basic + " von " + range);
+      await test("13 Zeitspanne mit Bindestrich im ersten Satz", scripted, async ({ send, tap, check }) => {
+        const [card] = await send(basic + " von " + range, party);
         await tap(card);
         await check([timed()]);
       });
-      await test("14 Kompakte Zeitspanne im ersten Satz", local, async ({ send, tap, check }) => {
-        const [card] = await send(basic + " 14:30–16:30");
+      await test("14 Kompakte Zeitspanne im ersten Satz", scripted, async ({ send, tap, check }) => {
+        const [card] = await send(basic + " 14:30–16:30", party);
         await tap(card);
         await check([timed()]);
       });
-      await test("15 Ort hinter dem Datum", local, async ({ send, tap, check }) => {
-        const [card] = await send(basic + " im Hüpfpark Hamburg");
+      await test("15 Ort hinter dem Datum", scripted, async ({ send, tap, check }) => {
+        const [card] = await send(basic + " im Hüpfpark Hamburg", appointment({ location: venue }));
         await tap(card);
         await check([entry(title, day, venue)]);
       });
       await test(
         "16 Kombination mit Präfix Termin und zweitem Datum",
-        local,
+        scripted,
         async ({ send, tap, check }) => {
-          const cards = await send(basic + " und Aufgabe Zwei Kuchen backen am 09.01");
+          const cards = await send(basic + " und Aufgabe Zwei Kuchen backen am 09.01", appointment());
           await check();
           for (const card of cards) if (card.buttons.length) await tap(card);
           await check([entry()], [cake]);
           expect(cards).toHaveLength(2);
         },
       );
-      await test("17 Ganztägig verschieben und wieder löschen", local, async ({ send, tap, check }) => {
-        await tap((await send(basic))[0]);
-        await tap((await send("Verschiebe Termin Kindergeburtstag 10.01 auf 11.01"))[0]);
+      await test("17 Ganztägig verschieben und wieder löschen", scripted, async ({ send, tap, check }) => {
+        await tap((await send(basic, appointment()))[0]);
+        await tap((await send("Verschiebe Termin Kindergeburtstag 10.01 auf 11.01", appointment({ action: "move", newDay: laterDay })))[0]);
         await check([entry(title, laterDay)]);
-        await tap((await send("Lösche Termin Kindergeburtstag 11.01"))[0]);
+        await tap((await send("Lösche Termin Kindergeburtstag 11.01", appointment({ action: "delete", day: laterDay })))[0]);
         await check();
       });
       await test(
@@ -817,7 +819,7 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")(
         "31 Anderes Thema und anschließende Uhrzeit ändern keinen alten Termin",
         probe,
         async ({ send, check }) => {
-          await send(basic);
+          await send(basic, appointment());
           await send("Was ist ein Regenbogen?", talk("Ein Lichtbogen aus vielen Farben."));
           const [output] = await send(range, ask("Für welchen Termin?"));
           expect(output.buttons).toHaveLength(0);
@@ -828,7 +830,7 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")(
         "32 Korrektur des Tages nach einer zusätzlichen Bestätigungsfrage",
         scripted,
         async ({ send, tap, check }) => {
-          const [old] = await send(basic);
+          const [old] = await send(basic, appointment());
           await send("ja", { ...ask("Bitte tippe auf den Button."), related:true });
           const [newCard] = await send("11.01", reschedule({ day: laterDay }));
           await check();
@@ -845,9 +847,9 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")(
         await tap(todo);
         await check([entry(title, laterDay, venue)], [cake]);
       });
-      await test("34 Zweite Vorschau entwertet den alten Knopf", local, async ({ send, tap, check }) => {
-        const [old] = await send(basic);
-        const [next] = await send("Termin Kindergeburtstag 11.01");
+      await test("34 Zweite Vorschau entwertet den alten Knopf", scripted, async ({ send, tap, check }) => {
+        const [old] = await send(basic, appointment());
+        const [next] = await send("Termin Kindergeburtstag 11.01", appointment({ day: laterDay }));
         await tap(old);
         await check();
         await tap(next);
@@ -866,12 +868,12 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")(
           await check([entry(title, day, address)], [cake]);
         },
       );
-      await test("36 Datum mit Schlusspunkt und Jahreswechsel", local, async ({ send, tap, check }) => {
-        await tap((await send("Termin Kindergeburtstag am 10.01."))[0]);
+      await test("36 Datum mit Schlusspunkt und Jahreswechsel", scripted, async ({ send, tap, check }) => {
+        await tap((await send("Termin Kindergeburtstag am 10.01.", appointment()))[0]);
         await check([entry()]);
       });
       await test("37 Start und Ende in zwei Nachrichten", scripted, async ({ send, tap, check }) => {
-        await send(basic);
+        await send(basic, appointment());
         const [one] = await send("ab 14:30", reschedule({ start: "14:30" }));
         const [two] = await send("bis 16:30", reschedule({ end: "16:30" }));
         await tap(one);
@@ -880,13 +882,13 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")(
         await check([timed()]);
       });
       await test("38 Einen Tag später behält den Zeitraum", scripted, async ({ send, tap, check }) => {
-        await send(basic + " von 14:30 bis 16:30");
+        await send(basic + " von 14:30 bis 16:30", party);
         const [later] = await send("doch einen Tag später", reschedule({ day: year + "-01-11" }));
         await tap(later);
         await check([entry(title, year + "-01-11", null, "14:30", "16:30")]);
       });
-      await test("39 Zeit unsicher ausdrücklich genannt", local, async ({ send, tap, check }) => {
-        const [card] = await send(basic + ", Uhrzeit noch offen");
+      await test("39 Zeit unsicher ausdrücklich genannt", scripted, async ({ send, tap, check }) => {
+        const [card] = await send(basic + ", Uhrzeit noch offen", appointment());
         await tap(card);
         await check([entry()]);
       });
@@ -929,15 +931,15 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")(
         await tap(todo);
         await check([entry(title, day, address)], [cake]);
       });
-      await test("44 Ort, Uhrzeit und Aufgabe im Kurzauftrag", local, async ({ send, tap, check }) => {
-        const [todo, card] = await send(basic + " im Hüpfpark Hamburg 14:30–16:30 und " + request);
+      await test("44 Ort, Uhrzeit und Aufgabe im Kurzauftrag", scripted, async ({ send, tap, check }) => {
+        const [todo, card] = await send(basic + " im Hüpfpark Hamburg 14:30–16:30 und " + request, propose({ start: "14:30", end: "16:30" }));
         await tap(card);
         await check([timed(venue)]);
         await tap(todo);
         await check([timed(venue)], [cake]);
       });
       await test("45 Abgelehnte Aufgabe lässt Termin offen", scripted, async ({ send, tap, check }) => {
-        const [todo, card] = await send(basic + " und Aufgabe Zwei Kuchen backen am 09.01");
+        const [todo, card] = await send(basic + " und Aufgabe Zwei Kuchen backen am 09.01", appointment());
         await tap(todo, 1);
         const [corrected] = await send(range, setRange);
         await tap(card);
@@ -960,14 +962,14 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")(
       );
       await test("47 Fremde Aufgabe verbindet keinen neuen Termin", probe, async ({ send, tap, check }) => {
         const [todo] = await send(booking, propose());
-        await send("Termin Ausflug 11.01");
+        await send("Termin Ausflug 11.01", appointment({ title: "Ausflug", day: laterDay }));
         await tap(todo);
         const [reply] = await send(range, ask("Für welchen Termin?"));
         expect(reply.buttons).toHaveLength(0);
         await check([], [cake]);
       });
       await test("48 Öffnungszeiten überschreiben keine Feierzeit", fault, async ({ send, tap, check }) => {
-        await send(basic + " im Hüpfpark Hamburg von 14:30 bis 16:30");
+        await send(basic + " im Hüpfpark Hamburg von 14:30 bis 16:30", appointment({ location: venue, start: "14:30", end: "16:30" }));
         await send("Adresse vom Hüpfpark Hamburg?", openingHours);
         const [card] = await send(yes, wrongHours);
         await tap(card);
@@ -988,14 +990,15 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")(
           await check([timed(address)], [cake]);
         },
       );
-      await test("50 Keine Teilbuchung bei unklaren Daten", local, async ({ send, check }) => {
+      await test("50 Keine Teilbuchung bei unklaren Daten", scripted, async ({ send, check }) => {
         for (const text of [
           basic + " oder 11.01",
           basic + " um 23:30 und Aufgabe Kuchen backen am 09.01",
           basic + " und Aufgabe Kuchen backen am 31.02",
           basic + " und Aufgabe Kuchen backen am 08.01 oder 09.01",
         ]) {
-          const [response] = await send(text);
+          const [response] = await send(text, text.includes("oder 11.01") ? ask("Welcher Tag?") :
+            appointment({ start: text.includes("23:30") ? "23:30" : null }));
           expect(response.buttons).toHaveLength(0);
           await check();
         }
@@ -1012,11 +1015,12 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")(
           await check([entry(title, day, venue)], [cake]);
         },
       );
-      await test("52 Aufgabe mit Frist am Freitag", local, async ({ send, tap, check }) => {
-        const [todo, card] = await send("Termin Sport morgen und Aufgabe Kuchen backen bis Freitag");
+      await test("52 Aufgabe mit Frist am Freitag", scripted, async ({ send, tap, check }) => {
         const weekday = new Date(now).getUTCDay();
         const inDays = (days: number) =>
           new Date(Date.parse(now) + days * 86_400_000).toISOString().slice(0, 10);
+        const [todo, card] = await send("Termin Sport morgen und Aufgabe Kuchen backen bis Freitag",
+          appointment({ title: "Sport", day: inDays(1) }));
         await check();
         await tap(todo);
         await tap(card);
@@ -1037,24 +1041,25 @@ it.runIf(process.env.ORDILO_WA_LOCAL === "1")(
       });
       await test(
         "54 Unklare Frist wird nicht als Aufgabe ohne Datum gespeichert",
-        local,
+        scripted,
         async ({ send, tap, check }) => {
           for (const suffix of ["bis nächste Woche", "in zwei Wochen", "bis zum 5. Mai"]) {
-            const cards = await send(basic + " und Aufgabe Kuchen backen " + suffix);
+            const cards = await send(basic + " und Aufgabe Kuchen backen " + suffix, appointment());
             expect(cards).toHaveLength(1);
             expect(cards[0].buttons).toHaveLength(0);
             await check();
           }
-          const [todo] = await send(basic + " und Aufgabe Kuchen backen");
+          const [todo] = await send(basic + " und Aufgabe Kuchen backen", appointment());
           await tap(todo);
           await check([], [{ title: "Kuchen backen", due_date: null }]);
         },
       );
-      await test("55 Übernächster Montag mit richtigem Titel", local, async ({ send, tap, check }) => {
-        const [card] = await send("Termin Sport übernächsten Montag");
+      await test("55 Übernächster Montag mit richtigem Titel", scripted, async ({ send, tap, check }) => {
         const weekday = new Date(now).getUTCDay();
         const days = weekday === 0 ? 8 : 15 - weekday;
         const expected = new Date(Date.parse(now) + days * 86_400_000).toISOString().slice(0, 10);
+        const [card] = await send("Termin Sport übernächsten Montag",
+          appointment({ title: "Sport", day: expected }));
         await tap(card);
         await check([entry("Sport", expected)]);
       });

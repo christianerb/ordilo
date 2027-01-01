@@ -59,13 +59,11 @@ it("parses relative, full, short, rollover and leap-day German calendar dates", 
   expect(parseGermanCalendarDate("31.02.", now)).toBe("");
 });
 
-it("supports übermorgen and short dates in direct Termin commands and confirms via signed button", async () => {
+it("binds an interpreted date to the signed button", async () => {
   const { client, getSavedCipher } = makeClient([]);
-  const proposal = await calendarAction(client, config, job, {
-    command: "text",
-    to: "491701234567",
-    text: "Termin Zahnarzt übermorgen um 15 Uhr",
-  }, family);
+  const proposal = await proposeCalendarAction(client, config, job, family, {
+    action: "create", title: "Zahnarzt", day: "2026-12-18", start: "15:00",
+  });
   expect(proposal?.text).toContain("Soll ich „Zahnarzt“ am 18.12.2026 von 15:00 bis 16:00 Uhr eintragen?");
   expect(proposal?.buttons?.map(b => b.title)).toEqual(["Eintragen", "Abbrechen"]);
   expect(open(config, "calendar:" + job.event_key, getSavedCipher())).toMatchObject({
@@ -332,9 +330,9 @@ it.each([
 ])("offers a day without a fake time, then adds %s to the same draft", async (text, end) => {
   const results: Record<string, string> = { prepare: "prepared", revise: "prepared" };
   const { client, getSavedCipher, rpc } = makeClient([], results);
-  const initial = await calendarAction(client, config, job, {
-    command: "text", to: config.number, text: "Termin Feier 10.01",
-  }, family);
+  const initial = await proposeCalendarAction(client, config, job, family, {
+    action: "create", title: "Feier", day: "2027-01-10",
+  });
   expect(initial?.text).toContain("„Feier“ am 10.01.2027 ganztägig eintragen?");
   expect(initial?.text).not.toContain("Uhr");
   expect(initial?.buttons?.[0].title).toBe("Eintragen");
@@ -349,42 +347,15 @@ it.each([
 });
 
 it.each([
-  ["morgen im Sportpark von 9 bis 11 Uhr", "Sportpark", "09:00", "11:00", "none"],
-  ["morgen 9:15—11:30 bei Oma", "Oma", "09:15", "11:30", "none"],
-  ["morgen, Uhrzeit ist noch unbekannt", undefined, null, null, "none"],
-  ["morgen im Park, Zeit noch offen", "Park", null, null, "none"],
-  ["morgen in der Feldstraße 12–14", "der Feldstraße 12–14", null, null, "none"],
-  ["morgen um 9 Uhr wöchentlich", undefined, "09:00", "10:00", "weekly"],
-])("prepares a single appointment with %s", async (suffix, location, start, end, repeat) => {
-  const { client, getSavedCipher } = makeClient();
-  const proposal = await calendarAction(client, config, job, {
-    command: "text", to: config.number, text: "Termin Sport " + suffix,
-  }, family);
-  expect(proposal?.buttons).toHaveLength(2);
-  const event = open(config, "calendar:" + job.event_key, getSavedCipher());
-  expect(event).toMatchObject({ title: "Sport", day: "2026-12-17", start, end, repeat });
-  if (location) expect(event).toHaveProperty("location", location);
-  else expect(event).not.toHaveProperty("location");
-});
-
-it.each([
-  "Termin Sport 10.01 oder 11.01",
-  "Termin Sport morgen und Aufgabe Kuchen backen heute",
-  "Termin Sport morgen bei Max 11:00–13:00 oder 15:00–17:00",
-  "Lösche Termin Sport morgen im Park",
-])("does not fold another date, action or constraint into %s", async text => {
+  "Termin Zahnarzt morgen um 15 Uhr", "Termin Zahnarzt um 15 Uhr morgen",
+  "Termin Zahnarzt doch nicht morgen", "Termin Sport morgen und Aufgabe Kuchen backen heute",
+  "Termin Sport mañana a las tres", "Termin Sport 10.01 oder 11.01",
+  "Termin Sport morgen bei Max 11:00–13:00 oder 15:00–17:00", "Lösche Termin Sport morgen im Park",
+  "Termin Sport übernächsten Montag", "Termin Sport morgen in der Feldstraße 12–14",
+  "Termin Sport morgen um 9 Uhr wöchentlich", "Termin Sport morgen im Sportpark von 9 bis 11 Uhr",
+  "Termin Sport morgen, Uhrzeit ist noch unbekannt", "Termin Sport morgen 9:15—11:30 bei Oma",
+])("leaves the entire utterance to the planner without an early draft: %s", async text => {
   const { client, rpc } = makeClient();
-  const result = await calendarAction(client, config, job, { command: "text", to: config.number, text }, family);
-  expect(result?.buttons).toBeUndefined();
+  expect(await calendarAction(client, config, job, { command: "text", to: config.number, text }, family)).toBeUndefined();
   expect(rpc).not.toHaveBeenCalled();
-});
-
-it("uses the complete weekday phrase or asks instead of dropping the modifier", async () => {
-  const { client, getSavedCipher } = makeClient();
-  const offer = (text: string) => calendarAction(client, config, job, { command: "text", to: config.number, text }, family);
-  expect((await offer("Termin Sport übernächsten Montag"))?.buttons).toHaveLength(2);
-  expect(open(config, "calendar:" + job.event_key, getSavedCipher()))
-    .toMatchObject({ title: "Sport", day: "2026-12-28" });
-  for (const phrase of ["letzten Montag", "diesen Mittwoch", "nächsten Freitag", "in zwei Wochen am Montag"])
-    expect((await offer("Termin Sport " + phrase))?.buttons).toBeUndefined();
 });

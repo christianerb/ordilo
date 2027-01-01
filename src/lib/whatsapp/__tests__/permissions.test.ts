@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
-import { calendarPrefix, permissions } from "../permissions";
+import { calendarWrites, permissions } from "../permissions";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -10,10 +10,12 @@ it("requires consent before advertising task proposals", () => {
   expect(text).not.toContain("nach deinem Klick");
 });
 
-it.each(["Termin\nZahnarzt morgen um 15 Uhr", "Verschiebe den Termin\tSport morgen um 14 Uhr", "Lösche\nTermin Sport morgen"])(
-  "keeps explicit calendar requests away from task planning: %s", text => {
-    expect(calendarPrefix.test(text)).toBe(true);
-  });
+it("requires both scopes to authorize calendar proposals", () => {
+  const binding = randomUUID();
+  vi.stubEnv("ORDILO_AGENT_CALENDAR_WRITE_BINDING", binding);
+  for (const scopes of [[], ["tasks.read"], ["tasks.propose"]])
+    expect(calendarWrites(binding, "491701234567", scopes)).toBe(false);
+});
 
 it("describes default-on family archive search, optional allowlist, and kill-switch accurately", () => {
   const binding = randomUUID();

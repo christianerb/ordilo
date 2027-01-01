@@ -77,6 +77,12 @@ export const suites: Record<string, Suite> = {
     env: { ORDILO_AGREEMENTS_MODEL: "1" },
     files: agent("turn household-tools family-requests family-names"),
   },
+  calendarLanguage: {
+    tests: tests("calendar-language-model"),
+    env: { ORDILO_CALENDAR_LANGUAGE_MODEL: "1" },
+    files: ["src/lib/whatsapp/routing.ts", "src/lib/whatsapp/dialog-pilot.ts", "src/lib/whatsapp/calendar-actions.ts",
+      ...agent("turn loop calendar-request")],
+  },
   notes: {
     tests: tests("family-notes-model"),
     env: { ORDILO_NOTES_MODEL: "1" },

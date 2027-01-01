@@ -1,6 +1,5 @@
 import "server-only";
 import { captureRequest, captureSelection } from "@/lib/agent/capture";
-import { hasCalendarTask } from "@/lib/agent/calendar-request";
 import { conversationalPilot, extendedPilot } from "@/lib/agent/capabilities";
 import { caseCommand } from "@/lib/agent/cases";
 import { documentRequest } from "@/lib/agent/document-plan";
@@ -18,7 +17,7 @@ import type { Access, Backend, Job } from "./job";
 import { confirmTranscript } from "./learning";
 import type { Inbound, Reply } from "./messages";
 import { openTasks } from "./open-tasks";
-import { calendarPrefix, calendarWrites } from "./permissions";
+import { calendarWrites } from "./permissions";
 import { personalSourceReply } from "./personal-sources";
 import { placesReply } from "./places";
 import { privateRequests } from "./private-requests";
@@ -155,10 +154,6 @@ export async function route(config: Config, client: Backend, job: Job, msg: Inbo
     const { calendarAction } = await import("./calendar-actions");
     const result = await calendarAction(client, config, job, msg, auth.family);
     if (result) return result;
-  }
-  if (msg.command === "text" && !msg.part && !msg.afterFile && calendarPrefix.test(msg.text) &&
-      !(writableCalendar && hasCalendarTask(msg.text))) {
-    return { private: true, text: "Ich habe keinen Termin geändert. Prüfe „Meine Freigaben“ oder nenne Titel und Datum, etwa „Termin Schulfest morgen“. Ohne Uhrzeit schlage ich den ganzen Tag vor." };
   }
   if (msg.unsupported === "file" && extendedPilot(job.binding, msg.to)) {
     return { private: true, text: "Schick mir bitte ein PDF, JPG oder PNG mit höchstens 4 MB." };

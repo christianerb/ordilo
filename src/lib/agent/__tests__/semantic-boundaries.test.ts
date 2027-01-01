@@ -30,7 +30,6 @@ const reviewed: Record<string, string[]> = {
     "/^(ja|ok|nein|abbrechen|bestätigen)[.!]?$/i.test(msg.text)",
   ],
   "whatsapp/dialog-pilot": [
-    "calendarPrefix.test(msg.text)",
     "/^(?:bitte )?(?:rückgängig|mach das rückgängig|undo)[.!]?$/iu.test(msg.text)",
   ],
   "whatsapp/dialog-answers": [
@@ -55,7 +54,7 @@ const reviewed: Record<string, string[]> = {
     'msg.text.trim().toLowerCase()==="gedächtnis einrichten"',
     "msg.text.trim().toLowerCase()",
     "/^(?:meine freigaben|was darfst du|berechtigungen)[?!.]?$/iu.test(msg.text)",
-    "calendarPrefix.test(msg.text)", "/^offene aufgaben[?!.]?$/i.test(msg.text)",
+    "/^offene aufgaben[?!.]?$/i.test(msg.text)",
   ],
 };
 
