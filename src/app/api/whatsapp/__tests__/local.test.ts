@@ -112,6 +112,7 @@ vi.mock("@/lib/analytics/api-usage", () => ({
       return measureFamilyCall(() => modelFetch(_url, { ...init, redirect: "error" }), decisions, request);
     }
     if (uploadScenario && ["conversation_turn", "upload_excerpts"].includes(request.text?.format?.name)) {
+      expect(JSON.stringify(request)).not.toContain("Dachboden");
       if (liveUpload) {
         expect(String(_url)).toBe("https://api.openai.com/v1/responses");
         return modelFetch(_url, { ...init, redirect: "error" });
@@ -463,6 +464,10 @@ async function runSigned(benchmark: boolean | "photo" | "preferences" | "thread"
         "Abholen 17:15 Uhr", "Bitte Sportsachen anziehen."].join("\n");
       const previousTranscript = transcript;
       try {
+        // Both the continuation and immediate reads must survive delivery
+        // checks with an existing personal revision. Keep the note local.
+        await ask("Privat: Geschenk im Dachboden");
+        expect(latest()).toContain("Nur für diese WhatsApp-Verbindung");
         uploadScenario = "photo";
         await send({ type: "image", image: media });
         expect(latest()).toContain("Familienposteingang");
@@ -494,7 +499,7 @@ async function runSigned(benchmark: boolean | "photo" | "preferences" | "thread"
         expect((await admin.from("calendar_events").select("id").eq("family_id", family).throwOnError()).data).toEqual([]);
         expect((await admin.from("tasks").select("id").eq("family_id", family).throwOnError()).data).toEqual([]);
         expect(downloads).toBe(1);
-        expect(replies).toHaveLength(7);
+        expect(replies).toHaveLength(8);
       } finally {
         uploadScenario = undefined;
         transcript = previousTranscript;

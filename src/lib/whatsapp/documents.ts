@@ -87,11 +87,11 @@ async function save(client: Client, config: Config, auth: Access, lease: Lease, 
   return saved(doc, searchable);
 }
 
-export async function waitForFile(client: Client, config: Config, job: Job, msg: Inbound, doc: string, notice: string, uploadLanguage?: string) {
+export async function waitForFile(client: Client, config: Config, job: Job, msg: Inbound, doc: string, notice: string, uploadRead?: Inbound["uploadRead"]) {
   const next = digest(config, "after-file", job.event_key);
   const { data, error } = await client.rpc("wa_wait_for_file", {
     job: job.id, claim: job.lease, doc, next_key: next,
-    sealed: seal(config, "inbox:" + next, { command: "other", text: msg.text, to: msg.to, afterFile: doc, uploadLanguage }),
+    sealed: seal(config, "inbox:" + next, { command: "other", text: msg.text, to: msg.to, afterFile: doc, uploadRead }),
     acknowledgement: seal(config, "outbox:" + job.event_key, {
       ...reply(notice), to: msg.to, deferred: true,
       // A caption belongs to this upload itself. A separate question has a previous source.
@@ -185,10 +185,11 @@ export async function fileDialog(client: Client, config: Config, job: Job, auth:
   const lease = { job: job.id, claim: job.lease };
   if (msg.afterFile) {
     if (msg.failureOnly) return { ...reply("Ich konnte diese Datei nicht einlesen. Schick sie bitte noch einmal als gut lesbares Bild oder als PDF ohne Passwort."), statusFile: msg.afterFile };
-    if (msg.uploadLanguage) {
-      const reading = await readUpload(client, auth, lease, msg.afterFile, msg.text, msg.uploadLanguage);
-      return reading && reading !== "pending" ? { ...reading, deferred: true, statusFile: msg.afterFile }
-        : { ...reply("Ich konnte die Datei nicht zuverlässig auslesen."), deferred: true, statusFile: msg.afterFile };
+    if (msg.uploadRead) {
+      const { language, ...revisions } = msg.uploadRead;
+      const reading = await readUpload(client, auth, lease, msg.afterFile, msg.text, language).catch(() => undefined);
+      const answer = reading && reading !== "pending" ? reading : reply("Ich konnte die Datei nicht zuverlässig auslesen.");
+      return { ...answer, ...revisions, deferred: true, statusFile: msg.afterFile };
     }
     const result = await question(client, auth, lease, job.event_key, msg.afterFile, msg.text);
     return result && { ...result, deferred: true, statusFile: msg.afterFile };

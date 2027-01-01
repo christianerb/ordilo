@@ -104,6 +104,14 @@ it("keeps the existing agenda when the note will not fit, and reports a reading 
   expect(rpc).not.toHaveBeenCalledWith("wa_file_edit", expect.anything());
 });
 
+it("never cites an early time when a later correction would fall outside the evidence window", async () => {
+  const lines = [{ text: "Treffen um 13:15 Uhr." },
+    ...Array.from({ length: 99 }, (_, i) => ({ text: "Eintrag " + i })),
+    { text: "Änderung auf der letzten Seite: Das Treffen fällt aus." }];
+  expect(await uploadExcerpts(actor, lines, { purpose: "question", question: "Wann treffen wir uns?" })).toEqual([]);
+  expect(create).not.toHaveBeenCalled();
+});
+
 it("rejects wrong dates, omissions, cancellations and fabricated excerpt indexes", async () => {
   const lines = [{ text: "Party am 12. März 2027" }, { text: "Am Park" }];
   const day = { purpose: "day" as const, day: "2027-03-12" };

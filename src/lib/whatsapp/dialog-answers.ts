@@ -62,10 +62,16 @@ export async function routeAnswer(turn: DialogTurn, cards: Proposals, thread: Th
   if (answer.uploadRead) {
     if (!thread.upload || !canUseList || msg.context || msg.fragmentCount) return stale;
     const upload = thread.upload;
+    const revisions = {
+      memoryRevision: currentProfile.personalRevision ?? undefined,
+      contextRevision: currentProfile.contextRevision ?? undefined,
+    };
     const reading = await answerUpload(client, auth, turn.lease, upload, msg.text, answer.cardLanguage, {
-      defer: once ? undefined : notice => waitForFile(client, config, job, msg, upload.document, notice, answer.cardLanguage),
+      defer: once ? undefined : notice => waitForFile(client, config, job, msg, upload.document, notice,
+        { language: answer.cardLanguage, ...revisions }),
     });
-    return reading === undefined ? stale : reading;
+    if (reading === null) return null; // The encrypted continuation owns delivery.
+    return reading ? { ...reading, ...revisions } : stale;
   }
   if (answer.briefing) return readBriefing(turn, canBrief, answer.briefing, answer.cardLanguage, thread.upload);
   if (answer.draftTiming) return reschedule(answer.draftTiming, answer.cardLanguage);

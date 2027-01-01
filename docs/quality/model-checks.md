@@ -56,7 +56,9 @@ Datei in `model-suites.ts` eintragen und mindestens einen eindeutigen Fall ergä
 
 `ORDILO_UPLOAD_MODEL=1 npx vitest run src/lib/agent/__tests__/upload-dialogue-model.test.ts` prüft die Auswahl der Quelle und der belegten Zeilen in `upload-excerpts.ts`. Die Beispiele umfassen Sprachnachrichten als Transkript, einen Sprachwechsel, eine Unterbrechung und einen Themenwechsel. Das Modell bekommt nur maskierte Textstellen und liefert Zeilennummern.
 
-`ORDILO_UPLOAD_MODEL=1 npm run eval:agent` prüft den Verlauf zusätzlich mit signierten Nachrichten und einer lokalen Datenbank. Die Einladung ist erfunden. Texterkennung, Transkription und WhatsApp-Versand sind simuliert. Ohne die Variable läuft auch die Gesprächsentscheidung in diesem Test lokal mit vorgegebenen Antworten.
+`ORDILO_UPLOAD_MODEL=1 npm run eval:agent` prüft den Verlauf zusätzlich mit signierten Nachrichten und einer lokalen Datenbank. Die Einladung ist erfunden. Das Profil enthält bereits eine private Notiz. Der Test prüft die Zustellung der direkten und nachgereichten Antworten und stellt sicher, dass der Inhalt der Notiz lokal bleibt. Texterkennung, Transkription und WhatsApp-Versand sind simuliert. Ohne die Variable läuft auch die Gesprächsentscheidung in diesem Test lokal mit vorgegebenen Antworten.
+
+Bei mehr als 100 Textstellen gibt die Rückfrage zum letzten Anhang keine Auszüge aus. So kann eine Korrektur am Ende eines langen Dokuments eine frühere Angabe nicht unbemerkt überholen.
 
 ### Terminvorschauen
 

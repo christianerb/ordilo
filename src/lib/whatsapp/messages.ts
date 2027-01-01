@@ -44,7 +44,11 @@ export const inbound = z.object({
   }).optional(),
   afterFile: z.uuid().optional(),
   // Only for the sealed continuation of an already metered upload question.
-  uploadLanguage: languageTag.optional(),
+  uploadRead: z.strictObject({
+    language: languageTag,
+    memoryRevision: z.uuid().optional(),
+    contextRevision: z.uuid().optional(),
+  }).optional(),
   failureOnly: z.literal(true).optional(),
   // Internal to a sealed child. The external webhook never accepts this field.
   partAccess: taskAccess.optional(),
