@@ -93,6 +93,11 @@ export const suites: Record<string, Suite> = {
     env: { ORDILO_NOTES_MODEL: "1" },
     files: agent("family-notes turn loop assistant voice"),
   },
+  appointmentTime: {
+    tests: tests("calendar-evidence-model"),
+    env: { ORDILO_APPOINTMENT_TIME_MODEL: "1" },
+    files: agent("calendar-evidence calendar-range"),
+  },
   documents: {
     tests: tests("document-reading-model"),
     env: { ORDILO_DOCUMENT_MODEL: "1" },

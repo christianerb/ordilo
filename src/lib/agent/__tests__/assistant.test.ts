@@ -1,8 +1,10 @@
 import { expect, it, vi } from "vitest";
 import { day, received, fixtureTask } from "@/lib/ai/evals/agent-dialog";
+import { readTimeEvidence } from "../calendar-evidence";
 import { converse } from "../assistant";
 import { runLoop } from "../loop";
 
+vi.mock("../calendar-evidence", () => ({ readTimeEvidence: vi.fn() }));
 vi.mock("../loop", () => ({ runLoop: vi.fn() }));
 vi.mock("../school-holidays", async original => ({
   ...await original<typeof import("../school-holidays")>(),
@@ -975,6 +977,7 @@ it("keeps the dates from separate clauses even when the planner swaps them", asy
 });
 
 it("does not revive a cancelled task or attach public hours to a new proposal", async () => {
+  vi.mocked(readTimeEvidence).mockResolvedValueOnce(null);
   const previous = { question: "Wo ist der Sportpark?", answer: "Geöffnet 08:00–22:00 Uhr.",
     earlier: [{ text: "Termin Sport 18.12 und Aufgabe Saft kaufen 17.12", at: received }],
     webLookup: true as const, received, revision: null };
@@ -999,4 +1002,25 @@ it("isolates background only at verified message boundaries in a combined reques
   expect((await send())?.calendarOffer).toBeUndefined();
   expect((await send(3,1))?.calendarOffer).toBeUndefined();
   expect((await send(2))?.calendarOffer).toBeUndefined();
+});
+
+it("preserves a separately verified time after a venue lookup and asks on conflicting evidence", async () => {
+  const previous = { question: "¿Dónde está?", answer: "Abre de 08:00 a 22:00", webLookup: true as const, received, revision: null };
+  const proposal = { action: "create" as const, title: "Visita", day: "2026-12-18",
+    newDay: null, start: "15:00", end: null, repeat: null, task: null };
+  const text = "Apúntalo a las tres de la tarde.";
+  const send = async (value: Awaited<ReturnType<typeof readTimeEvidence>>) => {
+    vi.mocked(readTimeEvidence).mockResolvedValueOnce(value);
+    vi.mocked(runLoop).mockResolvedValueOnce({ kind: "calendarProposal", proposal });
+    return converse({ actor: "actor", text, profile, reads, received, previous, allowCalendarProposal: true });
+  };
+  expect((await send({ start: "15:00", end: null }))?.calendarOffer).toEqual(proposal);
+  expect(readTimeEvidence).toHaveBeenLastCalledWith("actor", text, []);
+  for (const result of [undefined, { start: "16:00", end: null }]) {
+    const answer = await send(result);
+    expect(answer?.calendarOffer).toBeUndefined();
+    expect(answer?.text).toContain("Uhrzeit");
+    expect(answer?.refs?.exchange).toMatchObject({ question: text, webLookup: true });
+    expect(JSON.stringify(answer?.refs)).not.toContain("Abre de");
+  }
 });
