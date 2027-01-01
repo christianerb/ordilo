@@ -1421,8 +1421,10 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
     await ask("Was darfst du?");
     expect(replies.at(-1)?.text?.body).toContain("Archiv ist gesperrt");
     expect(replies.at(-1)?.text?.body).not.toContain("Kalenderänderungen");
-    await ask("Termin Zahnarzt morgen um 15 Uhr");
-    expect(replies.at(-1)?.text?.body).toContain("keinen Termin geändert");
+    scriptedReply = {mode:"clarify",reply:"Bitte prüfe die Kalenderfreigabe.",language:"de"};
+    try { await ask("Termin Zahnarzt morgen um 15 Uhr"); } finally { scriptedReply = undefined; }
+    expect(replies.at(-1)?.interactive).toBeUndefined();
+    expect(replies.at(-1)?.text?.body).toContain("Kalenderfreigabe");
     await ask("Suche im Archiv nach Elternabend");
     expect(replies.at(-1)?.text?.body).toContain("gesperrt");
     vi.stubEnv("ORDILO_AGENT_ARCHIVE_BINDING", binding.data);
@@ -1474,7 +1476,12 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
     await ask("Meine Freigaben");
     expect(replies.at(-1)?.text?.body).toContain("Kalenderänderungen");
     expect(replies.at(-1)?.text?.body).toContain("einzeln freigegebenen");
-    await ask("Termin Zahnarzt morgen um 15 Uhr");
+    const dentist = async (text: string, action: "create" | "move" | "delete", start: string | null) => {
+      weekCall = ["calendarProposal", { action, title: "Zahnarzt", day: slotDay, start, end: null,
+        location: null, newDay: null, repeat: null, task: null, assignee: null }];
+      try { await ask(text); } finally { weekCall = undefined; }
+    };
+    await dentist("Termin Zahnarzt morgen um 15 Uhr", "create", "15:00");
     const originalCalendar = replies.length;
     expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("15:00 bis 16:00");
     weekCall = ["calendarRevision", {title:null, day:null, start:null, end:"15:30", location:null, repeat:null, assignee:null}];
@@ -1488,12 +1495,12 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
     flow.passed("Kalender", 1);
     await clickProposal(creation);
     expect(replies.at(-1)?.text?.body).toContain("nicht mehr gültig");
-    await ask("Verschiebe Termin Zahnarzt morgen um 16 Uhr");
+    await dentist("Verschiebe Termin Zahnarzt morgen um 16 Uhr", "move", "16:00");
     expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("16:00 bis 16:30");
     await clickProposal(replies.length);
     expect(replies.at(-1)?.text?.body).toContain("verschoben");
     flow.passed("Kalender", 2);
-    await ask("Lösche Termin Zahnarzt morgen");
+    await dentist("Lösche Termin Zahnarzt morgen", "delete", null);
     await clickProposal(replies.length);
     expect(replies.at(-1)?.text?.body).toContain("gelöscht");
     await ask("Familieneinkauf: 1,5 l Milch, 6 Eier");

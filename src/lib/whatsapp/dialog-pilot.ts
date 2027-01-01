@@ -1,11 +1,8 @@
 import "server-only";
 import type { Reply } from "./messages";
 import { runAgentTurn } from "@/lib/agent/run";
-import { calendarEvent } from "@/lib/agent/contracts";
 import { researchJob } from "./background";
 import { missingTaskTime } from "@/lib/agent/replies";
-import { splitCalendarTask } from "@/lib/agent/calendar-request";
-import { calendarPrefix } from "./permissions";
 import { ordinaryReminder, planTurn } from "@/lib/agent/plan";
 import { offerReminder, offerSeries, scheduledBriefing } from "./reminders";
 import { reply, stale, type DialogTurn } from "./dialog-turn";
@@ -22,18 +19,8 @@ export async function pilot(turn: DialogTurn, replanned = false): Promise<Reply 
   const { client, config, job, auth, msg, conversational, propose, lease, reads, getFamily,
     resolveAssignee, resolveTaskAssignees, unlinkedFileQuestion, control } = turn;
   const cards = proposals(turn);
-  const { canProposeCalendar, offerAppointment, prepare, renderProposal, splitRequests } = cards;
+  const { prepare, renderProposal, splitRequests } = cards;
   const taskPart = msg.part?.action === "calendar.create" ? undefined : msg.part;
-  if (canProposeCalendar && calendarPrefix.test(msg.text)) {
-    const both = splitCalendarTask(msg.text, job.received_at);
-    if (both) {
-      const { parseCalendarCommand } = await import("./calendar-actions");
-      const event = calendarEvent.safeParse(parseCalendarCommand(both.eventText, job.received_at));
-      if (!event.success || event.data.action !== "create" || !both.task)
-        return reply("Bitte schick mir den Termin und die Aufgabe einzeln, jeweils mit dem passenden Tag.");
-      return offerAppointment({ ...event.data, task: both.task });
-    }
-  }
   if (unlinkedFileQuestion) return fileQuestion(turn);
   if (conversational && taskPart?.purpose === "clock") {
     return reply("Woran und wann soll ich dich erinnern? Schreib mir bitte beides zusammen, dann kannst du es bestätigen.");

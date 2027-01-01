@@ -3,8 +3,6 @@ import { calendarReadEnabled, calendarWriteFeatureEnabled, conversationalPilot, 
 import { profilesAllowed } from "./family";
 import { archiveEnabled, archiveRestricted } from "./selected-archive";
 
-export const calendarPrefix = /^(?:(verschiebe|lösche)\s+(?:den\s+)?)?termin\s+/iu;
-
 export function calendarWrites(binding: string, recipient: string, scopes: readonly string[]) {
   return conversationalPilot(binding, recipient) && calendarWriteFeatureEnabled(binding) &&
     scopes.includes("tasks.read") && scopes.includes("tasks.propose");

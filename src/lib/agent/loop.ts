@@ -49,7 +49,18 @@ const calendarRevision = calendarProposal.pick({ title: true, day: true, start: 
 const timeOrigin = z.number().int().min(1).max(6).nullish().describe(
   "Count user messages back to the still-active time for this exact event. 1 is the last user message before current. Only when continuing it without a new time, including after a clarification. Null for a new subject, current time, replacement, cancellation, all-day or uncertain time. Never use public opening hours."
 );
-const proposalInput = calendarProposal.extend({ timeOrigin });
+const proposalInput = calendarProposal.extend({
+  action: calendarProposal.shape.action.describe(
+    "Use create for a new entry, including when the speaker rejects one time and supplies a replacement while dictating it. This is a correction within the request. Move or delete require an explicit request to change an existing calendar entry. If the entire request is withdrawn, make no proposal."
+  ),
+  start: calendarProposal.shape.start.describe(
+    "The final intended start after resolving corrections. Discard rejected or superseded times completely. On move use the destination time, never the existing time."
+  ),
+  end: calendarProposal.shape.end.describe(
+    "Only a stated end of the final interval. Alternatives or a correction of the start are not an interval."
+  ),
+  timeOrigin,
+});
 const revisionInput = calendarRevision.safeExtend({ timeOrigin });
 
 export type CalendarProposal = z.infer<typeof calendarProposal>;
@@ -410,7 +421,8 @@ export function runLoop(actor: string, input: LoopInput): Promise<TurnDecision> 
         allowRide: input.allowRide && (writable || !!conversation.rideQuestion ||
           turn.stance === "question" || turn.stance === "request"),
         instructions: input.instructions + "\nReply in " + turn.language + ". Current stance: " + turn.stance +
-          (writable ? ". Only propose the explicit change." : ". Read only. No changes, requests, subscriptions or offers."),
+          (writable ? ". Only propose the requested action." : ". Read only. No changes, requests, subscriptions or offers.") +
+          (writable && input.allowCalendarProposal ? "\nFor calendar entries, first identify the requested operation independently of the date and time. A request to enter an appointment is CREATE, even when the speaker corrects the time while dictating it. Only use MOVE if the speaker asks to reschedule an existing entry. A rejected alternative gives no evidence that an entry exists. Resolve the final replacement time before filling in start. Never put a rejected value in any field." : ""),
         allowReminder: writable && input.allowReminder,
         allowCalendarProposal: writable && input.allowCalendarProposal,
         allowCalendarRevision: writable && input.allowCalendarRevision,

@@ -41,3 +41,7 @@ Datei in `model-suites.ts` eintragen und mindestens einen eindeutigen Fall ergä
 ### Korrektur übersetzter Beschriftungen
 
 Jeder Text und jede Schaltfläche brauchen eine eigene Bewertung. Fehlt eine oder ist die Bedeutung unklar, reicht die Freigabe der Karte allein nicht aus. Bei genau einer beanstandeten Beschriftung darf die Prüfung für diese einen Ersatz vorschlagen. Ordilo prüft die ganze Karte noch einmal lokal und mit einem unabhängigen Aufruf von `card_check` im bisherigen Zeitbudget. Der zweite Aufruf erhält nur die statischen Texte und die übersetzte Karte. Bei einer erneuten Ablehnung bleibt Deutsch aktiv. Die Suite `prompts` prüft echte Übersetzungen. Die lokalen Tests prüfen unter anderem ungültige Platzhalter und eine zweite Ablehnung.
+
+### Kurze Terminwünsche
+
+`ORDILO_CALENDAR_LANGUAGE_MODEL=1 npx vitest run src/lib/agent/__tests__/calendar-language-model.test.ts` prüft Zeit, Titel und Absicht in mehreren Sprachen. Die Fälle enthalten Korrekturen und Widerrufe. Die Prüfung verwendet erfundene Texte ohne WhatsApp-Versand oder Kalenderzugriff.
