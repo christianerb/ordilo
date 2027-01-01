@@ -26,11 +26,40 @@ function asciiDigit(char: string) {
   return String((code - first) % 10);
 }
 
+const escape = (literal: string) => literal.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&").replace(/\s+/gu, "\\s+");
+
+// CLDR places the day period before the hour in some scripts and after
+// the minutes in others. Keep the distinction when verifying a 12h clock.
+function dayPeriods(language: string) {
+  const format = new Intl.DateTimeFormat(language, {
+    hour: "numeric", minute: "2-digit", hour12: true, numberingSystem: "latn", timeZone: "UTC",
+  });
+  const periods = [2, 14].map(hour => {
+    const parts = format.formatToParts(Date.UTC(2024, 0, 1, hour, 30));
+    const index = parts.findIndex(part => part.type === "dayPeriod");
+    if (index < 0) throw Error("Unknown day period");
+    const marker = escape(parts[index].value.normalize("NFKC").replace(/\p{Cf}/gu, ""));
+    const digits = "(\\d{1,2})[:.](\\d{2})";
+    const pattern = index < parts.findIndex(part => part.type === "hour")
+      ? marker + "\\s*" + digits + "(?![\\d:])"
+      : "(?<![\\d:])" + digits + "\\s*" + marker + "(?!\\p{L})";
+    return { pattern: new RegExp(pattern, "giu"), period: hour < 12 ? "AM" : "PM" };
+  });
+  const zeroBased = format.resolvedOptions().hourCycle === "h11";
+  return (value: string) => periods.reduce((text, { pattern, period }) =>
+    text.replace(pattern, (_, hour, minute) => {
+      // Some locales print zero instead of twelve at noon and midnight.
+      const h = zeroBased && Number(hour) === 0 ? "12" : hour;
+      return " " + h + ":" + minute + " " + period + " ";
+    }), value);
+}
+
 // Normalize written calendar dates using the source locale's grammatical
 // month forms and ordering. Never reinterpret an ambiguous numeric date.
 // Only the verification copy changes. Printed spans stay in their language.
 function calendarText(tag: string) {
   const language = new Intl.Locale(tag).baseName;
+  const clocks = dayPeriods(language);
   const formatter = new Intl.DateTimeFormat(language, {
     day: "numeric", month: "long", year: "numeric", calendar: "gregory", timeZone: "UTC", numberingSystem: "latn",
   });
@@ -39,7 +68,6 @@ function calendarText(tag: string) {
     const name = formatter.formatToParts(Date.UTC(2024, month - 1, 21)).find(p => p.type === "month")?.value;
     if (name) months.set(name.toLocaleLowerCase(language), month);
   }
-  const escape = (literal: string) => literal.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&").replace(/\s+/gu, "\\s+");
   const parts = formatter.formatToParts(Date.UTC(2024, 0, 21)).map(({ type, value }) => {
     if (type === "month") return "(?<month>" + [...months.keys()].map(escape).join("|") + ")";
     if (type === "year") return "(?<year>\\d{4})";
@@ -47,7 +75,8 @@ function calendarText(tag: string) {
     return escape(value);
   });
   const written = new RegExp("(?<![\\p{L}\\d])" + parts.join("") + "(?![\\p{L}\\d])", "giu");
-  return (value: string) => value.replace(/\p{Decimal_Number}/gu, asciiDigit).replace(written, (...args) => {
+  return (value: string) => clocks(value.normalize("NFKC").replace(/\p{Cf}/gu, "")
+    .replace(/\p{Decimal_Number}/gu, asciiDigit)).replace(written, (...args) => {
     const fields = args.at(-1) as Record<string, string>;
     const month = months.get(fields.month.toLocaleLowerCase(language));
     return month ? [fields.day, month, fields.year].join(".") : String(args[0]);
@@ -91,7 +120,10 @@ export function checkedUploadEvent(evidence: z.infer<typeof eventEvidence>, choi
     const token = normalize(clock);
     const pair = /^(\d{1,2})\s+(\d{2})$/u.exec(token);
     const value = pair ? pair[1].padStart(2, "0") + ":" + pair[2] : quotedClocks(token)?.[0];
+    // The chosen span must not cut off a period that changes the hour.
+    const printed = at >= 0 && quotedClocks(normalize(choices[at]));
     if (from >= 0 && at >= from && at - from <= 3 && verified(label) && verified(clock) &&
+        (pair ? !printed : printed && printed.length === 1 && printed[0] === value) &&
         value && (!marksEnd || value > start) && z.iso.time({ precision: -1 }).safeParse(value).success)
       additional = { label, time: value, marksEnd };
   }

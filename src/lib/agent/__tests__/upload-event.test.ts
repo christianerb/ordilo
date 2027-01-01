@@ -53,6 +53,26 @@ it("accepts mixed numeral systems independently of the source locale", () => {
   expect(read(lines, { ...evidence, language: "ar" })).toMatchObject({ day: "2027-03-12", start: "14:30" });
 });
 
+it.each(["ar", "ja-JP", "tr", "fi", "el", "es", "ko", "zh", "fa", "en-US"])(
+  "preserves the source's 12-hour periods, including noon and midnight, in %s", language => {
+    const format = new Intl.DateTimeFormat(language, { hour: "numeric", minute: "2-digit", hour12: true, timeZone: "UTC" });
+    for (const hour of [0, 2, 12, 14]) {
+      const time = format.format(Date.UTC(2027, 2, 12, hour, 30));
+      const lines = [invitation[0], "2027-03-12", time];
+      expect(read(lines, { ...evidence, language, time: 2 }), time).toMatchObject({
+        day: "2027-03-12", start: String(hour).padStart(2, "0") + ":30",
+      });
+    }
+  });
+
+it("keeps local periods on secondary times and rejects incomplete clock spans", () => {
+  const lines = ["会議", "2027年3月12日 午前9:30", "終了 午後2:30"];
+  const input = { ...evidence, language: "ja", additional: { label: "終了", clock: "午後2:30", marksEnd: true } };
+  expect(read(lines, input)).toMatchObject({ start: "09:30", additional: { time: "14:30", marksEnd: true } });
+  expect(read(lines, { ...input, additional: { label: "終了", clock: "2:30", marksEnd: false } })?.additional).toBeUndefined();
+  expect(read(["会議", "2027-03-12 午後14:30"], input)).toBeUndefined();
+});
+
 it("keeps entry time as a side note and refuses conflicting dates in the source language", () => {
   const lines = ["Warsztaty", "12 marca 2027, 14:30", "Wejście 14:00"];
   const entry = { ...evidence, language: "pl", additional: { label: "Wejście", clock: "14:00", marksEnd: false } };
