@@ -104,6 +104,11 @@ export const suites: Record<string, Suite> = {
       "src/lib/ai/query-expansion.ts",
     ],
   },
+  storyReview: {
+    tests: tests("story-review-model"),
+    env: { ORDILO_STORY_REVIEW_MODEL: "1" },
+    files: ["src/lib/ai/evals/story-review.ts", "src/lib/ai/evals/family-stories.ts"],
+  },
   app: {
     tests: ["src/lib/ai/__tests__/chat-model.test.ts"],
     env: { ORDILO_CHAT_MODEL: "1" },
