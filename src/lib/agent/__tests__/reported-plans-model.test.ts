@@ -24,7 +24,11 @@ describe.runIf(process.env.ORDILO_REPORTED_PLANS_MODEL === "1")("plans in the cu
   ] as const)("keeps a condition open across a pronoun in %s", async (report, question, uncertainty) => {
     const result = await follow(report, question);
     expect(result.kind).toBe("answer");
-    if (result.kind === "answer") expect(result.text).toMatch(uncertainty);
+    if (result.kind === "answer") {
+      expect(result.text).toMatch(uncertainty);
+      if (question === "Ist er da schon angemeldet?")
+        expect(result.text).not.toMatch(/^\s*(?:ja|nein)\b|\bist (?:noch )?nicht angemeldet\b/iu);
+    }
   }, 35000);
 
   it.each([
@@ -52,6 +56,12 @@ describe.runIf(process.env.ORDILO_REPORTED_PLANS_MODEL === "1")("plans in the cu
     const result = await follow("Ava hat jetzt den Platz und ist für den Kurs angemeldet.", "Hat es also geklappt?");
     expect(result.kind).toBe("answer");
     if (result.kind === "answer") expect(result.text).toMatch(/\bja\b|geklappt|angemeldet|bestätigt/iu);
+  }, 35000);
+
+  it("can give a negative answer when non-registration is explicit", async () => {
+    const result = await follow("Ich habe Bo ausdrücklich nicht zum Fußball angemeldet.", "Ist er angemeldet?");
+    expect(result.kind).toBe("answer");
+    if (result.kind === "answer") expect(result.text).toMatch(/nein|nicht angemeldet/iu);
   }, 35000);
 
   it("still reads the correct profile for a new direct question", async () => {
