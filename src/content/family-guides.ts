@@ -259,7 +259,7 @@ Die 15 Minuten sind ein Vorschlag. Wenn die Zeit knapp wird, verschiebt ein zwei
 
 Am Donnerstag packt Liv wieder selbst und bittet um Hilfe mit dem Knoten. Jo hilft. Das ist eine Bitte von Liv. Niemand musste Liv ans Packen erinnern.
 
-**Für eure Notiz** reicht ein Satz pro Anlass. „Am ____ hat ____ den ersten Schritt gemacht. Daran erinnert hat ____. Morgens haben wir ____ gesucht.“ Wenn kein Sport anstand, lasst die Zeile frei. Das zählt weder als Erfolg noch als Panne.`,
+**Für eure Notiz** reicht ein Satz pro Anlass. „Am ____ hat ____ den ersten Schritt gemacht. Daran erinnert hat ____. Morgens haben wir ____ gesucht.“ Wenn weder Sport noch Vorbereitung anstand, könnt ihr im Arbeitsblatt „Entfällt“ ankreuzen. Das zählt weder als Erfolg noch als Panne.`,
       },
       {
         id: "rueckblick",

@@ -66,6 +66,12 @@ node scripts/render-family-social.mjs
 
 Prüft die Druckansicht jeder Seite, die Anzahl der Seiten und die Linkziele. Prüft die [Vorschau der ersten 15 Motive](familienhelfer-social/uebersicht.png) vor dem Teilen. Jeder Ordner enthält die Bilder in der vorgesehenen Reihenfolge, die Bildbeschreibungen und einen Textentwurf. Die Entwürfe sind für die Zeit nach dem Deployment gedacht.
 
+### Familienrat mit Kindern
+
+[Unser Familienrat in 15 Minuten](../../public/ratgeber/vorlagen/familienrat.pdf) gehört zu `familienrat-ablauf`. Seite 1 reicht für den eigenen Versuch. Das Kind kann seine Idee auf Papier malen oder am Bildschirm in einem Satz festhalten. Auf Seite 2 braucht Liv Hilfe beim Knoten, hat aber selbst an den Turnbeutel gedacht. Das Beispiel ist erfunden.
+
+`python3 -B scripts/render-council-workbook.py` erzeugt das A4-Heft und die WebP-Vorschau mit den Werkzeugen für den Schichtplan. Zum Prüfen in einer Kopie nur am Dienstag „Entfällt“ ankreuzen. Die übrigen Tage müssen nach dem Speichern und erneuten Öffnen frei bleiben. Auch die 26 Textfelder, den Ausdruck und die Links zu `#turnbeutel` und `#rueckblick` prüfen. Vor der Veröffentlichung funktionieren die neuen Sprungmarken nur im Entwurf. Gebt nur das leere Formular mit der Beispielseite weiter.
+
 ### Schließtage von Kita und Hort
 
 [„Mittwoch kann ich.“](familienhelfer-social/18-schliesstage/) enthält fünf Karten (1080 × 1350) und zwei Storys (1080 × 1920) mit [Caption](familienhelfer-social/18-schliesstage/caption.txt), [Bildbeschreibungen](familienhelfer-social/18-schliesstage/alt-text.txt) und [Sprechertexten und Stickern](familienhelfer-social/18-schliesstage/story.txt). Die Umfrage bezieht sich auf Mittwoch. 30 Minuten Fahrt plus 15 Minuten bis zu Jos Ankunft ergeben 45 Minuten ohne Betreuung.

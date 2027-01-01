@@ -8,6 +8,14 @@ export const printables = [
     pages: 5,
   },
   {
+    guide: "familienrat-ablauf",
+    href: "/ratgeber/vorlagen/familienrat.pdf",
+    name: "Unser Familienrat in 15 Minuten",
+    description:
+      "Trefft eine Abmachung und schaut am Freitag zurück. Wer hat noch mitgedacht? Seite 1 könnt ihr ausfüllen oder bemalen. Seite 2 zeigt Livs Woche mit dem Turnbeutel.",
+    pages: 2,
+  },
+  {
     guide: "wochenplan-familie",
     href: "/ratgeber/vorlagen/familienwochenplan.pdf",
     name: "Familienwochenplan für den Kühlschrank",
