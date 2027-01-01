@@ -61,8 +61,42 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 const turn = (msg: Inbound, event_key = job.event_key) =>
   familyPlannerReply(db, cfg, { ...job, event_key }, auth, msg);
+async function approved(names: string[], event = job.event_key, action: "add" | "bought" = "add") {
+  const request = (action === "add" ? "Familieneinkauf: " : "Eingekauft: ") + names.join(", ");
+  const source = digest(cfg, "inbound", "preview-" + event);
+  const items = names.map(name => ({ name, amount: 1, unit: "Stück" as const }));
+  const original = prior;
+  const disable = process.env.ORDILO_AGENT_FAMILY_READ_BINDING;
+  vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", "0");
+  try {
+    const preview = await familyPlannerReply(db, cfg, { ...job, event_key: source }, auth, text(request), false,
+      { kind: "groceries", input: { action, items } });
+    expect(preview?.refs?.week?.proposed).toBeDefined();
+    prior = { source, sealed: storeContext(cfg, job.binding, source, auth, preview!.refs!) };
+    return await turn({ command: "button", button: preview!.buttons![0].id, to: cfg.number, text: "", context: "sent" }, event);
+  } finally {
+    prior = original;
+    vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", disable);
+  }
+}
+
+it.each(["Familieneinkauf: Milch, nein Hafermilch", "Einkauf + bread, actually oats",
+  "Familieneinkauf: Milch, don't share this", "Eingekauft: Eier, ach doch nicht"])(
+  "never treats prose after a label as a committed edit: %s", async body => {
+    expect(await turn(text(body))).toBeUndefined();
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+it("shows only the corrected product and saves nothing before a tap", async () => {
+  vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", "0");
+  const result = await familyPlannerReply(db, cfg, job, auth, text("Familieneinkauf: Milch, nein Hafermilch"), false,
+    { kind: "groceries", input: { action: "add", items: [{name:"Hafermilch",amount:1,unit:"Stück"}] } });
+  expect(result?.refs?.week?.proposed?.edit).toMatchObject({ type: "add", items: [{ name: "Hafermilch" }] });
+  expect(sealed).toBeNull();
+});
+
 async function list(index=0) {
-  const first = await turn(text("Familieneinkauf: Eier, Milch"));
+  const first = await approved(["Eier", "Milch"]);
   expect(first?.text).toContain("Eier");
   expect(first?.private).toBe(true);
   expect(first?.buttons?.length).toBe(3);
@@ -166,7 +200,9 @@ it("keeps a read-only channel useful without issuing any family writes", async (
   const reader = { ...auth, scopes: ["tasks.read"] };
   const display = await familyPlannerReply(db, cfg, job, reader, text("Einkaufsliste"));
   expect(display?.text).toContain("Einkaufsliste");
-  const reply = await familyPlannerReply(db, cfg, job, reader, text("Familieneinkauf: Reis"));
+  vi.stubEnv("ORDILO_AGENT_FAMILY_READ_BINDING", "0");
+  const reply = await familyPlannerReply(db, cfg, job, reader, text("Familieneinkauf: Reis"), false,
+    {kind:"groceries", input:{action:"add", items:[{name:"Reis", amount:1, unit:"Stück"}]}});
   expect(reply?.text).toContain("nichts gespeichert");
   expect(rpc.mock.calls.some(([name, params]) => name === "family_week" && params.p_sealed)).toBe(false);
 });
@@ -197,7 +233,7 @@ it("reads the same shared snapshot for model-planned shopping requests", async (
       {kind:"groceries",input:{action:"list",items:[]}});
     expect(planned?.text).toContain("Eier");
   }
-  await turn(text("Eingekauft: Eier"));
+  await approved(["Eier"], job.event_key, "bought");
   const next = await turn(text("Einkaufsliste"));
   expect(next?.text).toContain("Milch");
   expect(next?.text).not.toContain("Eier");
@@ -372,7 +408,7 @@ it("continues a conversation across a local list lookup without carrying tool an
       resumeAfterLookup(cfg, job.binding, { ...auth, ...other }, prior, job.received_at),
     ).toBeUndefined();
   expect(resumeAfterLookup(cfg, randomUUID(), auth, prior, job.received_at)).toBeUndefined();
-  expect((await turn(text("Familieneinkauf: Eier")))?.refs?.interrupted).toBeUndefined();
+  expect((await approved(["Eier"]))?.refs?.interrupted).toBeUndefined();
 });
 
 const mia=randomUUID(), me=randomUUID(), event=randomUUID();
@@ -584,7 +620,7 @@ it("keeps exact shopping commands on the shared week list while a ride question 
   try{
     const ask=await familyPlannerReply(db,cfg,job,auth,text("Recojo a Mia"),false,{kind:"ridePlan",input:{...pickup,when:null,day:null}});
     prior={source:job.event_key,sealed:storeContext(cfg,job.binding,job.event_key,auth,ask!.refs!)};
-    expect((await turn(text("Familieneinkauf: Milch")))?.text).toContain("Milch");
+    expect((await approved(["Milch"]))?.text).toContain("Milch");
     expect(decode(family,{sealed,revision}).plan.manual.map(item=>item.name)).toEqual(["Milch"]);
     expect((await turn(text("Einkaufsliste")))?.text).toContain("Milch");
     for(const free of ["Zum Einkaufen am Freitag","morgen"])expect(await turn(text(free))).toBeUndefined();
@@ -663,7 +699,7 @@ it("replays only independent additions on the winning plan and rebuilds undo fro
   let collisions = 0;
   rpc.mockImplementation(async (name, args) => {
     if (name === "family_week") {
-      if (collisions < 2 || args.p_sealed) expect(args.p_operation).toBe(operation);
+      if (args.p_sealed || (collisions && collisions < 2)) expect(args.p_operation).toBe(operation);
       if (args.p_sealed && collisions < 2) {
         const name = ["Linsen", "Reis"][collisions++];
         winner.manual.push({ id: randomUUID(), by: peer, name, amount: 1, unit: "Stück" });
@@ -674,7 +710,7 @@ it("replays only independent additions on the winning plan and rebuilds undo fro
     }
     return original(name, args);
   });
-  const reply = await turn(text("Familieneinkauf: Essig"));
+  const reply = await approved(["Essig"]);
   const plan = decode(family, { sealed, revision }).plan;
   expect(plan.manual.map(i => i.name)).toEqual(["Linsen", "Reis", "Essig"]);
   expect(plan.changes).toHaveLength(1);
@@ -707,7 +743,7 @@ it.each(["duplicate", "overlap", "revoked"])("fails closed on %s after a cart co
       { revision, sealed, legacy: null, duplicate: mode === "duplicate" } };
     return original(name, args);
   });
-  const reply = await turn(text("Familieneinkauf: Kakao, Mais"));
+  const reply = await approved(["Kakao", "Mais"]);
   expect(writes).toBe(1);
   expect(reply?.text).toContain(mode === "revoked" ? "Kein Zugriff" : mode === "duplicate" ? "schon gespeichert" : "nichts ergänzt");
   expect(decode(family, { sealed, revision }).plan.manual).toHaveLength(1);
@@ -720,7 +756,7 @@ it("allows a signed add after a disjoint addition but never after a change to th
     { kind: "groceries", language: "en", input: { action: "add", items: [{name:"lemon", amount:1, unit:"Stück"}] } });
   prior = { source: job.event_key, sealed: storeContext(cfg, job.binding, job.event_key, auth, reply!.refs!) };
   const button = { ...text(""), context:"sent", command:"button" as const, button:reply!.buttons![0].id };
-  await turn(text("Familieneinkauf: Birnen"), digest(cfg, "inbound", "peer"));
+  await approved(["Birnen"], digest(cfg, "inbound", "peer"));
   await turn(button, digest(cfg, "inbound", "first"));
   const after = sealed;
   expect(decode(family, { sealed, revision }).plan.manual.map(i => i.name)).toEqual(["Birnen", "lemon"]);

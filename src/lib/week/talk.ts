@@ -128,7 +128,8 @@ const scheduleControls = new Set([
 
 export function weekControl(text: string) {
   const value = text.normalize("NFC").trim();
-  if (shoppingCommand(value)) return "list";
+  const shopping = shoppingCommand(value);
+  if (shopping) return shopping.op === "list" ? "list" : "listEdit";
   if (/^\d+(?:\s*(?:,|und)\s*\d+)*$/iu.test(value)) return "rows";
   const label = value.toLocaleLowerCase("de");
   if (["weiter","zurück","nächster schritt","rückgängig"].includes(label)) return "follow";
@@ -137,6 +138,7 @@ export function weekControl(text: string) {
   const key = label.split(":",1)[0].trim();
   if (/^rezept [1-9]\d{0,3}$/u.test(label)) return "menu";
   if (scheduleControls.has(key)) return "schedule";
-  if (controls.has(key) || /^(?:einkauf|vorrat) [+-] /u.test(label)) return "menu";
+  if ((key === "einkauf" && key !== label) || /^einkauf [+-] /u.test(label)) return "listEdit";
+  if (controls.has(key) || /^vorrat [+-] /u.test(label)) return "menu";
   if (/^(?:einkauf|vorrat) \d+(?: |$)/u.test(label)) return "follow";
 }

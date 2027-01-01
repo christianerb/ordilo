@@ -312,6 +312,7 @@ it.each(["Ja, mach ich.", "Was brauchen wir noch?", "Ich kaufe das morgen", "Und
 it("keeps explicit local menu entries and row controls separate", () => {
   expect(weekControl("Familienwoche")).toBe("schedule");
   expect(weekControl("Einkaufsliste")).toBe("list");
-  expect(weekControl("Familieneinkauf: Milch, Eier")).toBe("list");
+  for (const request of ["Familieneinkauf: Milch, Eier", "Einkauf + Reis", "Einkauf: Kaffee", "Eingekauft: Obst"])
+    expect(weekControl(request)).toBe("listEdit");
   expect(weekControl("1, 2")).toBe("rows");
 });

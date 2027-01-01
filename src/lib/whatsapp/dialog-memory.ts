@@ -39,6 +39,9 @@ export async function memoryRequest(turn: DialogTurn): Promise<Reply | null | un
       return reply("Bitte bestätige die Routine direkt im verbundenen Chat mit aktivem Lernen.");
     if (memory.kind === "shopping" && (!conversational || !msg.messageId || msg.context || msg.run || msg.part || msg.afterFile || job.research_parent || msg.forwarded))
       return reply("Bitte schick mir die Einkaufsliste direkt als eigenen Text im verbundenen Chat.");
+    // A structured-looking shopping message must never write through the
+    // old memory store when the week planner delegates it to conversation.
+    if (memory.kind === "shopping" && memory.op !== "list") return;
     if (memory.kind==="initiative" || memory.kind==="planHints") {
       if (!msg.messageId || msg.context || msg.run || msg.part || msg.afterFile || job.research_parent || msg.forwarded)
         return reply("Schick mir deine Entscheidung bitte direkt als Text.");

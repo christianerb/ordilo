@@ -1479,7 +1479,12 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
     await ask("Lösche Termin Zahnarzt morgen");
     await clickProposal(replies.length);
     expect(replies.at(-1)?.text?.body).toContain("gelöscht");
-    await ask("Familieneinkauf: 1,5 l Milch, 6 Eier");
+    weekCall = ["groceries", { action:"add", items:[
+      {name:"Milch", amount:1500, unit:"ml"}, {name:"Eier", amount:6, unit:"Stück"},
+    ] }];
+    try { await ask("Familieneinkauf: 1,5 l Milch, 6 Eier"); } finally { weekCall = undefined; }
+    expect(replies.at(-1)?.interactive?.action.buttons).toHaveLength(2);
+    await clickProposal(replies.length);
     expect(JSON.stringify(replies.at(-1)?.interactive)).toContain("1,5 l Milch");
     const shoppingButton=replies.at(-1)?.interactive?.action.buttons[0].reply;
     expect(shoppingButton?.id).toMatch(/^fw:/);
@@ -1509,7 +1514,9 @@ async function runSigned(benchmark: boolean | "preferences" | "thread" | "calend
       const today=berlinDay();
       const context={...partner,today,start:today,id:randomUUID(),events:[],members:[]};
       apply(before.plan,{type:"add",items:[parseFood("Koriander")]},context);
-      await ask("Familieneinkauf: Zimt");
+      weekCall = ["groceries", { action:"add", items:[{name:"Zimt",amount:1,unit:"Stück"}] }];
+      try { await ask("Familieneinkauf: Zimt"); } finally { weekCall = undefined; }
+      await clickProposal(replies.length);
       await expect(saveWeek(admin,partner,before,"web:"+context.id)).rejects.toBeInstanceOf(Conflict);
       const fresh=await readWeek(admin,partner);
       expect(fresh.plan.manual.some(i=>i.name==="Zimt")).toBe(true);

@@ -72,6 +72,11 @@ export const suites: Record<string, Suite> = {
     env: { ORDILO_QUESTION_MODEL: "1" },
     files: [...agent("file-question quoted-task latest-upload loop turn dialogue-review"), "src/lib/whatsapp/dialog-file-question.ts"],
   },
+  shoppingMeaning: {
+    tests: tests("shopping-meaning-model"),
+    env: { ORDILO_SHOPPING_MEANING_MODEL: "1" },
+    files: [...agent("household-tools loop turn"), "src/lib/whatsapp/family-planner.ts", "src/lib/week/talk.ts"],
+  },
   agreements: {
     tests: tests("agreements-model"),
     env: { ORDILO_AGREEMENTS_MODEL: "1" },

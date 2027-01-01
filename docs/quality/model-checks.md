@@ -2,6 +2,8 @@
 
 Simulierte Tests zeigen nur, ob der Code mit einer vorgegebenen Antwort umgehen kann. Ob das Modell eine geänderte Anweisung versteht, zeigt nur ein echter Aufruf.
 
+Die Einkaufsprüfung startet mit `ORDILO_SHOPPING_MEANING_MODEL=1 npx vitest run src/lib/agent/__tests__/shopping-meaning-model.test.ts`. Sie prüft Korrekturen und Einschränkungen in erfundenen mehrsprachigen Nachrichten ohne Schreibzugriff.
+
 Bei jedem Pull Request läuft deshalb der CI-Job „Real model checks“. Er vergleicht die geänderten Dateien mit der [Zuordnung](../../src/lib/ai/evals/model-suites.ts) und startet nur die passenden Tests.
 
 | Lage | Ergebnis |
