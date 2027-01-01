@@ -60,6 +60,14 @@ vi.mock("@/lib/analytics/api-usage", () => ({
         output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(answer) }] }],
       });
     }
+    if (format === "appointment_time_evidence") {
+      const input = JSON.parse(payload.input);
+      expect(input.source).toBe("ja, trag das bitte ein");
+      expect(input.later).toEqual([]);
+      const value = { intent: "none", start: null, end: null, quote: null };
+      return Response.json({ object: "response", status: "completed",
+        output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(value) }] }] });
+    }
     if (format === "message_sequence") {
       return Response.json({
         object: "response",

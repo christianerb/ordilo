@@ -69,3 +69,22 @@ export function calendarRange<T extends { start: string | null; end: string | nu
   });
   return echoed ? { ...proposal, ...supplied } : proposal;
 }
+
+// A lexical miss after a web lookup may be a spoken time in any language.
+// Require independent agreement before restoring any removed field.
+export async function checkedCalendarRange<T extends { start: string | null; end: string | null }>(
+  actor: string, proposal: T, current: string, window: Window, afterLookup: boolean, timeOrigin?: number,
+): Promise<T | undefined> {
+  const checked = calendarRange(proposal, current, window, afterLookup, timeOrigin);
+  if (!afterLookup || ((!proposal.start || proposal.start === checked.start) &&
+      (!proposal.end || proposal.end === checked.end))) return checked;
+
+  const cited = citedTurn(current, window, timeOrigin);
+  const later = cited && timeOrigin ? [...window.recent.slice(window.recent.length - timeOrigin + 1).map(t => t.text), current] : [];
+  const { readTimeEvidence } = await import("./calendar-evidence");
+  const evidence = await readTimeEvidence(actor, cited?.text ?? current, later);
+  if (evidence === null) return checked;
+  if (!evidence || evidence === "uncertain" || evidence.start !== proposal.start ||
+      (evidence.end && evidence.end !== proposal.end)) return;
+  return { ...proposal, start: evidence.start, end: evidence.end };
+}

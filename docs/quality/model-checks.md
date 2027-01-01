@@ -16,6 +16,10 @@ Bestandene Tests werden im selben Pull Request nicht noch einmal bezahlt, solang
 
 Die Gruppe [Eigeninitiative](initiative.md) prüft die Auswahl zwischen Schweigen, Chat, Briefing, Aufschub und einem zeitkritischen Hinweis sowie die persönlichen Einstellungen.
 
+### Uhrzeiten nach einer Ortssuche
+
+`ORDILO_APPOINTMENT_TIME_MODEL=1 npx vitest run src/lib/agent/__tests__/calendar-evidence-model.test.ts` prüft gesprochene Zeiten, Korrekturen und Gegenbeispiele. Nur bei fehlendem Zeitbeleg nach einer Websuche prüft Ordilo die maskierte Nutzernachricht separat. Das Modell erhält keine Suchergebnisse und keine vorgeschlagene Uhrzeit.
+
 ## Einrichten
 
 1. In GitHub unter Settings → Secrets and variables → Actions das Secret `OPENAI_API_KEY` anlegen. Am besten ein eigener Schlüssel mit Ausgabenlimit nur für Tests.
