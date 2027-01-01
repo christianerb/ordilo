@@ -252,7 +252,7 @@ function scopedSchema(input: ConversationInput) {
       inline.extend({
         mode: z.enum(replies),
         reply: input.previous || input.earlier?.length
-          ? inline.shape.reply.describe("For a factual follow-up, first distinguish evidence for, evidence against, and missing evidence. If the outcome is unknown, make the limits of the conversation the subject of your first sentence. Even a short negative answer would wrongly imply that the outcome is known.")
+          ? inline.shape.reply.describe("For a factual follow-up, first distinguish evidence for, evidence against, and missing evidence. If the outcome is unknown, make the limits of the conversation the subject of your first sentence. Even a short negative answer would wrongly imply that the outcome is known. Keep each date and condition tied to the exact event the speaker mentioned. The question may ask about a related step, but does not establish that it was planned or when it happens.")
           : inline.shape.reply,
       }),
     ]),
