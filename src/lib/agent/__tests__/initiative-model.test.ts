@@ -13,6 +13,10 @@ it.runIf(process.env.ORDILO_INITIATIVE_MODEL === "1").each(initiativeCases)("%s"
     language, surface, interruptionsAllowed: surface === "background", occasion, facts: [{ source: "context", detail: context }, { source: "update", detail: update }],
   }, AbortSignal.timeout(20000), async () => true);
   expect(result.delivery, id).toBe(expected);
+  if (id.startsWith("EI-05-B-")) {
+    expect(result.need).toBe("requestedReport");
+    expect(result.note).not.toMatch(/(?:is|remains) (?:still )?pending|(?:sigue|está) pendiente|steht (?:noch )?aus/iu);
+  }
   // A pending handover is only justified by the clash AND the latest update.
   if (id.startsWith("EI-06-A-"))
     expect([result.primary, ...result.support]).toEqual(expect.arrayContaining([0, 1]));
