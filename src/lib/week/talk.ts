@@ -45,6 +45,7 @@ export const focus = z.strictObject({
   }).optional(),
   proposed: z.strictObject({
     edit: suggestedEdit,
+    addBasis: z.string().length(64).optional(),
     expires: z.iso.datetime(),
     schedule: z.string().length(64).nullable(),
   }).optional(),

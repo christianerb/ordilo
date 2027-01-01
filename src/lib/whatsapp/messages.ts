@@ -73,7 +73,7 @@ export const replySchema = z.object({
   partnerNotice: z.strictObject({ ticket: z.string().length(64), name: z.string().max(70) }).optional(),
   spokenId: z.string().regex(/^\d{1,32}$/).optional(),
   weekPass:z.string().regex(/^[a-f0-9]{64}$/).optional(),
-  weekVersion: z.strictObject({revision:z.uuid().nullable(),legacy:z.uuid().nullable(),profiles:z.boolean()}).optional(),
+  weekVersion: z.strictObject({revision:z.uuid().nullable(),legacy:z.uuid().nullable(),profiles:z.boolean(),addition:z.literal(true).optional()}).optional(),
   monitorRevision: z.uuid().optional(),
   activityRead: z.boolean().optional(),
   personalLookup: z.boolean().optional(),

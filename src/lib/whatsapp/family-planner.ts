@@ -1,7 +1,8 @@
 import { cardCopy } from "@/lib/agent/card-copy";
 import { completeRide, resolveRide } from "@/lib/week/ride-plan";
 import type { WeekTool, RideTool } from "@/lib/agent/household-tools";
-import { suggestedEdit } from "@/lib/week/actions";
+import { product } from "@/lib/week/food";
+import { suggestedEdit, type Command } from "@/lib/week/actions";
 import { describeEdit } from "@/lib/week/edit-preview";
 import { toolIntent } from "@/lib/week/tool-intent";
 import { linkedText } from "./week-presentation";
@@ -12,7 +13,7 @@ import { fingerprint, managePass } from "@/lib/week/links";
 import { berlinDay } from "@/lib/berlin-date";
 import { calendarReadEnabled, conversationalPilot } from "@/lib/agent/capabilities";
 import { type Db, readWeek, saveWeek, Conflict } from "@/lib/week/store";
-import { WeekError, weekDays } from "@/lib/week/model";
+import { WeekError, weekDays, type Planner } from "@/lib/week/model";
 import { participants, schedule } from "@/lib/week/schedule";
 import { weekControl, focus, type Focus } from "@/lib/week/talk";
 import { draftRequest, draftCorrection } from "@/lib/week/draft";
@@ -39,6 +40,15 @@ const stale = message(
 const duplicate = message(
   "Diese Änderung ist schon gespeichert. Mit „Familienwoche“ siehst du den aktuellen Stand.",
 );
+
+// Only independent additions commute. Ignore history and other products in
+// the cart, but retain stock, receipts, claims, meals and every other input.
+// A change to any requested product (even in a different unit) needs review.
+function addBasis(config: Config, plan: Planner, edit: Extract<Command, { type: "add" }>) {
+  const names = new Set(edit.items.map(item => product(item.name)));
+  const relevant = plan.manual.filter(row => names.has(product(row.name)));
+  return digest(config, "cart-basis", JSON.stringify({ ...plan, manual: relevant, changes: [] }));
+}
 
 function needsSchedule(control: ReturnType<typeof weekControl>, choice?: string, prior?: Focus) {
   if (
@@ -180,9 +190,11 @@ export async function familyPlannerReply(
       };
     }
     const op = "wa:" + job.event_key;
-    const snapshot = await readWeek(db, credentials, op);
+    let snapshot = await readWeek(db, credentials, op);
     if (snapshot.duplicate) return duplicate;
-    if (prior && !same(prior,snapshot) && (button || kind === "follow" || msg.context)) return stale;
+    const independent = offer && offer.edit.type === "add" && offer.addBasis &&
+      offer.addBasis === addBasis(config, snapshot.plan, offer.edit);
+    if (prior && !same(prior,snapshot) && (button || kind === "follow" || msg.context) && !independent) return stale;
     const today = berlinDay(new Date(job.received_at));
     const ride = tool?.kind==="ridePlan" ? completeRide(tool.input,msg.text,
       prior?.asOf===today && same(prior,snapshot) ? prior.rideQuestion : undefined) : confirmRide?.input;
@@ -272,7 +284,7 @@ export async function familyPlannerReply(
     // Compute the result on a copy. Nothing reaches saveWeek until a fresh,
     // authenticated button matches the exact normalized operation.
     const supplied = tool || offer || confirmRide;
-    const out = converse(snapshot.plan, context, supplied ? "" : msg.text, allowed, prior,
+    let out = converse(snapshot.plan, context, supplied ? "" : msg.text, allowed, prior,
       supplied ? undefined : choice, voice, intent, supplied ? card : undefined);
     if (!out) return;
     // The projected rows can change at Berlin midnight even without a write.
@@ -291,15 +303,38 @@ export async function familyPlannerReply(
       const scope = { revision: snapshot.revision, legacy: snapshot.legacy };
       const expires = new Date(Date.now() + 600000).toISOString();
       const week = focus.parse({ ...card, view: out.card.view, ...scope, asOf: today,
-        choices: ["confirmEdit", "discardEdit"], proposed: { edit, expires, schedule: scheduleVersion } });
+        choices: ["confirmEdit", "discardEdit"], proposed: { edit, expires, schedule: scheduleVersion,
+          ...(edit.type === "add" && { addBasis: addBasis(config, snapshot.plan, edit) }) } });
       return { ...message(review.text), expires, weekVersion: { ...scope, profiles },
         calendarRead: calendar || undefined,
         buttons: [review.confirm, review.cancel].map((title, i) => ({ title, id: token(config, job.event_key, i) })),
         refs: { visible: [], more: false, filter: { match: null, from: null, through: null }, week } };
     }
-    const result = out.changed
-      ? await saveWeek(db, credentials, { ...snapshot, plan: out.plan }, op)
-      : snapshot;
+    // The operation key is stable across compare-and-swap attempts, including
+    // the initial migration of a legacy shopping list. Never retry a checkout,
+    // an undo, an import or a row-relative edit.
+    const add = !fileRef && (!button || independent) && !importing && !correction ? out.addition : undefined;
+    const basis = add && addBasis(config, snapshot.plan, add);
+    let result = snapshot;
+    if (out.changed) {
+      for (let attempt = 0; ; attempt++) {
+        try {
+          result = await saveWeek(db, credentials, { ...snapshot, plan: out.plan }, op);
+          break;
+        } catch (error) {
+          if (!(error instanceof Conflict) || !add || attempt >= 4) throw error;
+          snapshot = await readWeek(db, credentials, op);
+          if (snapshot.duplicate) return duplicate;
+          if (basis !== addBasis(config, snapshot.plan, add))
+            return message("Eure Liste hat sich bei dieser Auswahl geändert. Ich habe nichts ergänzt. Bitte prüfe die Einkaufsliste.");
+          // Recompute history, derived quantities, undo and buttons from the
+          // winning plan. Keep the same authenticated actor and operation id.
+          out = converse(snapshot.plan, context, "", allowed, undefined, undefined, voice,
+            { view: "shopping", cmd: add }, { ...out.card });
+          if (!out?.changed) return stale;
+        }
+      }
+    }
     if (result.duplicate) return duplicate;
     const scope = { revision: result.revision, legacy: result.legacy };
     const week = focus.parse({
@@ -319,7 +354,7 @@ export async function familyPlannerReply(
       ...message(out.compact || ride ? out.text : linkedText(out.text, out.card.view, out.card.day)),
       fileRef,
       buttons: buttons.length ? buttons : undefined,
-      weekVersion: { ...scope, profiles },
+      weekVersion: { ...scope, profiles, ...(add && { addition: true as const }) },
       calendarRead: calendar || undefined,
       expires: rideResult?.pendingRide?.until ?? new Date(Date.now() + 180000).toISOString(),
       refs: { visible: [], more: false, filter: { match: null, from: null, through: null }, week, interrupted },
@@ -345,7 +380,17 @@ export async function currentWeek(db: Db, job: Job, auth: Auth, output: Reply & 
   )
     return false;
   const snapshot = await readWeek(db, access(job, auth)).catch(() => null);
-  return !!snapshot && snapshot.revision === ref.revision && snapshot.legacy === ref.legacy;
+  if (!snapshot) return false;
+  if (snapshot.revision === ref.revision && snapshot.legacy === ref.legacy) return true;
+  // A later write must not suppress a successful acknowledgement. No stale
+  // cart, button or undo data may leave the outbox. Check the original actor
+  // and event against a live, authorized read before sending a plain receipt.
+  if (!ref.addition || !auth.scopes.includes("tasks.propose") ||
+      !snapshot.plan.manual.some(row => row.by === auth.actor && row.id === job.event_key + "-0")) return false;
+  output.text = "Dein Einkauf wurde ergänzt. Die Liste hat sich seitdem geändert. Mit „Einkaufsliste“ siehst du den aktuellen Stand.";
+  delete output.buttons;
+  delete output.refs;
+  return true;
 }
 
 export async function weekBriefing(db: Db, job: Job, auth: Auth, to: string, day: string, calendar: boolean) {
