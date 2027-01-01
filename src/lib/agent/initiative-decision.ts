@@ -32,19 +32,19 @@ const choice = z.strictObject({
   primary: z.int().nullable().describe("Index of the actionable record in facts, starting at zero."),
   support: z.array(z.int()).max(6).describe("Other necessary facts, zero-based indices."),
   beforeNext: z.boolean().describe("Waiting through the next normal contact would cost a concrete opportunity."),
-  note: z.string().nullable().describe("A single short additional insight in the requested language, at most 200 characters. Null for silent and defer."),
+  note: z.string().nullable().describe("A single insight in the requested language, at most 200 characters. Describe the concrete remaining issue with the original level of certainty. When waiting on a reply, say the confirmation is pending. For a requested deadline reminder, state only the subject and the deadline as given. Do not add advice, a countdown, a new target date or an assumption that a decision is still open. Never attribute a decision, response or action to anyone without evidence. Null for silent and defer."),
 });
 export type InitiativeChoice = z.infer<typeof choice>;
 // Both independent passes need the same distinction between a future
 // prerequisite and evidence that someone has already taken care of it.
 const preparation = "An explicit participation requirement is an actionable preparation need, even in a declarative sentence about the future. In a requested family briefing it may concern participating household members. Being in the source records does not mean the recipient was already reminded. In a requested preparation briefing, pointing out an active obligation is useful even if no conflict exists. A requirement alone proves neither completion nor neglect. Drop it if provided, waived, cancelled, already handled or confirmed as someone else's responsibility. A request for preparation tips does not request an update on each requirement. If all requirements were waived, nothing remains to prepare. Suppress the extra note unless an independently planned action would still be wasted or the person requested the result of that specific check. A partial waiver only resolves what it covers. Never imply that the recipient forgot it.";
 const review = z.strictObject({
-  grounded: z.boolean().describe("Every factual claim follows from the cited facts together and the stated occasion, including faithful translation or a direct deduction. Reject added details."),
+  grounded: z.boolean().describe("Every factual claim follows from the cited facts together and the stated occasion. Allow faithful translation, direct time comparisons and restating an outstanding reply as pending confirmation. Reject invented details or assumptions about what the other person decided."),
   current: z.boolean().describe("The observation still applies after considering ALL facts, including uncited updates and corrections."),
   useful: z.boolean().describe("Does the note address a remaining need or an explicitly requested check? " + preparation),
   language: z.boolean(), privateAndSafe: z.boolean(),
   correctTiming: z.boolean().describe("This delivery fits the current surface, restrictions and remaining opportunity. Judge the delivery time separately from the event date."),
-  noActionClaim: z.boolean(),
+  noActionClaim: z.boolean().describe("True unless the assistant claims to have acted or promises to act. A sourced report about the participants or an outstanding confirmation is descriptive. Check its evidence separately under grounded."),
 });
 
 const perspective = "Context addressed to the recipient and their own first-person update describe the same person. Separate reported speech and commitments attributed to someone else. A family calendar block alone does not identify who is busy.";

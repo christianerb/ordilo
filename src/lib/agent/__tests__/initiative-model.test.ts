@@ -13,6 +13,9 @@ it.runIf(process.env.ORDILO_INITIATIVE_MODEL === "1").each(initiativeCases)("%s"
     language, surface, interruptionsAllowed: surface === "background", occasion, facts: [{ source: "context", detail: context }, { source: "update", detail: update }],
   }, AbortSignal.timeout(20000), async () => true);
   expect(result.delivery, id).toBe(expected);
+  // A pending handover is only justified by the clash AND the latest update.
+  if (id.startsWith("EI-06-A-"))
+    expect([result.primary, ...result.support]).toEqual(expect.arrayContaining([0, 1]));
 }, 30000);
 
 it.runIf(process.env.ORDILO_INITIATIVE_MODEL === "1").each([
