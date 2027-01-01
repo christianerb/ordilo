@@ -118,7 +118,7 @@ export const familyGuides: Guide[] = [
     topic: "Mental Load",
     description:
       "Wie du ohne zweite Person im Haushalt Entlastung organisierst. Mit einem Plan für Ausfälle und zwei konkreten Bitten zum Kopieren.",
-    updated: "2026-12-29",
+    updated: "2026-12-31",
     answer:
       "Wenn du allein für den Alltag zuständig bist, fang mit einem wiederkehrenden Engpass an. Entscheide, was ausfallen darf, was eine andere Person komplett übernehmen kann und was du für den Notfall vorbereitest.",
     sections: [
@@ -127,7 +127,9 @@ export const familyGuides: Guide[] = [
         title: "Was kostet dich jeden Dienstag Kraft?",
         body: `Stell dir vor, du hast um 16 Uhr Feierabend. Um 16.15 Uhr schließt die Betreuung. Die Fahrt dauert im besten Fall zwölf Minuten. Der Stress beginnt schon beim Blick in den Kalender am Montag. Ein zusätzlicher Handywecker schafft hier wenig Spielraum.
 
-Markiere im [Wochenplan](/ratgeber/wochenplan-familie#helfer) zuerst die Termine mit einer festen Grenze. Setze einen Stern an die Stelle, an der schon fünf Minuten Verspätung den Rest des Tages kippen.`,
+Markiere im [Wochenplan](/ratgeber/wochenplan-familie#helfer) zuerst die Termine mit einer festen Grenze. Setze einen Stern an die Stelle, an der schon fünf Minuten Verspätung den Rest des Tages kippen.
+
+Die Kita kündigt eine Schließwoche an? Im [Familienkalender für fünf Schließtage](/ratgeber/familienkalender-organisieren#schliesstage) siehst du, wie Sam die zwei Lücken im Frühdienst entdeckt und mit etwas Zeit für die Übergabe um Hilfe bittet.`,
       },
       {
         id: "bitte",

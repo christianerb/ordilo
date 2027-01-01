@@ -19,7 +19,14 @@ function fixture() {
     starts_time:"12:00:00", ends_time:"14:00:00", responsible_member_id:members[1].id, created_by:auth.actor,
     recurrence:"none", document_id:null, location:"Aula", all_day:false };
   const rows = [event];
-  const query = { select:()=>query, eq:()=>query, limit:()=>({data:rows}), maybeSingle:()=>({data:event}) };
+  let days: string[] = [];
+  const query = {
+    select() { days = []; return this; },
+    eq(column:string, value:string) { if (column === "starts_on") days = [value]; return this; },
+    in(column:string, values:string[]) { if (column === "starts_on") days = values; return this; },
+    limit: () => ({ data: rows.filter(row => days.includes(row.starts_on)) }),
+    maybeSingle: () => ({ data:event }),
+  };
   const db = { from:()=>query } as unknown as Backend;
   const check = (text:string) => inspectHandoff(db, config, binding, phone, auth, graph, text, members[2].id, new Date().toISOString());
   return { binding, recipient, rows, members, auth, event, check, config, db, phone };
@@ -36,6 +43,17 @@ it("requires a matching occurrence and a live responsible adult", async () => {
   event.responsible_member_id = members[3].id;
   expect((await check("Übernimmst du morgen die Generalprobe Emil?"))?.problem).toContain("Nico");
 });
+
+it.each(["übermorgen oder morgen", "kommenden Dienstag"])(
+  "asks for one day only when the calendar has a matching subject or title: %s", async dates => {
+    const { check, rows } = fixture();
+    expect(await check(`Kannst du ${dates} einkaufen?`)).toBeUndefined();
+    const text = `Kannst du ${dates} die Generalprobe Emil übernehmen?`;
+    expect(await check(text)).toEqual({ problem: expect.stringContaining("einzelnen Tag") });
+    rows[0].starts_on = rows[0].ends_on = "2026-03-19";
+    expect(await check(text)).toBeUndefined();
+  },
+);
 
 it("binds a calendar transfer to the unchanged date, sender and recipient, and a fresh second tap", async () => {
   const { config, binding, recipient, auth, event, members, check, db, phone } = fixture();

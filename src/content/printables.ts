@@ -16,6 +16,14 @@ export const printables = [
     pages: 1,
   },
   {
+    guide: "familienkalender-organisieren",
+    href: "/ratgeber/vorlagen/schliesstage.pdf",
+    name: "Fünf Schließtage planen",
+    description:
+      "Trage für fünf Tage ein, wann du Betreuung brauchst, wer zugesagt hat und wer nachfragt. Seite 2 zeigt, wie du Lücken vor und nach dem Frühdienst erkennst.",
+    pages: 2,
+  },
+  {
     guide: "kita-schulbriefe-organisieren",
     href: "/ratgeber/vorlagen/elternbriefe.pdf",
     name: "Elternpost aus Kita und Schule",
