@@ -332,7 +332,7 @@ export function FamilyMemoryCard({ familyId }: { familyId: string }) {
                   {confirmClear ? (
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm text-muted-foreground">
-                        Wirklich alle Einträge löschen?
+                        Das Familienwissen für alle löschen? Anfragen, Zusagen und Einkaufsliste bleiben erhalten.
                       </span>
                       <Button
                         type="button"

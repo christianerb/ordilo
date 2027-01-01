@@ -29,7 +29,7 @@ it("tracks private cases across days without exposing them to the family or auto
   expect(JSON.stringify(deleted)).not.toContain("Erstattung");
   const other = send("Neuer Vorgang: Reparatur", deleted).next!;
   expect(send("Vorgang 1 erledigt", other).next).toBeUndefined();
-  expect(send("Vergiss alles", other).next).toBeNull();
+  expect(send("Vergiss alles", other).next).toBeUndefined();
 });
 
 it("rejects unsafe input and requires the explicit create syntax", () => {

@@ -13,7 +13,7 @@ it("stores only explicit notes, deduplicates and removes by full value", () => {
   expect(edit("Bitte merke dir mappe im flur", first).next).toBeUndefined();
   expect(edit("Vergiss Mappe", first).next).toBeUndefined();
   expect(edit("Vergiss Mappe im Flur", first).next).toEqual(empty);
-  expect(edit("Vergiss alles", first).next).toBeNull();
+  expect(edit("Vergiss alles", first).next).toBeUndefined();
   expect(edit("Merk dir mehr", { ...first, notes: Array.from({ length: 200 }, (_,i) => String(i)) }).next).toBeUndefined();
 });
 

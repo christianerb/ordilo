@@ -62,6 +62,6 @@ describe("confirmed initiative settings", () => {
     const stopped = editMemory(memory, { kind: "initiative", enabled: false }).next!;
     expect(stopped.advisor).toMatchObject({ suspended: true, priority: [subject] });
     expect(editMemory(stopped, { kind: "initiative", enabled: true }).next!.advisor?.suspended).toBe(true);
-    expect(editMemory(memory, { kind: "clear" }).next?.advisor).toBeUndefined();
+    expect(editMemory(memory, { kind: "clearFamilyNotes" }).next?.advisor).toEqual(advisor);
   });
 });

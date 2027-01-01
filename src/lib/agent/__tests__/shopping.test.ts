@@ -32,5 +32,5 @@ it("never guesses missing names, executes individual rows or partially applies i
   const extra = Array.from({ length: 31 }, (_, i) => "Artikel " + i);
   expect(turn("Familieneinkauf: " + extra.join(", "), state).next).toBeUndefined();
   expect(state.shopping).toEqual(["Hafermilch", "Salz"]);
-  expect(turn("Vergiss alles", state).next).toBeNull();
+  expect(turn("Vergiss alles", state).next).toBeUndefined();
 });

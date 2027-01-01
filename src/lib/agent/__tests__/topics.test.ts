@@ -15,7 +15,7 @@ it("restores only a deliberately saved checkpoint across days and never runs its
   expect(reply.next).toBeUndefined();
   expect(turn("Weiter mit Klasse",restored).text).toContain("keinen Stand");
   expect(JSON.stringify(publicProfile(restored))).not.toContain("Klassenfahrt");
-  expect(turn("Vergiss alles",restored).next).toBeNull();
+  expect(turn("Vergiss alles",restored).next).toBeUndefined();
 });
 
 it("replaces a named checkpoint, forgets only the requested topic and blocks secrets", () => {

@@ -50,7 +50,7 @@ it("forgets grants and facts together, without disturbing explicit notes",()=>{
     expect(next.notes).toEqual(base.notes);
     expect(learn(next.learning!,graph,id,fact,true,now)).toBeUndefined();
   }
-  expect(turn("Vergiss alles",saved).next).toBeNull();
+  expect(turn("Vergiss alles",saved).next).toBeUndefined();
 });
 
 it("rejects replays, stale events and contradictions unless explicitly corrected",()=>{

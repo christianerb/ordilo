@@ -30,7 +30,7 @@ it("persists only on the current binding alongside cases and calendar rules", ()
   const c = send("Abo 1 Eintrag löschen", b).next!;
   expect(c.cases?.rules).toEqual(a.cases?.rules);
   expect(c.cases?.entries).toEqual(b.cases?.entries);
-  expect(send("Vergiss alles", c).next).toBeNull();
+  expect(send("Vergiss alles", c).next).toBeUndefined();
 });
 
 it("rejects ambiguous prices, secrets, duplicates and overflows without partial edits", () => {

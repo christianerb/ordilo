@@ -25,7 +25,6 @@ import {
   compactMemory,
   editMemory,
   hasSharedMemoryData,
-  learningChoices,
   noteExists,
   memorySchema,
   mergeMemory,
@@ -125,16 +124,6 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
       }
     }
     return null;
-  }
-  function choicesToKeep(row: { sealed: string | null }): Memory {
-    const empty = { version: 1 as const, notes: [] };
-    try {
-      const personal = decodePersonalBlob(config, key, row.sealed);
-      return (personal && learningChoices(personal)) ?? empty;
-    } catch {
-      // Keep learning disabled if a key rotation makes the choice unreadable.
-      return { ...empty, learningOff: true };
-    }
   }
   async function load() {
     const { data, error } = await client.rpc("wa_memory_read", lease);
@@ -240,15 +229,19 @@ export function memoryStore(client: Client, config: Config, job: Job, auth: Auth
     if (command.kind === "familyRequest" && row.family_revision === undefined)
       return { private: true, text: "Die gemeinsame Ablage ist noch nicht verfügbar." };
     const ctxRev = contextRev(row);
-    // An explicit reset also works after a key rotation.
+    // A broad request never constitutes a write. Only a scoped signed preview
+    // may clear notes, and neither branch resets the other storage classes.
+    if (command.kind === "clear") return { private: true, text: "Bitte wähle im verbundenen Chat aus, welche Notizen du löschen möchtest. Es wurde nichts gelöscht." };
+    if ((command.kind === "clearFamilyNotes" || (command.kind === "privateNotes" && command.action === "clear")) &&
+        (!ui?.expected || !auth.scopes.includes("tasks.propose") || row.family_revision === undefined))
+      return { private: true, text: "Bitte bestätige die aktuelle Vorschau. Ich habe nichts gelöscht." };
     const control = !!offer || command.kind === "familyRequest" || command.kind==="planPermission" || command.kind==="everydayPermission" || command.kind==="detail" || command.kind==="show" || command.kind === "learningStatus" || command.kind === "educationPermission";
     const family = control || command.kind === "profiles" || command.kind === "family" || command.kind === "lookup"
       ? await loadFamily(client,config,job.binding,to,auth) : undefined;
     if (command.kind === "shopping" && row.family_revision === undefined)
       return { private: true, text: "Die gemeinsame Einkaufsliste ist noch nicht verfügbar." };
     // Never persist the filtered read view when editing unrelated preferences.
-    const memory: Memory = command.kind === "clear" ? choicesToKeep(row)
-      : command.kind === "show" ? decode(row) : decodeMergedMemory(config, key, auth.family, row);
+    const memory: Memory = command.kind === "show" ? decode(row) : decodeMergedMemory(config, key, auth.family, row);
     if (offer && (family?.revision!==offer.graph || revision!==offer.memory))
       return {private:true,text:"Deine Angaben haben sich geändert. Mit „Gedächtnis einrichten“ kannst du neu wählen."};
     if (offer && command.kind==="learningOff" && (memory.learning?.length || memory.everyday?.length || memory.plans?.length))

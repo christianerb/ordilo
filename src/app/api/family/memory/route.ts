@@ -112,7 +112,7 @@ export async function PATCH(request: Request): Promise<Response> {
   if (!loaded.configured) {
     return Response.json({ error: "Das Familiengedächtnis ist gerade nicht eingerichtet." }, { status: 503 });
   }
-  if (expectedRevision !== undefined && expectedRevision !== loaded.revision) {
+  if ((action.kind === "clear_all" || expectedRevision !== undefined) && expectedRevision !== loaded.revision) {
     return Response.json(
       { error: "Das Familiengedächtnis wurde gerade geändert. Bitte lade die Ansicht neu." },
       { status: 409 },

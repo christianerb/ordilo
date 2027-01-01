@@ -1,5 +1,5 @@
 import "server-only";
-import { cardCopy } from "@/lib/agent/card-copy";
+import { cardCopy, fillCopy } from "@/lib/agent/card-copy";
 import {
   noteCommand,
   prepareFamilyNote,
@@ -9,7 +9,7 @@ import type { FamilyNoteChange } from "@/lib/agent/contracts";
 import { digest, type Config } from "./config";
 import { decodeMergedMemory, memoryKey, memoryStore } from "./memory";
 import type { Inbound, Reply } from "./messages";
-import { allowed, message, preview, stale, type Auth, type Client, type Job } from "./preferences";
+import { allowed, message, preferenceToken, preview, stale, type Auth, type Client, type Job } from "./preferences";
 
 const noteDigest = (config: Config, note: string) => digest(config, "family-note", note);
 // Loads both groups before the preview, because a tap only reads the cache.
@@ -34,6 +34,7 @@ export async function familyNote(
   auth: Auth,
   msg: Inbound,
   request: FamilyNoteQuery,
+  privateOnly = false,
 ): Promise<Reply | null> {
   if (!allowed(job, auth, msg) || !msg.messageId || msg.command !== "text" || msg.context || msg.fragmentCount) return stale;
   const store = memoryStore(client, config, job, auth);
@@ -78,10 +79,27 @@ export async function familyNote(
     expectedFamily: row.family_revision ?? null,
     language: request.language,
   };
+  if (change.action === "clear") {
+    if (privateOnly) return deletionPreview(config, job, action, "private", memory.privateNotes?.length ?? 0);
+    const choice = preview(config, job, { ...action, clearScope: "choose" }, l.askClear, l.sharedNotes, l.cancel, locale);
+    choice.buttons!.splice(1, 0, { title: l.privateNotes, id: preferenceToken(config, job.event_key, "private") });
+    return { ...choice, memoryRevision: row.revision ?? undefined, familyMemoryRevision: row.family_revision ?? undefined };
+  }
   return {
     ...preview(config, job, action, lines.join("\n\n"), l[change.action], l.cancel, locale),
     memoryRevision: row.revision ?? undefined,
     familyMemoryRevision: row.family_revision ?? undefined,
+  };
+}
+
+async function deletionPreview(config: Config, job: Job, action: FamilyNoteChange,
+  clearScope: "shared" | "private", count: number, expires?: string): Promise<Reply> {
+  const { labels: l, locale } = await noteCopy(action.language);
+  const title = fillCopy(clearScope === "shared" ? l.confirmShared : l.confirmPrivate, { count: String(count) });
+  return {
+    ...preview(config, job, { ...action, clearScope }, title, l.clear, l.cancel, locale, expires),
+    memoryRevision: action.expected ?? undefined,
+    familyMemoryRevision: action.expectedFamily ?? undefined,
   };
 }
 
@@ -94,12 +112,27 @@ export async function confirmFamilyNote(
   msg: Inbound,
   action: FamilyNoteChange,
   expires: string,
+  selection: "shared" | "private" = "shared",
 ): Promise<Reply | null> {
   const { labels: l } = await noteCopy(action.language);
   const outdated = message(l.stale);
   const row = await read(client, job);
   if (!row || Date.parse(expires) <= Date.now()) return outdated;
   const memory = decodeMergedMemory(config, memoryKey(job.binding, auth), auth.family, row);
+  const expected = { memory: action.expected, family: action.expectedFamily };
+  if (action.action === "clear") {
+    if (!action.clearScope || action.expected !== row.revision || action.expectedFamily !== row.family_revision)
+      return outdated;
+    if (action.clearScope === "choose") {
+      const count = selection === "shared" ? memory.notes.length : memory.privateNotes?.length ?? 0;
+      return deletionPreview(config, job, action, selection, count, expires);
+    }
+    const personal = action.clearScope === "private";
+    return memoryStore(client, config, job, auth).handle(
+      personal ? { kind: "privateNotes", action: "clear" } : { kind: "clearFamilyNotes" },
+      msg.to, undefined, "", undefined, { text: personal ? l.clearedPrivate : l.cleared, stale: l.stale, expected },
+    );
+  }
   const prior = action.previous
     ? memory.notes.filter((note) => noteDigest(config, note) === action.previous)
     : [];
@@ -108,12 +141,11 @@ export async function confirmFamilyNote(
     add: l.saved,
     replace: l.changed,
     remove: l.removed,
-    clear: l.cleared,
     stopLearning: l.stopped,
   }[action.action];
   return memoryStore(client, config, job, auth).handle(
     noteCommand(action.action, action.text, prior[0]), msg.to, undefined, "", undefined,
     { text: done, full: l.full, stale: l.stale,
-      expected: { memory: action.expected, family: action.expectedFamily } },
+      expected },
   );
 }

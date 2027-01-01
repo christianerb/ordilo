@@ -62,6 +62,11 @@ export function privateRequests(client: Backend, config: Config, job: LinkedJob,
         !auth.scopes.includes("tasks.read") || !conversationalPilot(job.binding,msg.to))
       return {private:true,text:personal.kind === "cases" ? "Bitte schick Vorgänge direkt als Text im verbundenen Chat." : "Bitte schreib mir private Notizen direkt im verbundenen Chat."};
     const { memoryStore } = await import("./memory");
+    if (personal.kind === "privateNotes" && personal.action === "clear") {
+      const { familyNote } = await import("./family-notes");
+      return familyNote(client, config, job, auth, msg,
+        { action: "clear", permission: "explicit", language: "de", text: null, keywords: [] }, true);
+    }
     const answer = await memoryStore(client,config,job,auth).handle(personal,msg.to);
     if (!answer || personal.kind !== "cases" || personal.action !== "forgotten") return answer;
     const reads = channelTaskReads(client, { binding: job.binding, provider: "whatsapp", digest: job.subject });

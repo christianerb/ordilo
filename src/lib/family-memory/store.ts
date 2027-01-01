@@ -289,7 +289,11 @@ export function applyFamilyMemoryPatch(
   action: FamilyMemoryPatchAction,
 ): { ok: true; next: SharedFamilyMemory } | { ok: false; error: string } {
   if (action.kind === "clear_all") {
-    return { ok: true, next: emptySharedFamilyMemory() };
+    // This screen manages knowledge, never bilateral requests or shopping.
+    return { ok: true, next: { ...emptySharedFamilyMemory(),
+      ...(current.requests?.length && { requests: current.requests }),
+      ...(current.shopping?.length && { shopping: current.shopping }),
+    } };
   }
   if (action.kind === "add_note") {
     const note = action.note.replace(/\s+/gu, " ").trim();
