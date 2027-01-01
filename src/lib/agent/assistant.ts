@@ -578,21 +578,19 @@ Bei Ideen für Geschenke oder Freizeit nutze vor der Empfehlung familyContext, s
     return { household: decision };
   }
   if (decision.kind === "tasks") return decision.access ? { taskAccess: decision.access } : undefined;
-  const clarifyTime = () => ({
-    private: true, conversational: true, personalLookup: true,
-    text: "Welche Uhrzeit meinst du für den Termin? Schreib mir bitte die Startzeit und, falls bekannt, die Endzeit.",
-  });
+  const clarifyTime = "Welche Uhrzeit meinst du für den Termin? Schreib mir bitte die Startzeit und, falls bekannt, die Endzeit.";
   if (decision.kind === "calendarRevision") {
     if (!calendarDraft) throw Error("Unexpected calendar revision");
     const patch = history?.webLookup && calendarDraft.action === "create"
       ? await checkedCalendarRange(actor, decision.patch, text, window, true, decision.timeOrigin) : decision.patch;
-    return patch ? { calendarRevision: patch } : clarifyTime();
+    if (!patch) return { private: true, conversational: true, personalLookup: true, text: clarifyTime };
+    return { calendarRevision: patch };
   }
   if (decision.kind === "calendarProposal") {
     if (!input.allowCalendarProposal || input.researchOnly) throw Error("Unexpected calendar proposal");
     let proposal = decision.proposal.action === "create"
       ? await checkedCalendarRange(actor, decision.proposal, text, window, !!history?.webLookup, decision.timeOrigin) : decision.proposal;
-    if (!proposal) return clarifyTime();
+    if (!proposal) return { private: true, conversational: true, personalLookup: true, text: clarifyTime };
     // Only the current, explicit two-part request can restore an omitted
     // action. A previous order may have been cancelled or superseded.
     const lines = text.split("\n");
