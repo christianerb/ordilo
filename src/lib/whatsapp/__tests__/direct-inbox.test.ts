@@ -69,19 +69,47 @@ it("never promises storage when access changed or the quota ran out", async () =
   expect(result?.text).toContain("nicht abgelegt");
 });
 
-it("queues the caption as an encrypted file-only question on the upload itself", async () => {
+const tap = { ...job, id: 2, event_key: "b".repeat(64) };
+
+async function offerQuestion(question: string) {
+  const result = await fileDialog(client, config, job, auth, { ...msg, caption: { question } });
+  expect(result?.text).toContain("Familie");
+  expect(downloadMedia).not.toHaveBeenCalled();
+  expect(rpc).toHaveBeenCalledOnce();
+  const offer = rpc.mock.calls[0][1].sealed;
+  expect(offer).not.toContain(question);
+  rpc.mockResolvedValueOnce({ data: { source: job.event_key, offer } });
+  return { command: "button" as const, to: msg.to, text: "", context: "receipt", button: result!.buttons![0].id };
+}
+
+it("checks consent again before fetching the approved file", async () => {
+  const response = await offerQuestion("What is the deadline?");
+  vi.mocked(hasAiDataSharingConsent).mockResolvedValue(false);
+  expect((await fileDialog(client, config, tap, auth, response))?.text).toContain("Einwilligung");
+  expect(downloadMedia).not.toHaveBeenCalled();
+});
+
+it("rejects a tampered approval for a caption", async () => {
+  const response = await offerQuestion("Quand faut-il payer ?");
+  await fileDialog(client, config, tap, auth, { ...response, button: response.button + "x" });
+  expect(downloadMedia).not.toHaveBeenCalled();
+});
+
+it("queues only the encrypted file question after signed approval", async () => {
   const { open } = await import("../config");
   const question = "Was muss ich mitbringen?";
-  const result = await fileDialog(client, config, job, auth, { ...msg, caption: { question } });
+  const response = await offerQuestion(question);
+  const result = await fileDialog(client, config, tap, auth, response);
   expect(result).toBeNull();
-  expect(rpc.mock.calls[2][1]).toMatchObject({ failure_key: null, failure_body: null });
+  expect(downloadMedia).toHaveBeenCalledWith(config, msg.media);
+  expect(rpc.mock.calls[3][1]).toMatchObject({ failure_key: null, failure_body: null });
   const [name, args] = rpc.mock.calls.at(-1)!;
   expect(name).toBe("wa_wait_for_file");
   expect(JSON.stringify(args)).not.toContain(question);
   expect(open(config, "inbox:" + args.next_key, args.sealed)).toMatchObject({
     command: "other", afterFile: args.doc, text: question,
   });
-  const receipt = open(config, "outbox:" + job.event_key, args.acknowledgement);
+  const receipt = open(config, "outbox:" + tap.event_key, args.acknowledgement);
   expect(receipt).toMatchObject({ fileRef: args.doc, deferred: true, private: true });
   expect(receipt).not.toHaveProperty("statusFile");
 });
