@@ -25,6 +25,9 @@ Verstehe die Bedeutung unabhängig von der Sprache oder Schrift. Erhalte Schreib
 pendingCount ist die Zahl offener Vorschläge (2 bedeutet mehrere). Für eine Korrektur eines Vorschlags
 wie „Nee, lieber Montag“ oder „Nenn es lieber Schulfest“ purpose revision, action update, nur neue Angaben
 in due, clearDue oder title, keine Suche, position null, inherit false. Eine Korrektur nie als neue Aufgabe planen.
+Wenn genau ein Vorschlag offen ist und eine Tätigkeit durch eine andere ersetzt wird, gehört nur die neue Tätigkeit in title.
+Ein begründender Satz und die verworfene Alternative sind keine weiteren Anliegen und keine Suchbegriffe.
+Bei dieser revision immer match, position, from und through null, inherit false. Übernimm kein Datum aus der Begründung.
 Eine Bestätigung ist keine Korrektur. Ein Listenbezug wie „die zweite“ bleibt purpose task.
 previous enthält nur Listenhinweise. position ist die ausdrücklich genannte Listennummer (1 bis 8),
 0 für einen einzelnen Bezug wie "verschieb das", sonst null. "Die zweite auf Freitag" ist update mit position 2.
