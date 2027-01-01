@@ -26,3 +26,20 @@ it("never promises a callback on a rejected checkpoint", async () => {
   expect((await waitForFile({ rpc } as unknown as Parameters<typeof waitForFile>[0], config, job, msg, randomUUID(), "Warte"))?.text)
     .toContain("abgelaufen");
 });
+
+it("retains a calendar request only inside the sealed continuation and wakes release after delivery", async () => {
+  const rpc = vi.fn().mockResolvedValue({ data: true });
+  const doc = randomUUID();
+  const question = { ...msg, text: "Trag es als Termin ein" };
+  const uploadRead = { language: "de", calendar: { intent: "calendarPreview" as const, source: "b".repeat(64) } };
+  const key = "a".repeat(64);
+  expect(await waitForFile({ rpc } as unknown as Parameters<typeof waitForFile>[0], config, job,
+    question, doc, "Ich lese noch.", uploadRead, key)).toBeNull();
+  const [, args] = rpc.mock.calls[0];
+  expect(args.next_key).toBe(key);
+  expect(JSON.stringify(args)).not.toContain("calendarPreview");
+  expect(inbound.parse(open(config, "inbox:" + key, args.sealed))).toMatchObject({
+    afterFile: doc, uploadRead, text: question.text,
+  });
+  expect(open(config, "outbox:test", args.acknowledgement)).toMatchObject({ fileWork: "release", statusFile: doc });
+});

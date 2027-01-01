@@ -3,7 +3,7 @@ import { after } from "next/server";
 import { createClient } from "@/lib/supabase/admin";
 import { equals, whatsappConfig } from "@/lib/whatsapp/config";
 import { parseMessages, parseReceipts } from "@/lib/whatsapp/messages";
-import { drainWhatsApp } from "@/lib/whatsapp/worker";
+import { drainWhatsApp, processWhatsAppUploads } from "@/lib/whatsapp/worker";
 
 export function GET(request: Request) {
   const config = whatsappConfig();
@@ -35,7 +35,9 @@ export async function POST(request: Request) {
       const { error } = await client.rpc("wa_enqueue", row);
       if (error) return new Response(null, { status: 503 });
     }
-    if (rows.length) after(() => drainWhatsApp(client));
+    if (rows.length) after(async () => {
+      if (await drainWhatsApp(client)) await processWhatsAppUploads(client);
+    });
   }
   return new Response(null, { status: 200 });
 }

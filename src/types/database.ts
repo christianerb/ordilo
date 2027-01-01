@@ -179,7 +179,7 @@ export type Database = {
         Row: {
           id: number; binding: string | null; phase: string; event_key: string;
           subject: string; file_origin: number | null; file_result: boolean; file_offer: string | null;
-          file_ref: string | null; sent_digest: string | null; attempts: number;
+          file_ref: string | null; waiting_key: string | null; sent_digest: string | null; attempts: number;
           received_at: string; available_at: string; lease: string | null;
           calendar_cipher: string | null;
         };

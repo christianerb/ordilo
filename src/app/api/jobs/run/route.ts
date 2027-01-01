@@ -59,8 +59,8 @@ export async function POST(request: Request): Promise<Response> {
     });
     if (process.env.WHATSAPP_PHONE_NUMBER_ID) {
       after(async () => {
-        const { drainWhatsApp } = await import("@/lib/whatsapp/worker");
-        await drainWhatsApp(adminClient).catch(() => undefined);
+        const { releaseWhatsAppFiles } = await import("@/lib/whatsapp/worker");
+        await releaseWhatsAppFiles(adminClient).catch(() => undefined);
       });
     }
     after(async () => {

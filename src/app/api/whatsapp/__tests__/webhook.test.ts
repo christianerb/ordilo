@@ -599,3 +599,22 @@ it.each(["accepted", "uncertain"])("retries only the %s delivery checkpoint afte
   expect(checkpoints[0]).toEqual(checkpoints[1]);
   expect(checkpoints[0][1]).toMatchObject({ claim: id, outcome: mode === "accepted" ? "sent" : "dead" });
 });
+
+it("releases a ready answer only after the pending file acknowledgement has been delivered", async () => {
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP", "1");
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", id);
+  vi.stubEnv("ORDILO_AGENT_LOOP", "1");
+  vi.stubEnv("ORDILO_WHATSAPP_PILOT_RECIPIENT", number);
+  const config = whatsappConfig()!;
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ messages: [{ id: "ack" }] })));
+  const jobs = [{ id: 1, subject: digest(config, "sender", number), binding: id, event_key: "e", lease: id,
+    received_at: new Date().toISOString(), phase: "outbox", payload: seal(config, "outbox:e",
+      { deferred: true, fileWork: "release", statusFile: id, text: "Warte", to: number, private: true }) }];
+  rpc.mockImplementation(name => {
+    if (name === "wa_claim_job") return { data: jobs.shift() };
+    if (name === "wa_authority") return { data: { actor: id, family: id, scopes: ["tasks.read"] } };
+    return { data: true };
+  });
+  await drainWhatsApp({ rpc } as never);
+  expect(rpc.mock.calls.map(([name]) => name).slice(-3)).toEqual(["wa_finish", "wa_release_files", "wa_claim_job"]);
+});

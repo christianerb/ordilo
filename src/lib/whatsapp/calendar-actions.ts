@@ -26,6 +26,12 @@ const draft = event.extend({
   id: z.uuid().optional(), oldDay: z.iso.date().optional(), oldStart: z.string().nullish(), oldEnd: z.string().nullish(),
   responsibleMemberId: z.uuid().optional(), responsibleName: z.string().trim().optional(),
 }).refine(({ start, end }) => start === null ? end === null : end !== null && start < end);
+// Only the sealed card retains this reference. Never expose it to the
+// conversational planner or include it in a calendar mutation.
+const sourceFile = z.strictObject({ doc: z.uuid(), source: z.string().regex(/^[a-f0-9]{64}$/) });
+type SourceFile = z.infer<typeof sourceFile>;
+const sealedDraft = draft.safeExtend({ file: sourceFile.optional() });
+
 type Job = { attempts?: number; id: number; lease: string; event_key: string; received_at: string };
 
 export type CalendarProposalInput = {
@@ -74,12 +80,23 @@ async function calendarRpc(
   return data;
 }
 
+async function checkSource(client: ReturnType<typeof createClient>, job: Job, file: SourceFile, link = false) {
+  const args = { job: job.id, claim: job.lease, doc: file.doc };
+  const allowed = await client.rpc("wa_file_access", args);
+  if (allowed.error || !allowed.data) return false;
+  if (!link) return true;
+  const result = await client.rpc("wa_file_edit", {
+    ...args, kind: "reference", source_key: file.source, reply_to: null, path: null, mime: null, sealed: null,
+  });
+  return !result.error && !!result.data;
+}
+
 export async function proposeCalendarAction(
   client: ReturnType<typeof createClient>,
   config: Config,
   job: Job,
   family: string,
-  input: CalendarProposalInput, taskSource?: string, copy?: { language?: string; actor: string },
+  input: CalendarProposalInput, taskSource?: string, copy?: { language?: string; actor: string }, file?: SourceFile,
 ): Promise<Reply> {
   const { action, title, day } = input;
   const from = input.start ?? undefined;
@@ -121,12 +138,12 @@ export async function proposeCalendarAction(
   if (!parsed.success) return calendarReply(start
     ? "Von wann bis wann geht „" + title + "“ am " + label(next ?? day) + "? Start und Ende müssen am selben Tag liegen."
     : helpText);
-  return previewCalendar(client, config, job, family, parsed.data, undefined, copy);
+  return previewCalendar(client, config, job, family, parsed.data, undefined, copy, file);
 }
 
 type Draft = z.infer<typeof draft>;
 type Reference = { source_key: string; reply_to?: string };
-type Pending = { ref: Reference; command: Draft };
+type Pending = { ref: Reference; command: Draft; file?: SourceFile };
 type Revision = {
   title?: string | null; location?: string | null;
   day?: string | null; start?: string | null; end?: string | null;
@@ -136,7 +153,7 @@ type Revision = {
 
 async function previewCalendar(
   client: ReturnType<typeof createClient>, config: Config, job: Job, family: string,
-  command: Draft, ref?: Reference | "resume", copy?: { language?: string; actor: string },
+  command: Draft, ref?: Reference | "resume", copy?: { language?: string; actor: string }, file?: SourceFile,
 ): Promise<Reply> {
   const { action, day, start, end } = command;
   const { labels, locale } = await cardCopy("appointment", copy?.language ?? command.locale, copy?.actor);
@@ -155,7 +172,7 @@ async function previewCalendar(
   const warning = action === "delete" || !start || !end ? "" :
     await checkSlot(client, family, { day, start, end, id: command.id }, labels);
   if (ref !== "resume") {
-    const cipher = seal(config, "calendar:" + job.event_key, { ...command, locale });
+    const cipher = seal(config, "calendar:" + job.event_key, { ...command, locale, file });
     if (await calendarRpc(client, job, ref ? "revise" : "prepare", { ...ref, cipher }) !== "prepared") return calendarReply(stale);
   }
   const scope = command.repeat === "none" || !start ? "" : labels.first + " ";
@@ -165,6 +182,7 @@ async function previewCalendar(
   });
   return {
     ...calendarReply(scope + warning + question + place),
+    ...(file && { fileRef: file.doc }),
     refs: action === "delete" ? undefined : {
       calendarDraft: true, calendarTask: command.taskSource, visible: [], more: false, filter: { match: null, from: null, through: null },
     },
@@ -186,9 +204,10 @@ export async function pendingCalendar(
   if (!value) return;
   const saved = z.object({ source: z.string(), cipher: z.string() }).parse(JSON.parse(value));
   if (source && saved.source !== source) return;
-  const command = draft.parse(open(config, "calendar:" + saved.source, saved.cipher));
+  const { file, ...command } = sealedDraft.parse(open(config, "calendar:" + saved.source, saved.cipher));
+  if (file && !await checkSource(client, job, file)) return;
   if (command.action === "delete") return;
-  return { ref: { source_key: saved.source, reply_to }, command };
+  return { ref: { source_key: saved.source, reply_to }, command, ...(file && { file }) };
 }
 
 export async function reviseCalendar(
@@ -214,7 +233,8 @@ export async function reviseCalendar(
   });
   if (!next.success)
     return calendarReply("Welche Uhrzeiten meinst du für „" + command.title + "“? Antworte bitte direkt auf den Vorschlag mit Start und Ende, zum Beispiel „von 11:30 bis 14:30 Uhr“.");
-  return previewCalendar(client, config, job, family, next.data, ref);
+  if (pending.file && !await checkSource(client, job, pending.file, true)) return calendarReply(stale);
+  return previewCalendar(client, config, job, family, next.data, ref, undefined, pending.file);
 }
 
 // The exact preview an earlier attempt prepared. Never parses the message.
@@ -225,8 +245,9 @@ export async function resumeCalendar(
   const saved = await calendarRpc(client, job, "resume", {});
   if (saved === "expired") return calendarReply(stale);
   if (!saved) return;
-  const command = draft.parse(open(config, "calendar:" + job.event_key, saved));
-  return previewCalendar(client, config, job, family, command, "resume");
+  const { file, ...command } = sealedDraft.parse(open(config, "calendar:" + job.event_key, saved));
+  if (file && !await checkSource(client, job, file)) return calendarReply(stale);
+  return previewCalendar(client, config, job, family, command, "resume", undefined, file);
 }
 
 export async function calendarAction(client: ReturnType<typeof createClient>, config: Config, job: Job, msg: Inbound, family: string): Promise<Reply | undefined> {
@@ -238,7 +259,8 @@ export async function calendarAction(client: ReturnType<typeof createClient>, co
     if (!value) return calendarReply(stale);
     const previous = receipt(value);
     if (previous) return calendarReply(previous);
-    const { locale, ...command } = draft.parse(open(config,"calendar:"+key,value));
+    const { locale, file, ...command } = sealedDraft.parse(open(config,"calendar:"+key,value));
+    if (file && op === "apply" && !await checkSource(client, job, file, true)) return calendarReply(stale);
     const outcome = await calendarRpc(client, job, op, { ...ref, cipher: value, command });
     // Button clicks may reuse checked labels but never pay for translation.
     const { labels } = await cardCopy("appointment", locale);

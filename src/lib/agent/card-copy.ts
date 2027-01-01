@@ -4,6 +4,7 @@ import { chatClient } from "@/lib/ai/chat-client";
 import { CHAT_MODEL, GENERAL_MODEL } from "@/lib/ai/models";
 import { withUsageScope } from "@/lib/analytics/api-usage";
 import { cardTranslationEnabled } from "./capabilities";
+import { attachment, fileCalendar } from "./upload-labels";
 import { appointment } from "./appointment-labels";
 import { activityLabels } from "./family-activities";
 import { languageTag } from "./locale";
@@ -302,9 +303,11 @@ const advisor = {
   digest: "Morgenbriefing und Chat", urgent: "Auch zeitkritische Hinweise im Tagescheck",
   paused: "Pausiert bis einschließlich {date}", preferred: "Bevorzugte Themen",
 };
-const catalog = { appointment, advisor, holidays, subject, briefing: briefingLabels, overview, reminder, timeline, notes, noteReplies, style, schedule, scheduleStatus, shopping, partner, ride, task, step, family };
+const catalog = { attachment, fileCalendar, appointment, advisor, holidays, subject, briefing: briefingLabels, overview, reminder, timeline, notes, noteReplies, style, schedule, scheduleStatus, shopping, partner, ride, task, step, family };
 type Card = keyof typeof catalog;
 const buttons: Record<Card, string[]> = {
+  attachment: [],
+  fileCalendar: [],
   appointment: ["create", "move", "delete", "cancel"],
   advisor: ["save", "cancel"],
   briefing: [],

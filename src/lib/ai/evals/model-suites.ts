@@ -111,7 +111,8 @@ export const suites: Record<string, Suite> = {
   uploadDialogue: {
     tests: tests("upload-dialogue-model"),
     env: { ORDILO_UPLOAD_MODEL: "1" },
-    files: agent("upload-excerpts turn assistant document-answer"),
+    files: [...agent("upload-excerpts upload-event upload-labels card-copy turn assistant document-answer"),
+      "src/lib/whatsapp/dialog-upload.ts", "src/lib/whatsapp/recent-upload.ts", "src/lib/whatsapp/upload-calendar.ts"],
   },
   documents: {
     tests: tests("document-reading-model"),

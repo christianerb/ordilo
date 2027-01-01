@@ -3,7 +3,7 @@ import { calendarReadEnabled } from "@/lib/agent/capabilities";
 import { cardCopy } from "@/lib/agent/card-copy";
 import { memoryStore } from "./memory";
 import { briefingDay, briefingWeek, dailyBriefing, weeklyBriefing } from "@/lib/agent/briefing";
-import { briefingCalendar, weeklyCalendarEntries } from "@/lib/agent/availability";
+import { briefingCalendar, weeklyCalendarEntries, type CalendarDayEntry } from "@/lib/agent/availability";
 import { answerUpload } from "./recent-upload";
 import type { Thread } from "./dialog-thread";
 import { stale, type DialogTurn } from "./dialog-turn";
@@ -38,12 +38,17 @@ export async function readBriefing(turn: DialogTurn, canBrief: boolean, {period,
   }
   const day = briefingDay(period, job.received_at);
   const routines = await store.routines(day, msg.to);
+  let listed: CalendarDayEntry[] | undefined;
   const result = await dailyBriefing(day, reads, routines.items,
-    calendarRead ? () => briefingCalendar(client, auth.family, day) : undefined,
+    calendarRead ? async () => {
+      const current = await briefingCalendar(client, auth.family, day);
+      listed = current.entries;
+      return current;
+    } : undefined,
     planning, new Date(job.received_at), routines.preferences,
     { birthdays:routines.birthdays, plans:routines.plans, resolveTaskAssignees, copy });
   const extra = upload && await answerUpload(client, auth, turn.lease, upload, msg.text, language,
-    { day, space: 4000 - result.text.length - 2 }).catch(() => undefined);
+    { day, listed, space: 4000 - result.text.length - 2 }).catch(() => undefined);
   return { ...result, private:true, personalLookup:true, conversational:true, calendarRead, ...briefingDelivery(routines),
     ...(extra && { text: result.text + "\n\n" + extra.text, fileRef: extra.fileRef, statusFile: extra.statusFile }) };
 }

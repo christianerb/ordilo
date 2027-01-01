@@ -14,7 +14,7 @@ const routers = [
   ...readdirSync("src/lib/whatsapp").filter(name => /^(?:dialog-.+|advisor(?:-.+)?)\.ts$/.test(name))
     .map(name => "whatsapp/" + name.slice(0, -3)),
   "whatsapp/agenda-handoff", "whatsapp/shared-evidence", "whatsapp/spoken-request", "whatsapp/family-notes", "whatsapp/proactive", "whatsapp/proactive-schedule",
-  "whatsapp/recent-upload", "whatsapp/documents", "agent/document-followup", "agent/upload-excerpts",
+  "whatsapp/recent-upload", "whatsapp/upload-calendar", "whatsapp/documents", "agent/document-followup", "agent/upload-excerpts",
   "whatsapp/routing", "whatsapp/voice-note", "whatsapp/inbox", "whatsapp/private-requests",
   "whatsapp/holidays", "agent/school-holidays", "whatsapp/dialog", "whatsapp/worker", "whatsapp/family-planner",
 ];

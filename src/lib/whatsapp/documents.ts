@@ -8,6 +8,7 @@ import { contractAnswer, contractQuestion } from "@/lib/agent/contract-date";
 import { conversationalPilot } from "@/lib/agent/capabilities";
 import { filePassages, fileSearchTerm, refineFiles, searchFiles } from "./file-search";
 import { memoryCommand } from "@/lib/agent/memory";
+import { uploadCalendar } from "./upload-calendar";
 import { calendarWrites } from "./permissions";
 import { documentRequest, documentPlan, documentExtract, extractRequest, quotable, wantsPlan } from "@/lib/agent/document-plan";
 import { checkReading, documentQuote, readDocument, readerPages, type CheckedReading, type DocumentLine } from "@/lib/agent/document-reading";
@@ -34,7 +35,7 @@ const consent = reply("Für die Texterkennung brauche ich deine KI-Einwilligung 
 const saved = (fileRef: string, searchable: boolean) => ({
   ...reply("Die Datei ist im Familienposteingang angekommen. Ich lese sie gerade ein." +
     (searchable ? " Du kannst mir schon jetzt eine Frage dazu schreiben oder sprechen." : "")),
-  fileRef,
+  fileRef, fileWork: "process" as const,
 });
 
 type Upload = {
@@ -87,15 +88,15 @@ async function save(client: Client, config: Config, auth: Access, lease: Lease, 
   return saved(doc, searchable);
 }
 
-export async function waitForFile(client: Client, config: Config, job: Job, msg: Inbound, doc: string, notice: string, uploadRead?: Inbound["uploadRead"]) {
-  const next = digest(config, "after-file", job.event_key);
+export async function waitForFile(client: Client, config: Config, job: Job, msg: Inbound, doc: string, notice: string, uploadRead?: Inbound["uploadRead"],
+  next = digest(config, "after-file", job.event_key)) {
   const { data, error } = await client.rpc("wa_wait_for_file", {
     job: job.id, claim: job.lease, doc, next_key: next,
     sealed: seal(config, "inbox:" + next, { command: "other", text: msg.text, to: msg.to, afterFile: doc, uploadRead }),
     acknowledgement: seal(config, "outbox:" + job.event_key, {
       ...reply(notice), to: msg.to, deferred: true,
       // A caption belongs to this upload itself. A separate question has a previous source.
-      ...(msg.media ? { fileRef: doc } : { statusFile: doc }),
+      ...(msg.media ? { fileRef: doc, fileWork: "process" } : { statusFile: doc, fileWork: "release" }),
     }),
   });
   if (error) throw Error("File follow-up checkpoint failed");
@@ -186,8 +187,11 @@ export async function fileDialog(client: Client, config: Config, job: Job, auth:
   if (msg.afterFile) {
     if (msg.failureOnly) return { ...reply("Ich konnte diese Datei nicht einlesen. Schick sie bitte noch einmal als gut lesbares Bild oder als PDF ohne Passwort."), statusFile: msg.afterFile };
     if (msg.uploadRead) {
-      const { language, ...revisions } = msg.uploadRead;
-      const reading = await readUpload(client, auth, lease, msg.afterFile, msg.text, language).catch(() => undefined);
+      const { language, calendar, summary, ...revisions } = msg.uploadRead;
+      const reading = await readUpload(client, auth, lease, msg.afterFile, msg.text, language, {
+        summary, suggestCalendar: calendarWrites(job.binding, msg.to, auth.scopes ?? []),
+        calendar: calendar && uploadCalendar(client, config, job, auth, msg.to, msg.afterFile, calendar.intent, language, calendar.source),
+      }).catch(() => undefined);
       const answer = reading && reading !== "pending" ? reading : reply("Ich konnte die Datei nicht zuverlässig auslesen.");
       return { ...answer, ...revisions, deferred: true, statusFile: msg.afterFile };
     }
@@ -200,7 +204,17 @@ export async function fileDialog(client: Client, config: Config, job: Job, auth:
   const request = explicit || (msg.command === "text" && msg.context && searchable && !msg.forwarded &&
     documentRequest(msg.text, true));
   const quote = reply("Antworte dafür direkt auf die Ablagebestätigung des Dokuments.");
-  if (explicit && (msg.forwarded || !msg.context || !searchable)) return quote;
+  if (explicit && (msg.forwarded || !msg.context || !searchable)) {
+    // An unquoted calendar request may still name the last received file.
+    // Keep custom titles and the legacy task protocol bound to a quote.
+    if (!msg.forwarded && !msg.context && searchable && explicit.calendar && !("customTitle" in explicit) &&
+        job.subject && auth.scopes?.includes("tasks.read") &&
+        await recentUpload(client, { ...job, subject: job.subject }).catch(() => undefined)) {
+      const { dialog } = await import("./dialog");
+      return dialog(client, config, { ...job, subject: job.subject }, { ...auth, scopes: auth.scopes }, msg);
+    }
+    return quote;
+  }
   const term = msg.command === "text" && fileSearchTerm(msg.text);
   if (term) return searchable
     ? searchFiles(client, job, auth, term)
