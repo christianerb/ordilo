@@ -1,0 +1,18 @@
+Entwurf für zwei aufeinanderfolgende Storys
+
+Die Storys erzählen ein erfundenes Beispiel. Sticker mittig zwischen 1420 und 1610 Pixeln Höhe einsetzen. Vor der Freigabe den Link am Handy prüfen. Der Planer öffnet „Meine Woche“. Für das Beispiel auf „Sams Woche“ tippen.
+
+story-01.png
+Sprechertext
+„Die Kita ist zu. Sam muss um halb sieben los, um sieben beginnt der Frühdienst. Jo kann ab Viertel nach sieben übernehmen. Wie lange fehlt jemand für die Betreuung?“
+
+Umfrage
+15 Minuten / 45 Minuten
+
+story-02.png
+Sprechertext
+„45 Minuten. Die halbe Stunde für den Weg zählt mit. Sam fragt Jo, ob es schon um 6:20 Uhr geht. So hätten die beiden zehn Minuten für die Übergabe. Bis Jo zusagt, bleibt die Lücke offen. Tippe im Planer auf ‚Sams Woche‘.“
+
+Link-Sticker
+Schließtage planen
+https://ordilo.de/ratgeber/familienkalender-organisieren#helfer

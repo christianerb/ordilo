@@ -1,0 +1,219 @@
+/* Compose the five cards and the sticker-safe story pair on the school template. */
+.start h1,
+.quiz h1 {
+  font-size: 135px;
+  position: relative;
+}
+.start h1:after,
+.quiz h1:after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  bottom: -33px;
+  width: 515px;
+  height: 33px;
+  border-top: 11px solid #e46018;
+  border-radius: 50%;
+  transform: rotate(-3deg);
+}
+.start p,
+.quiz p {
+  margin-top: 65px;
+}
+.pair {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  margin-top: 50px;
+  position: relative;
+  height: 430px;
+}
+.pair img {
+  width: 476px;
+  left: -36px;
+  bottom: -6px;
+}
+.clock {
+  display: flex;
+  align-items: center;
+  gap: 26px;
+  font-size: 38px;
+  color: #305460;
+}
+.clock b {
+  display: block;
+  font-weight: 600;
+  font-size: 86px;
+  letter-spacing: -0.05em;
+  line-height: 1.1;
+  color: #193232;
+}
+.pair .clock {
+  width: 438px;
+}
+.pair .clock + .clock {
+  margin-top: 48px;
+}
+.morning {
+  background: #305460;
+  color: #fdfcfa;
+}
+.morning :is(header, footer) {
+  color: inherit;
+  border-color: #fdfcfa66;
+}
+.morning h1 {
+  font-size: 124px;
+}
+.morning strong {
+  font-size: 1.4em;
+  font-weight: 600;
+  color: #f7c8ae;
+  letter-spacing: -0.065em;
+}
+.journey {
+  display: grid;
+  grid-template-columns: 1fr 2fr 1fr;
+  margin: 66px 0 62px;
+  font-size: 39px;
+  text-align: center;
+  letter-spacing: -0.015em;
+}
+.journey b {
+  display: block;
+  font-size: 68px;
+  font-weight: 600;
+  letter-spacing: -0.05em;
+}
+.journey div:first-child {
+  text-align: left;
+}
+.journey div:last-child {
+  text-align: right;
+}
+.journey:before {
+  content: "";
+  position: absolute;
+  top: 15px;
+  left: 1%;
+  right: 1%;
+  height: 8px;
+  background: linear-gradient(to right, #f7c8ae 66.66%, #fdfcfa 66.66%);
+}
+.journey div {
+  position: relative;
+  padding-top: 65px;
+}
+.journey div:before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: #f7c8ae;
+}
+.journey div:nth-child(2) {
+  left: 147px;
+}
+.journey div:nth-child(2):before {
+  left: calc(50% - 19px);
+}
+.journey div:last-child:before {
+  left: auto;
+  right: 0;
+  background: #fdfcfa;
+}
+.ask {
+  background: #e1efe6;
+}
+.ask blockquote {
+  font-size: 52px;
+  margin-top: 62px;
+  padding: 40px 46px;
+}
+.ask p {
+  font-size: 48px;
+}
+.memo {
+  font-size: 44px;
+  padding: 30px 42px;
+  margin-top: 38px;
+  border-radius: 20px;
+  background: #fdfcfa;
+}
+.memo b {
+  display: block;
+  font-size: 60px;
+  letter-spacing: -0.04em;
+  font-weight: 600;
+  color: #305460;
+}
+.friday {
+  background: #efe8dc;
+}
+.friday p {
+  font-size: 49px;
+}
+.promise {
+  margin-top: 50px;
+  display: flex;
+  flex-direction: column;
+  gap: 21px;
+}
+.promise div {
+  font-size: 46px;
+  background: #fdfcfa;
+  border-radius: 28px 28px 28px 4px;
+  padding: 26px 34px;
+  align-self: flex-start;
+}
+.promise div + div {
+  background: #305460;
+  color: #fdfcfa;
+  border-radius: 28px 28px 4px 28px;
+  align-self: flex-end;
+}
+.promise b {
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly;
+  font-size: 99px;
+  letter-spacing: -0.055em;
+  line-height: 1.25;
+  font-weight: 600;
+}
+.promise s {
+  color: #625d54;
+  text-decoration-color: #e46018;
+  text-decoration-thickness: 8px;
+}
+.promise span:before {
+  content: "→";
+  margin-right: 80px;
+  color: #305460;
+}
+.download figure {
+  margin-top: 36px;
+}
+.story main {
+  margin-top: 65px;
+}
+.story h2 {
+  margin-top: 59px;
+  font-weight: 600;
+  font-size: 64px;
+  letter-spacing: -0.045em;
+}
+.quiz figure {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 56px;
+}
+.story.morning h1 {
+  font-size: 119px;
+}
+.story.morning .journey {
+  margin: 56px 0 42px;
+}
