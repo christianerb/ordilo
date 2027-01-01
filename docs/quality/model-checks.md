@@ -40,6 +40,10 @@ npm run eval:all:model       # alles, zum Beispiel nach einem Modellwechsel
 
 Beide Befehle brauchen `OPENAI_API_KEY` und verursachen Kosten. Alle Testdaten sind erfunden.
 
+## Antworten im Kontext prüfen
+
+Die [Zweitprüfung der Familiengeschichten](family-stories.md) vergleicht 13 richtige und 13 irreführende Antworten in getrennten Modellaufrufen. Der CI-Test nutzt ausschließlich synthetische Beispiele. Der Lauf gegen gespeicherte Testantworten ist separat und freiwillig.
+
 ## Neue Anweisung
 
 Datei in `model-suites.ts` eintragen und mindestens einen eindeutigen Fall ergänzen, zum Beispiel in `prompts-model.test.ts`. Ein normaler Unit-Test schlägt fehl, wenn eine Datei ein Modell aufruft und nirgends eingetragen ist.

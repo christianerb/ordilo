@@ -66,3 +66,21 @@ S016 fragt trotz eines genannten Kurses nach, welcher Termin gemeint ist. In S05
 Nach dem Start des zweiten Laufs wurden noch die expliziten Personenwechsel in mehreren Sprachen, die Verwechslung von Schule und Lehrkraft und doppelte Hobbywörter mit lokalen Tests abgesichert und korrigiert. Diese Änderungen sind nicht in die 91 Punkte eingerechnet. Ein dritter kostenpflichtiger Lauf fand nicht statt.
 
 Der bestehende signierte Integrationstest deckte danach auf, dass nach einer Schulauskunft der Ursprung einer gelernten Angabe in eine spätere Modellanfrage gelangen konnte. Der endgültige Code übernimmt ältere maskierte Nutzernachrichten bei einer dazwischenliegenden Profilabfrage nur nach einer erfolgreichen Geburtstagsauskunft ohne Lernbeleg. Das betrifft auch S067 mit einer Namensfrage. Ob der Fall damit weiter besteht, wurde nicht erneut live gemessen. Die 91/100 gelten für den gemessenen Zwischenstand.
+
+## Unabhängige Prüfung der Bedeutung
+
+Die ursprüngliche Wertung bleibt unverändert. Eine zusätzliche Modellprüfung liest die Nutzertexte bis zur jeweiligen Frage und die erfundenen Familienfakten. Sie sieht weder die regulären Ausdrücke noch die alte Wertung. Sie prüft Antwortinhalt, Korrekturen und Unsicherheit, erfundene Angaben, Sprachwechsel und vorgeschlagene Aktionen. Neue Läufe liefern das lokale Bezugsdatum für relative Wochentage. Bei älteren Läufen ohne Zeitangabe kann die Zweitprüfung diese Umrechnung nur eingeschränkt bewerten. Die Prüfung sieht frühere Antworten derselben Testfamilie, damit sie etwa eine Nachfrage zu einem vorgeschlagenen Rezept zuordnen kann. Eine frühere Botantwort belegt keine gespeicherte Tatsache. Bei unklaren Bezügen lohnt sich die manuelle Prüfung.
+
+Zur Kalibrierung dienen 13 gezielt ausgewählte Falschantworten, die bisher durchgehen, und je eine korrekte Antwort. Diese 26 Aufrufe messen die Qualität der Prüfung. Sie erlauben keine Aussage über die Fehlerquote des Bots.
+
+```bash
+ORDILO_STORY_REVIEW_MODEL=1 npx vitest run src/lib/agent/__tests__/story-review-model.test.ts
+```
+
+Für einen eigenen synthetischen Lauf mit dem Namen `after` beim Erzeugen der Ergebnisse zusätzlich `ORDILO_STORY_INSPECT=1` setzen. Danach lässt sich die Datei lokal auswerten. Nur synthetische Testläufe verwenden. Jede bewertbare Antwort geht einzeln an das Modell, bis zu 235 Aufrufe. Ohne beide Optionen startet keine Auswertung einer Datei.
+
+```bash
+ORDILO_STORY_REVIEW_MODEL=1 ORDILO_REVIEW_RUN=after npx vitest run src/lib/agent/__tests__/story-review-model.test.ts
+```
+
+Abweichungen erscheinen mit Kennung, bisheriger Wertung und beanstandeten Dimensionen. Technische Ausfälle und Mehrfachantworten bleiben in der ursprünglichen Auswertung sichtbar und werden hier separat gezählt. Fehler des prüfenden Modells brechen den Lauf ab.

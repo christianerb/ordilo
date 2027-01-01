@@ -16,6 +16,7 @@ const result = z.object({
   days: z.number().int().positive().optional(),
   fields: z.array(z.string()).optional(),
   answer: z.string().optional(),
+  sentAt: z.iso.datetime().optional(),
 }).refine(row => (row.errors.length > 0) === (row.outcome === "provider"));
 
 export function parseStoryRows(content: string) {
