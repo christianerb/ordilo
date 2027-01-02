@@ -181,7 +181,7 @@ export type Database = {
           subject: string; file_origin: number | null; file_result: boolean; file_offer: string | null;
           file_ref: string | null; waiting_key: string | null; sent_digest: string | null; attempts: number;
           received_at: string; available_at: string; lease: string | null;
-          calendar_cipher: string | null;
+          calendar_cipher: string | null; agent_context: string | null;
         };
         Insert: never;
         Update: never;

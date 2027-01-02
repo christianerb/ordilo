@@ -5,10 +5,11 @@ do $$
 declare
   a uuid:=gen_random_uuid(); f uuid:=gen_random_uuid(); b uuid:=gen_random_uuid();
   h text:=repeat('b',64); g text[]:=array['tasks.read','tasks.propose'];
-  n bigint; l uuid:=gen_random_uuid(); original text:=repeat('a',64); changed text:=repeat('c',64);
+  n bigint; doc uuid; l uuid:=gen_random_uuid(); original text:=repeat('a',64); changed text:=repeat('c',64);
   cmd jsonb:='{"action":"create","title":"Bouldern","day":"2027-04-12","start":"11:30","end":"14:30","repeat":"none"}';
 begin
   assert not has_function_privilege('authenticated','public.wa_calendar(bigint,uuid,text,text,text,text,jsonb)','execute');
+  assert not has_function_privilege('authenticated','public.wa_card_file(bigint)','execute');
   insert into auth.users(id) values(a);
   insert into public.families(id,created_by,name) values(f,a,'Test');
   insert into public.user_consents(user_id,ai_data_sharing) values(a,'granted')
@@ -116,5 +117,42 @@ begin
   select id into n from public.wa_jobs where event_key='queued-edit';
   assert public.wa_calendar(n,l,'revise','queued-event',null,changed)='prepared';
   assert (select calendar_cipher is null from public.wa_jobs where event_key='queued-event');
+  update public.wa_jobs set phase='dead' where binding=b and phase in ('inbox','outbox');
+  -- Two photos ask independently. Each card lasts as long as its photo can be
+  -- read, and only a new card for the same photo replaces it.
+  for i in 1..2 loop
+    insert into public.documents(id,family_id,uploaded_by,status,file_url,original_filename,mime_type)
+      values(gen_random_uuid(),f,a,'analyzed','x','x','image/png') returning id into doc;
+    insert into public.wa_jobs(event_key,subject,binding,received_at,phase,sent_digest,grants,file_ref)
+      values('photo-'||i,h,b,now()-interval '40 minutes','sent','photo-receipt-'||i,g,doc) returning id into n;
+    insert into public.wa_jobs(event_key,subject,binding,received_at,available_at,lease,grants,file_origin)
+      values('photo-card-'||i,h,b,now()-interval '40 minutes',now()+interval '60 seconds',l,g,n) returning id into n;
+    assert public.wa_card_file(n)=doc;
+    assert public.wa_calendar(n,l,'prepare',cipher=>case i when 1 then original else changed end)='prepared';
+    update public.wa_jobs set phase='sent',sent_digest='photo-sent-'||i where id=n;
+  end loop;
+  insert into public.wa_jobs(event_key,subject,binding,received_at,available_at,lease,grants)
+    values('later-draft',h,b,now(),now()+interval '60 seconds',l,g) returning id into n;
+  assert public.wa_calendar(n,l,'prepare',cipher=>original)='prepared';
+  update public.wa_jobs set phase='sent',sent_digest='later-draft' where id=n;
+  insert into public.wa_jobs(event_key,subject,binding,received_at,available_at,lease,grants)
+    values('tap-first-photo',h,b,now(),now()+interval '60 seconds',l,g) returning id into n;
+  cmd:='{"action":"create","title":"Kletterfest","day":"2027-05-12","start":"11:30","end":"13:45","repeat":"none"}';
+  assert public.wa_calendar(n,l,'read','photo-card-1','photo-sent-1')=original;
+  assert public.wa_calendar(n,l,'apply','photo-card-1','photo-sent-1',original,cmd)='created';
+  assert (select calendar_cipher is null from public.wa_jobs where event_key='photo-card-1');
+  update public.wa_jobs set phase='sent',sent_digest='tapped' where id=n;
+  insert into public.wa_jobs(event_key,subject,binding,received_at,available_at,lease,grants,file_origin)
+    select 'photo-again',h,b,now(),now()+interval '60 seconds',l,g,id from public.wa_jobs where event_key='photo-2'
+    returning id into n;
+  assert public.wa_calendar(n,l,'read','photo-card-2','photo-sent-2')=changed;
+  assert public.wa_calendar(n,l,'prepare',cipher=>original)='prepared';
+  assert (select calendar_cipher is null from public.wa_jobs where event_key='photo-card-2');
+  assert (select calendar_cipher=original from public.wa_jobs where event_key='later-draft');
+  update public.wa_jobs set phase='sent',sent_digest='photo-again' where id=n;
+  update public.wa_jobs set received_at=now()-interval '25 hours' where event_key in ('photo-2','photo-again');
+  insert into public.wa_jobs(event_key,subject,binding,received_at,available_at,lease,grants)
+    values('too-late',h,b,now(),now()+interval '60 seconds',l,g) returning id into n;
+  assert public.wa_calendar(n,l,'read','photo-again','photo-again') is null;
 end $$;
 rollback;

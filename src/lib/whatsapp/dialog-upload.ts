@@ -5,12 +5,11 @@ import type { Thread } from "./dialog-thread";
 import { stale, type DialogTurn } from "./dialog-turn";
 import { waitForFile } from "./documents";
 import type { Reply } from "./messages";
-import { calendarWrites } from "./permissions";
 import { answerUpload, uploadCopy } from "./recent-upload";
-import { uploadCalendar } from "./upload-calendar";
+import { uploadCalendar, offerEvent } from "./upload-calendar";
 
 export async function uploadReply(turn: DialogTurn, upload: NonNullable<Thread["upload"]>,
-  plan: UploadPlan, profile: NonNullable<Thread["profile"]>, uploadDraft: boolean): Promise<Reply | null> {
+  plan: UploadPlan, profile: NonNullable<Thread["profile"]>, redisplay?: () => Promise<Reply>): Promise<Reply | null> {
   const { client, config, job, auth, msg, lease } = turn;
   const { intent, language, once } = plan;
   turn.once = once;
@@ -21,6 +20,7 @@ export async function uploadReply(turn: DialogTurn, upload: NonNullable<Thread["
     return { private: true, personalLookup: true, conversational: true, ...revisions,
       text: intent === "declined" ? labels.declined : labels.unsaved };
   }
+  const file = { doc: upload.document, source: upload.source };
   const calendar = intent === "calendarStatus" || intent === "calendarPreview" ? intent : undefined;
   const status = intent === "status";
   const summary = intent === "summary";
@@ -38,10 +38,12 @@ export async function uploadReply(turn: DialogTurn, upload: NonNullable<Thread["
     waiting = !!queued.data;
   }
   const reading = await answerUpload(client, auth, lease, upload, msg.text, language, {
-    status, waiting, summary, suggestCalendar: calendarWrites(job.binding, msg.to, auth.scopes),
-    calendar: calendar && uploadCalendar(client, config, job, auth, msg.to, upload.document, calendar, language, upload.source, uploadDraft),
+    status, waiting, summary,
+    offer: summary && !once ? offerEvent(client, config, job, auth, msg.to, file, language, redisplay) : undefined,
+    calendar: calendar && uploadCalendar(client, config, job, auth, msg.to, file, calendar, language, { redisplay, once }),
     defer: once || status ? undefined : notice => waitForFile(client, config, job, msg, upload.document, notice,
-      { language, calendar: calendar && { intent: calendar, source: upload.source }, summary, ...revisions }, key),
+      { language, calendar: calendar && { intent: calendar, source: upload.source }, summary,
+        ...(summary && { offer: upload.source }), ...revisions }, key),
   });
   if (reading === null) return null;
   return reading ? { ...reading, ...revisions } : stale;

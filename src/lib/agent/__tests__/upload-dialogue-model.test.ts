@@ -56,6 +56,35 @@ describe.runIf(process.env.ORDILO_UPLOAD_MODEL === "1")("recent WhatsApp attachm
     expect((await uploadPlan("synthetic", message, adjacent, adjacent)).intent).toBe(expected);
   }, 10000);
 
+  // The assistant has just asked whether to enter the event.
+  it.each([
+    ["LFG", "calendarPreview"],
+    ["Ja mach", "calendarPreview"],
+    ["👍", "calendarPreview"],
+    ["Sí, dale", "calendarPreview"],
+    ["Sure, go for it", "calendarPreview"],
+    ["Danke", "other"],
+    ["Nein danke", "other"],
+    ["Lieber nicht", "other"],
+    ["Hast du es jetzt eingetragen?", "calendarStatus"],
+  ] as const)("reads %s as an answer to the open calendar question", async (message, expected) => {
+    expect((await uploadPlan("synthetic", message, true, false, { offer: true })).intent).toBe(expected);
+  }, 10000);
+
+  it.each([["LFG", true, false, "other"], ["Ja", true, false, "other"], ["Und?", true, true, "status"]] as const)(
+    "does not turn %s into an action without an open question", async (message, adjacent, waiting, expected) => {
+      expect((await uploadPlan("synthetic", message, adjacent, waiting)).intent).toBe(expected);
+    }, 10000);
+
+  it.each([
+    ["Dann trag es jetzt ein", ["LFG", "Heist das du hast es eingetragen?"], "calendarPreview"],
+    ["Then add it please", ["lol nice", "Is it in our calendar?"], "calendarPreview"],
+    ["Dann trag es jetzt ein", ["Wir brauchen noch einen Zahnarzttermin für Mika"], "other"],
+    ["Pon eso en el calendario", ["El jueves hay reunión de padres a las seis"], "other"],
+  ] as const)("resolves %s from what was said since the file", async (message, asides, expected) => {
+    expect((await uploadPlan("synthetic", message, false, false, { asides: [...asides] })).intent).toBe(expected);
+  }, 10000);
+
   it.each([
     ["Lies mir das mal vor", "current"],
     ["Wann holen wir die Kinder ab?", "current"],
@@ -115,6 +144,16 @@ describe.runIf(process.env.ORDILO_UPLOAD_MODEL === "1")("only verified excerpts"
     const result = await cardCopy(group, "fr", "synthetic");
     expect(result.locale).toBe("fr");
     expect(result.labels.pending).not.toContain("Vorschlag");
+  }, 20000);
+
+  it.each([
+    ["day", ["Einladung zum Grillfest", "Samstag ab 16 Uhr", "Kleingarten Sonnental"]],
+    ["time", ["Einladung zum Grillfest", "Samstag, 12. Juni 2027", "Kleingarten Sonnental", "Uhrzeit folgt"]],
+    [undefined, ["Rechnung", "Zahlbar bis 12. Juni 2027", "Gesamtbetrag 45 Euro"]],
+  ] as const)("names a missing %s only for an event", async (missing, texts) => {
+    const reading = await selectUpload("synthetic", texts.map(text => ({ text })), { purpose: "summary" });
+    expect(reading.event).toBeUndefined();
+    expect(reading.missing).toBe(missing);
   }, 20000);
 
   it("does not promote a date of issue to an appointment", async () => {

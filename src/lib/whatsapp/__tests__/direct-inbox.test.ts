@@ -44,7 +44,20 @@ it("stores an authorized image with one OCR checkpoint and no decision button", 
   expect(commit.failure_body).not.toContain(msg.to);
   const { open } = await import("../config");
   expect(open(config, "inbox:" + commit.failure_key, commit.failure_body))
-    .toMatchObject({ afterFile: result?.fileRef, failureOnly: true, to: msg.to, text: "" });
+    .toMatchObject({ afterFile: result?.fileRef, arrival: job.event_key, to: msg.to, text: "" });
+});
+
+it("only reports failures where free conversation is off", async () => {
+  vi.stubEnv("ORDILO_AGENT_WHATSAPP", "0");
+  rpc.mockResolvedValueOnce({ data: null });
+  const result = await fileDialog(client, config, job, auth, msg);
+  expect(result?.text).not.toContain("melde mich");
+  const commit = rpc.mock.calls[2][1];
+  const { open } = await import("../config");
+  const queued = open(config, "inbox:" + commit.failure_key, commit.failure_body);
+  expect(queued).toMatchObject({ afterFile: result?.fileRef, failureOnly: true });
+  expect(queued).not.toHaveProperty("arrival");
+  vi.unstubAllEnvs();
 });
 
 it("reuses the committed receipt after a worker crash", async () => {

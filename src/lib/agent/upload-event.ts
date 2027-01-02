@@ -129,4 +129,22 @@ export function checkedUploadEvent(evidence: z.infer<typeof eventEvidence>, choi
   }
   return { title, day, start, end, location: location || undefined, additional, note: verified(evidence.note) };
 }
-export type UploadEvent = NonNullable<ReturnType<typeof checkedUploadEvent>>;
+export type UploadEvent = NonNullable<ReturnType<typeof checkedUploadEvent>> & { heading?: string };
+
+// An invitation speaks for its author ("my birthday") and rarely names them in
+// the heading. Prefer the archive's title only if it adds a name or subject and
+// every noun and number in it is printed in the file.
+export function namedEvent(event: UploadEvent, stored: string | null | undefined, lines: { text: string }[]): UploadEvent {
+  const title = stored?.trim();
+  if (!title || title.length > 120 || !quotable(title)) return event;
+  const words = (text: string) => text.normalize("NFC").match(/[\p{L}\p{M}]+|\p{N}+/gu) ?? [];
+  const lower = (text: string) => words(text).map(word => word.toLocaleLowerCase("de"));
+  const printed = new Set(lines.flatMap(line => lower(line.text)));
+  const heading = new Set(lower(event.title));
+  const named = words(title).filter(word => /^[\p{Lu}\p{N}]/u.test(word)).map(word => word.toLocaleLowerCase("de"));
+  const has = (set: Set<string>, word: string) => set.has(word) || (word.endsWith("s") && set.has(word.slice(0, -1)));
+  const numbers = [...heading].filter(word => /^\p{N}/u.test(word));
+  if (!named.every(word => has(printed, word)) || named.every(word => has(heading, word)) ||
+      numbers.some(word => !named.includes(word))) return event;
+  return { ...event, title, heading: event.title };
+}

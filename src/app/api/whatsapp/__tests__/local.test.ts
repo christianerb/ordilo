@@ -126,6 +126,7 @@ vi.mock("@/lib/analytics/api-usage", () => ({
         stance: intent === "calendarPreview" ? "request" : "question", retention: "conversation", language: "de", intent }
         : request.text.format.name === "upload_excerpts"
         ? { lines: JSON.parse(request.input).lines.map(([i]: [number]) => i),
+            ...(request.text.format.schema.properties.missing && { missing: null }),
             event: { language: "de", heading: 0, date: 1, time: 1, venue: "Klettergarten Waldtal", address: "Waldstr. 17-19",
               additional: { label: "Abholen", clock: "17 15", marksEnd: true }, note: "Bitte Sportsachen anziehen." } }
         : { language: "de", stance: "question", certainty: "clear", retention: "conversation",
@@ -340,27 +341,30 @@ localTest("confirms a mixed calendar and task request independently after a look
 
 localTest("keeps an unquoted photo through an audio note, interruption, recall and tomorrow's agenda",
   () => runSigned("photo"), liveUpload ? 300000 : 150000);
+localTest("reports an invitation by itself and carries a loose yes through to one confirmed entry",
+  () => runSigned("invitation"), liveUpload ? 180000 : 90000);
 
-async function runSigned(benchmark: boolean | "photo" | "preferences" | "thread" | "calendar", rounds: Sample[][] = [], onboarding=false, recall=false, dialogue=false) {
+async function runSigned(benchmark: boolean | "photo" | "invitation" | "preferences" | "thread" | "calendar", rounds: Sample[][] = [], onboarding=false, recall=false, dialogue=false) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
   expect(url).toMatch(/^http:\/\/(localhost|127\.0\.0\.1):\d+$/);
   const number = "49123456789";
+  const photo = benchmark === "photo" || benchmark === "invitation";
   for (const key of ["APP_SECRET", "VERIFY_TOKEN", "ACCESS_TOKEN", "DATA_KEY"]) {
     vi.stubEnv("WHATSAPP_" + key, randomBytes(32).toString("hex"));
   }
   vi.stubEnv("WHATSAPP_NUMBER", number);
   vi.stubEnv("WHATSAPP_PHONE_NUMBER_ID", "123");
   vi.stubEnv("WHATSAPP_GRAPH_VERSION", "v23.0");
-  if (benchmark === "photo" && liveUpload) {
+  if (photo && liveUpload) {
     if (!process.env.OPENAI_API_KEY) throw Error("Missing model key");
   } else if (!benchmark || !realFamily) vi.stubEnv("OPENAI_API_KEY", randomUUID());
   vi.stubEnv("BILLING_ENTITLEMENTS_ENABLED", "0");
   const config = whatsappConfig()!;
   const local = fetch;
-  const bytes = benchmark === "photo"
+  const bytes = photo
     ? Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l3cAAAAASUVORK5CYII=", "base64")
     : Buffer.from("%PDF-1.7\nexample");
-  const media = { id: "98765", sha256: createHash("sha256").update(bytes).digest("base64"), mime_type: benchmark === "photo" ? "image/png" : "application/pdf" };
+  const media = { id: "98765", sha256: createHash("sha256").update(bytes).digest("base64"), mime_type: photo ? "image/png" : "application/pdf" };
   const download = "https://lookaside.fbsbx.com/whatsapp_business/attachments/test";
   const audio = { id: "98766", mime_type: "audio/ogg; codecs=opus", voice: true,
     sha256: createHash("sha256").update(silence).digest("base64") };
@@ -368,7 +372,7 @@ async function runSigned(benchmark: boolean | "photo" | "preferences" | "thread"
   const receipts: unknown[] = [];
   let downloads = 0;
   let stored: { url: string; bytes: Buffer } | undefined;
-  const replies: { to?: string; biz_opaque_callback_data?: string; interactive?: { action: { buttons: { reply: { id: string; title: string } }[] } }; text?: { body: string } }[] = [];
+  const replies: { to?: string; biz_opaque_callback_data?: string; interactive?: { body?: { text: string }; action: { buttons: { reply: { id: string; title: string } }[] } }; text?: { body: string } }[] = [];
   const daycareMail: { to: string; reply_to: string; text: string }[] = [];
   let failWelcome=onboarding;
   vi.stubGlobal("fetch", (input: string, init?: RequestInit) => {
@@ -456,7 +460,7 @@ async function runSigned(benchmark: boolean | "photo" | "preferences" | "thread"
     const binding = await admin.rpc("stage_channel", { actor, family, provider: "whatsapp",
       digest: digest(config, "sender", number), display_name: "Test", scopes: ["tasks.read", "tasks.propose"] }).throwOnError();
     await session.rpc("manage_channels", { family, operation: "allow", connection_id: binding.data, scopes: ["tasks.read", "tasks.propose"] }).throwOnError();
-    if (benchmark === "photo") {
+    if (photo) {
       vi.stubEnv("ORDILO_AGENT_WHATSAPP_BINDINGS", binding.data);
       vi.stubEnv("ORDILO_AGENT_CALENDAR_BINDING", binding.data);
       vi.stubEnv("ORDILO_AGENT_CALENDAR_WRITE_BINDING", binding.data);
@@ -466,10 +470,59 @@ async function runSigned(benchmark: boolean | "photo" | "preferences" | "thread"
       vi.stubEnv("ORDILO_AGENT_WEB", "0");
       vi.stubEnv("ORDILO_AGENT_LEARNING_BINDING", "0");
       const ask = (body: string) => send({ type: "text", text: { body } });
-      const latest = () => replies.at(-1)?.text?.body ?? "";
+      const latest = () => replies.at(-1)?.text?.body ?? replies.at(-1)?.interactive?.body?.text ?? "";
+      const buttons = () => replies.at(-1)?.interactive?.action.buttons.map(button => button.reply.title);
+      const tap = (index = replies.length) => ({ type: "interactive", context: { id: "sent-" + index },
+        interactive: { type: "button_reply", button_reply: replies[index - 1].interactive!.action.buttons[0].reply } });
+      const events = async () => (await admin.from("calendar_events").select("title,starts_on,starts_time,ends_time,location")
+        .eq("family_id", family).throwOnError()).data;
+      const analyzed = (title: string, text: string) => {
+        vi.mocked(runOcr).mockResolvedValueOnce({ pages: [{ page_number: 1, ocr_markdown: text, layout_json: null }],
+          page_count: 1, full_markdown: text, metadata: null });
+        vi.mocked(runExtraction).mockResolvedValueOnce({ title, document_type: "letter", summary: text,
+          suggested_category: "Familie", family_members: [], organizations: [], dates: [], amounts: [], tasks: [],
+          facts: [], tags: [], needs_user_review: false });
+      };
       const day = berlinDay(new Date(nextBerlinMidnight(Date.now())));
       const markdown = ["Einladung zum 8. Geburtstag!", day + " um 14:30 Uhr", "Klettergarten Waldtal Abholen",
         "(Waldstr.", "17-19) 17 15", "Bitte Sportsachen anziehen."].join("\n");
+      if (benchmark === "invitation") {
+        try {
+          uploadScenario = "photo";
+          await send({ type: "image", image: media });
+          expect(latest()).toContain("melde mich");
+          const title = "Einladung zum 8. Geburtstag von Winnie";
+          analyzed(title, markdown + "\nDeine Winnie");
+          await processWhatsAppUploads(admin);
+          await releaseWhatsAppFiles(admin);
+          expect(replies).toHaveLength(2);
+          for (const fact of ["Danke für das Foto", "abgelegt", title, "Morgen, ", "14:30", "Klettergarten Waldtal, Waldstr. 17-19",
+            "Abholen · 17:15", "Sportsachen", "Soll ich den Termin"]) expect(latest()).toContain(fact);
+          expect(buttons()).toEqual(["Eintragen", "Nein, danke"]);
+          expect(JSON.stringify(replies)).not.toContain("schreib „");
+          // An agreement in words brings back the button. Only a tap decides.
+          uploadScenario = "calendarPreview";
+          await ask("LFG");
+          expect(latest()).toContain("Tippe auf den Button");
+          expect(buttons()?.[0]).toBe("Eintragen");
+          uploadScenario = "calendarStatus";
+          await ask("Heist das du hast es eingetragen?");
+          expect(latest()).toContain("wartet noch auf deine Bestätigung");
+          uploadScenario = "calendarPreview";
+          await ask("Dann trag es jetzt ein");
+          expect(latest()).toContain(title);
+          expect(buttons()?.[0]).toBe("Eintragen");
+          expect(await events()).toEqual([]);
+          const card = replies.length;
+          await send(tap(card));
+          expect(latest()).toContain("Steht im Familienkalender.");
+          await send(tap(card));
+          expect(await events()).toEqual([{ title, starts_on: day, starts_time: "14:30:00", ends_time: "17:15:00",
+            location: "Klettergarten Waldtal, Waldstr. 17-19" }]);
+          expect(replies).toHaveLength(7);
+        } finally { uploadScenario = undefined; }
+        return;
+      }
       const previousTranscript = transcript;
       try {
         // Both the continuation and immediate reads must survive delivery
@@ -489,11 +542,7 @@ async function runSigned(benchmark: boolean | "photo" | "preferences" | "thread"
         await ask("Fertig?");
         expect(latest()).toContain("Sobald");
         const beforeDelivery = replies.length;
-        vi.mocked(runOcr).mockResolvedValueOnce({ pages: [{ page_number: 1, ocr_markdown: markdown, layout_json: null }],
-          page_count: 1, full_markdown: markdown, metadata: null });
-        vi.mocked(runExtraction).mockResolvedValueOnce({ title: "Einladung", document_type: "letter", summary: markdown,
-          suggested_category: "Familie", family_members: [], organizations: [], dates: [], amounts: [], tasks: [],
-          facts: [], tags: [], needs_user_review: false });
+        analyzed("Einladung", markdown);
         await processWhatsAppUploads(admin);
         expect(replies).toHaveLength(beforeDelivery + 1);
         await releaseWhatsAppFiles(admin);
@@ -502,6 +551,8 @@ async function runSigned(benchmark: boolean | "photo" | "preferences" | "thread"
         expect(latest()).toContain("Klettergarten Waldtal, Waldstr. 17-19");
         expect(latest()).toContain("Abholen · 17:15");
         for (const fact of ["Geburtstag", "14:30", "17:15", "Waldtal", "Sportsachen"]) expect(latest()).toContain(fact);
+        // The answered question took the place of the upload's own report.
+        expect(buttons()?.[0]).toBe("Eintragen");
         await ask("Fertig?");
         expect(latest()).toContain("eingelesen");
         expect(latest()).not.toContain("Waldtal");
@@ -523,20 +574,18 @@ async function runSigned(benchmark: boolean | "photo" | "preferences" | "thread"
         expect(replies).toHaveLength(11);
         uploadScenario = "calendarStatus";
         await ask("Steht das jetzt als Termin drin?");
-        expect(latest()).toContain("keinen passenden Eintrag");
+        expect(latest()).toContain("Nein, der Termin steht noch nicht im Familienkalender.");
+        expect(latest()).toContain("Abholen");
         expect(latest()).not.toContain("Sportsachen");
-        expect(replies.at(-1)?.interactive).toBeUndefined();
+        expect(buttons()?.[0]).toBe("Eintragen");
         uploadScenario = "calendarPreview";
         await ask("Trag es als Termin ein");
         const preview = replies.at(-1)?.interactive;
         expect(preview?.action.buttons[0].reply.id).toMatch(/^cal:apply:/);
-        for (const fact of ["Geburtstag", "14:30", "17:15", "Waldtal", "Waldstr. 17-19", "Abholen"])
+        for (const fact of ["Geburtstag", "14:30", "17:15", "Waldtal", "Waldstr. 17-19"])
           expect(JSON.stringify(preview)).toContain(fact);
-        const events = async () => (await admin.from("calendar_events").select("title,starts_on,starts_time,ends_time,location")
-          .eq("family_id", family).throwOnError()).data;
         expect(await events()).toEqual([]);
-        const button = { type: "interactive", context: { id: "sent-" + replies.length },
-          interactive: { type: "button_reply", button_reply: preview!.action.buttons[0].reply } };
+        const button = tap();
         uploadScenario = "calendarStatus";
         await ask("Steht das jetzt als Termin drin?");
         expect(latest()).toContain("wartet noch auf deine Bestätigung");

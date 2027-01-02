@@ -30,7 +30,12 @@ const draft = event.extend({
 // conversational planner or include it in a calendar mutation.
 const sourceFile = z.strictObject({ doc: z.uuid(), source: z.string().regex(/^[a-f0-9]{64}$/) });
 type SourceFile = z.infer<typeof sourceFile>;
+// ask replaces the full question when the details are already shown above it.
+type Copy = { language?: string; actor: string; ask?: { question: string; decline: string } };
+
 const sealedDraft = draft.safeExtend({ file: sourceFile.optional() });
+
+const fileLifetime = 24 * 3600000 - 60000;
 
 type Job = { attempts?: number; id: number; lease: string; event_key: string; received_at: string };
 
@@ -96,7 +101,7 @@ export async function proposeCalendarAction(
   config: Config,
   job: Job,
   family: string,
-  input: CalendarProposalInput, taskSource?: string, copy?: { language?: string; actor: string }, file?: SourceFile,
+  input: CalendarProposalInput, taskSource?: string, copy?: Copy, file?: SourceFile,
 ): Promise<Reply> {
   const { action, title, day } = input;
   const from = input.start ?? undefined;
@@ -153,7 +158,7 @@ type Revision = {
 
 async function previewCalendar(
   client: ReturnType<typeof createClient>, config: Config, job: Job, family: string,
-  command: Draft, ref?: Reference | "resume", copy?: { language?: string; actor: string }, file?: SourceFile,
+  command: Draft, ref?: Reference | "resume", copy?: Copy, file?: SourceFile,
 ): Promise<Reply> {
   const { action, day, start, end } = command;
   const { labels, locale } = await cardCopy("appointment", copy?.language ?? command.locale, copy?.actor);
@@ -181,15 +186,17 @@ async function previewCalendar(
     id: "cal:" + op + ":" + job.event_key + ":" + digest(config, "calendar", op + ":" + job.event_key),
   });
   return {
-    ...calendarReply(scope + warning + question + place),
+    ...calendarReply(copy?.ask ? warning + copy.ask.question : scope + warning + question + place),
     ...(file && { fileRef: file.doc }),
     refs: action === "delete" ? undefined : {
       calendarDraft: true, calendarTask: command.taskSource, visible: [], more: false, filter: { match: null, from: null, through: null },
     },
-    expires: new Date(Date.parse(job.received_at) + 900000).toISOString(),
+    // A file stays readable in this chat for a day. Its card must not run out
+    // while the file is still being read or before anyone looks at the phone.
+    expires: new Date(Date.parse(job.received_at) + (file ? fileLifetime : 900000)).toISOString(),
     buttons: [
       button("apply", labels[action]),
-      button("cancel", labels.cancel),
+      button("cancel", copy?.ask?.decline ?? labels.cancel),
     ],
   };
 }
