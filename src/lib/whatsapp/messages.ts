@@ -47,11 +47,15 @@ export const inbound = z.object({
   uploadRead: z.strictObject({
     calendar: z.strictObject({ intent: z.enum(["calendarStatus", "calendarPreview"]), source: z.string().length(64) }).optional(),
     summary: z.boolean().optional(),
+    offer: z.string().length(64).optional(),
     language: languageTag,
     memoryRevision: z.uuid().optional(),
     contextRevision: z.uuid().optional(),
   }).optional(),
   failureOnly: z.literal(true).optional(),
+  // The sealed first message about a file once it has been read. Holds the
+  // key of the upload. failureOnly is its predecessor without good news.
+  arrival: z.string().length(64).optional(),
   // Internal to a sealed child. The external webhook never accepts this field.
   partAccess: taskAccess.optional(),
   part: z.union([plannedIntent, z.strictObject({

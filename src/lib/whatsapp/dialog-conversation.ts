@@ -104,14 +104,26 @@ export async function conversation(turn: DialogTurn, cards: Proposals, thread: T
         const upload = thread.upload;
         const uploadDraft = pending?.file?.source === upload.source && pending.file.doc === upload.document;
         const adjacent = upload.focus === "current" && !sources.length && (!pending || uploadDraft);
-        const plan = await uploadPlan(auth.actor, msg.text, adjacent, !!upload.waiting?.length);
+        // An aside keeps the file in focus only if the thread still holds
+        // everything said since. A turn that left no trace may be a new topic.
+        const turns = upload.since && !sources.length && (!pending || uploadDraft)
+          ? recentTurns(context?.exchange ?? context?.interrupted, currentProfile.contextRevision, job.received_at) : [];
+        const asides = upload.since?.map(at => turns.find(turn => Date.parse(turn.at) === Date.parse(at))?.text).reverse() ?? [];
+        const plan = await uploadPlan(auth.actor, msg.text, adjacent, !!upload.waiting?.length, {
+          asides: asides.every(text => text !== undefined) ? asides : [],
+          offer: uploadDraft || (!!upload.offer && !pending && !sources.length),
+        });
         if (plan.intent !== "other") {
           if (refresh && !replanned && !transcribed) {
             const arrived = await refresh();
             if (arrived?.pause) return paused(turn, arrived.pause, arrived.once);
             if (arrived) return "replan";
           }
-          return uploadReply(turn, upload, plan, currentProfile, uploadDraft);
+          const open = uploadDraft ? pending : undefined;
+          return uploadReply(turn, upload, plan, currentProfile, open && (async () => {
+            const { reviseCalendar } = await import("./calendar-actions");
+            return reviseCalendar(client, config, job, auth.family, open, {});
+          }));
         }
       }
       let courtesy = false;

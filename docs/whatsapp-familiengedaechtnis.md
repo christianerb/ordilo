@@ -6,7 +6,7 @@ Die Nummer im Einzelchat mit der richtigen Familie verbinden, Leserechte erteile
 
 | Was du schickst | Was passieren soll |
 | --- | --- |
-| Ein Foto oder PDF mit einem Elternbrief | Eine Eingangsbestätigung. Keine Rückfrage zur Ablage. Das Dokument landet im Familienposteingang. |
+| Ein Foto oder PDF mit einem Elternbrief | Eine Eingangsbestätigung ohne Rückfrage zur Ablage. Nach dem Einlesen meldet sich Ordilo von selbst und sagt, worum es geht. Bei einem eindeutigen Termin fragt es mit einem Knopf, ob es ihn eintragen soll. Das Dokument landet im Familienposteingang. |
 | Dasselbe mit der eigenen Bildunterschrift „Was muss ich mitbringen?“ | Während der Verarbeitung merkt sich Ordilo die Frage verschlüsselt. Danach nennt es eine belegbare Textstelle, sofern vorhanden. |
 | Eine Datei mit „Nicht speichern“ oder „Privat:“ am Anfang der Bildunterschrift | Ordilo lädt das Medium nicht herunter. Das gilt auch bei Weiterleitungen. Eine weitergeleitete Frage löst keine Aktion aus. |
 | „Suche in meinen Dateien nach Schulfahrt“ | Suche nach Wortlaut und bei Bedarf nach Bedeutung in den eigenen WhatsApp-Uploads dieser Verbindung. Ein Treffer liefert den Link zur geschützten Ordilo-Ansicht und das Ablagedatum. |

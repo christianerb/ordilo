@@ -307,7 +307,7 @@ const catalog = { attachment, fileCalendar, appointment, advisor, holidays, subj
 type Card = keyof typeof catalog;
 const buttons: Record<Card, string[]> = {
   attachment: [],
-  fileCalendar: [],
+  fileCalendar: ["decline"],
   appointment: ["create", "move", "delete", "cancel"],
   advisor: ["save", "cancel"],
   briefing: [],

@@ -2,7 +2,7 @@
 export const attachment = {
   declined: "Ich lese die Datei nicht vor.", unsaved: "Ich habe keinen Kalendervorschlag gespeichert.",
   queued: "Ich habe deine Frage schon vorgemerkt. Du musst nicht noch einmal nachfragen.",
-  ready: "Ja, die Datei ist eingelesen.", hint: "Für einen Kalendervorschlag schreib „Trag es ein“.",
+  ready: "Ja, die Datei ist eingelesen.",
   photo: "Aus deinem letzten Foto", pdf: "Aus deiner letzten PDF-Datei",
   day: "Hinweis aus deiner Datei",
   pending: "Deine Datei ist angekommen. Ich lese sie noch ein.",
@@ -10,6 +10,12 @@ export const attachment = {
   failed: "Deine Datei ist angekommen, aber ich konnte sie nicht einlesen.",
   missing: "Dazu finde ich keine eindeutige Stelle.",
   unavailable: "Ich kann deine Datei gerade nicht zuverlässig auslesen.",
+  filedPhoto: "Danke für das Foto! Ich habe es gelesen und für eure Familie abgelegt.",
+  filedPdf: "Danke für die PDF-Datei! Ich habe sie gelesen und für eure Familie abgelegt.",
+  withheld: "Danke, die Datei ist für eure Familie abgelegt. Den Inhalt zeige ich hier nicht.",
+  invite: "Frag mich einfach, wenn du etwas daraus wissen willst.",
+  tasks: "Das könnte für euch zu erledigen sein",
+  review: "Bestätige es in Ordilo, dann steht es in eurer Aufgabenliste.",
 };
 
 export const fileCalendar = {
@@ -17,8 +23,14 @@ export const fileCalendar = {
   unclear: "Ich erkenne keinen eindeutigen Termin mit Datum und Beginn. Bitte nenne mir Titel, Datum und Uhrzeit.",
   disabled: "Ich kann den Familienkalender hier nicht prüfen. Schau bitte in Ordilo nach.",
   exists: "Ja, dieser Termin steht im Familienkalender.",
-  missing: "Ich finde dafür keinen passenden Eintrag im Familienkalender.",
-  hint: "Mit „Trag es ein“ bekommst du einen Vorschlag zum Bestätigen.",
+  listed: "Der Termin steht schon in eurem Familienkalender.",
+  ask: "Soll ich den Termin in euren Familienkalender eintragen?",
+  decline: "Nein, danke",
+  tap: "Tippe auf den Button, dann trage ich den Termin ein.",
+  past: "Der Termin ist schon vorbei.",
+  noDay: "Für den Kalender fehlt mir ein eindeutiges Datum. Schreib mir bitte Titel, Datum und Uhrzeit.",
+  noTime: "Für den Kalender fehlt mir eine eindeutige Uhrzeit. Schreib mir bitte Titel, Datum und Uhrzeit.",
+  missing: "Nein, der Termin steht noch nicht im Familienkalender.",
   denied: "Erlaube in Ordilo Kalendervorschläge für WhatsApp, um ihn hier einzutragen.",
   assumed: "Ich schlage eine Stunde vor, weil das Ende fehlt.",
   error: "Ich konnte den Kalender gerade nicht prüfen. Bitte versuch es noch einmal.",

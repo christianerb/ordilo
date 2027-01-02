@@ -8,7 +8,8 @@ import { contractAnswer, contractQuestion } from "@/lib/agent/contract-date";
 import { conversationalPilot } from "@/lib/agent/capabilities";
 import { filePassages, fileSearchTerm, refineFiles, searchFiles } from "./file-search";
 import { memoryCommand } from "@/lib/agent/memory";
-import { uploadCalendar } from "./upload-calendar";
+import { uploadArrival } from "./upload-arrival";
+import { offerEvent, uploadCalendar } from "./upload-calendar";
 import { calendarWrites } from "./permissions";
 import { documentRequest, documentPlan, documentExtract, extractRequest, quotable, wantsPlan } from "@/lib/agent/document-plan";
 import { checkReading, documentQuote, readDocument, readerPages, type CheckedReading, type DocumentLine } from "@/lib/agent/document-reading";
@@ -33,8 +34,8 @@ const uploadOffer = attachment.extend({
 const expired = reply("Diese Auswahl ist abgelaufen. Schick mir die Datei bitte noch einmal.");
 const consent = reply("Für die Texterkennung brauche ich deine KI-Einwilligung in Ordilo.");
 const saved = (fileRef: string, searchable: boolean) => ({
-  ...reply("Die Datei ist im Familienposteingang angekommen. Ich lese sie gerade ein." +
-    (searchable ? " Du kannst mir schon jetzt eine Frage dazu schreiben oder sprechen." : "")),
+  ...reply(searchable ? "Danke, die Datei ist im Familienposteingang. Ich lese sie kurz und melde mich gleich."
+    : "Die Datei ist im Familienposteingang angekommen. Ich lese sie gerade ein."),
   fileRef, fileWork: "process" as const,
 });
 
@@ -49,7 +50,8 @@ type Upload = {
   hasQuestion?: boolean;
 };
 
-async function save(client: Client, config: Config, auth: Access, lease: Lease, upload: Upload) {
+async function save(client: Client, config: Config, auth: Access, job: Job, upload: Upload) {
+  const lease = { job: job.id, claim: job.lease };
   const { source, context, media, searchable, binding, to, filename, hasQuestion } = upload;
   const prefix = context === null ? "direct_" : "";
   const operationKey = "wa_" + source;
@@ -76,7 +78,7 @@ async function save(client: Client, config: Config, auth: Access, lease: Lease, 
     metered: billingEntitlementsEnabled(), fingerprint, filename: displayFilename(filename, media.mime_type) ?? null,
     failure_key: failureKey,
     failure_body: failureKey && seal(config, "inbox:" + failureKey, {
-      command: "other", text: "", to, afterFile: doc, failureOnly: true,
+      command: "other", text: "", to, afterFile: doc, ...(searchable ? { arrival: source } : { failureOnly: true }),
     }),
   });
   // An ambiguous transport failure may have committed. Never remove a committed object.
@@ -84,7 +86,15 @@ async function save(client: Client, config: Config, auth: Access, lease: Lease, 
   if (!data) {
     return reply("Die Datei wurde nicht abgelegt. Bitte prüfe die Freigabe und das Dokumentlimit.");
   }
-  if (data !== doc) return { ...reply("Diese Datei ist schon in Ordilo. Ich habe sie nicht doppelt abgelegt."), fileRef: data };
+  if (data !== doc) {
+    const known = { ...reply("Diese Datei ist schon in Ordilo. Ich habe sie nicht doppelt abgelegt."), fileRef: data };
+    if (!searchable || hasQuestion) return known;
+    // Sending a file again is a request to look at it, not only to file it.
+    const reading = await readUpload(client, auth, lease, data, "", "de", { summary: true,
+      offer: offerEvent(client, config, { ...job, binding }, auth, to, { doc: data, source }, "de") }).catch(() => undefined);
+    return reading && reading !== "pending" && reading.fileRef
+      ? { ...reading, conversational: undefined, text: known.text + "\n\n" + reading.text } : known;
+  }
   return saved(doc, searchable);
 }
 
@@ -185,12 +195,16 @@ export async function fileDialog(client: Client, config: Config, job: Job, auth:
   if (msg.command === "text" && memoryCommand(msg.text)) return;
   const lease = { job: job.id, claim: job.lease };
   if (msg.afterFile) {
-    if (msg.failureOnly) return { ...reply("Ich konnte diese Datei nicht einlesen. Schick sie bitte noch einmal als gut lesbares Bild oder als PDF ohne Passwort."), statusFile: msg.afterFile };
+    if (msg.failureOnly || msg.arrival) {
+      const report = msg.arrival && await uploadArrival(client, config, job, auth, msg.to, { doc: msg.afterFile, source: msg.arrival });
+      return { ...report || reply("Ich konnte diese Datei nicht einlesen. Schick sie bitte noch einmal als gut lesbares Bild oder als PDF ohne Passwort."), statusFile: msg.afterFile };
+    }
     if (msg.uploadRead) {
-      const { language, calendar, summary, ...revisions } = msg.uploadRead;
+      const { language, calendar, summary, offer, ...revisions } = msg.uploadRead;
+      const doc = msg.afterFile;
       const reading = await readUpload(client, auth, lease, msg.afterFile, msg.text, language, {
-        summary, suggestCalendar: calendarWrites(job.binding, msg.to, auth.scopes ?? []),
-        calendar: calendar && uploadCalendar(client, config, job, auth, msg.to, msg.afterFile, calendar.intent, language, calendar.source),
+        summary, offer: offer ? offerEvent(client, config, job, auth, msg.to, { doc, source: offer }, language) : undefined,
+        calendar: calendar && uploadCalendar(client, config, job, auth, msg.to, { doc, source: calendar.source }, calendar.intent, language),
       }).catch(() => undefined);
       const answer = reading && reading !== "pending" ? reading : reply("Ich konnte die Datei nicht zuverlässig auslesen.");
       return { ...answer, ...revisions, deferred: true, statusFile: msg.afterFile };
@@ -248,7 +262,7 @@ export async function fileDialog(client: Client, config: Config, job: Job, auth:
     if (error) throw new Error("Cannot check upload checkpoint");
     return data?.source === job.event_key && data.document
       ? saved(data.document, searchable)
-      : await save(client, config, auth, lease, {
+      : await save(client, config, auth, job, {
         source: job.event_key, context: null, media: msg.media, searchable, binding: job.binding,
         to: msg.to, filename: msg.filename,
       });
@@ -354,7 +368,7 @@ export async function fileDialog(client: Client, config: Config, job: Job, auth:
   }
   if (!await hasAiDataSharingConsent(auth.actor, client)) return consent;
   const { question: caption, filename, ...media } = uploadOffer.parse(open(config, label(data.source), data.offer));
-  const receipt = await save(client, config, auth, lease, {
+  const receipt = await save(client, config, auth, job, {
     source: data.source, context, media, searchable, binding: job.binding, to: msg.to, filename,
     hasQuestion: Boolean(searchable && caption),
   });

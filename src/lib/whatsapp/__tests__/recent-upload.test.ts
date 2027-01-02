@@ -37,16 +37,28 @@ function fixture(options: { rows?: unknown[]; row?: Partial<typeof active> | { c
 }
 
 it("checks an interrupted upload against its receipt and the current sender before planning", async () => {
-  const { client, query, rpc } = fixture({ rows: [{ id: 21 }, receipt] });
-  expect(await recentUpload(client, job)).toEqual({ ...upload, focus: "earlier" });
+  const aside = { id: 21, received_at: "2027-03-11T12:58:00+00:00" };
+  const { client, query, rpc } = fixture({ rows: [aside, receipt] });
+  expect(await recentUpload(client, job)).toEqual({ ...upload, focus: "earlier", since: [aside.received_at] });
   expect(query.eq).toHaveBeenCalledWith("subject", job.subject);
   expect(query.eq).toHaveBeenCalledWith("binding", job.binding);
   expect(query.eq).toHaveBeenCalledWith("phase", "sent");
   expect(query.lt).toHaveBeenCalledWith("id", job.id);
-  expect(query.gte).toHaveBeenCalledWith("received_at", "2027-03-11T12:30:00.000Z");
+  expect(query.gte).toHaveBeenCalledWith("received_at", "2027-03-10T13:00:00.000Z");
   expect(query.limit).toHaveBeenCalledWith(16);
   expect(rpc).toHaveBeenCalledWith("wa_file_context", { ...lease, reply_to: receipt.sent_digest });
   expect(await recentUpload(fixture({ rows: [{ id: 21, file_origin: receipt.id }, receipt] }).client, job)).toEqual(upload);
+});
+
+it("keeps an untouched file for the day but lets a stale or crowded one go", async () => {
+  const early = { ...receipt, received_at: "2027-03-11T08:00:00Z", available_at: "2027-03-11T08:00:05Z" };
+  const card = { id: 21, file_origin: receipt.id, calendar_cipher: "card", available_at: "2027-03-11T12:50:00Z" };
+  // A slow reading or a late look at the phone must not lose an open card.
+  expect(await recentUpload(fixture({ rows: [card, early] }).client, job)).toEqual({ ...upload, offer: true });
+  // A bare yes after hours may answer a briefing, so only a named file counts.
+  const stale = { ...card, available_at: early.available_at };
+  expect(await recentUpload(fixture({ rows: [stale, early] }).client, job)).toEqual({ ...upload, focus: "earlier" });
+  expect(await recentUpload(fixture({ rows: [{ id: 22 }, stale, early] }).client, job)).toBeUndefined();
 });
 
 it.each([{ file_offer: "pending" }, { file_result: true }, { ...receipt, file_ref: randomUUID() }])(
@@ -170,6 +182,17 @@ it.each([
     target, stance, restriction: "none", language: "de", retention: "conversation", intent: "calendarPreview",
   }) });
   expect((await uploadPlan(actor, "Beispiel", Boolean(adjacent), false)).intent).toBe("other");
+});
+
+it("trusts an implicit request after an aside only with everything said since", async () => {
+  const plan = { target: "implicit", stance: "request", restriction: "none", language: "de", retention: "conversation", intent: "calendarPreview" };
+  create.mockResolvedValue({ status: "completed", output_text: JSON.stringify(plan) });
+  expect((await uploadPlan(actor, "Dann trag es jetzt ein", false, false)).intent).toBe("other");
+  expect((await uploadPlan(actor, "Dann trag es jetzt ein", false, false, { asides: ["Danke, mail@example.com"], offer: true })).intent)
+    .toBe("calendarPreview");
+  expect(JSON.parse(create.mock.calls[1][0].input)).toMatchObject({ adjacent: false, offer: true, asides: ["Danke, [E-Mail]"] });
+  create.mockResolvedValue({ status: "completed", output_text: JSON.stringify({ ...plan, target: "different" }) });
+  expect((await uploadPlan(actor, "Dann trag es ein", false, false, { asides: ["Wann ist der Zahnarzt?"] })).intent).toBe("other");
 });
 
 it("does not repeat a calendar entry in tomorrow's file note", async () => {
