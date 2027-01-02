@@ -117,19 +117,67 @@ export const familyGuides: Guide[] = [
     title: "Mental Load als Alleinerziehende reduzieren",
     topic: "Mental Load",
     description:
-      "Wie du ohne zweite Person im Haushalt Entlastung organisierst. Mit einem Plan für Ausfälle und zwei konkreten Bitten zum Kopieren.",
-    updated: "2026-12-31",
+      "Die Kita-Abholung fällt am Vorabend aus? Ein Beispiel für Alleinerziehende mit zwei Nachrichten zum Kopieren, Zeitpuffer und einem Plan ohne Ersatz.",
+    updated: "2027-01-02",
     answer:
-      "Wenn du allein für den Alltag zuständig bist, fang mit einem wiederkehrenden Engpass an. Entscheide, was ausfallen darf, was eine andere Person komplett übernehmen kann und was du für den Notfall vorbereitest.",
+      "Als Alleinerziehende kannst du dir ständiges Nachfragen sparen, wenn du vorher festlegst, wann du umplanst. Sagt die Abholperson ab, streich die alte Zusage. Rechne von der Schließzeit der Kita zurück, wann du selbst losmüsstest. Frag eine vertraute Person für die ganze Zeit bis zur Übergabe an dich. Vereinbare eine Antwortfrist und kläre parallel, was du verschieben kannst.",
     sections: [
       {
         id: "engpass",
         title: "Was kostet dich jeden Dienstag Kraft?",
-        body: `Stell dir vor, du hast um 16 Uhr Feierabend. Um 16.15 Uhr schließt die Betreuung. Die Fahrt dauert im besten Fall zwölf Minuten. Der Stress beginnt schon beim Blick in den Kalender am Montag. Ein zusätzlicher Handywecker schafft hier wenig Spielraum.
+        body: `Du hast um 16 Uhr Feierabend. Um 16:15 Uhr schließt die Kita. Die Fahrt dauert im besten Fall zwölf Minuten. Bleiben drei Minuten für alles, was dazwischenkommt. Schon am Montag gehst du im Kopf durch, ob das morgen reicht.
 
-Markiere im [Wochenplan](/ratgeber/wochenplan-familie#helfer) zuerst die Termine mit einer festen Grenze. Setze einen Stern an die Stelle, an der schon fünf Minuten Verspätung den Rest des Tages kippen.
+Mental Load merkst du auch daran, dass du beim Abendessen immer wieder aufs Handy schaust. Hat schon jemand zugesagt? Darf die Person abholen? Statt die Fragen den ganzen Abend im Kopf zu behalten, schreib dir auf, **wann du die nächste Entscheidung triffst**.
 
-Die Kita kündigt eine Schließwoche an? Im [Familienkalender für fünf Schließtage](/ratgeber/familienkalender-organisieren#schliesstage) siehst du, wie Sam die zwei Lücken im Frühdienst entdeckt und mit etwas Zeit für die Übergabe um Hilfe bittet.`,
+Markiere im [Wochenplan](/ratgeber/wochenplan-familie#helfer) die Termine, bei denen schon fünf Minuten Verspätung den Rest des Tages kippen. Bei einer angekündigten Schließwoche hilft der [Familienkalender für fünf Schließtage](/ratgeber/familienkalender-organisieren#schliesstage).`,
+      },
+      {
+        id: "abholung",
+        title: "Die Abholperson sagt am Vorabend ab. Was mache ich jetzt?",
+        body: `**Montag, 18 Uhr.** In diesem erfundenen Beispiel sagt Leas Tante für Dienstag ab. Die Kita hat wie gewohnt geöffnet. Du änderst nur diesen Dienstag im Kalender. „Abholung offen. Um 18:30 Uhr prüfe ich die Antworten.“ Für nächste Woche bleibt die Zusage stehen.
+
+**Wann müsstest du selbst los?** Von 16:15 Uhr ziehst du zwölf Minuten Fahrt und zehn Minuten Reserve ab. Das ergibt **15:53 Uhr**, sieben Minuten vor deinem Feierabend. Die Reserve ist hier ein Beispiel. Rechne bei dir auch den Weg bis zur Gruppe ein.
+
+Für morgen fragst du deine Nachbarin Mira. Sie kennt Lea und darf sie bereits abholen. Du brauchst sie von 16:05 Uhr bis 16:30 Uhr, wenn du Lea bei ihr übernimmst. „Ich kann kurz an der Kita vorbeigehen“ lässt also noch eine Frage offen. Wer bleibt danach bei Lea?
+
+Frag gleichzeitig im Betrieb, ob du morgen um 15:50 Uhr gehen kannst. In diesem Beispiel ist die Schichtleitung bis 19 Uhr erreichbar. Wenn deine Ansprechperson früher geht, zieh die Entscheidung vor.`,
+      },
+      {
+        id: "nachrichten",
+        title: "Was schreibe ich der Vertretung und der Schichtleitung?",
+        body: `**An die Person, die abholen könnte**
+
+„Kannst du Lea morgen um 16:05 Uhr von der Kita abholen und bis 16:30 Uhr bei dir betreuen? Ich hole sie dann bei dir ab. Sag mir bitte bis heute 18:30 Uhr Bescheid. Ein Nein ist völlig okay. Warte bitte auf meine Bestätigung, bevor du losgehst.“
+
+**An die Schichtleitung**
+
+„Die Person, die morgen mein Kind abholt, hat abgesagt. Kann ich um 15:50 Uhr statt um 16 Uhr gehen? Ich könnte die Übergabe um 15:40 Uhr machen. Können wir die Änderung bis 18:30 Uhr klären? Ich melde mich dann auch, wenn ich regulär bleiben kann.“
+
+Passe die Zeiten an und schick jede Nachricht einzeln. Die Schichtleitung braucht für diese Anfrage weder den Namen deines Kindes noch die Adresse der Kita.`,
+      },
+      {
+        id: "entscheidung",
+        title: "18:30 Uhr. Welche Antwort reicht für morgen?",
+        body: `**Mira kann bis 16:30 Uhr.** Bestätige ihr die Abholung und den Treffpunkt. Sag der Schichtleitung, dass du bis 16 Uhr bleibst. Melde der Kita die Änderung auf dem vereinbarten Weg. Sag auch Lea, wer morgen kommt.
+
+**Mira kann nur bis 16:10 Uhr.** Bis zu deiner Ankunft um 16:30 Uhr fehlen 20 Minuten. Bei „vielleicht“ oder ohne Antwort bleibt die Abholung ebenfalls offen. Gib Mira Bescheid, sobald du anders planst. Was du dafür mit der Arbeit klärst, steht [im Beispiel ohne Ersatz](#ohne-hilfe).
+
+**Mira sagt erst um 18:45 Uhr zu.** Du hast inzwischen mit der Schichtleitung vereinbart, früher zu gehen. „Danke, ich hole Lea morgen selbst ab. Du brauchst nicht zu kommen.“ Damit ist die späte Antwort erledigt, ohne dass du die ganze Planung noch einmal aufrollst.
+
+**Eintrag zum Abschreiben**
+
+Nur am ____ holt ____ um ____ ab. Bis ____ bleibt das Kind bei ____. Wir treffen uns um ____ bei ____. Wann habe ich die Kita informiert? ____ Wer braucht noch eine Absage? ____
+
+Die [DGUV erklärt die Übergabe an eine abholberechtigte Person](https://www.kinderkinder.dguv.de/aufsichtspflicht/). Kläre mit deiner Kita, wie du eine neue Person benennst und wie sie sich ausweist. Solange das offen ist, plane die Person nicht fest ein.`,
+      },
+      {
+        id: "ohne-hilfe",
+        title: "Was geht, wenn niemand einspringen kann?",
+        body: `Im Beispiel stimmt die Schichtleitung um 18:35 Uhr zu. Du gehst am Dienstag um 15:50 Uhr und bist bei zwölf Minuten Fahrt um 16:02 Uhr da. Bis die Kita schließt, bleiben 13 Minuten. Informiere die Kita über die geänderte Abholung. Den Einkauf auf dem Rückweg streichst du für heute.
+
+**Die Schichtleitung sagt ab oder antwortet nicht?** Ruf die zuständige Person direkt an. Frage, wer die letzten zehn Minuten übernehmen kann oder ob sich die Schicht tauschen lässt. Bis ihr euch geeinigt habt, bleibt der frühere Feierabend offen. Wenn die rechtzeitige Abholung gefährdet ist, ruf die Kita an, sobald sie erreichbar ist. Kläre mit ihr das weitere Vorgehen und bleib erreichbar. Sag auch Lea, wer sie abholt, sobald es feststeht. Rechne nicht mit einer längeren Betreuungszeit.
+
+Frag dich am Freitag, welche Rückfrage du dir nächste Woche sparen möchtest. Bei einer regelmäßigen Hilfe kann die andere Person zum Beispiel selbst prüfen, an welchen Dienstagen sie Zeit hat, und dir bis Freitag Bescheid geben.`,
       },
       {
         id: "bitte",
@@ -144,15 +192,15 @@ Die Zusage gehört in den Kalender. Kläre mit der Einrichtung, wer das Kind abh
 
 Oma kann bis 17 Uhr aufpassen, aber nach deiner Schicht bist du erst um 17:15 Uhr da? Im [Beispiel für die Betreuung durch Großeltern](/ratgeber/notfallordner-familie#ausnahme) findest du eine Nachricht für genau diese Viertelstunde.`,
       },
+    ],
+    sources: [
+      care,
       {
-        id: "ohne-hilfe",
-        title: "Was geht, wenn niemand einspringen kann?",
-        body: `Streich für eine Woche eine Entscheidung pro Tag. Lege zum Beispiel ein Standardabendessen für späte Tage fest. Lass die Sporttasche fertig gepackt und ersetze nur die benutzten Teile. Frag die Betreuung nach ihrem Ablauf bei Verspätungen, bevor er akut wird.
-
-Schau am Freitag auf genau einen Punkt zurück. Musstest du diese Woche weniger nachfragen? Wenn die Lösung mehr Abstimmung kostet als zuvor, ändere sie.`,
+        title: "Deutsche Gesetzliche Unfallversicherung · Aufsichtspflicht in der Kita",
+        url: "https://www.kinderkinder.dguv.de/aufsichtspflicht/",
+        note: "Zur Übergabe an eine abholberechtigte Person. Die Uhrzeiten, die Reserve und die Nachrichten sind Beispiele von Ordilo.",
       },
     ],
-    sources: [care],
     related: [
       "mental-load-familie",
       "notfallordner-familie",
