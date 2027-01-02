@@ -135,7 +135,7 @@ Fragt euch danach, ob die zweite Person die Antwort selbst finden konnte. Falls 
     topic: "Wochenplanung für berufstätige Eltern",
     description:
       "Plant die Kinderbetreuung bei Früh- und Spätdienst. Zwei Beispielwochen zeigen, wann ihr losmüsst, wer einspringt und wie ihr einen Schichttausch klärt.",
-    updated: "2026-12-26",
+    updated: "2027-01-02",
     answer:
       "Prüft bei jedem Schichtwechsel zwei Wege. Wer kann das Kind nach Öffnung der Kita bringen und pünktlich zur Arbeit kommen? Wer schafft die Abholung inklusive Fahrt und Puffer? Tragt für jede Lücke ein, wer bis wann eine Vertretung klärt. Erst wenn jemand zugesagt hat und abholen darf, steht der Plan.",
     sections: [
@@ -213,7 +213,7 @@ Wenn niemand zugesagt hat, markiere den Termin als offen. Sprich vor dem nächst
 
 Bei wiederkehrenden Lücken kannst du beim örtlichen Jugendamt oder der zuständigen Beratungsstelle nach Angeboten zu euren Zeiten fragen. [§ 24 Absatz 6 SGB VIII](https://www.gesetze-im-internet.de/sgb_8/__24.html) beschreibt die Information und Beratung zur Auswahl. Ob vor Ort ein Platz zu deinen Schichtzeiten frei ist, musst du dort klären.
 
-Weitere [Beispiele für Alleinerziehende](/ratgeber/mental-load-alleinerziehend) helfen dir, auch die Vorbereitung und das Nachfragen abzugeben.`,
+Die Abholperson sagt am Vorabend ab? Im [Beispiel für Alleinerziehende](/ratgeber/mental-load-alleinerziehend#abholung) findest du zwei Nachrichten an die Vertretung und die Schichtleitung.`,
       },
     ],
     sources: [
