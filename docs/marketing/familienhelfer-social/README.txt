@@ -9,3 +9,5 @@ Instagram-Entwürfe, nicht veröffentlicht oder eingeplant. Artikel-Links erst n
 17 · Elternpost. Fünf Karten und zwei Storys zum Lesefest mit Caption, Bildbeschreibungen, Sprechertexten und Stickern für den Elternbrief-Check.
 
 18 · Kita geschlossen. Fünf Karten und zwei Storys zu den 45 Minuten vor Jos Ankunft. In „Schließtage planen“ auf „Sams Woche“ wechseln. caption.txt, alt-text.txt und story.txt enthalten den Beitrag, sieben Bildbeschreibungen, Sprechertexte, Umfrage und Linkziel.
+
+19 · Familienrat. Fünf Karten und zwei Storys zu Livs Turnbeutel. caption.txt enthält den Beitrag, alt-text.txt alle sieben Bildbeschreibungen und story.txt Sprechertexte, Umfrage und Link-Sticker zum Familienrat-Rückblick. Für Livs Bitte beim Knoten „Donnerstag“ wählen.

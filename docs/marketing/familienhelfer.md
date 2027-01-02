@@ -56,6 +56,7 @@ Die Vorlagen stehen in `public/ratgeber/vorlagen/`. Der Pfad unter `/ratgeber` b
 | Erste Schulwoche | [Rücklaufzettel mit Beispiel](../../public/ratgeber/vorlagen/schulstart.pdf) | [Wer übernimmt um 11:30 Uhr?](familienhelfer-social/15-schulstart/) |
 | Kita-Abholung durch Großeltern | [Abholplan für Oma und Opa](../../public/ratgeber/vorlagen/grosseltern.pdf) | [Oma muss um 17 Uhr los](familienhelfer-social/16-grosseltern/) |
 | Schließtage im Frühdienst | [Fünf Tage mit Betreuung und Rückfragen](../../public/ratgeber/vorlagen/schliesstage.pdf) | [„Mittwoch kann ich.“](familienhelfer-social/18-schliesstage/) |
+| Familienrat mit Kindern | [Unser Familienrat in 15 Minuten](../../public/ratgeber/vorlagen/familienrat.pdf) | [Der Turnbeutel hängt da.](familienhelfer-social/19-familienrat/) |
 
 Zum erneuten Erzeugen aus dem Projektverzeichnis mit installiertem Playwright Chromium oder gesetztem `PW_CHROMIUM_PATH` dienen diese Befehle.
 
@@ -65,6 +66,18 @@ node scripts/render-family-social.mjs
 ```
 
 Prüft die Druckansicht jeder Seite, die Anzahl der Seiten und die Linkziele. Prüft die [Vorschau der ersten 15 Motive](familienhelfer-social/uebersicht.png) vor dem Teilen. Jeder Ordner enthält die Bilder in der vorgesehenen Reihenfolge, die Bildbeschreibungen und einen Textentwurf. Die Entwürfe sind für die Zeit nach dem Deployment gedacht.
+
+### Familienrat mit Kindern
+
+[Unser Familienrat in 15 Minuten](../../public/ratgeber/vorlagen/familienrat.pdf) gehört zu `familienrat-ablauf`. Seite 1 reicht für den eigenen Versuch. Das Kind kann seine Idee auf Papier malen oder am Bildschirm in einem Satz festhalten. Auf Seite 2 braucht Liv Hilfe beim Knoten, hat aber selbst an den Turnbeutel gedacht. Das Beispiel ist erfunden.
+
+`python3 -B scripts/render-council-workbook.py` erzeugt das A4-Heft und die WebP-Vorschau mit den Werkzeugen für den Schichtplan. Zum Prüfen in einer Kopie nur am Dienstag „Entfällt“ ankreuzen. Die übrigen Tage müssen nach dem Speichern und erneuten Öffnen frei bleiben. Auch die 26 Textfelder, den Ausdruck und die Links zu `#turnbeutel` und `#rueckblick` prüfen. Vor der Veröffentlichung funktionieren die neuen Sprungmarken nur im Entwurf. Gebt nur das leere Formular mit der Beispielseite weiter.
+
+Der [Familienrat-Rückblick](https://ordilo.de/ratgeber/familienrat-ablauf#helfer) trennt den ersten Anstoß, stilles Nachprüfen und erbetene Hilfe. In „Unser Fall“ bleibt die Auswahl beim Wechsel zu Dienstag oder Donnerstag erhalten. „Kein Anlass“ verwirft die beiden Folgeantworten. Die Beispiele zeigen zwei mögliche Absprachen und lassen sich einzeln ausdrucken. Zurücksetzen oder Neuladen löscht die Auswahl. Eine einmalige Erinnerung richtet ihr bei Bedarf separat im verbundenen Ordilo-Chat ein.
+
+Prüft mit `npm run test -- src/content/__tests__/family-council.test.tsx` und nach dem Build mit `npm run test:e2e -- e2e/family-council.spec.ts`. Wählt im eigenen Fall „Von selbst“, „Nein“ und „Ja“. Vergleicht den Ausdruck mit Donnerstag. Dort gehört die Bitte um Hilfe beim Knoten zu Livs Beispiel. Wechselt zurück und prüft, ob die drei eigenen Antworten noch ausgewählt sind.
+
+`node scripts/render-council-social.mjs` erzeugt die [fünf Karten und zwei Storys](familienhelfer-social/19-familienrat/). Die Umfrage greift Livs Bitte beim Knoten auf. Vor einer Freigabe den Link aus `story.txt` auf dem Handy öffnen. Er muss bei „Unser Fall“ landen. „Donnerstag“ zeigt Livs Beispiel. Den Link erst verwenden, wenn auch das PDF auf ordilo.de abrufbar ist.
 
 ### Schließtage von Kita und Hort
 

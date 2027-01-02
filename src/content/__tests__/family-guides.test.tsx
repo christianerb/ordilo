@@ -131,6 +131,7 @@ it("finds the school handover in the magazine and from the parents' letter", asy
 });
 
 it.each([
+  ["familienrat-ablauf", "familienrat", "Unser Familienrat in 15 Minuten"],
   ["familienkalender-organisieren", "schliesstage", "Fünf Schließtage planen"],
   ["schulanfang-checkliste", "schulstart", "Unser Schulstart"],
   ["notfallordner-familie", "grosseltern", "Abholplan für Oma und Opa"],

@@ -1,5 +1,6 @@
 export const helpers = {
   mental: "Mental-Load-Check",
+  council: "Familienrat-Rückblick",
   week: "Familien-Wochenplaner",
   closure: "Schließtage planen",
   mail: "Elternbrief-Check",

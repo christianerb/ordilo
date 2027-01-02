@@ -1,0 +1,128 @@
+.hook h1 {
+  font-size: 126px;
+}
+.hook p {
+  font-size: 54px;
+}
+.bag {
+  position: absolute;
+  height: 100%;
+  left: 0;
+  top: 0;
+}
+.mornings {
+  height: 550px;
+  margin-top: 56px;
+  display: grid;
+  align-content: center;
+  justify-content: end;
+  padding-right: 16px;
+  gap: 26px;
+}
+.mornings div {
+  padding: 32px 36px;
+  font-size: 45px;
+  background: #e1efe6;
+  color: #305460;
+  border-radius: 26px;
+  transform: rotate(3deg);
+}
+.mornings b {
+  display: block;
+  font-size: 57px;
+  font-weight: 600;
+  letter-spacing: -0.045em;
+}
+.mornings div + div {
+  background: #fbe6d6;
+  transform: rotate(-3deg);
+}
+.evening {
+  background: #e1efe6;
+}
+.extra {
+  background: #fbe6d6;
+}
+.evening figure {
+  height: 396px;
+  margin-top: 30px;
+}
+.evening img {
+  width: 422px;
+  bottom: -14px;
+  left: 4px;
+}
+.evening .bag {
+  left: 55px;
+}
+.evening aside {
+  width: 404px;
+  top: 83px;
+  right: 27px;
+  transform: rotate(-4deg);
+  padding: 40px 36px;
+}
+.evening aside b {
+  font-size: 65px;
+}
+.evening p {
+  font-size: 49px;
+  margin-top: 38px;
+}
+.thought,
+.answer {
+  background: #305460;
+  color: #fdfcfa;
+}
+:is(.thought, .answer) :is(header, footer) {
+  color: inherit;
+  border-color: #fdfcfa66;
+}
+:is(.thought, .answer) blockquote {
+  color: #193232;
+  border: none;
+  margin-inline: 12px;
+  transform: rotate(-2deg);
+}
+.thought h1 {
+  font-size: 96px;
+}
+.thought blockquote {
+  margin-block: 60px 32px;
+  font-size: 52px;
+}
+.thought small {
+  display: block;
+  color: #305460;
+  font-size: 38px;
+  margin-top: 28px;
+}
+.thought p {
+  font-size: 48px;
+}
+.download img:not(.paper) {
+  bottom: 5px;
+}
+.story h2 {
+  font-size: 65px;
+  line-height: 1.1;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+}
+.knot figure {
+  height: 434px;
+  margin: 54px 0 44px;
+  padding-left: 404px;
+  display: flex;
+  align-items: center;
+}
+.knot p {
+  margin: 0;
+}
+.answer blockquote {
+  margin-block: 54px 40px;
+  font-size: 56px;
+}
+.answer h2 {
+  font-size: 59px;
+}

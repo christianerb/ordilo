@@ -207,48 +207,103 @@ Löscht Punkte ohne Neuigkeiten. Wartet bei dringenden Änderungen auf eine ausd
   },
   {
     slug: "familienrat-ablauf",
+    helper: "council",
     title: "Familienrat in 15 Minuten – Ablauf und Vorlage",
     topic: "Mental Load",
     description:
-      "Eine Familienbesprechung ohne lange Aufgabenliste. Mit Gesprächsfragen für Kinder und einem Beispiel für Streit um den Morgen.",
-    updated: "2026-12-26",
+      "Familienrat mit Kindern in 15 Minuten. Mit Fragen zum Vorlesen, einer PDF-Vorlage und einem interaktiven Rückblick. Wer denkt noch an den Turnbeutel?",
+    updated: "2027-01-02",
     answer:
-      "Wählt für den Familienrat eine konkrete Situation aus der letzten Woche. Hört jede Person an, probiert eine Änderung aus und vereinbart schon jetzt, wann ihr gemeinsam darauf zurückschaut.",
+      "Im Familienrat erzählt ihr reihum, was diese Woche gut lief und wo es gehakt hat. Wählt eine Situation aus. Vereinbart, wer den ersten Schritt macht und was daran erinnert. Legt einen Termin für zwei Fragen fest. Was ging leichter? Wer musste noch mitdenken?",
     sections: [
       {
         id: "ablauf",
-        title: "Wie läuft die erste Viertelstunde ab?",
-        body: `| Minuten | Frage | Ergebnis |
-| --- | --- | --- |
-| 0–3 | Was hat gut geklappt? | Etwas, das bleiben soll |
-| 3–7 | Wann war es schwierig? | Eine konkrete Szene |
-| 7–12 | Was testen wir? | Eine kleine Änderung |
-| 12–15 | Wer beginnt und wann sprechen wir wieder? | Name und Termin |
+        title: "Wie läuft ein Familienrat mit Kindern ab?",
+        body: `Legt einen Gegenstand aus dem Alltag in die Mitte, zum Beispiel den Turnbeutel. Wer mag, kann zeigen, malen oder erzählen. Wer gerade nichts sagen möchte, darf passen.
 
-Auch eine Zeichnung oder ein gezeigter Gegenstand kann eine Antwort sein. Wer gerade nichts sagen möchte, darf passen.`,
+| Minuten | Frage zum Vorlesen | Ergebnis |
+| --- | --- | --- |
+| 0–3 | Was hat gut geklappt? | Das bleibt |
+| 3–7 | Wo wurde es knapp? | Eine Szene |
+| 7–12 | Was probieren wir aus? | Eine Änderung |
+| 12–15 | Wer fängt an? Wann reden wir wieder? | Name und Termin |
+
+Die 15 Minuten sind ein Vorschlag. Wenn die Zeit knapp wird, verschiebt ein zweites Thema auf den nächsten Familienrat. Für heute reicht eine Abmachung.`,
       },
       {
         id: "beispiel",
         title: "„Du trödelst immer“ – wie geht das konkreter?",
-        body: `Am Montag suchten alle kurz vor dem Bus die Turnschuhe. Ein Elternteil hatte abends an die Schuhe gedacht und morgens noch einmal gefragt. Das Kind wusste nicht, welche Tasche gemeint war.
+        body: `In diesem erfundenen Beispiel fehlen am Montag kurz vor dem Bus die Turnschuhe. Am Abend setzen sich Kim, Jo und ihr Kind Liv zusammen.
 
-Die Familie probiert bis Freitag einen festen Platz neben der Tür aus. Das Kind stellt die Tasche hin. Ein Erwachsener prüft am Vorabend den Stundenplan. Am Freitag lautet die Frage „Wie oft haben wir morgens gesucht?“ So lässt sich auch die unsichtbare Erinnerung an die Tasche besprechen.`,
+„Heute Morgen habe ich in drei Taschen gesucht“, sagt **Kim**. „Wo würdest du zuerst nachsehen?“
+
+**Liv** zeigt auf den Haken neben dem Ranzen. „Da. Aber wenn die Jacke drüberhängt, sehe ich den Beutel gar nicht.“
+
+„Welchen Haken willst du für den Beutel?“, fragt **Jo**. Liv wählt den niedrigen an der Tür und malt einen Turnschuh dafür.
+
+**Die Abmachung bis Freitag** steht auf der Rückseite des Bildes. „Jo schaut nach dem Abendessen in den Stundenplan und prüft Änderungen der Schule. Ist morgen Sport, legt Jo die sauberen Sachen bereit. Liv packt den Beutel und hängt ihn an den Haken mit dem Bild. Freitag nach dem Essen schauen wir, wie es lief.“
+
+„Und wer denkt daran, in den Plan zu schauen?“, fragt Kim. Jo übernimmt auch das. Beide prüfen gleich, ob Jo die neuen Mitteilungen selbst öffnen kann.`,
+      },
+      {
+        id: "turnbeutel",
+        title: "Wer denkt an den Turnbeutel? Fünf Tage zum Vergleichen",
+        body: `Sport steht für Montag und Mittwoch im Plan. Am Donnerstag kündigt die Schule eine zusätzliche Sportstunde für Freitag an.
+
+| Tag | Was passiert? | Wer denkt dran? |
+| --- | --- | --- |
+| Mo | Vor dem Bus suchen alle die Schuhe. | Kim fragt nach dem Beutel. |
+| Di | Jo prüft den Plan für Mittwoch. Liv packt. | Kim fragt Jo nach dem Sport. |
+| Mi | Liv nimmt den Beutel direkt mit. | Das Bild am Haken. |
+| Do | Morgen ist zusätzlich Sport. Jo liest die Änderung und legt die Sachen hin. | Jo prüft wie vereinbart den Plan. |
+| Fr | Liv nimmt den Beutel wieder mit. | Das Bild am Haken. |
+
+Am Donnerstag packt Liv wieder selbst und bittet um Hilfe mit dem Knoten. Jo hilft. Das ist eine Bitte von Liv. Niemand musste Liv ans Packen erinnern.
+
+**Für eure Notiz** reicht ein Satz pro Anlass. „Am ____ hat ____ den ersten Schritt gemacht. Daran erinnert hat ____. Morgens haben wir ____ gesucht.“ Wenn weder Sport noch Vorbereitung anstand, könnt ihr im Arbeitsblatt „Entfällt“ ankreuzen. Das zählt weder als Erfolg noch als Panne.`,
+      },
+      {
+        id: "rueckblick",
+        title: "Was ist am Freitag wirklich leichter geworden?",
+        body: `**„Was hat dir geholfen?“** Liv will den Haken behalten. An beiden Sportmorgen nach dem Familienrat war der Beutel sofort da.
+
+**„Wer hatte es noch im Kopf?“** „Ich habe beide Male die Sachen rausgelegt“, sagt Jo. „Dienstag habe ich dich noch gefragt“, erinnert sich Kim. „Donnerstag wollte ich schon wieder fragen.“ Genau das gehört zum Mental Load. Kim geht den Stundenplan im Kopf durch, auch wenn die Frage am Ende unausgesprochen bleibt.
+
+**„Was lassen wir nächste Woche weg?“** „Ich schaue gleich beim Abräumen auf den Plan“, schlägt Jo vor. „Du kannst die Frage nach dem Sport weglassen. Wenn ich beim Nachsehen Hilfe brauche, melde ich mich.“ Liv möchte das Bild auch für die Schwimmtasche ausprobieren. Das besprechen alle erst nächste Woche.
+
+Vergleicht im [Familienrat-Rückblick](#helfer) Dienstag und Donnerstag. An beiden Abenden ist der Beutel fertig. Welche Frage kann Kim beim nächsten Mal weglassen? Wählt dann „Unser Fall“ für eure eigene Abmachung.
+
+Wenn bei euch nur ein Sporttag war, fragt nach genau diesem Morgen. Falls der Unterricht ausfiel, probiert die Abmachung am nächsten Sporttag aus. Ihr braucht keine Punkte für gutes oder schlechtes Verhalten.`,
       },
       {
         id: "vorlage",
-        title: "Was schreiben wir auf?",
+        title: "Vorlage für euren Familienrat zum Abschreiben",
         body: `**Unser Versuch bis ____**
 
-- Das behalten wir bei ____
-- Schwer war für mich ____
-- Ich probiere ____
-- Dabei hilft mir ____
-- Am ____ entscheiden wir, ob sich das bewährt hat.
+- Das möchten wir behalten ____
+- Schwierig war für mich ____
+- Unser Kind möchte ____ ausprobieren.
+- Den Überblick behält ____. Der erste Schritt ist ____.
+- Daran erinnert uns ____. Wenn das nicht klappt, hilft ____.
+- Am ____ um ____ fragen wir, was leichter war und wer noch mitdenken musste.
 
-Die Verantwortung für Sicherheit, Geld und verlässliche Betreuung bleibt bei den Erwachsenen. Nutzt für deren Aufteilung den [Mental-Load-Check](/ratgeber/mental-load-familie#helfer).`,
+**Wenn du allein mit deinem Kind planst**, kannst du den ersten Schritt an etwas hängen, das du sowieso tust. „Wenn ich die Brotdose öffne, prüfe ich den Plan für morgen. Du zeigst mir, wo du den Beutel gut siehst.“ „Konnten wir heute nach dem Frühstück gleich los?“, kannst du am Freitag fragen. Und für dich selbst überlegen, ob du abends noch einmal aufstehen und nachsehen musstest.
+
+Passt die Aufgabe daran an, was euer Kind schon selbst tun möchte und kann. Die Verantwortung für die Betreuung bleibt bei den Erwachsenen. Wenn ihr unter Erwachsenen klären wollt, wer welche Aufgaben im Blick behält, hilft der [Mental-Load-Check](/ratgeber/mental-load-familie#helfer).`,
       },
     ],
-    sources: [care],
+    sources: [
+      {
+        title: "Bundeszentrale für politische Bildung · Sozialbericht 2024",
+        url: "https://www.bpb.de/kurz-knapp/zahlen-und-fakten/sozialbericht-2024/553163/aufteilung-der-mentalen-arbeit-in-paarbeziehungen-in-deutschland/",
+        note: "Wie Paare die Verteilung von Planung und Organisation unterschiedlich wahrnehmen. Das Beispiel und die Vorlage hat Ordilo entwickelt.",
+      },
+      {
+        title: "§ 1626 Abs. 2 BGB · Beteiligung des Kindes",
+        url: "https://www.gesetze-im-internet.de/bgb/__1626.html",
+        note: "Einordnung zur wachsenden Selbstständigkeit des Kindes. Dauer und Ablauf des Familienrats sind ein Vorschlag.",
+      },
+    ],
     related: [
       "mental-load-familie",
       "haushaltsplan-familie",
@@ -261,7 +316,7 @@ Die Verantwortung für Sicherheit, Geld und verlässliche Betreuung bleibt bei d
     topic: "Familienalltag",
     description:
       "Wie Kinder einen Teil des Haushalts selbst übernehmen können. Mit vier Aufgaben, sichtbaren Endpunkten und einer einfachen Wochenregel.",
-    updated: "2026-12-26",
+    updated: "2027-01-01",
     answer:
       "Sucht eine ungefährliche Aufgabe aus, die das Kind schon teilweise beherrscht. Macht sie einmal zusammen und vereinbart ein sichtbares Ende. Richtet den Umfang danach, was das Kind heute sicher schafft.",
     sections: [
@@ -287,7 +342,7 @@ Wenn die Dose am Freitag immer noch im Ranzen bleibt, geht den Weg zusammen. Vie
       {
         id: "wechsel",
         title: "Wann ist Zeit für eine andere Aufgabe?",
-        body: `Fragt beim [Familienrat](/ratgeber/familienrat-ablauf), was leicht war und wo jemand helfen musste. Ein Kind kann auch länger bei derselben Aufgabe bleiben. Wenn eine Schulwoche besonders voll ist, vereinbart eine Pause und setzt einen konkreten Neustart.`,
+        body: `Fragt beim [Familienrat](/ratgeber/familienrat-ablauf), was leicht war und wo jemand helfen musste. Das [Beispiel mit dem Turnbeutel](/ratgeber/familienrat-ablauf#turnbeutel) zeigt, wie ihr eine Bitte um Hilfe von einer Erinnerung unterscheidet. Ein Kind kann auch länger bei derselben Aufgabe bleiben. Wenn eine Schulwoche besonders voll ist, vereinbart eine Pause und setzt einen konkreten Neustart.`,
       },
     ],
     sources: [care],

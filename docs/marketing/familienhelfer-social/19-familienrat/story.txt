@@ -1,0 +1,14 @@
+Entwurf für zwei Storys. Erst nach Freigabe und Live-Prüfung von Rückblick und PDF verwenden. In beiden Motiven den Sticker unten mittig in der freien Fläche platzieren (Höhe 1420 bis 1610 px bei 1080 × 1920 px). Die Bildbeschreibungen stehen in alt-text.txt.
+
+story-01.png · Umfrage
+Sprechertext
+„Stellt euch vor, Jo legt die Sportsachen raus. Liv packt von sich aus den Beutel. Erst beim Knoten ruft Liv um Hilfe. Musste Jo ans Packen erinnern?“
+
+Die Frage steht auf dem Bild. Antwortfelder „Nein“ und „Ja“.
+
+story-02.png · Auflösung und Link
+Sprechertext
+„Nein. Liv hat selbst ans Packen gedacht. Jo hilft beim Knoten. Im Familienrat erzählt Kim, dass die Frage nach dem Sport fast wieder rausgerutscht wäre. Tippe im Rückblick auf Donnerstag. Was würdet ihr für die nächste Woche abmachen?“
+
+Link-Sticker „Familienrat-Rückblick“
+https://ordilo.de/ratgeber/familienrat-ablauf#helfer
