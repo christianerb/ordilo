@@ -168,8 +168,13 @@ export async function readUpload(client: Backend, auth: Owner, lease: Lease, doc
   const tasks = items.length > 0 && [strings.tasks, ...items, strings.review, "https://ordilo.de/dokumente?doc=" + doc].join("\n");
   const closing = offer?.text || (options.arrival && !tasks && strings.invite);
   const compose = (text: string) => [title + "\n" + text, tasks, closing].filter(Boolean).join("\n\n");
-  const full = compose(body);
-  const text = event && offer?.buttons && full.length > cardLimit ? compose(describe({ ...event, note: undefined }, locale)) : full;
+  let text = compose(body);
+  if (event && offer?.buttons) {
+    // A card shown again repeats the event itself, so it can stand alone last.
+    const shorter = [{ ...event, note: undefined }, { ...event, note: undefined, location: undefined, additional: undefined }]
+      .map(part => compose(describe(part, locale)));
+    text = [text, ...shorter].find(option => option.length <= cardLimit) ?? title + "\n" + offer.text;
+  }
   return { ...privateAnswer(text), ...offer, text, fileRef: doc };
 }
 

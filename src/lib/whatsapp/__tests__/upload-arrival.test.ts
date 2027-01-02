@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { open } from "../config";
 import { fileDialog } from "../documents";
+import { readUpload } from "../recent-upload";
 import { uploadCalendar } from "../upload-calendar";
 
 const create = vi.hoisted(() => vi.fn());
@@ -146,6 +147,16 @@ it("keeps the card within WhatsApp's limit", async () => {
   const reply = await setup({ documents: { ocr_text: lines.join("\n") }, calendar_events: [clash] }).run();
   expect(reply?.buttons).toHaveLength(2);
   expect(reply!.text.length).toBeLessThanOrEqual(1024);
+});
+
+it("keeps the newest card text when a long event is summarized again", async () => {
+  const lines = ["Einladung " + "a".repeat(145), page[1], "Halle " + "b".repeat(90), "Weg " + "c".repeat(90), page[4], "Bitte " + "d".repeat(190)];
+  read({ lines: [0], event: { ...event, venue: lines[2], address: lines[3], note: lines[5] } });
+  const open = "Soll ich den geänderten Termin eintragen? " + "x".repeat(700);
+  const reply = await readUpload(setup({ documents: { ocr_text: lines.join("\n") } }).client, auth, { job: job.id, claim: job.lease },
+    doc, "", "de", { summary: true, offer: async () => ({ private: true, text: open, buttons: [{ id: "cal:apply", title: "Eintragen" }] }) });
+  expect(reply).toMatchObject({ buttons: [{ title: "Eintragen" }], text: expect.stringContaining(open) });
+  expect((reply as { text: string }).text.length).toBeLessThanOrEqual(1024);
 });
 
 it("only trusts an archive title whose names and numbers are printed in the file", async () => {
